@@ -32,8 +32,8 @@
 #include <vector>
 
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
-#include <openuwb/runtime/live_packet_processor.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
 
 namespace openuwb {
 namespace live {

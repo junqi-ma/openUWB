@@ -13,8 +13,8 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/radio/echo_multitx.h>
-#include <openuwb/runtime/cir_sink.h>
-#include <openuwb/runtime/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
 
 #include <array>
 #include <atomic>

@@ -6,7 +6,7 @@
  *
  * Out-of-line implementation of the folded-preamble cross-correlation
  * acquisition frontend (declarations in
- * include/openuwb/runtime/preamble_xcorr_acquisition.h).
+ * include/openuwb/runtime/rx/preamble_xcorr_acquisition.h).
  *
  * The translation unit contains the four heavy pieces the public header keeps
  * out: the exact-period coherent fold with ring-wrap handling, the zero-multiply
@@ -16,7 +16,7 @@
  * symbol.  All scratch storage lives in the object and is sized in configure().
  */
 
-#include <openuwb/runtime/preamble_xcorr_acquisition.h>
+#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
 
 #include <openuwb/phy/hrp/common/profile.h>
 

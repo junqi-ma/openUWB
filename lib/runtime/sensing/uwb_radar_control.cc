@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/radar_control.h>
+#include <openuwb/runtime/sensing/radar_control.h>
 #include <openuwb/support/radar_meta_core.h>
 
 #include <algorithm>

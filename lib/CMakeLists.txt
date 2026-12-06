@@ -2,21 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ########################################################################
-# Phase 2: one static library per domain, with a strictly one-way DAG.
+# Phase 2+: one static library per domain, with a strictly one-way DAG.
 #
-#   openuwb_support      Threads, Volk            (baseline ISA, no UHD)
-#   openuwb_dsp       -> support
-#   openuwb_phy_hrp   -> dsp
-#   openuwb_sic       -> phy_hrp
-#   openuwb_sensing   -> phy_hrp                  (INTERFACE, header-only)
-#   openuwb_twr_core  -> phy_hrp
+#   openuwb_support         Threads, Volk         (baseline ISA, no UHD)
+#   openuwb_dsp          -> support
+#   openuwb_phy_hrp      -> dsp
+#   openuwb_sic          -> phy_hrp
+#   openuwb_sensing      -> phy_hrp               (INTERFACE, header-only)
+#   openuwb_twr_core     -> support               (protocol & ToF math)
 #   openuwb_twr_fake_link -> twr_core             (QA transport, not installed)
-#   openuwb_twr_phy   -> twr_core, dsp
-#   openuwb_radio     -> dsp                      (+ UHD when available)
-#   openuwb_runtime   -> phy_hrp, sic, sensing, radio
+#   openuwb_twr_phy      -> twr_core, phy_hrp, dsp
+#   openuwb_radio        -> support               (+ PRIVATE UHD when available)
+#   openuwb_runtime_core -> radio, support
+#   openuwb_runtime_tx   -> runtime_core, phy_hrp, dsp
+#   openuwb_runtime_rx   -> runtime_core, phy_hrp, sic, sensing
+#   openuwb_runtime_sensing -> runtime_rx, sensing
 #
-# Nothing below may depend on UHD; only openuwb_radio does, and only when
-# ENABLE_UHD_BACKEND did not turn it off.
+# Nothing outside openuwb_radio may include or link UHD.
 ########################################################################
 
 add_subdirectory(support)
@@ -34,10 +36,7 @@ endif()
 if(UWB_ENABLE_RADIO)
     add_subdirectory(radio)
 endif()
-if(UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
-    add_subdirectory(tx)
-endif()
-if(UWB_ENABLE_RUNTIME)
+if(UWB_ENABLE_RUNTIME OR UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
     add_subdirectory(runtime)
 endif()
 
@@ -56,8 +55,8 @@ if(UWB_ENABLE_PCH)
 endif()
 
 foreach(_lib IN ITEMS openuwb_dsp openuwb_phy_hrp
-        openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
-        openuwb_tx_runtime openuwb_runtime)
+        openuwb_sic openuwb_twr_core openuwb_twr_phy
+        openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     uwb_apply_stl_pch(${_lib})
 endforeach()
 
@@ -89,18 +88,24 @@ endif()
 if(TARGET openuwb_radio)
     set_target_properties(openuwb_radio PROPERTIES EXPORT_NAME radio)
 endif()
-if(TARGET openuwb_tx_runtime)
-    set_target_properties(openuwb_tx_runtime PROPERTIES EXPORT_NAME tx_runtime)
+if(TARGET openuwb_runtime_core)
+    set_target_properties(openuwb_runtime_core PROPERTIES EXPORT_NAME runtime_core)
 endif()
-if(TARGET openuwb_runtime)
-    set_target_properties(openuwb_runtime PROPERTIES EXPORT_NAME runtime)
+if(TARGET openuwb_runtime_tx)
+    set_target_properties(openuwb_runtime_tx PROPERTIES EXPORT_NAME runtime_tx)
+endif()
+if(TARGET openuwb_runtime_rx)
+    set_target_properties(openuwb_runtime_rx PROPERTIES EXPORT_NAME runtime_rx)
+endif()
+if(TARGET openuwb_runtime_sensing)
+    set_target_properties(openuwb_runtime_sensing PROPERTIES EXPORT_NAME runtime_sensing)
 endif()
 
 set(_uwb_install_libs
     openuwb_support openuwb_dsp openuwb_phy_hrp)
 foreach(_optional_lib IN ITEMS
         openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
-        openuwb_tx_runtime openuwb_runtime)
+        openuwb_runtime_core openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     if(TARGET ${_optional_lib})
         list(APPEND _uwb_install_libs ${_optional_lib})
     endif()
@@ -126,7 +131,7 @@ install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
 if(UWB_ENABLE_RADAR)
 add_executable(uwb_uhd_burst_dry_run radio/uwb_uhd_dry_run.cc)
 target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
-target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_phy_hrp openuwb_sensing)
+target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_support)
 
 add_test(NAME uwb_uhd_burst_dry_run
     COMMAND uwb_uhd_burst_dry_run

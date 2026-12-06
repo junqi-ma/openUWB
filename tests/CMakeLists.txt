@@ -116,29 +116,33 @@ set(UWB_QA_LINK_OVERRIDES
     # phy/: shared complex CIR QA
     qa_uwb_sync_cir_core.cc=openuwb_phy_hrp+openuwb_sensing
     # radio/: pure TX pipeline QA
-    qa_uwb_tx_pipeline.cc=openuwb_tx_runtime
+    qa_uwb_tx_pipeline.cc=openuwb_runtime_tx
     # phy/: full-TX sparse pulse events
     qa_uwb_tx_pulse_events.cc=openuwb_phy_hrp
     # tx/: frame sources, real-time pipeline and CLI
-    qa_uwb_tx_frame_source.cc=openuwb_tx_runtime
-    qa_uwb_tx_pipeline_realtime.cc=openuwb_tx_runtime
-    qa_uwb_tx_rx_loopback.cc=openuwb_tx_runtime
+    qa_uwb_tx_frame_source.cc=openuwb_runtime_tx
+    qa_uwb_tx_pipeline_realtime.cc=openuwb_runtime_tx
+    qa_uwb_tx_rx_loopback.cc=openuwb_runtime_tx
     qa_uwb_tx_cli.cc=uwb_tx_cli
     # phy/: TX->RX demodulator loopback QA runs whenever RX is enabled.
     qa_uwb_hrp_mod_rx_loopback.cc=openuwb_phy_hrp
     # phy/: the refactor contract walks the live packet processor (runtime).
-    qa_uwb_refactor_contracts.cc=openuwb_runtime
+    qa_uwb_refactor_contracts.cc=openuwb_runtime_rx
     # phy/: the fused CMF/PHR QAs drive the fullpacket pipeline (runtime + sic).
-    qa_uwb_rx_fused_cmf.cc=openuwb_runtime
-    qa_uwb_rx_fused_phr.cc=openuwb_runtime
+    qa_uwb_rx_fused_cmf.cc=openuwb_runtime_rx
+    qa_uwb_rx_fused_phr.cc=openuwb_runtime_rx
     # twr/: only the two native-rate PHY QAs link the PHY loop.
     qa_uwb_twr_native_phy.cc=openuwb_twr_phy
     qa_uwb_twr_phy_impairment.cc=openuwb_twr_phy
     # radio/: the tone-source decorator QA feeds the SC16 pipeline.
-    qa_uwb_fixed_tone_cancel_source.cc=openuwb_radio+openuwb_runtime
-    # runtime/: monostatic echo pipeline also links tx_runtime for TxWaveformBuilder
-    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime+openuwb_tx_runtime
-    qa_uwb_radar_control.cc=openuwb_runtime+openuwb_tx_runtime
+    qa_uwb_fixed_tone_cancel_source.cc=openuwb_runtime_rx
+    # runtime/: core-only QAs
+    qa_openuwb_runtime_config.cc=openuwb_runtime_core
+    qa_uwb_scheduled_dump_io.cc=openuwb_runtime_core
+    qa_uwb_timed_rx_plan.cc=openuwb_runtime_core
+    # runtime/: monostatic echo pipeline also links runtime_tx for TxWaveformBuilder
+    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime_sensing+openuwb_runtime_tx
+    qa_uwb_radar_control.cc=openuwb_runtime_sensing+openuwb_runtime_tx
 )
 
 # Map a QA source path to its minimal library set.
@@ -171,11 +175,11 @@ function(uwb_qa_link_libs_for qa_source out_var)
     elseif(_dir STREQUAL "twr")
         set(_libs openuwb_twr_core)
     elseif(_dir STREQUAL "runtime")
-        set(_libs openuwb_runtime)
+        set(_libs openuwb_runtime_rx)
     elseif(_dir STREQUAL "radio")
         set(_libs openuwb_radio)
     elseif(_dir STREQUAL "tx")
-        set(_libs openuwb_tx_runtime)
+        set(_libs openuwb_runtime_tx)
     else()
         set(_libs openuwb_phy_hrp)
     endif()
@@ -639,7 +643,7 @@ endif()
 # 2026-11-11 round 2: pure-core resampler benchmark.
 add_executable(benchmark_sc16_burst_core
     ${UWB_BENCH_DIR}/benchmark_sc16_burst_core.cc)
-target_link_libraries(benchmark_sc16_burst_core openuwb_runtime Threads::Threads)
+target_link_libraries(benchmark_sc16_burst_core openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(benchmark_sc16_burst_core)
 target_compile_definitions(benchmark_sc16_burst_core PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
@@ -649,7 +653,7 @@ target_compile_definitions(benchmark_sc16_burst_core PRIVATE
 # (fixed_tone_cancel_replay) stays in apps/ as an operator tool.
 add_executable(benchmark_fixed_tone_cancel
     ${UWB_BENCH_DIR}/benchmark_fixed_tone_cancel.cc)
-target_link_libraries(benchmark_fixed_tone_cancel openuwb_runtime Threads::Threads)
+target_link_libraries(benchmark_fixed_tone_cancel openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(benchmark_fixed_tone_cancel)
 
 # 2026-11-11 round 2: steady-state pipeline benchmark driver.  It includes
@@ -657,7 +661,7 @@ uwb_simd_apply(benchmark_fixed_tone_cancel)
 # because uwb_uhd_sc16_pipeline_runner.cc uses them too.
 add_executable(benchmark_sc16_pipeline_steady
     ${UWB_BENCH_DIR}/benchmark_sc16_pipeline_steady.cc)
-target_link_libraries(benchmark_sc16_pipeline_steady openuwb_runtime Threads::Threads)
+target_link_libraries(benchmark_sc16_pipeline_steady openuwb_runtime_rx Threads::Threads)
 target_include_directories(benchmark_sc16_pipeline_steady PRIVATE ${UWB_APPS_DIR})
 uwb_simd_apply(benchmark_sc16_pipeline_steady)
 target_compile_definitions(benchmark_sc16_pipeline_steady PRIVATE
@@ -673,7 +677,7 @@ endif() # UWB_ENABLE_BENCHMARKS
 if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     add_executable(benchmark_fullpacket_compare
         ${UWB_BENCH_DIR}/benchmark_fullpacket_compare.cc)
-    target_link_libraries(benchmark_fullpacket_compare openuwb_runtime)
+    target_link_libraries(benchmark_fullpacket_compare openuwb_runtime_rx)
     # fullpacket_rx_pipeline.h stays in apps/ (shared with production).
     target_include_directories(benchmark_fullpacket_compare PRIVATE ${UWB_APPS_DIR})
 
@@ -682,7 +686,7 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # measurement.
     add_executable(benchmark_fullpacket_compare_fast_rx
         ${UWB_BENCH_DIR}/benchmark_fullpacket_compare.cc)
-    target_link_libraries(benchmark_fullpacket_compare_fast_rx openuwb_runtime)
+    target_link_libraries(benchmark_fullpacket_compare_fast_rx openuwb_runtime_rx)
     target_include_directories(benchmark_fullpacket_compare_fast_rx PRIVATE
         ${UWB_APPS_DIR})
     uwb_simd_apply(benchmark_fullpacket_compare_fast_rx)
@@ -691,14 +695,14 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # unchanged.
     add_executable(benchmark_fullpacket_cfo_diag
         ${UWB_BENCH_DIR}/benchmark_fullpacket_cfo_diag.cc)
-    target_link_libraries(benchmark_fullpacket_cfo_diag openuwb_runtime)
+    target_link_libraries(benchmark_fullpacket_cfo_diag openuwb_runtime_rx)
     target_compile_options(benchmark_fullpacket_cfo_diag PRIVATE -fPIC)
 
     # Offline-only copy of reconstruction, split by waveform fields for timing.
     add_executable(benchmark_fullpacket_segment_diag
         ${UWB_BENCH_DIR}/benchmark_fullpacket_segment_diag.cc
         ${UWB_BENCH_DIR}/fullpacket_segment_diagnostics.cc)
-    target_link_libraries(benchmark_fullpacket_segment_diag openuwb_runtime)
+    target_link_libraries(benchmark_fullpacket_segment_diag openuwb_runtime_rx)
     target_compile_options(benchmark_fullpacket_segment_diag PRIVATE -fPIC)
     add_test(NAME uwb_qa_fullpacket_segment_diag
         COMMAND benchmark_fullpacket_segment_diag --self-test)
@@ -709,20 +713,20 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # backend.
     add_executable(benchmark_discrete_cir_taps
         ${UWB_BENCH_DIR}/benchmark_discrete_cir_taps.cc)
-    target_link_libraries(benchmark_discrete_cir_taps openuwb_runtime)
+    target_link_libraries(benchmark_discrete_cir_taps openuwb_runtime_rx)
     target_compile_options(benchmark_discrete_cir_taps PRIVATE -fPIC)
 
     # Unified SIC timing benchmark.
     add_executable(bench_unified_timing
         ${UWB_BENCH_DIR}/bench_unified_timing.cc)
-    target_link_libraries(bench_unified_timing openuwb_runtime)
+    target_link_libraries(bench_unified_timing openuwb_runtime_rx)
     uwb_simd_apply(bench_unified_timing)
 
     # Phase-2 operator-level benchmark: one demod/SIC kernel at a time, with a
     # bit-identity gate against the AVX2 reference for every AVX-512 candidate.
     add_executable(bench_demod_sic_kernels
         ${UWB_BENCH_DIR}/bench_demod_sic_kernels.cc)
-    target_link_libraries(bench_demod_sic_kernels openuwb_runtime)
+    target_link_libraries(bench_demod_sic_kernels openuwb_runtime_rx)
     uwb_simd_apply(bench_demod_sic_kernels)
 endif()
 

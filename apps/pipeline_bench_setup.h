@@ -14,7 +14,7 @@
 
 #pragma once
 
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <cmath>
 #include <cstdint>

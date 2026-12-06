@@ -9,7 +9,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/scheduled_dump_io.h>
+#include <openuwb/runtime/core/scheduled_dump_io.h>
 #include <openuwb/dsp/window_crop_core.h>
 
 #include <cstdio>

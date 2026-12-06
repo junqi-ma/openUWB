@@ -8,7 +8,7 @@
  */
 
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/support/simd.h>
 #include <openuwb/twr/twr_config.h>
 

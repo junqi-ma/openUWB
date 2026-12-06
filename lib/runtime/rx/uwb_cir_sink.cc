@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/cir_sink.h>
+#include <openuwb/runtime/rx/cir_sink.h>
 
 #include <arpa/inet.h>
 #include <netdb.h>

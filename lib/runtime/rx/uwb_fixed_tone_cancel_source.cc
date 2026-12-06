@@ -7,7 +7,7 @@
  * Bounded continuous fixed-frequency CW cancellation stage implementation.
  */
 
-#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 
 #include <openuwb/support/timing.h>
 

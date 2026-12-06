@@ -7,7 +7,7 @@ add_library(openuwb_twr_core ${UWB_LIBRARY_TYPE}
     uwb_twr_core.cc
     uwb_twr_config_frame.cc
     uwb_twr_math_time.cc)
-target_link_libraries(openuwb_twr_core PUBLIC openuwb_phy_hrp)
+target_link_libraries(openuwb_twr_core PUBLIC openuwb_support)
 set_target_properties(openuwb_twr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(openuwb_twr_fake_link ${UWB_LIBRARY_TYPE} uwb_twr_fake_link.cc)
@@ -15,7 +15,7 @@ target_link_libraries(openuwb_twr_fake_link PUBLIC openuwb_twr_core)
 
 add_library(openuwb_twr_phy ${UWB_LIBRARY_TYPE} uwb_twr_phy.cc uwb_twr_phy_impairment.cc)
 target_link_libraries(openuwb_twr_phy PUBLIC
-    openuwb_twr_core openuwb_dsp Volk::volk Threads::Threads)
+    openuwb_twr_core openuwb_phy_hrp openuwb_dsp Volk::volk Threads::Threads)
 set_target_properties(openuwb_twr_phy PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # openuwb_twr_phy includes the header-only resampler/demod cores, so it must
 # compile them with the same ISA as the rest of the build.

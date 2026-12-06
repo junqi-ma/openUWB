@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementations of the fixed-interval radar-slot IQ extraction
- * core (declarations in include/openuwb/runtime/scheduled_extractor_core.h).
+ * core (declarations in include/openuwb/runtime/rx/scheduled_extractor_core.h).
  *
  * Moved bodies: the window-bounds arithmetic, the ScheduledWindowCore
  * WAIT_WINDOW -> COPY_WINDOW pool state machine (CF32 and native SC16), the
@@ -16,7 +16,7 @@
  * structs, the trivial accessors and the atomic counters.
  */
 
-#include <openuwb/runtime/scheduled_extractor_core.h>
+#include <openuwb/runtime/rx/scheduled_extractor_core.h>
 
 #include <algorithm>
 #include <array>

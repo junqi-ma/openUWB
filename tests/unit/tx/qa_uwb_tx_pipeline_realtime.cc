@@ -12,9 +12,9 @@
 
 #include <openuwb/dsp/tx_sparse_synth.h>
 #include <openuwb/radio/fake_tx_backend.h>
-#include <openuwb/tx/tx_frame_source.h>
-#include <openuwb/tx/tx_pipeline.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <algorithm>
 #include <atomic>

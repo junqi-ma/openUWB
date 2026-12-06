@@ -27,7 +27,7 @@
  * `rx.read_us` (which spans the whole `read_samples()` call).
  */
 
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/support/timing.h>
 
 #include "pipeline_bench_setup.h"

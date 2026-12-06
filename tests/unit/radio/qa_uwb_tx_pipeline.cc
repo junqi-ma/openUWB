@@ -9,8 +9,8 @@
 
 #include <openuwb/radio/fake_tx_backend.h>
 #include <openuwb/radio/file_tx_sink_backend.h>
-#include <openuwb/tx/tx_pipeline.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <cstdio>
 #include <fstream>

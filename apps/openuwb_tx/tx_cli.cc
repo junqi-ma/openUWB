@@ -8,7 +8,7 @@
 #include "tx_cli.h"
 
 #include <openuwb/phy/hrp/common/hrp_codec.h>
-#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/support/radar_meta_core.h>
 
 #include <cmath>

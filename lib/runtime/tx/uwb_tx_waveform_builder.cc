@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <algorithm>
 #include <chrono>

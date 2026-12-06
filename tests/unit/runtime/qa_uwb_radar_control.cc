@@ -8,9 +8,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/radio/fake_burst_backend.h>
-#include <openuwb/runtime/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/radar_control.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/sensing/radar_control.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <cmath>
 #include <complex>

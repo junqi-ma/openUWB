@@ -7,7 +7,7 @@
 #
 # Usage:
 #   find_package(OpenUWB CONFIG REQUIRED)
-#   target_link_libraries(app PRIVATE openuwb::runtime)
+#   target_link_libraries(app PRIVATE openuwb::runtime_rx)
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)

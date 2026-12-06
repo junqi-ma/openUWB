@@ -51,16 +51,18 @@ if [ ! -d "$INCDIR/openuwb" ] || [ -z "$LIBDIR" ]; then
     exit 77
 fi
 for l in libopenuwb_support.a libopenuwb_dsp.a libopenuwb_phy_hrp.a \
-         libopenuwb_runtime.a libopenuwb_twr_core.a; do
+         libopenuwb_radio.a libopenuwb_runtime_core.a libopenuwb_runtime_tx.a \
+         libopenuwb_runtime_rx.a libopenuwb_runtime_sensing.a libopenuwb_twr_core.a; do
     if [ ! -f "$LIBDIR/$l" ]; then
         echo "FAIL: installed archive missing: $LIBDIR/$l" >&2
         exit 1
     fi
 done
 for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demod_pipeline.h \
-         openuwb/runtime/uhd_sc16_pipeline.h openuwb/support/simd.h \
-         openuwb/support/simd_config.h openuwb/support/timing_config.h \
-         openuwb/support/domain_config.h openuwb/tx/tx_pipeline.h \
+         openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/uhd_sc16_pipeline.h \
+         openuwb/runtime/tx/tx_pipeline.h openuwb/runtime/sensing/monostatic_echo_pipeline.h \
+         openuwb/support/simd.h openuwb/support/simd_config.h \
+         openuwb/support/timing_config.h openuwb/support/domain_config.h \
          openuwb/dsp/rational_resampler_core.h; do
     if [ ! -f "$INCDIR/$h" ]; then
         echo "FAIL: installed primary header missing: $INCDIR/$h" >&2
@@ -89,7 +91,7 @@ fi
 # <openuwb/...> includes.
 mkdir -p "$WORK/primary"
 cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
-#include <openuwb/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_pipeline.h>
 
 int main()
 {
@@ -103,16 +105,16 @@ project(openuwb_package_consumer_check CXX)
 find_package(OpenUWB CONFIG REQUIRED)
 add_executable(openuwb_package_consumer "$ROOT/openuwb_package_consumer.cc")
 target_link_libraries(openuwb_package_consumer PRIVATE
-    openuwb::twr_core openuwb::runtime openuwb::phy_hrp)
+    openuwb::twr_core openuwb::runtime_rx openuwb::phy_hrp)
 add_executable(uwb_native_consumer "$ROOT/uwb_native_consumer.cc")
 target_link_libraries(uwb_native_consumer PRIVATE
-    openuwb::runtime openuwb::phy_hrp)
+    openuwb::runtime_rx openuwb::phy_hrp)
 add_executable(uwb_twr_config_consumer "$ROOT/install_consumer.cc")
 target_link_libraries(uwb_twr_config_consumer PRIVATE openuwb::twr_core)
 add_executable(uwb_twr_core_consumer "$ROOT/twr_core_consumer.cc")
 target_link_libraries(uwb_twr_core_consumer PRIVATE openuwb::twr_core)
 add_executable(tx_runtime_consumer "$WORK/primary/tx_runtime_consumer.cc")
-target_link_libraries(tx_runtime_consumer PRIVATE openuwb::tx_runtime)
+target_link_libraries(tx_runtime_consumer PRIVATE openuwb::runtime_tx)
 EOF
 
 echo "configuring consumers via find_package(OpenUWB CONFIG) against prefix only: $PREFIX"

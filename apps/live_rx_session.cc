@@ -20,19 +20,19 @@
 
 #include <openuwb/dsp/autocorr_gate.h>
 #include <openuwb/phy/hrp/rx/demod_grid.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/runtime/live_acquisition.h>
-#include <openuwb/runtime/qm35_acquisition_tracker.h>
+#include <openuwb/runtime/rx/live_acquisition.h>
+#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
 #include <openuwb/dsp/rational_resampler_core.h>
-#include <openuwb/runtime/target_lock_core.h>
-#include <openuwb/runtime/timed_rx_plan.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/runtime/core/timed_rx_plan.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/runtime/cir_sink.h>
-#include <openuwb/runtime/live_packet_processor.h>
-#include <openuwb/runtime/preamble_xcorr_acquisition.h>
+#include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>

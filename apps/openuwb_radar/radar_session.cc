@@ -8,9 +8,9 @@
 #include "radar_session.h"
 
 #include <openuwb/radio/fake_burst_backend.h>
-#include <openuwb/runtime/bistatic_rx_pipeline.h>
-#include <openuwb/runtime/cir_sink.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
+#include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 #ifdef UWB_HAVE_UHD
 #include <openuwb/radio/uhd_burst_backend.h>
 #endif

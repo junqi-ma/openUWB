@@ -23,11 +23,11 @@
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/dsp/fixed_tone_cancel_core.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/radio/sc16_stream_source.h>
-#include <openuwb/runtime/target_lock_core.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <cmath>
 #include <complex>

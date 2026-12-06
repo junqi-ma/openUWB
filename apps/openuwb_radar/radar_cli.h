@@ -7,9 +7,9 @@
 #pragma once
 
 #include <openuwb/radio/uhd_backend_config.h>
-#include <openuwb/runtime/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/radar_control.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/sensing/radar_control.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <cstdint>
 #include <string>

@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/live_packet_processor.h>
+#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
 #include <openuwb/dsp/detector_core.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/rx/demod_grid.h>

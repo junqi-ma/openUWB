@@ -22,7 +22,7 @@
 #include <openuwb/dsp/tx_sparse_synth.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/radio/uhd_backend_config.h>
-#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
 
 #include <complex>
 #include <cstddef>

@@ -44,7 +44,7 @@ REJECT_REASONS = {"queue_full", "source_late", "cancelled", "not_submitted"}
 SCHEMA = "sic-discrete-cir-experiment/1"
 FIXED_SOURCES = (
     "tests/benchmarks/benchmark_fullpacket_compare.cc",
-    "include/openuwb/runtime/fullpacket_rx_pipeline.h",
+    "include/openuwb/runtime/rx/fullpacket_rx_pipeline.h",
     "include/openuwb/sic/fullpacket_sic_core.h",
     "lib/sic/uwb_fullpacket_sic_core.cc",
     "include/openuwb/sic/discrete_cir_sic.h",
@@ -205,7 +205,7 @@ def source_inventory():
             relative = str(path)
         hashes[relative] = sha256(path)
     required = {"tests/benchmarks/benchmark_fullpacket_compare.cc",
-                "include/openuwb/runtime/fullpacket_rx_pipeline.h",
+                "include/openuwb/runtime/rx/fullpacket_rx_pipeline.h",
                 "include/openuwb/sic/discrete_cir_sic.h",
                 "include/openuwb/sic/fullpacket_sic_core.h",
                 "tools/sic/verify_discrete_cir_compare.py"}

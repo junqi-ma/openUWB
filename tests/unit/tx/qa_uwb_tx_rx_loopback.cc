@@ -19,8 +19,8 @@
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/tx/tx_frame_source.h>
-#include <openuwb/tx/tx_waveform_builder.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_waveform_builder.h>
 
 #include <boost/test/unit_test.hpp>
 

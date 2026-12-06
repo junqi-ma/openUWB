@@ -16,7 +16,7 @@
 
 #include <openuwb/support/defaults.h>
 #include <openuwb/dsp/rational_resampler_core.h>
-#include <openuwb/runtime/scheduled_dump_io.h>
+#include <openuwb/runtime/core/scheduled_dump_io.h>
 #include <openuwb/dsp/tone_canceller.h>
 #include <openuwb/dsp/window_crop_core.h>
 #include <openuwb/support/timing.h>

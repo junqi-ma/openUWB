@@ -21,7 +21,7 @@
 
 #include <openuwb/phy/hrp/common/profile.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/runtime/live_packet_processor.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>

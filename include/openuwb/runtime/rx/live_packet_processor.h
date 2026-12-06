@@ -2,10 +2,10 @@
 #pragma once
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
-#include <openuwb/runtime/qm35_acquisition_tracker.h>
+#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
 #include <openuwb/sic/sic_unified.h>
 #include <algorithm>
 #include <chrono>

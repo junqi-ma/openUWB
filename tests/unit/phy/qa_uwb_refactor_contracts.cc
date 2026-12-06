@@ -7,7 +7,7 @@
 #include <openuwb/phy/hrp/rx/demod_finalize.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/runtime/live_packet_processor.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
 #include <condition_variable>
 #include <map>
 #include <mutex>

@@ -1,34 +1,54 @@
-# runtime: the UHD SC16 scheduled pipeline and its sources.
+# runtime: symmetric task-oriented runtime layers over openuwb_runtime_core.
 #
-# Scope: the pipeline TU itself carries the Sc16WindowRingPool and
-# UhdSc16Pipeline classes the RX QA drives, so it is always compiled.
-# `uwb_scheduled_extractor_core.cc` is only referenced by the radar/scheduled
-# path, so RX-only builds (UWB_ENABLE_RADAR=OFF) exclude it.  The extractor
-# has no sensing dependency either; the conditional keeps the RX archive lean
-# without dropping the pipeline tests.
-set(_uwb_runtime_sources
-    scheduled_pipeline.cc
-    uwb_cir_sink.cc
-    uwb_live_packet_processor.cc
-    uwb_preamble_xcorr_acquisition.cc
-    uwb_target_lock_core.cc
-    uwb_timed_rx_plan.cc)
-set(_uwb_runtime_deps
-    openuwb_phy_hrp openuwb_sic openuwb_radio)
-if(UWB_ENABLE_RADAR)
-    list(APPEND _uwb_runtime_sources
-        uwb_bistatic_rx_pipeline.cc
-        uwb_monostatic_echo_pipeline.cc
-        uwb_radar_control.cc
-        uwb_scheduled_extractor_core.cc)
-    list(APPEND _uwb_runtime_deps openuwb_sensing)
+#   openuwb_runtime_core    -> openuwb_radio, openuwb_support
+#   openuwb_runtime_tx      -> openuwb_runtime_core, openuwb_phy_hrp, openuwb_dsp
+#   openuwb_runtime_rx      -> openuwb_runtime_core, openuwb_phy_hrp, openuwb_sic, openuwb_sensing
+#   openuwb_runtime_sensing -> openuwb_runtime_rx, openuwb_sensing
+
+add_library(openuwb_runtime_core ${UWB_LIBRARY_TYPE}
+    core/uwb_timed_rx_plan.cc)
+target_link_libraries(openuwb_runtime_core PUBLIC
+    openuwb_radio openuwb_support)
+set_target_properties(openuwb_runtime_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
+    add_library(openuwb_runtime_tx ${UWB_LIBRARY_TYPE}
+        tx/uwb_tx_frame_source.cc
+        tx/uwb_tx_waveform_builder.cc
+        tx/uwb_tx_pipeline.cc)
+    target_link_libraries(openuwb_runtime_tx PUBLIC
+        openuwb_runtime_core openuwb_phy_hrp openuwb_dsp)
+    set_target_properties(openuwb_runtime_tx PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    uwb_simd_apply(openuwb_runtime_tx)
 endif()
 
-add_library(openuwb_runtime ${UWB_LIBRARY_TYPE} ${_uwb_runtime_sources})
-target_link_libraries(openuwb_runtime PUBLIC ${_uwb_runtime_deps})
-set_target_properties(openuwb_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
-uwb_simd_apply(openuwb_runtime)
-target_compile_definitions(openuwb_runtime PRIVATE
-    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
-    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
+if(UWB_ENABLE_RUNTIME)
+    set(_uwb_runtime_rx_sources
+        rx/uwb_fixed_tone_cancel_source.cc
+        rx/scheduled_pipeline.cc
+        rx/uwb_cir_sink.cc
+        rx/uwb_live_packet_processor.cc
+        rx/uwb_preamble_xcorr_acquisition.cc
+        rx/uwb_scheduled_extractor_core.cc
+        rx/uwb_target_lock_core.cc)
+    add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
+    target_link_libraries(openuwb_runtime_rx PUBLIC
+        openuwb_runtime_core openuwb_phy_hrp openuwb_sic openuwb_sensing)
+    set_target_properties(openuwb_runtime_rx PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    uwb_simd_apply(openuwb_runtime_rx)
+    target_compile_definitions(openuwb_runtime_rx PRIVATE
+        "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
+        "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
+        "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
+endif()
+
+if(UWB_ENABLE_RADAR)
+    add_library(openuwb_runtime_sensing ${UWB_LIBRARY_TYPE}
+        sensing/uwb_bistatic_rx_pipeline.cc
+        sensing/uwb_monostatic_echo_pipeline.cc
+        sensing/uwb_radar_control.cc)
+    target_link_libraries(openuwb_runtime_sensing PUBLIC
+        openuwb_runtime_rx openuwb_sensing)
+    set_target_properties(openuwb_runtime_sensing PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    uwb_simd_apply(openuwb_runtime_sensing)
+endif()

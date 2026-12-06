@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * QA for the folded-preamble cross-correlation acquisition frontend
- * (openuwb/runtime/preamble_xcorr_acquisition.h).
+ * (openuwb/runtime/rx/preamble_xcorr_acquisition.h).
  *
  * Acceptance items from
  * docs/OpenCode执行方案_Acquire前端折叠前导码互相关设计与验收_2026-11-24.md §4/§6
@@ -41,7 +41,7 @@
 #define BOOST_TEST_MODULE qa_uwb_preamble_xcorr_acquisition
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/preamble_xcorr_acquisition.h>
+#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
 
 #include <algorithm>
 #include <array>

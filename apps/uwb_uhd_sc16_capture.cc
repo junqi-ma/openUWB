@@ -26,7 +26,7 @@
 #include <openuwb/support/defaults.h>
 #include <openuwb/dsp/detector_core.h>
 #include <openuwb/dsp/preamble_verifier_sc16.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <volk/volk.h>
 

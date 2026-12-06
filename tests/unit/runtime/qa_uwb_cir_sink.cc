@@ -7,7 +7,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/cir_sink.h>
+#include <openuwb/runtime/rx/cir_sink.h>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>

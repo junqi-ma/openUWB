@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementations of the periodic-target lock core
- * (declarations in include/openuwb/runtime/target_lock_core.h).
+ * (declarations in include/openuwb/runtime/rx/target_lock_core.h).
  *
  * Moved bodies: the state-name tables, the ACQUIRE/VERIFY/LOCKED/HOLDOVER/
  * REACQUIRE transitions, the observation feedback queue (worker push /
@@ -17,7 +17,7 @@
  * slot_succeeded, abandon_slot ...).
  */
 
-#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
 
 #include <algorithm>
 #include <cmath>

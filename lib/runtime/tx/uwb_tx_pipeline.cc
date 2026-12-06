@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_pipeline.h>
 
 #include <algorithm>
 #include <array>

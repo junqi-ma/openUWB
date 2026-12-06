@@ -10,23 +10,29 @@ flowchart LR
     dsp --> phy_hrp["openuwb_phy_hrp"]
     phy_hrp --> sic["openuwb_sic"]
     phy_hrp --> sensing["openuwb_sensing (header-only)"]
-    phy_hrp --> twr_core["openuwb_twr_core"]
+    support --> twr_core["openuwb_twr_core"]
     twr_core --> twr_phy["openuwb_twr_phy"]
+    phy_hrp --> twr_phy
     dsp --> twr_phy
-    dsp --> radio["openuwb_radio (+ optional UHD)"]
-    phy_hrp --> tx_runtime["openuwb_tx_runtime"]
-    dsp --> tx_runtime
-    radio --> tx_runtime
-    phy_hrp --> runtime["openuwb_runtime"]
-    sic --> runtime
-    sensing --> runtime
-    radio --> runtime
+    support --> radio["openuwb_radio (+ PRIVATE UHD)"]
+    radio --> rt_core["openuwb_runtime_core"]
+    support --> rt_core
+    rt_core --> rt_tx["openuwb_runtime_tx"]
+    phy_hrp --> rt_tx
+    dsp --> rt_tx
+    rt_core --> rt_rx["openuwb_runtime_rx"]
+    phy_hrp --> rt_rx
+    sic --> rt_rx
+    sensing --> rt_rx
+    rt_rx --> rt_sensing["openuwb_runtime_sensing"]
+    sensing --> rt_sensing
 ```
 
 Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../tools/check_layer_boundaries.py) via the `openuwb_layer_boundaries` test):
-1. **Unidirectional DAG**: Lower layers never include or link higher layers. For example, shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>` so `tx_runtime` does not depend on `runtime`.
-2. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`). All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
-3. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
+1. **Unidirectional DAG**: Lower layers never include or link higher layers. `openuwb_radio` depends only on `openuwb_support` (parallel to the DSP/PHY stack), `openuwb_twr_core` is decoupled from `openuwb_phy_hrp`, and shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>`.
+2. **Symmetric Runtime Layers**: `openuwb_runtime_core` provides hardware-agnostic scheduling/planning over `openuwb_radio`, and task runtimes (`openuwb_runtime_tx`, `openuwb_runtime_rx`, `openuwb_runtime_sensing`) sit symmetrically above it.
+3. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`), and `UHD::UHD` is linked `PRIVATE` in `openuwb_radio`. All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
+4. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
 
 ## 2. Public vs. Internal/QA Header Boundary
 
@@ -44,9 +50,10 @@ project(my_uwb_app CXX)
 
 find_package(OpenUWB CONFIG REQUIRED)
 add_executable(my_uwb_app main.cc)
-target_link_libraries(my_uwb_app PRIVATE openuwb::runtime openuwb::phy_hrp)
-# Or for TX-only consumers:
-# target_link_libraries(my_tx_app PRIVATE openuwb::tx_runtime)
+target_link_libraries(my_uwb_app PRIVATE openuwb::runtime_rx openuwb::phy_hrp)
+# Or for TX-only / Radar consumers:
+# target_link_libraries(my_tx_app PRIVATE openuwb::runtime_tx)
+# target_link_libraries(my_radar_app PRIVATE openuwb::runtime_sensing openuwb::runtime_tx)
 ```
 
 Installed consumers are verified in `tests/integration/install_consumer/run_native_install_consumer.sh`.

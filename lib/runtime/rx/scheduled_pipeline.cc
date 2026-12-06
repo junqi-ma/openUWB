@@ -8,8 +8,8 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/dsp/detector_core.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/dsp/resample_window.h>

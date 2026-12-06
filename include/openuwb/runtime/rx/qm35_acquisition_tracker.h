@@ -22,7 +22,7 @@
 #pragma once
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/runtime/scheduled_extractor_core.h>
+#include <openuwb/runtime/rx/scheduled_extractor_core.h>
 
 #include <algorithm>
 #include <cmath>

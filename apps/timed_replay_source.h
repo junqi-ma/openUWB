@@ -18,8 +18,8 @@
 #include <mutex>
 #include <vector>
 
-#include <openuwb/runtime/timed_rx_plan.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/core/timed_rx_plan.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 namespace openuwb {
 namespace live {

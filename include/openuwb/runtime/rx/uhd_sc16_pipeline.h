@@ -15,8 +15,8 @@
 #include <openuwb/phy/hrp/common/profile.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/sensing/radar_cir_core.h>
-#include <openuwb/runtime/cir_sink.h>
-#include <openuwb/runtime/scheduled_extractor_core.h>
+#include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/rx/scheduled_extractor_core.h>
 #include <openuwb/radio/sc16_stream_source.h>
 #include <openuwb/radio/uhd_device_source.h>
 #include <openuwb/sic/sic_unified.h>

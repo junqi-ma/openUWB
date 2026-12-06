@@ -21,7 +21,7 @@
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/radio/echo_burst_backend.h>
 #include <openuwb/radio/uhd_backend_config.h>
-#include <openuwb/runtime/cir_sink.h>
+#include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/radio/echo_scheduler_core.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>

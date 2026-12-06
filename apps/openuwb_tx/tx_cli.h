@@ -6,7 +6,7 @@
  */
 #pragma once
 
-#include <openuwb/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_pipeline.h>
 
 #include <string>
 

@@ -1029,7 +1029,7 @@ def main() -> int:
         "sources": {str(path.relative_to(ROOT)): sha256(path)
                     for path in [
                         ROOT / "tests/benchmarks/benchmark_fullpacket_compare.cc",
-                        ROOT / "include/openuwb/runtime/fullpacket_rx_pipeline.h",
+                        ROOT / "include/openuwb/runtime/rx/fullpacket_rx_pipeline.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_core.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
                         ROOT / "include/openuwb/phy/hrp/common/profile.h",

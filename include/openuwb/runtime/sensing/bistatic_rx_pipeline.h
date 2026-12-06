@@ -17,10 +17,10 @@
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/radio/uhd_backend_config.h>
-#include <openuwb/runtime/cir_sink.h>
-#include <openuwb/runtime/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/target_lock_core.h>
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>
 

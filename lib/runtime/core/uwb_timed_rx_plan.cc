@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementations of the device-timed RX plan
- * (declarations in include/openuwb/runtime/timed_rx_plan.h).
+ * (declarations in include/openuwb/runtime/core/timed_rx_plan.h).
  *
  * Moved bodies: the terminal-state name table, the hardware-alignment
  * expansion, the bounded request queue / issuable-command selection, the
@@ -16,7 +16,7 @@
  * accessors (config, stats, outstanding, queued_requests, assembled_ready).
  */
 
-#include <openuwb/runtime/timed_rx_plan.h>
+#include <openuwb/runtime/core/timed_rx_plan.h>
 
 #include <algorithm>
 #include <cmath>

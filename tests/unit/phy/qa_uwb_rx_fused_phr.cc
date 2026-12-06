@@ -23,7 +23,7 @@
  */
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/fullpacket_rx_pipeline.h>
+#include <openuwb/runtime/rx/fullpacket_rx_pipeline.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
 

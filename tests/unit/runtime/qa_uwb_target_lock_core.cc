@@ -15,9 +15,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/runtime/qm35_acquisition_tracker.h>
-#include <openuwb/runtime/target_lock_core.h>
-#include <openuwb/runtime/timed_rx_plan.h>
+#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/runtime/core/timed_rx_plan.h>
 
 #include <cmath>
 #include <complex>

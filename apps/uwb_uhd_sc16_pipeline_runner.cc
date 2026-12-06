@@ -12,8 +12,8 @@
 using std::isinf;
 using std::isnan;
 
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 
 #include "pipeline_bench_setup.h"
 #include "pipeline_result_json.h"

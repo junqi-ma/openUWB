@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * Out-of-line implementations of the SIC-enabled live packet path
- * (declarations in include/openuwb/runtime/live_packet_processor.h).
+ * (declarations in include/openuwb/runtime/rx/live_packet_processor.h).
  *
  * Moved bodies: the PacketProcessor resample -> optional SIC -> demodulate
  * entry point (constructor and process()) and the PacketSlotPool stop/submit
@@ -14,7 +14,7 @@
  * and the small inline predicates.
  */
 
-#include <openuwb/runtime/live_packet_processor.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
 
 #include <algorithm>
 #include <chrono>

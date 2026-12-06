@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * TX frame sources: pull-model frame descriptors for the real-time TX
- * pipeline.  See include/openuwb/tx/tx_frame_source.h for the frozen
+ * pipeline.  See include/openuwb/runtime/tx/tx_frame_source.h for the frozen
  * contract.
  *
  * Implementation notes
@@ -23,7 +23,7 @@
  *     may allocate.
  */
 
-#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
 
 #include <openuwb/radio/uhd_backend_config.h>
 

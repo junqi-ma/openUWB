@@ -45,7 +45,7 @@ endif()
 if(UWB_ENABLE_RX_APPS)
 add_executable(uwb_offline_postprocess_dump uwb_offline_postprocess_dump.cc)
 target_link_libraries(uwb_offline_postprocess_dump
-    openuwb_runtime
+    openuwb_runtime_rx
     Threads::Threads
 )
 install(TARGETS uwb_offline_postprocess_dump DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -60,12 +60,12 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # SYNC/SFD-only interference. Does not change the production pipeline.
     add_executable(experiment_preamble_recovery
         ${CMAKE_SOURCE_DIR}/tools/sic/experiment_preamble_recovery.cc)
-    target_link_libraries(experiment_preamble_recovery openuwb_runtime)
+    target_link_libraries(experiment_preamble_recovery openuwb_runtime_rx)
     uwb_simd_apply(experiment_preamble_recovery)
 
     add_executable(benchmark_chain_workers
         ${CMAKE_SOURCE_DIR}/tools/sic/benchmark_chain_workers.cc)
-    target_link_libraries(benchmark_chain_workers openuwb_runtime)
+    target_link_libraries(benchmark_chain_workers openuwb_runtime_rx)
     uwb_simd_apply(benchmark_chain_workers)
 
     # Self-checks of the tools/sic comparison scripts: they test the scripts,
@@ -89,7 +89,7 @@ endif()
 ########################################################################
 if(UWB_ENABLE_RUNTIME)
 add_executable(openuwb_pipeline_runner uwb_uhd_sc16_pipeline_runner.cc)
-target_link_libraries(openuwb_pipeline_runner openuwb_runtime Threads::Threads)
+target_link_libraries(openuwb_pipeline_runner openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_pipeline_runner)
 target_compile_definitions(openuwb_pipeline_runner PRIVATE
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
@@ -105,7 +105,7 @@ if(UWB_ENABLE_TX_APPS)
 # The CLI parser is a standalone library so the TX CLI QA can link it without
 # pulling in main()/tx_session.cc.
 add_library(uwb_tx_cli STATIC openuwb_tx/tx_cli.cc)
-target_link_libraries(uwb_tx_cli PUBLIC openuwb_tx_runtime)
+target_link_libraries(uwb_tx_cli PUBLIC openuwb_runtime_tx)
 target_include_directories(uwb_tx_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/openuwb_tx)
 uwb_simd_apply(uwb_tx_cli)
 add_executable(openuwb_tx
@@ -126,7 +126,7 @@ add_executable(openuwb_radar
     openuwb_radar/radar_cli.cc
     openuwb_radar/radar_session.cc
 )
-target_link_libraries(openuwb_radar openuwb_runtime openuwb_tx_runtime Threads::Threads)
+target_link_libraries(openuwb_radar openuwb_runtime_sensing openuwb_runtime_tx Threads::Threads)
 uwb_simd_apply(openuwb_radar)
 target_compile_definitions(openuwb_radar PRIVATE
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
@@ -136,14 +136,14 @@ endif()
 
 if(UWB_ENABLE_RX_APPS)
 add_executable(openuwb_capture uwb_uhd_sc16_capture.cc)
-target_link_libraries(openuwb_capture openuwb_runtime Threads::Threads)
+target_link_libraries(openuwb_capture openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_capture)
 
 # 2026-11-15: fixed-frequency CW cancellation replay driver.  It runs the real
 # source decorator over a raw SC16 capture and writes the clean stream for the
 # independent Python reference (its paired benchmark lives in tests/benchmarks).
 add_executable(fixed_tone_cancel_replay fixed_tone_cancel_replay.cc)
-target_link_libraries(fixed_tone_cancel_replay openuwb_runtime Threads::Threads)
+target_link_libraries(fixed_tone_cancel_replay openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(fixed_tone_cancel_replay)
 
 # Live DW3000 packet console (native UHD, bounded workers, no GR scheduler).
@@ -165,7 +165,7 @@ add_executable(openuwb_rx
     console_reporter.cc
     live_rx_session.cc
 )
-target_link_libraries(openuwb_rx openuwb_runtime Threads::Threads)
+target_link_libraries(openuwb_rx openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_rx)
 target_compile_definitions(openuwb_rx PRIVATE
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""

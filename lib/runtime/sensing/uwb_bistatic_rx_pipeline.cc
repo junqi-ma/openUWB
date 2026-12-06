@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/bistatic_rx_pipeline.h>
+#include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
 
 #include <openuwb/dsp/autocorr_gate.h>
 #include <openuwb/dsp/detector_core.h>
@@ -15,11 +15,11 @@
 #include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
-#include <openuwb/runtime/live_packet_processor.h>
-#include <openuwb/runtime/preamble_xcorr_acquisition.h>
-#include <openuwb/runtime/qm35_acquisition_tracker.h>
-#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
+#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/runtime/rx/target_lock_core.h>
 #include <openuwb/support/radar_meta_core.h>
 
 #include <algorithm>

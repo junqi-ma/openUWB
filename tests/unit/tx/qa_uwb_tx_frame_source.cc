@@ -10,7 +10,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
 
 #include <arpa/inet.h>
 #include <atomic>

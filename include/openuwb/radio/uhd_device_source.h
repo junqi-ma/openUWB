@@ -6,7 +6,7 @@
  *
  * UHD-backed SC16 stream source (radio layer).
  *
- * Split out of <openuwb/runtime/uhd_sc16_pipeline.h> so lib/radio/ does not
+ * Split out of <openuwb/runtime/rx/uhd_sc16_pipeline.h> so lib/radio/ does not
  * depend on runtime/ headers.
  */
 

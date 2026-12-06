@@ -106,7 +106,7 @@ tx_runtime -> { phy_hrp, dsp, radio }
 
 - Runtime assets (shipped resampler taps & preamble template): `data/` (installed to `share/openuwb/`)
 - Unit/integration test fixtures: `testdata/` (optional large captures indexed in `testdata/MANIFEST.json`; manage via `python3 tools/fetch_datasets.py --list`)
-- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Contributing guide: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Containerized build: [Dockerfile](Dockerfile)
 - Build & usage guide (Chinese): [docs/原生UHD与C++构建使用说明.md](docs/原生UHD与C++构建使用说明.md)

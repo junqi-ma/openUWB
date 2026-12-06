@@ -108,7 +108,7 @@ tx_runtime -> { phy_hrp, dsp, radio }
 
 - 运行时资源（随包安装的重采样滤波器系数与前导模板）：`data/`（安装至 `share/openuwb/`）
 - 单元/集成测试夹具：`testdata/`（可选大文件索引见 `testdata/MANIFEST.json`，可通过 `python3 tools/fetch_datasets.py --list` 查看或恢复）
-- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 贡献指南：[.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
 - 变更日志：[CHANGELOG.md](CHANGELOG.md)
 - 容器化构建：[Dockerfile](Dockerfile)
 - 构建与运行说明：[原生 UHD/C++ 构建使用说明](docs/原生UHD与C++构建使用说明.md)

@@ -8,7 +8,7 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/rational_resampler.h>
@@ -177,7 +177,7 @@ std::vector<std::complex<float>> build_normalized_sync_template(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
         prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
-            "failed to synthesize SYNC template for UhdSc16Pipeline demod");
+            "failed to synthesize SYNC template for ScheduledRxEngine demod");
     }
     std::vector<std::complex<float>> tmpl(
         prefix.begin(),
@@ -203,7 +203,7 @@ std::vector<std::complex<float>> build_sic_sync_template(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
         prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
-            "failed to synthesize SIC SYNC template for UhdSc16Pipeline");
+            "failed to synthesize SIC SYNC template for ScheduledRxEngine");
     }
     return std::vector<std::complex<float>>(
         prefix.begin(),
@@ -582,9 +582,9 @@ size_t ReplaySc16Source::read_samples(std::complex<int16_t>* dest,
 
 
 // ---------------------------------------------------------------------------
-// UhdSc16Pipeline
+// ScheduledRxEngine
 // ---------------------------------------------------------------------------
-UhdSc16Pipeline::UhdSc16Pipeline(const PipelineConfig& cfg)
+ScheduledRxEngine::ScheduledRxEngine(const PipelineConfig& cfg)
     : cfg_(cfg),
       running_(false),
       stop_requested_(false),
@@ -592,18 +592,18 @@ UhdSc16Pipeline::UhdSc16Pipeline(const PipelineConfig& cfg)
 {
 }
 
-UhdSc16Pipeline::~UhdSc16Pipeline()
+ScheduledRxEngine::~ScheduledRxEngine()
 {
     stop();
     wait();
 }
 
-int UhdSc16Pipeline::effective_dsp_workers() const
+int ScheduledRxEngine::effective_dsp_workers() const
 {
     return cfg_.dsp_workers > 1 ? cfg_.dsp_workers : 1;
 }
 
-bool UhdSc16Pipeline::initialize(std::unique_ptr<ISc16StreamSource> custom_source)
+bool ScheduledRxEngine::initialize(std::unique_ptr<ISc16StreamSource> custom_source)
 {
     // Ensure VOLK alignment mask is initialized when running outside GNU Radio scheduler
     (void)volk_get_alignment();
@@ -617,7 +617,7 @@ bool UhdSc16Pipeline::initialize(std::unique_ptr<ISc16StreamSource> custom_sourc
     if (!cfg_.cpu_cores_dsp.empty() &&
         static_cast<int>(cfg_.cpu_cores_dsp.size()) != n_workers) {
         UWB_LOG_ERR("uhd_pipeline",
-                    "UhdSc16Pipeline: cpu_cores_dsp has "
+                    "ScheduledRxEngine: cpu_cores_dsp has "
                         << cfg_.cpu_cores_dsp.size() << " entries but dsp_workers="
                         << n_workers
                         << "; exactly one affinity entry per DSP worker is required");
@@ -633,7 +633,7 @@ bool UhdSc16Pipeline::initialize(std::unique_ptr<ISc16StreamSource> custom_sourc
             parse_resampler_experiment(cfg_.resampler_experiment);
         if (exp == ResamplerExperiment::Invalid) {
             UWB_LOG_WARN("uhd_pipeline",
-                         "UhdSc16Pipeline: unknown or removed resampler_experiment '"
+                         "ScheduledRxEngine: unknown or removed resampler_experiment '"
                              << cfg_.resampler_experiment
                              << "' (accepted: none|fixed_phase; convert_cache/both were "
                                 "removed in the 2026-11-15 native cleanup); "
@@ -720,7 +720,7 @@ bool UhdSc16Pipeline::initialize(std::unique_ptr<ISc16StreamSource> custom_sourc
         std::filesystem::create_directories(cfg_.iq_dump_dir, ec);
         if (ec) {
             UWB_LOG_WARN("uhd_pipeline",
-                         "UhdSc16Pipeline: cannot create iq_dump_dir '"
+                         "ScheduledRxEngine: cannot create iq_dump_dir '"
                              << cfg_.iq_dump_dir << "': " << ec.message()
                              << " (IQ dumps will fail)");
         }
@@ -743,7 +743,7 @@ bool UhdSc16Pipeline::initialize(std::unique_ptr<ISc16StreamSource> custom_sourc
     return true;
 }
 
-void UhdSc16Pipeline::start()
+void ScheduledRxEngine::start()
 {
     if (running_.exchange(true)) {
         return;
@@ -791,7 +791,7 @@ void UhdSc16Pipeline::start()
     // Restart safety: drop any thread handles left over from a previous run.
     dsp_threads_.clear();
 
-    rx_thread_ = std::thread(&UhdSc16Pipeline::rx_producer_loop, this);
+    rx_thread_ = std::thread(&ScheduledRxEngine::rx_producer_loop, this);
 #if defined(__linux__) && defined(_GNU_SOURCE)
     if (cfg_.cpu_core_rx >= 0) {
         cpu_set_t cpuset;
@@ -806,11 +806,11 @@ void UhdSc16Pipeline::start()
     // actually run the DSP work.
     dsp_threads_.reserve(static_cast<size_t>(n_workers));
     for (int w = 0; w < n_workers; ++w) {
-        dsp_threads_.emplace_back(&UhdSc16Pipeline::dsp_consumer_loop, this, w);
+        dsp_threads_.emplace_back(&ScheduledRxEngine::dsp_consumer_loop, this, w);
     }
 }
 
-void UhdSc16Pipeline::stop()
+void ScheduledRxEngine::stop()
 {
     {
         // Taking the lock (instead of a bare atomic store) prevents a lost
@@ -830,7 +830,7 @@ void UhdSc16Pipeline::stop()
     }
 }
 
-void UhdSc16Pipeline::wait()
+void ScheduledRxEngine::wait()
 {
     if (rx_thread_.joinable()) {
         rx_thread_.join();
@@ -864,7 +864,7 @@ void UhdSc16Pipeline::wait()
 // ---------------------------------------------------------------------------
 // Ready barrier / failure propagation (A2)
 // ---------------------------------------------------------------------------
-bool UhdSc16Pipeline::all_ready_locked() const
+bool ScheduledRxEngine::all_ready_locked() const
 {
     if (worker_ready_.empty()) {
         return false;
@@ -877,7 +877,7 @@ bool UhdSc16Pipeline::all_ready_locked() const
     return true;
 }
 
-bool UhdSc16Pipeline::any_failed_locked() const
+bool ScheduledRxEngine::any_failed_locked() const
 {
     for (const auto& info : worker_ready_) {
         if (info.state == WorkerReadyState::Failed) {
@@ -891,7 +891,7 @@ bool UhdSc16Pipeline::any_failed_locked() const
 // their readiness barrier?  It deliberately says nothing about the source:
 // "all workers ready" stays true even after a source that started later died.
 // Callers that gate on overall health must combine it with failed().
-bool UhdSc16Pipeline::ready_ok() const
+bool ScheduledRxEngine::ready_ok() const
 {
     std::lock_guard<std::mutex> lk(ready_mutex_);
     return all_ready_locked() && !any_failed_locked();
@@ -900,7 +900,7 @@ bool UhdSc16Pipeline::ready_ok() const
 // R2: overall failure state.  A worker Failed state and a fatal source error
 // are independent facts that both make the run unusable, so failed() reports
 // either of them.
-bool UhdSc16Pipeline::failed() const
+bool ScheduledRxEngine::failed() const
 {
     {
         std::lock_guard<std::mutex> lk(ready_mutex_);
@@ -911,7 +911,7 @@ bool UhdSc16Pipeline::failed() const
     return source_failed();
 }
 
-std::string UhdSc16Pipeline::init_error() const
+std::string ScheduledRxEngine::init_error() const
 {
     {
         std::lock_guard<std::mutex> lk(ready_mutex_);
@@ -935,23 +935,23 @@ std::string UhdSc16Pipeline::init_error() const
 // then failed" and are safe to read after wait() (the RX thread writes the
 // message under source_error_mutex_ and publishes source_failed_ with release).
 // ---------------------------------------------------------------------------
-bool UhdSc16Pipeline::source_started() const
+bool ScheduledRxEngine::source_started() const
 {
     return source_started_.load(std::memory_order_acquire);
 }
 
-bool UhdSc16Pipeline::source_failed() const
+bool ScheduledRxEngine::source_failed() const
 {
     return source_failed_.load(std::memory_order_acquire);
 }
 
-std::string UhdSc16Pipeline::source_error() const
+std::string ScheduledRxEngine::source_error() const
 {
     std::lock_guard<std::mutex> lk(source_error_mutex_);
     return source_error_;
 }
 
-void UhdSc16Pipeline::set_source_error(const std::string& msg)
+void ScheduledRxEngine::set_source_error(const std::string& msg)
 {
     {
         std::lock_guard<std::mutex> lk(source_error_mutex_);
@@ -963,7 +963,7 @@ void UhdSc16Pipeline::set_source_error(const std::string& msg)
     source_failed_.store(true, std::memory_order_release);
 }
 
-std::string UhdSc16Pipeline::applied_resampler_experiment(int worker_id) const
+std::string ScheduledRxEngine::applied_resampler_experiment(int worker_id) const
 {
     if (worker_id < 0) {
         return std::string();
@@ -975,7 +975,7 @@ std::string UhdSc16Pipeline::applied_resampler_experiment(int worker_id) const
     return applied_resampler_experiment_[static_cast<size_t>(worker_id)];
 }
 
-bool UhdSc16Pipeline::wait_ready(unsigned timeout_ms)
+bool ScheduledRxEngine::wait_ready(unsigned timeout_ms)
 {
     std::unique_lock<std::mutex> lk(ready_mutex_);
     auto resolved = [this] {
@@ -995,7 +995,7 @@ bool UhdSc16Pipeline::wait_ready(unsigned timeout_ms)
     return all_ready_locked() && !any_failed_locked();
 }
 
-void UhdSc16Pipeline::publish_worker_state(int worker_id,
+void ScheduledRxEngine::publish_worker_state(int worker_id,
                                            WorkerReadyState state,
                                            const std::string& err)
 {
@@ -1014,7 +1014,7 @@ void UhdSc16Pipeline::publish_worker_state(int worker_id,
     ready_cv_.notify_all();
 }
 
-bool UhdSc16Pipeline::wait_for_workers_ready()
+bool ScheduledRxEngine::wait_for_workers_ready()
 {
     std::unique_lock<std::mutex> lk(ready_mutex_);
     ready_cv_.wait(lk, [this] {
@@ -1027,7 +1027,7 @@ bool UhdSc16Pipeline::wait_for_workers_ready()
     return all_ready_locked();
 }
 
-void UhdSc16Pipeline::recover_orphaned_windows()
+void ScheduledRxEngine::recover_orphaned_windows()
 {
     for (size_t w = 0; w < pools_.size(); ++w) {
         while (Sc16WindowSlot* slot = pools_[w]->acquire_ready_slot()) {
@@ -1052,7 +1052,7 @@ void UhdSc16Pipeline::recover_orphaned_windows()
 // ---------------------------------------------------------------------------
 // Diagnostics
 // ---------------------------------------------------------------------------
-const RxDiagnostics& UhdSc16Pipeline::rx_diagnostics() const
+const RxDiagnostics& ScheduledRxEngine::rx_diagnostics() const
 {
     auto& v = rx_diag_view_;
     v.enabled = cfg_.enable_rx_diagnostics;
@@ -1081,7 +1081,7 @@ const RxDiagnostics& UhdSc16Pipeline::rx_diagnostics() const
     return v;
 }
 
-const CommitDiagnostics& UhdSc16Pipeline::commit_diagnostics() const
+const CommitDiagnostics& ScheduledRxEngine::commit_diagnostics() const
 {
     auto& v = commit_diag_view_;
     v.enabled = cfg_.enable_commit_diagnostics;
@@ -1104,7 +1104,7 @@ const CommitDiagnostics& UhdSc16Pipeline::commit_diagnostics() const
     return v;
 }
 
-void UhdSc16Pipeline::reset_diagnostics()
+void ScheduledRxEngine::reset_diagnostics()
 {
     auto zero = [](std::atomic<uint64_t>& a) { a.store(0, std::memory_order_relaxed); };
 
@@ -1138,7 +1138,7 @@ void UhdSc16Pipeline::reset_diagnostics()
     zero(iq_dump_written_);
 }
 
-bool UhdSc16Pipeline::write_iq_dump(uint64_t window_id,
+bool ScheduledRxEngine::write_iq_dump(uint64_t window_id,
                                     const std::complex<float>* data,
                                     size_t n) const
 {
@@ -1151,27 +1151,27 @@ bool UhdSc16Pipeline::write_iq_dump(uint64_t window_id,
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) {
         UWB_LOG_ERR("uhd_pipeline",
-                    "UhdSc16Pipeline: cannot open IQ dump '" << path << "'");
+                    "ScheduledRxEngine: cannot open IQ dump '" << path << "'");
         return false;
     }
     f.write(reinterpret_cast<const char*>(data),
             static_cast<std::streamsize>(n * sizeof(std::complex<float>)));
     if (!f) {
         UWB_LOG_ERR("uhd_pipeline",
-                    "UhdSc16Pipeline: failed writing IQ dump '" << path << "' ("
+                    "ScheduledRxEngine: failed writing IQ dump '" << path << "' ("
                         << n << " samples)");
         return false;
     }
     f.close();
     if (!f) {
         UWB_LOG_ERR("uhd_pipeline",
-                    "UhdSc16Pipeline: failed closing IQ dump '" << path << "'");
+                    "ScheduledRxEngine: failed closing IQ dump '" << path << "'");
         return false;
     }
     return true;
 }
 
-void UhdSc16Pipeline::rx_producer_loop()
+void ScheduledRxEngine::rx_producer_loop()
 {
     // A2 ready barrier: do not touch the source -- and in particular do not let
     // a UHD device start streaming -- until every DSP worker published Ready.
@@ -1183,7 +1183,7 @@ void UhdSc16Pipeline::rx_producer_loop()
     }
     if (!source_->start_stream()) {
         UWB_LOG_ERR("uhd_pipeline",
-                    "UhdSc16Pipeline: source start_stream() failed; no windows "
+                    "ScheduledRxEngine: source start_stream() failed; no windows "
                     "will be produced");
         // R2: a start failure is a fatal run failure, not an empty-but-healthy
         // run.  Ready states stay terminal (workers are untouched); the source
@@ -1359,7 +1359,7 @@ void UhdSc16Pipeline::rx_producer_loop()
                 // a state that must not happen (no room even after compaction);
                 // fail loudly instead of pretending the input ended.
                 UWB_LOG_ERR("uhd_pipeline",
-                            "UhdSc16Pipeline: RX storage cannot fit a read for "
+                            "ScheduledRxEngine: RX storage cannot fit a read for "
                             "window "
                                 << k << " (storage_cap=" << storage_cap
                                 << " valid_begin=" << valid_begin
@@ -1435,7 +1435,7 @@ void UhdSc16Pipeline::rx_producer_loop()
                 ++zero_progress_reads;
                 if (zero_progress_reads >= kMaxZeroProgressReads) {
                     UWB_LOG_ERR("uhd_pipeline",
-                                "UhdSc16Pipeline: source made no progress after "
+                                "ScheduledRxEngine: source made no progress after "
                                     << zero_progress_reads
                                     << " consecutive reads for window " << k
                                     << "; aborting the run");
@@ -1484,7 +1484,7 @@ void UhdSc16Pipeline::rx_producer_loop()
         if (win_start < valid_start_abs ||
             static_cast<size_t>(win_start - valid_start_abs) + capacity > valid_n) {
             UWB_LOG_ERR("uhd_pipeline",
-                        "UhdSc16Pipeline: internal RX buffer invariant violated for "
+                        "ScheduledRxEngine: internal RX buffer invariant violated for "
                         "window "
                             << k << " (win_start=" << win_start
                             << " valid_start_abs=" << valid_start_abs
@@ -1668,7 +1668,7 @@ void UhdSc16Pipeline::rx_producer_loop()
     rx_finished_.store(true, std::memory_order_release);
 }
 
-void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
+void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
 {
     // ------------------------------------------------------------------
     // A2: affinity first, then every allocation / template load / scratch
@@ -1699,19 +1699,19 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                 // Never report a silent success: the caller must be able to see
                 // that the requested isolation is not in effect.
                 UWB_LOG_WARN("uhd_pipeline",
-                             "UhdSc16Pipeline: dsp worker " << worker_id
+                             "ScheduledRxEngine: dsp worker " << worker_id
                                  << " affinity to core " << affinity_core
                                  << " failed: " << std::strerror(rc));
             }
         } else {
             UWB_LOG_WARN("uhd_pipeline",
-                         "UhdSc16Pipeline: dsp worker " << worker_id
+                         "ScheduledRxEngine: dsp worker " << worker_id
                              << " affinity core " << affinity_core
                              << " is out of range (CPU_SETSIZE=" << CPU_SETSIZE << ")");
         }
 #else
         UWB_LOG_WARN("uhd_pipeline",
-                     "UhdSc16Pipeline: dsp worker " << worker_id
+                     "ScheduledRxEngine: dsp worker " << worker_id
                          << " affinity to core " << affinity_core
                          << " requested but thread affinity is not supported on this "
                             "platform");
@@ -1803,7 +1803,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                     // passband, so every downstream detector fails.  Make the
                     // silent degradation at least visible.
                     UWB_LOG_WARN("uhd_pipeline",
-                                 "UhdSc16Pipeline: warning: resampler_65_48 profile '"
+                                 "ScheduledRxEngine: warning: resampler_65_48 profile '"
                                      << profile
                                      << "' taps not found (cwd-dependent); falling back to a "
                                      << "flat " << (65 * 64)
@@ -2319,7 +2319,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
 // ---------------------------------------------------------------------------
 // In-order result commit (reorder buffer + outside-lock publication)
 // ---------------------------------------------------------------------------
-void UhdSc16Pipeline::emit_batch_unlocked(
+void ScheduledRxEngine::emit_batch_unlocked(
     std::vector<std::unique_ptr<WindowResult>>& batch,
     bool diag,
     std::atomic<uint64_t>* lock_wait_ns)
@@ -2403,7 +2403,7 @@ void UhdSc16Pipeline::emit_batch_unlocked(
     }
 }
 
-void UhdSc16Pipeline::commit_result(int worker_id, const WindowResult& res)
+void ScheduledRxEngine::commit_result(int worker_id, const WindowResult& res)
 {
     const bool diag = cfg_.enable_commit_diagnostics;
     std::atomic<uint64_t>* lock_wait_ns = diag ? &commit_acc_.lock_wait_ns : nullptr;
@@ -2486,7 +2486,7 @@ void UhdSc16Pipeline::commit_result(int worker_id, const WindowResult& res)
     }
 }
 
-void UhdSc16Pipeline::flush_pending_results()
+void ScheduledRxEngine::flush_pending_results()
 {
     const bool diag = cfg_.enable_commit_diagnostics;
     std::atomic<uint64_t>* lock_wait_ns = diag ? &commit_acc_.lock_wait_ns : nullptr;

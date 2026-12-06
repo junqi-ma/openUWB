@@ -8,7 +8,7 @@
 #include "radar_session.h"
 
 #include <openuwb/radio/fake_burst_backend.h>
-#include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
+#include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 #include <openuwb/runtime/core/resource_locator.h>
@@ -34,8 +34,8 @@ namespace apps {
 
 namespace {
 
-std::atomic<runtime::MonostaticEchoPipeline*> g_active_radar_pipe{ nullptr };
-std::atomic<runtime::BistaticRxPipeline*> g_active_bistatic_pipe{ nullptr };
+std::atomic<runtime::MonostaticRadarEngine*> g_active_radar_pipe{ nullptr };
+std::atomic<runtime::BistaticRadarEngine*> g_active_bistatic_pipe{ nullptr };
 
 void on_radar_signal(int)
 {
@@ -138,7 +138,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         bcfg.max_pulses = opts.echo_cfg.max_pulses;
         bcfg.duration_s = opts.echo_cfg.duration_s;
 
-        runtime::BistaticRxPipeline bistatic_pipe(bcfg, &multi_sink);
+        runtime::BistaticRadarEngine bistatic_pipe(bcfg, &multi_sink);
         g_active_bistatic_pipe.store(&bistatic_pipe, std::memory_order_release);
         std::signal(SIGINT, on_radar_signal);
         std::signal(SIGTERM, on_radar_signal);
@@ -290,7 +290,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
 #endif
     }
 
-    runtime::MonostaticEchoPipeline pipeline(
+    runtime::MonostaticRadarEngine pipeline(
         echo_cfg, *backend, &multi_sink);
 
     runtime::PeakAlignController peak_align(

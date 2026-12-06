@@ -96,7 +96,7 @@ struct PacketProcessingResult {
 };
 
 // Optional SIC stage.  It is only constructed/allocated when enabled; the
-// default-constructed value keeps PacketProcessor's historical path with no
+// default-constructed value keeps RxBurstProcessor's historical path with no
 // scratch, no residual buffers and no extra branch beyond one bool.
 struct PacketSicOptions {
     bool enabled = false;
@@ -109,9 +109,9 @@ struct PacketSicOptions {
 // The constructor and process() are defined in
 // lib/runtime/uwb_live_packet_processor.cc (target openuwb_runtime); the
 // per-candidate hot path below is unchanged and stays allocation-free.
-class UWB_API PacketProcessor {
+class UWB_API RxBurstProcessor {
 public:
-    PacketProcessor(const std::vector<float>& taps,
+    RxBurstProcessor(const std::vector<float>& taps,
                     const std::vector<std::complex<float>>& tmpl,
                     size_t max_native_samples,
                     PacketSicOptions sic = PacketSicOptions());

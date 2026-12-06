@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for the optional SIC stage inside live::PacketProcessor.
+ * QA for the optional SIC stage inside live::RxBurstProcessor.
  *
  * Coverage:
  *   1. --sic off is bit-for-bit the pre-SIC packet path (no SIC state, no
@@ -22,7 +22,7 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>
@@ -149,7 +149,7 @@ WavePacket make_packet(const PacketSpec& spec)
 }
 
 // Work-grid CF32 -> 737.28 MS/s native SC16 using the frozen TX taps.  This is
-// the inverse of the RX 65/48 resampler the PacketProcessor runs, so the test
+// the inverse of the RX 65/48 resampler the RxBurstProcessor runs, so the test
 // exercises the real live path instead of injecting work-rate samples.
 std::vector<sc16> to_native_sc16(const std::vector<cf>& work)
 {
@@ -372,8 +372,8 @@ BOOST_AUTO_TEST_CASE(disabled_sic_is_packet_equivalent)
     const auto native = make_target_only_native(0x1234u);
     const auto profile = target_profile();
 
-    live::PacketProcessor baseline(rx_taps(), reference_sync(), 450000);
-    live::PacketProcessor off(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    live::RxBurstProcessor off(rx_taps(), reference_sync(), 450000,
                               live::PacketSicOptions{});
 
     for (uint64_t id = 1; id <= 3; ++id) {
@@ -396,8 +396,8 @@ BOOST_AUTO_TEST_CASE(fail_open_without_interferer_keeps_target)
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
 
-    live::PacketProcessor baseline(rx_taps(), reference_sync(), 450000);
-    live::PacketProcessor sic(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    live::RxBurstProcessor sic(rx_taps(), reference_sync(), 450000,
                               std::move(options));
 
     const auto req = request_at(4096, 11);
@@ -421,7 +421,7 @@ BOOST_AUTO_TEST_CASE(collision_requires_sic_and_recovers_target)
     const auto mixed = make_mixed_window(0x3456u, 6.0f);
     const auto profile = target_profile();
 
-    live::PacketProcessor baseline(rx_taps(), reference_sync(), 450000);
+    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
     const auto req = request_at(mixed.target_work, 21);
     const auto off = baseline.process(req, mixed.native.data(),
                                       mixed.native.size(), profile, false);
@@ -435,7 +435,7 @@ BOOST_AUTO_TEST_CASE(collision_requires_sic_and_recovers_target)
                                   sic::SicPolicy::AutoFallback}) {
             auto options = make_sic_options(policy, shaped_sparse);
             attach_sic_templates(options);
-            live::PacketProcessor processor(rx_taps(), reference_sync(),
+            live::RxBurstProcessor processor(rx_taps(), reference_sync(),
                                             450000, std::move(options));
             const auto r = processor.process(req, mixed.native.data(),
                                              mixed.native.size(), profile, false);
@@ -477,7 +477,7 @@ BOOST_AUTO_TEST_CASE(wide_probe_collision_offsets_and_cfo_recover)
                                           sic::SicPolicy::AutoFallback}) {
                     auto options = make_sic_options(policy, shaped_sparse);
                     attach_sic_templates(options);
-                    live::PacketProcessor processor(
+                    live::RxBurstProcessor processor(
                         rx_taps(), reference_sync(), 450000,
                         std::move(options));
                     const auto req = request_at(
@@ -519,7 +519,7 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_collision_recovers_repeated_targets)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback, true);
     attach_sic_templates(options);
-    live::PacketProcessor processor(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
 
     // Same geometry as the dense collision test, but with the shaped-sparse
@@ -555,9 +555,9 @@ BOOST_AUTO_TEST_CASE(repeated_sic_windows_have_no_state_residue)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
-    live::PacketProcessor processor(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
-    live::PacketProcessor clean_processor(rx_taps(), reference_sync(), 450000);
+    live::RxBurstProcessor clean_processor(rx_taps(), reference_sync(), 450000);
 
     // Different payloads on every repetition so a stale PSDU/pulse cache would
     // show up as an FCS mismatch, not just a re-decoded old packet.
@@ -588,7 +588,7 @@ BOOST_AUTO_TEST_CASE(inplace_l2_collision_reports_fused_suppression)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::FullPacket);
     attach_sic_templates(options);
-    live::PacketProcessor processor(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
 
     const auto req = request_at(mixed.target_work, 401);
@@ -625,9 +625,9 @@ BOOST_AUTO_TEST_CASE(inplace_sic_alternating_clean_and_collision_windows)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
-    live::PacketProcessor processor(rx_taps(), reference_sync(), 450000,
+    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
-    live::PacketProcessor baseline(rx_taps(), reference_sync(), 450000);
+    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
 
     unsigned clean_fcs = 0;
     unsigned collision_fcs = 0;

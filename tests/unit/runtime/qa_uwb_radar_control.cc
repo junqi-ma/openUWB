@@ -8,7 +8,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/radio/fake_burst_backend.h>
-#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/sensing/radar_control.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
@@ -17,6 +18,17 @@
 #include <vector>
 
 using namespace openuwb;
+
+static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
+{
+    std::string err;
+    const std::string path = openuwb::runtime::resolve_tx_resampler_taps(
+        cfg.native_rate_hz);
+    BOOST_REQUIRE_MESSAGE(!path.empty(), "missing TX resampler taps");
+    BOOST_REQUIRE_MESSAGE(
+        openuwb::runtime::load_binary_vector(path, cfg.resampler_taps, err),
+        err);
+}
 
 BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 {
@@ -61,6 +73,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -131,6 +144,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);

@@ -14,7 +14,7 @@
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/radio/fake_tx_backend.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
-#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_engine.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <algorithm>
@@ -30,9 +30,9 @@ using namespace openuwb;
 
 namespace {
 
-tx::TxPipelineConfig make_base_cfg()
+tx::TxEngineConfig make_base_cfg()
 {
-    tx::TxPipelineConfig cfg;
+    tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 16;
@@ -103,8 +103,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -146,8 +146,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
     tx::FakeTxBackend::Config bcfg;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -174,8 +174,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_skip_and_eos)
     tx::FakeTxBackend::Config bcfg;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -203,8 +203,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -659,8 +659,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
         codes, kSync, psdu, kFrames);
 
     FragmentCaptureBackend backend({0, 1});
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -739,8 +739,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     bcfg.device_time_start = 0;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -803,14 +803,14 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
             std::vector<size_t>{10}, 16, std::vector<uint8_t>{1, 2, 3, 4}, 2);
         tx::FakeTxBackend::Config bcfg;
         tx::FakeTxBackend backend(bcfg);
-        tx::TxPipeline pipe(cfg, backend);
-        tx::TxPipelineStats stats;
+        tx::TxEngine pipe(cfg, backend);
+        tx::TxEngineStats stats;
         std::string err;
         BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
         BOOST_CHECK_EQUAL(stats.pulses_sent, 2u);
     }
 
-    // Regression #1: real-time TxPipeline::run() returns false on source error.
+    // Regression #1: real-time TxEngine::run() returns false on source error.
     struct FailingFrameSource : public tx::ITxFrameSource {
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
@@ -831,8 +831,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
     cfg.frame_source = std::make_shared<FailingFrameSource>();
     tx::FakeTxBackend::Config bcfg;
     tx::FakeTxBackend backend(bcfg);
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_CHECK(!pipe.run(stats, err));
     BOOST_CHECK(!err.empty());
@@ -927,8 +927,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
     cfg.frame_source = std::make_shared<HoppingFreqSource>();
 
     RetuneAdvancingBackend backend;
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_EQUAL(stats.tunes, 1u);

@@ -235,9 +235,9 @@ using BurstBoundaryHook = std::function<bool(
     echo::TxCommand& tx_cmd_inout,
     std::string& error)>;
 
-class UWB_API MonostaticEchoPipeline {
+class UWB_API MonostaticRadarEngine {
 public:
-    MonostaticEchoPipeline(const MonostaticEchoConfig& cfg,
+    MonostaticRadarEngine(const MonostaticEchoConfig& cfg,
                            echo::IRadioBurstBackend& backend,
                            ICirSink* sink);
 

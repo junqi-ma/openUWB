@@ -7,7 +7,7 @@
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <condition_variable>
 #include <map>
 #include <mutex>

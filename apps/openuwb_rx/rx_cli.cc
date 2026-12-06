@@ -6,7 +6,7 @@
  *
  * CLI parsing and fail-closed validation for uwb_dw3000_live.
  */
-#include "live_rx_config.h"
+#include "rx_cli.h"
 
 #include <cmath>
 #include <cstdlib>

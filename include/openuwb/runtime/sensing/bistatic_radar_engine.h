@@ -18,9 +18,9 @@
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/radio/uhd_backend_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -104,9 +104,9 @@ struct BistaticRxStats {
     double elapsed_s = 0.0;
 };
 
-class UWB_API BistaticRxPipeline {
+class UWB_API BistaticRadarEngine {
 public:
-    BistaticRxPipeline(const BistaticRxConfig& cfg, ICirSink* sink);
+    BistaticRadarEngine(const BistaticRxConfig& cfg, ICirSink* sink);
 
     void set_output_callback(BurstOutputCallback cb)
     {

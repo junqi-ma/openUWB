@@ -10,7 +10,7 @@
 #define BOOST_TEST_MODULE qa_uwb_uhd_sc16_pipeline
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
@@ -369,7 +369,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_e2e_mock)
     cfg.consumer_mode = ConsumerMode::SicOnly;
     cfg.max_windows = 2;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize());
     pipeline.start();
     pipeline.wait();
@@ -430,7 +430,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_and_cancel)
     cfg.consumer_mode = ConsumerMode::SicOnly;
     cfg.max_windows = 200; // Large number of windows so it runs continuously
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize());
 
     pipeline.start();
@@ -908,7 +908,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_bit_exactness)
         cfg.dsp_workers = kWorkerCounts[r];
         cfg.cpu_cores_dsp.clear();
 
-        UhdSc16Pipeline pipeline(cfg);
+        ScheduledRxEngine pipeline(cfg);
         BOOST_REQUIRE_MESSAGE(pipeline.initialize(),
                               "initialize() failed for dsp_workers=" +
                                   std::to_string(kWorkerCounts[r]));
@@ -1006,7 +1006,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_load_balance_and_ledger)
     cfg.dsp_workers = kWorkers;
     cfg.max_windows = kWindows;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize());
     pipeline.start();
     pipeline.wait();
@@ -1081,7 +1081,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_stop_and_backpressure)
     cfg.dsp_workers = 4;
     cfg.max_windows = 200;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize());
     pipeline.start();
 
@@ -1393,7 +1393,7 @@ std::vector<WindowResult> qa_run_pipeline(const PipelineConfig& cfg,
                                           std::unique_ptr<ISc16StreamSource> custom_source,
                                           const std::string& context)
 {
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE_MESSAGE(pipeline.initialize(std::move(custom_source)),
                           context + ": initialize() failed");
     pipeline.start();
@@ -1467,7 +1467,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_ready_barrier_slow_init)
         src->note_worker_ready();
     };
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
 
     const auto t_start = std::chrono::steady_clock::now();
@@ -1561,7 +1561,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_init_failure_propagation)
         throw std::runtime_error("qa injected worker init failure");
     };
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
 
     const auto t_start = std::chrono::steady_clock::now();
@@ -1634,7 +1634,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_during_ready_wait)
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     };
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
 
@@ -1680,7 +1680,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_eof_shorter_than_one_window)
                                               /*pool*/ 4, /*max_windows*/ 0,
                                               static_cast<double>(kCapacity));
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
     BOOST_REQUIRE(pipeline.wait_ready(2000));
@@ -1728,7 +1728,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_normal_drain)
     cfg.enable_rx_diagnostics = true;
     cfg.enable_commit_diagnostics = true;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
     BOOST_REQUIRE(pipeline.wait_ready(2000));
@@ -1831,7 +1831,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_small_pool_overload)
                                               /*pool*/ 2, kWindows,
                                               static_cast<double>(kCapacity));
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     const auto t_start = std::chrono::steady_clock::now();
     pipeline.start();
@@ -1899,7 +1899,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_unique_terminal_state)
                                               /*pool*/ 2, kWindows,
                                               static_cast<double>(kCapacity));
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
     BOOST_REQUIRE(pipeline.wait_ready(5000));
@@ -2218,7 +2218,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_source_start_failure)
         src->note_worker_ready();
     };
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
 
     const auto t_start = std::chrono::steady_clock::now();
@@ -2287,7 +2287,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_recovery)
                                               /*pool*/ kWindows + 2, kWindows,
                                               static_cast<double>(kCapture));
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
     BOOST_REQUIRE_MESSAGE(pipeline.wait_ready(5000),
@@ -2348,7 +2348,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_forever)
                                               /*pool*/ 4, kWindows,
                                               static_cast<double>(kCapture));
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
 
     const auto t_start = std::chrono::steady_clock::now();
@@ -2411,7 +2411,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_affinity_validation)
 
     // Mismatched affinity list: initialize() must refuse (fail-closed).
     {
-        UhdSc16Pipeline pipeline(cfg);
+        ScheduledRxEngine pipeline(cfg);
         BOOST_CHECK_MESSAGE(!pipeline.initialize(),
                             "initialize() must fail closed when cpu_cores_dsp.size() (2) "
                             "!= dsp_workers (4)");
@@ -2422,7 +2422,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_affinity_validation)
     PipelineConfig good_cfg = cfg;
     good_cfg.cpu_cores_dsp = { 1, 2, 3, 4 };
     {
-        UhdSc16Pipeline pipeline(good_cfg);
+        ScheduledRxEngine pipeline(good_cfg);
         BOOST_CHECK_MESSAGE(pipeline.initialize(),
                             "initialize() must accept cpu_cores_dsp with exactly "
                             "dsp_workers entries");
@@ -2453,7 +2453,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_callback_only_and_out_of_lock_slow_callback)
     cfg.retain_results = false;
     cfg.enable_commit_diagnostics = true;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     std::vector<WindowResult> delivered;
     std::atomic<bool> in_callback{ false };
     std::atomic<int> concurrent_violations{ 0 };
@@ -2519,7 +2519,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
         cfg.max_reorder_pending_windows = 1;
         cfg.backpressure_on_reorder_limit = true;
 
-        UhdSc16Pipeline pipeline(cfg);
+        ScheduledRxEngine pipeline(cfg);
         std::vector<uint64_t> ids;
         pipeline.set_result_callback([&](const WindowResult& res) {
             if (res.window_id == 0) {
@@ -2561,7 +2561,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
         cfg.max_reorder_pending_windows = 1;
         cfg.backpressure_on_reorder_limit = false;
 
-        UhdSc16Pipeline pipeline(cfg);
+        ScheduledRxEngine pipeline(cfg);
         pipeline.set_result_callback([&](const WindowResult& res) {
             if (res.window_id == 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -2609,7 +2609,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_holes_flush_callback_only)
     cfg.max_reorder_pending_windows = 2;
     cfg.backpressure_on_reorder_limit = true;
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     std::vector<uint64_t> delivered_ids;
     std::atomic<bool> stop_triggered{ false };
     std::thread stopper;

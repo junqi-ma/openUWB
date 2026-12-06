@@ -12,7 +12,7 @@
 using std::isinf;
 using std::isnan;
 
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 
 #include "pipeline_bench_setup.h"
@@ -989,7 +989,7 @@ int main(int argc, char* argv[])
               << std::endl;
 
     // Instantiate pipeline
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
 
     // Authoritative, post-wait() copy of every terminal window.
     const std::vector<WindowResult>& collected_results = pipeline.results();
@@ -1005,7 +1005,7 @@ int main(int argc, char* argv[])
     });
 
     if (!pipeline.initialize()) {
-        std::cerr << "Error: Failed to initialize UhdSc16Pipeline.\n";
+        std::cerr << "Error: Failed to initialize ScheduledRxEngine.\n";
         return 1;
     }
 

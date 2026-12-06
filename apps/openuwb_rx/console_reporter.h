@@ -15,7 +15,7 @@
 #ifndef GR_UWB_CONSOLE_REPORTER_H
 #define GR_UWB_CONSOLE_REPORTER_H
 
-#include "live_rx_config.h"
+#include "rx_cli.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -33,7 +33,7 @@
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 
 namespace openuwb {
 namespace live {

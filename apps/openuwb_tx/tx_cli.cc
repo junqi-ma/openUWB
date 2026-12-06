@@ -798,7 +798,8 @@ bool parse_openuwb_tx_args(int argc,
         out.source_kind = "dynamic_seq";
     } else if (!out.pipeline.waveform_file.empty()) {
         out.source_kind = "input_file";
-    } else {
+    } else if (gain_mode_set || std::fabs(amp - 1.0f) > 1e-6f ||
+               digital_cfo_hz != 0.0) {
         tx::StaticFrameSourceConfig sc;
         sc.mod_cfg = wf.mod_cfg;
         sc.psdu = wf.psdu;
@@ -809,6 +810,8 @@ bool parse_openuwb_tx_args(int argc,
         sc.digital_cfo_hz = digital_cfo_hz;
         out.pipeline.frame_source =
             std::make_shared<tx::StaticFrameSource>(sc);
+        out.source_kind = "static";
+    } else {
         out.source_kind = "static";
     }
 

@@ -6,7 +6,7 @@
 // timed_replay_source.h, and the session itself in live_rx_session.{h,cc}.
 // This file is only the process entry point.
 #include "console_reporter.h"
-#include "live_rx_config.h"
+#include "rx_cli.h"
 #include "live_rx_session.h"
 
 #include <openuwb/support/log.h>

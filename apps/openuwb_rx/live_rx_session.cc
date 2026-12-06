@@ -14,9 +14,9 @@
 #include "live_rx_session.h"
 
 #include "console_reporter.h"
-#include "timed_replay_source.h"
+#include "../timed_replay_source.h"
 
-#include "bpm_ablation_env.h"
+#include "../bpm_ablation_env.h"
 
 #include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
@@ -27,11 +27,11 @@
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -180,7 +180,7 @@ struct Workers {
             if (!cir_udp_sink->open(sink_err))
                 throw std::runtime_error("cannot open --cir-udp: " + sink_err);
         }
-        // Built once, read-only, and shared by every worker's PacketProcessor.
+        // Built once, read-only, and shared by every worker's RxBurstProcessor.
         // With --sic off this stays null: no templates, scratch or residual
         // buffers are ever allocated.
         std::shared_ptr<SicTemplateBundle> sic_templates;
@@ -223,7 +223,7 @@ struct Workers {
                 sc.cfo_refit_mode = (o.cfo_refit == "auto") ? 1
                                   : (o.cfo_refit == "skip") ? 2 : 0;
             }
-            live::PacketProcessor processor(taps, tmpl, window,
+            live::RxBurstProcessor processor(taps, tmpl, window,
                                             std::move(sic_options));
             // Acquisition / interference profile: unchanged legacy wide acquisition.
             openuwb::hrp::rx::HrpDemodConfig acq;

@@ -20,7 +20,7 @@ target_compile_definitions(openuwb_runtime_core PRIVATE
 if(UWB_ENABLE_TX)
     add_library(openuwb_runtime_tx ${UWB_LIBRARY_TYPE}
         tx/uwb_tx_frame_source.cc
-        tx/uwb_tx_pipeline.cc)
+        tx/tx_engine.cc)
     target_link_libraries(openuwb_runtime_tx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_dsp)
     set_target_properties(openuwb_runtime_tx PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -30,9 +30,9 @@ endif()
 if(UWB_ENABLE_RUNTIME)
     set(_uwb_runtime_rx_sources
         rx/uwb_fixed_tone_cancel_source.cc
-        rx/scheduled_pipeline.cc
+        rx/scheduled_rx_engine.cc
         rx/uwb_cir_sink.cc
-        rx/uwb_live_packet_processor.cc)
+        rx/rx_burst_processor.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
     target_link_libraries(openuwb_runtime_rx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_sic openuwb_sensing)
@@ -46,8 +46,8 @@ endif()
 
 if(UWB_ENABLE_RADAR)
     add_library(openuwb_runtime_sensing ${UWB_LIBRARY_TYPE}
-        sensing/uwb_bistatic_rx_pipeline.cc
-        sensing/uwb_monostatic_echo_pipeline.cc
+        sensing/bistatic_radar_engine.cc
+        sensing/monostatic_radar_engine.cc
         sensing/uwb_radar_control.cc)
     target_link_libraries(openuwb_runtime_sensing PUBLIC
         openuwb_runtime_rx openuwb_sensing)

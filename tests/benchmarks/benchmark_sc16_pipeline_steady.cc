@@ -27,7 +27,7 @@
  * `rx.read_us` (which spans the whole `read_samples()` call).
  */
 
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/support/timing.h>
 
 #include "pipeline_bench_setup.h"
@@ -657,7 +657,7 @@ int main(int argc, char* argv[])
     auto source = std::make_unique<LoopingReplaySc16Source>(file, cfg.native_rate, true);
     LoopingReplaySc16Source* source_raw = source.get();
 
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     pipeline.set_result_callback([&](const WindowResult&) {
         completed_counter.fetch_add(1, std::memory_order_relaxed);
         flow_gate_cv.notify_one();

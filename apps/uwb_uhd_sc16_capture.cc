@@ -26,7 +26,7 @@
 #include <openuwb/support/defaults.h>
 #include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
 #include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <volk/volk.h>
 

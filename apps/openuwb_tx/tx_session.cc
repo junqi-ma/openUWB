@@ -110,7 +110,7 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
 #endif
     }
 
-    tx::TxPipeline pipeline(opts.pipeline, *backend_owner);
+    tx::TxEngine pipeline(opts.pipeline, *backend_owner);
     g_tx_signal_stop = 0;
     std::signal(SIGINT, on_tx_signal);
     std::signal(SIGTERM, on_tx_signal);
@@ -126,7 +126,7 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
         }
     });
 
-    tx::TxPipelineStats stats;
+    tx::TxEngineStats stats;
     std::string err;
     const bool ok = pipeline.run(stats, err);
     watcher_done.store(true, std::memory_order_release);

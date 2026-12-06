@@ -10,7 +10,7 @@
 #ifndef GR_UWB_LIVE_RX_SESSION_H
 #define GR_UWB_LIVE_RX_SESSION_H
 
-#include "live_rx_config.h"
+#include "rx_cli.h"
 
 namespace openuwb {
 namespace live {

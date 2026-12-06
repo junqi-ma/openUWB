@@ -3,7 +3,7 @@
  * Out-of-line implementations of the SIC-enabled live packet path
  * (declarations in include/openuwb/runtime/rx/live_packet_processor.h).
  *
- * Moved bodies: the PacketProcessor resample -> optional SIC -> demodulate
+ * Moved bodies: the RxBurstProcessor resample -> optional SIC -> demodulate
  * entry point (constructor and process()) and the PacketSlotPool stop/submit
  * hand-offs.  The zero-allocation hot loop is unchanged: process() only
  * touches work_/scratch_, which the constructor sizes once.  SIC subtracts
@@ -14,7 +14,7 @@
  * and the small inline predicates.
  */
 
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 
 #include <algorithm>
 #include <chrono>
@@ -30,7 +30,7 @@
 namespace openuwb {
 namespace live {
 
-PacketProcessor::PacketProcessor(const std::vector<float>& taps,
+RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
                                  const std::vector<std::complex<float>>& tmpl,
                                  size_t max_native_samples,
                                  PacketSicOptions sic)
@@ -69,7 +69,7 @@ PacketProcessor::PacketProcessor(const std::vector<float>& taps,
     }
 }
 
-PacketProcessingResult PacketProcessor::process(
+PacketProcessingResult RxBurstProcessor::process(
     const PacketRequest& request, const std::complex<int16_t>* iq, size_t count,
     const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
     PacketProcessingResult out;

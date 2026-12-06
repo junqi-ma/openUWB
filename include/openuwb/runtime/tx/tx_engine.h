@@ -32,7 +32,7 @@
 namespace openuwb {
 namespace tx {
 
-struct TxPipelineConfig {
+struct TxEngineConfig {
     runtime::TxConfig domain_cfg;
     openuwb::hrp::tx::WaveformSynthConfig waveform;
     TxBurstConfig burst;
@@ -69,7 +69,7 @@ struct TxPipelineConfig {
     bool estimate_device_time = false;
 };
 
-struct TxPipelineStats {
+struct TxEngineStats {
     uint64_t pulses_attempted = 0;
     uint64_t pulses_sent = 0;
     uint64_t pulses_failed = 0;
@@ -99,15 +99,15 @@ struct TxPipelineStats {
     uint64_t prefix_samples_total = 0;
 };
 
-class UWB_API TxPipeline {
+class UWB_API TxEngine {
 public:
-    TxPipeline(const TxPipelineConfig& cfg, ITxBurstBackend& backend);
+    TxEngine(const TxEngineConfig& cfg, ITxBurstBackend& backend);
 
-    bool run(TxPipelineStats& stats_out, std::string& error);
+    bool run(TxEngineStats& stats_out, std::string& error);
     void request_stop();
 
 private:
-    TxPipelineConfig cfg_;
+    TxEngineConfig cfg_;
     ITxBurstBackend& backend_;
     std::atomic<bool> stop_requested_{ false };
 };

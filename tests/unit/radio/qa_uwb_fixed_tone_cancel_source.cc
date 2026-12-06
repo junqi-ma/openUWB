@@ -20,7 +20,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <algorithm>
 #include <chrono>
@@ -588,7 +588,7 @@ PipelineRun run_pipeline(bool enable_tone, const std::string& tag)
 
     PipelineRun out;
     out.dump_dir = cfg.iq_dump_dir;
-    UhdSc16Pipeline pipeline(cfg);
+    ScheduledRxEngine pipeline(cfg);
     BOOST_REQUIRE(pipeline.initialize(std::move(source)));
     pipeline.start();
     BOOST_REQUIRE(pipeline.wait_ready(10000));

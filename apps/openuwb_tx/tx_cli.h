@@ -6,7 +6,7 @@
  */
 #pragma once
 
-#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_engine.h>
 
 #include <string>
 
@@ -14,7 +14,7 @@ namespace openuwb {
 namespace apps {
 
 struct OpenUwbTxOptions {
-    tx::TxPipelineConfig pipeline;
+    tx::TxEngineConfig pipeline;
     std::string sink_file;
     bool use_fake_backend = false;
     bool dry_run = false;

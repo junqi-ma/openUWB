@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_engine.h>
 
 #include <openuwb/runtime/core/resource_locator.h>
 
@@ -117,12 +117,12 @@ bool load_waveform_file(const std::string& path,
 
 } // namespace
 
-TxPipeline::TxPipeline(const TxPipelineConfig& cfg, ITxBurstBackend& backend)
+TxEngine::TxEngine(const TxEngineConfig& cfg, ITxBurstBackend& backend)
     : cfg_(cfg), backend_(backend)
 {
 }
 
-void TxPipeline::request_stop()
+void TxEngine::request_stop()
 {
     stop_requested_.store(true, std::memory_order_release);
     if (cfg_.frame_source)
@@ -130,9 +130,9 @@ void TxPipeline::request_stop()
     backend_.request_stop();
 }
 
-bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
+bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 {
-    stats_out = TxPipelineStats{};
+    stats_out = TxEngineStats{};
     error.clear();
 
     const bool realtime =

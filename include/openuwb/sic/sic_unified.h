@@ -417,7 +417,7 @@ struct SicUnifiedResult {
     std::complex<float>* i_hat = nullptr;
     // Default true keeps the public fail-closed contract: every L0/failure path
     // copies y into out.  A caller that consumes out only on committed L1/L2
-    // (the live PacketProcessor) can set this false and skip a full-window copy
+    // (the live RxBurstProcessor) can set this false and skip a full-window copy
     // on every bypass.
     bool copy_out_on_bypass = true;
 };

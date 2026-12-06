@@ -9,12 +9,13 @@
 
 #include <openuwb/radio/echo_burst_backend.h>
 #include <openuwb/radio/fake_burst_backend.h>
-#include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
+#include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/sensing/radar_control.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <cmath>
 #include <complex>
@@ -27,6 +28,18 @@
 using namespace openuwb;
 
 namespace {
+
+static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
+{
+    std::string err;
+    const std::string path = openuwb::runtime::resolve_tx_resampler_taps(
+        cfg.native_rate_hz);
+    BOOST_REQUIRE_MESSAGE(!path.empty(), "missing TX resampler taps");
+    BOOST_REQUIRE_MESSAGE(
+        openuwb::runtime::load_binary_vector(path, cfg.resampler_taps, err),
+        err);
+}
+
 
 class LoopbackEchoBackend : public echo::IRadioBurstBackend {
 public:
@@ -199,6 +212,7 @@ size_t run_loopback_case(double native_rate_hz,
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -224,7 +238,7 @@ size_t run_loopback_case(double native_rate_hz,
 
     LoopbackEchoBackend backend(delay_native, phase_rad);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     std::vector<std::vector<uint8_t>> decoded_psdus;
     pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
         if (out.demod_fcs_pass)
@@ -287,6 +301,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -317,7 +332,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
 
     LoopbackEchoBackend backend(0, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     runtime::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
 
@@ -338,6 +353,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xAA, 0xBB, 0xCC, 0xDD};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -363,7 +379,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 
     LoopbackEchoBackend backend(6, 0.25f);
     std::vector<uint64_t> seqs;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, nullptr);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
     pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
         seqs.push_back(out.cir_rec.seq_id);
     });
@@ -383,6 +399,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -405,7 +422,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
         echo::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = false;
-        runtime::MonostaticEchoPipeline pipe(ecfg, backend, nullptr);
+        runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::MonostaticEchoStats stats;
         BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
         BOOST_CHECK_EQUAL(stats.cir_ok, 3u);
@@ -419,7 +436,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
         echo::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = true;
-        runtime::MonostaticEchoPipeline pipe(ecfg, backend, nullptr);
+        runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::MonostaticEchoStats stats;
         BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
         BOOST_CHECK_EQUAL(stats.cir_ok, 0u);
@@ -433,6 +450,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -451,7 +469,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 
     LoopbackEchoBackend backend(10, 0.4f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     runtime::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
@@ -471,6 +489,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -547,7 +566,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.cir_sink = &sink;
     pcfg.cir_source_mode = cir::CirSourceMode::BistaticSensing;
 
-    pipeline::UhdSc16Pipeline pipe(pcfg);
+    pipeline::ScheduledRxEngine pipe(pcfg);
     BOOST_REQUIRE(pipe.initialize());
     pipe.start();
     pipe.wait();
@@ -589,6 +608,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -627,7 +647,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     pipe.set_boundary_hook([&](uint64_t schedule_index,
                                echo::IRadioBurstBackend& bkend,
                                runtime::RadarBurstMeta& meta,
@@ -657,6 +677,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -683,7 +704,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 
     LoopbackEchoBackend backend(10, 0.2f);
     bool saw_sic = false;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, nullptr);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
     pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
         if (out.sic_executed)
             saw_sic = true;
@@ -704,6 +725,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -770,7 +792,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     bcfg.radar_cfg.cir_repetitions = 54;
 
     std::vector<runtime::RadarBurstOutput> outputs;
-    runtime::BistaticRxPipeline pipe(bcfg, &sink);
+    runtime::BistaticRadarEngine pipe(bcfg, &sink);
     pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
         outputs.push_back(out);
     });
@@ -811,6 +833,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -835,7 +858,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
     runtime::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
@@ -859,6 +882,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -925,7 +949,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     bcfg.radar_cfg.cir_skip_initial = 10;
     bcfg.radar_cfg.cir_repetitions = 54;
 
-    runtime::BistaticRxPipeline pipe(bcfg, &sink);
+    runtime::BistaticRadarEngine pipe(bcfg, &sink);
     runtime::BistaticRxStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_GE(stats.acq_seeds, 1u);
@@ -958,6 +982,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -984,7 +1009,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
     runtime::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
@@ -1009,6 +1034,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
+    attach_tx_taps(wcfg);
     openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
@@ -1035,7 +1061,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
     runtime::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);

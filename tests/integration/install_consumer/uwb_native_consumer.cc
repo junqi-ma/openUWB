@@ -27,7 +27,7 @@
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/radio/sc16_stream_source.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <cmath>
 #include <complex>

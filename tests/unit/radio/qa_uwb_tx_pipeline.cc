@@ -9,7 +9,7 @@
 
 #include <openuwb/radio/fake_tx_backend.h>
 #include <openuwb/radio/file_tx_sink_backend.h>
-#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_engine.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <openuwb/runtime/core/resource_locator.h>
@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
 {
-    tx::TxPipelineConfig cfg;
+    tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
@@ -74,8 +74,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
     bcfg.device_time_auto_advance = 3686400;
     tx::FakeTxBackend backend(bcfg);
 
-    tx::TxPipeline pipe(cfg, backend);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, backend);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_EQUAL(stats.pulses_attempted, 4u);
@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     std::remove(path.c_str());
     std::remove((path + ".json").c_str());
 
-    tx::TxPipelineConfig cfg;
+    tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
@@ -122,8 +122,8 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     fcfg.trailing_zeros_samples = 128;
     tx::FileTxSinkBackend sink(fcfg);
 
-    tx::TxPipeline pipe(cfg, sink);
-    tx::TxPipelineStats stats;
+    tx::TxEngine pipe(cfg, sink);
+    tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     sink.finalize();

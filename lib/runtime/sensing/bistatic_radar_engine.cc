@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
+#include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 
 #include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 #include <openuwb/dsp/sliding_energy.h>
@@ -16,7 +16,7 @@
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
@@ -65,22 +65,22 @@ bool load_txt_taps(const std::string& path,
 
 } // namespace
 
-BistaticRxPipeline::BistaticRxPipeline(const BistaticRxConfig& cfg, ICirSink* sink)
+BistaticRadarEngine::BistaticRadarEngine(const BistaticRxConfig& cfg, ICirSink* sink)
     : cfg_(cfg), sink_(sink)
 {
 }
 
-void BistaticRxPipeline::request_stop()
+void BistaticRadarEngine::request_stop()
 {
     stop_requested_.store(true, std::memory_order_release);
 }
 
-bool BistaticRxPipeline::stop_requested() const
+bool BistaticRadarEngine::stop_requested() const
 {
     return stop_requested_.load(std::memory_order_acquire);
 }
 
-bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
+bool BistaticRadarEngine::run(BistaticRxStats& stats_out,
                              std::string& error,
                              std::unique_ptr<pipeline::ISc16StreamSource> custom_source)
 {
@@ -90,7 +90,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
     // 1. Fail-closed validation
     if (!support::rate_matches_strict(
             support::kNativeRate737p28MHz, cfg_.native_rate_hz, support::kUhdReadbackRateRelTol)) {
-        error = "BistaticRxPipeline requires 737.28 MS/s native sample rate";
+        error = "BistaticRadarEngine requires 737.28 MS/s native sample rate";
         return false;
     }
     if (!hrp::is_valid_hrp_code_index(cfg_.radar_cfg.code_index)) {
@@ -98,7 +98,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         return false;
     }
     if (cfg_.radar_cfg.sync_repetitions < 8) {
-        error = "sync_repetitions must be >= 8 for BistaticRxPipeline";
+        error = "sync_repetitions must be >= 8 for BistaticRadarEngine";
         return false;
     }
     if (!(cfg_.nominal_period_s > 0.0) || !std::isfinite(cfg_.nominal_period_s)) {
@@ -241,7 +241,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         if (!mod::modulate_prefix_waveform(
                 mod_cfg, mod_scratch, prefix.data(), prefix.size(), prefix_n) ||
             prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
-            error = "failed to synthesize SYNC template for BistaticRxPipeline";
+            error = "failed to synthesize SYNC template for BistaticRadarEngine";
             return false;
         }
         demod_tmpl.assign(
@@ -257,7 +257,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(cfg_.radar_cfg.code_index);
         if (!hrp_code || !cir::prepare_sync_cir_code(
                              hrp_code, openuwb::hrp::kHrpIpatovLength, sync_code)) {
-            error = "prepare_sync_cir_code failed in BistaticRxPipeline";
+            error = "prepare_sync_cir_code failed in BistaticRadarEngine";
             return false;
         }
     }
@@ -284,7 +284,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         if (!mod::modulate_prefix_waveform(
                 sic_mod, mod_scratch, sic_prefix.data(), sic_prefix.size(), sic_prefix_n) ||
             sic_prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
-            error = "failed to synthesize SIC template for BistaticRxPipeline";
+            error = "failed to synthesize SIC template for BistaticRadarEngine";
             return false;
         }
         sic_sync_tmpl.assign(
@@ -457,7 +457,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                 sic_opts.config = base_sic_cfg;
                 sic_opts.templates = sic_templates;
             }
-            live::PacketProcessor processor(
+            live::RxBurstProcessor processor(
                 rx_taps, demod_tmpl, max_window, std::move(sic_opts));
             cir::SyncCirScratch sync_cir_scratch;
             if (need_external_cir) {

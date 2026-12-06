@@ -15,7 +15,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/acq/scan_gate.h>
-#include "../../../apps/live_rx_config.h"
+#include "../../../apps/openuwb_rx/rx_cli.h"
 
 #include <cstdint>
 #include <stdexcept>

@@ -160,10 +160,10 @@ uwb_simd_apply(uwb_dw3000_decode)
 # Phase 1 split (1E): CLI/config, stdout telemetry and the timed replay source
 # are separate translation units; this target is still one binary.
 add_executable(openuwb_rx
-    uwb_dw3000_live.cc
-    live_rx_config.cc
-    console_reporter.cc
-    live_rx_session.cc
+    openuwb_rx/main.cc
+    openuwb_rx/rx_cli.cc
+    openuwb_rx/console_reporter.cc
+    openuwb_rx/live_rx_session.cc
 )
 target_link_libraries(openuwb_rx openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_rx)

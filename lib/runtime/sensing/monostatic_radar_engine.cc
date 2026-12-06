@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/rx/live_packet_processor.h>
+#include <openuwb/runtime/sensing/monostatic_radar_engine.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
@@ -500,7 +500,7 @@ void RadarBurstPool::request_stop()
     cv_.notify_all();
 }
 
-MonostaticEchoPipeline::MonostaticEchoPipeline(
+MonostaticRadarEngine::MonostaticRadarEngine(
     const MonostaticEchoConfig& cfg,
     echo::IRadioBurstBackend& backend,
     ICirSink* sink)
@@ -513,13 +513,13 @@ MonostaticEchoPipeline::MonostaticEchoPipeline(
         align_rx_window_samples(cfg_.rx_window_samples);
 }
 
-void MonostaticEchoPipeline::request_stop()
+void MonostaticRadarEngine::request_stop()
 {
     stop_requested_.store(true, std::memory_order_release);
     backend_.request_stop();
 }
 
-bool MonostaticEchoPipeline::run(
+bool MonostaticRadarEngine::run(
     const std::vector<std::complex<int16_t>>& tx_waveform,
     MonostaticEchoStats& stats_out,
     std::string& error)

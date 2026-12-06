@@ -9,7 +9,7 @@
 #ifndef GR_UWB_TIMED_REPLAY_SOURCE_H
 #define GR_UWB_TIMED_REPLAY_SOURCE_H
 
-#include "live_rx_config.h"
+#include "openuwb_rx/rx_cli.h"
 
 #include <algorithm>
 #include <complex>
@@ -19,7 +19,7 @@
 #include <vector>
 
 #include <openuwb/runtime/core/timed_rx_plan.h>
-#include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
+#include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 namespace openuwb {
 namespace live {

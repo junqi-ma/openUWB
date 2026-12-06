@@ -515,12 +515,12 @@ private:
 // ---------------------------------------------------------------------------
 // Pipeline Manager
 // ---------------------------------------------------------------------------
-class UWB_API UhdSc16Pipeline {
+class UWB_API ScheduledRxEngine {
 public:
     using ResultCallback = std::function<void(const WindowResult&)>;
 
-    explicit UhdSc16Pipeline(const PipelineConfig& cfg);
-    ~UhdSc16Pipeline();
+    explicit ScheduledRxEngine(const PipelineConfig& cfg);
+    ~ScheduledRxEngine();
 
     bool initialize(std::unique_ptr<ISc16StreamSource> custom_source = nullptr);
     void start();

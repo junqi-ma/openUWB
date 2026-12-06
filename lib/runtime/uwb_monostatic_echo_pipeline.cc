@@ -498,6 +498,11 @@ MonostaticEchoPipeline::MonostaticEchoPipeline(
     ICirSink* sink)
     : cfg_(cfg), backend_(backend), sink_(sink)
 {
+    // Keep the RX window aligned to the radio's samples-per-cycle group so
+    // UHD never leaves an unconsumed tail that shifts the next burst's CIR
+    // origin (see align_rx_window_samples()).
+    cfg_.rx_window_samples =
+        align_rx_window_samples(cfg_.rx_window_samples);
 }
 
 void MonostaticEchoPipeline::request_stop()

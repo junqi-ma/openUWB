@@ -41,6 +41,26 @@
 namespace openuwb {
 namespace runtime {
 
+/// UHD streams the X410 radios in fixed "samples per cycle" groups (8 at
+/// 737.28 and 491.52 MS/s).  A NUM_SAMPS_AND_DONE request whose length is not
+/// a multiple of the group is silently rounded UP by UHD; the server keeps
+/// the unconsumed tail queued, so the next burst reads it as its head.  With
+/// a predicted CIR origin that shifts the peak by (aligned - requested)
+/// samples every pulse.  Align the window once, before it is used to size the
+/// slot buffers and the RX command, so every burst consumes exactly what the
+/// device produced.
+inline constexpr size_t kUhdRxSamplesPerCycle = 8;
+
+inline constexpr size_t
+align_rx_window_samples(size_t samples,
+                        size_t samples_per_cycle = kUhdRxSamplesPerCycle)
+{
+    return samples_per_cycle == 0
+               ? samples
+               : ((samples + samples_per_cycle - 1) / samples_per_cycle) *
+                     samples_per_cycle;
+}
+
 struct RadarBurstMeta {
     uint64_t schedule_index = 0;
     int64_t tx_ticks = -1;

@@ -35,6 +35,8 @@ public:
     {
     }
 
+    size_t last_rx_total() const { return rx_cmd_.total_samples; }
+
     bool prepare(std::string& error) override
     {
         error.clear();
@@ -266,6 +268,65 @@ BOOST_AUTO_TEST_CASE(monostatic_echo_737_and_491_delay_and_phase_recovery)
     const int cg_shift = static_cast<int>(std::llround(8.0 * 65.0 / 32.0));
     BOOST_CHECK_LE(std::abs(static_cast<int>(cg_tap1 - cg_tap0) - cg_shift), 1);
     BOOST_CHECK_SMALL(ph_cg1 - ph_cg0 + 0.60f, 0.15f);
+}
+
+BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
+{
+    // UHD X410 streams in 8-sample groups; an unaligned NUM_SAMPS_AND_DONE
+    // request is rounded up by the server, and the unconsumed tail shifts the
+    // predicted CIR origin by (aligned - requested) samples on every burst.
+    BOOST_CHECK_EQUAL(runtime::kUhdRxSamplesPerCycle, 8u);
+    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93619u), 93624u);
+    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93644u), 93648u);
+    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93648u), 93648u);
+
+    tx::TxWaveformConfig wcfg;
+    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.mod_cfg.code_index = 9;
+    wcfg.mod_cfg.sync_repetitions = 64;
+    wcfg.mod_cfg.sfd_mode = "4z2";
+    wcfg.psdu = {0x11, 0x22};
+
+    tx::TxWaveformBuilder builder(wcfg);
+    std::string err;
+    BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
+    std::vector<std::complex<int16_t>> tx_wave;
+    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+
+    runtime::MonostaticEchoConfig ecfg;
+    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * ecfg.native_rate_hz);
+    ecfg.scheduler.pri_den = 1;
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * ecfg.native_rate_hz);
+    ecfg.radar_cfg.code_index = 9;
+    ecfg.radar_cfg.sync_repetitions = 64;
+    ecfg.radar_cfg.sfd_mode = "4z2";
+    ecfg.radar_cfg.cir_pre = 16;
+    ecfg.radar_cfg.cir_post = 100;
+    ecfg.radar_cfg.cir_skip_initial = 10;
+    ecfg.radar_cfg.cir_repetitions = 54;
+    ecfg.radar_cfg.use_predicted_timing = true;
+    // Deliberately not a multiple of the radio group size.
+    const size_t requested =
+        tx_wave.size() + static_cast<size_t>(ecfg.scheduler.pre_guard_ticks) +
+        4093;
+    BOOST_REQUIRE_NE(requested % runtime::kUhdRxSamplesPerCycle, 0u);
+    ecfg.rx_window_samples = requested;
+    ecfg.max_pulses = 2;
+    ecfg.arm_delay_s = 0.001;
+
+    LoopbackEchoBackend backend(0, 0.0f);
+    CaptureCirSink sink;
+    runtime::MonostaticEchoPipeline pipe(ecfg, backend, &sink);
+    runtime::MonostaticEchoStats stats;
+    BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
+
+    BOOST_CHECK_EQUAL(stats.echo_ok, 2u);
+    BOOST_CHECK_EQUAL(backend.last_rx_total(),
+                      runtime::align_rx_window_samples(requested));
+    BOOST_CHECK_EQUAL(backend.last_rx_total() %
+                          runtime::kUhdRxSamplesPerCycle,
+                      0u);
 }
 
 BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)

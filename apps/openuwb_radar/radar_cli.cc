@@ -521,8 +521,10 @@ bool parse_openuwb_radar_args(int argc,
         sync_reps, sfd_syms > 0 ? sfd_syms : 8, psdu_with_fcs);
     const double frame_native_samps =
         static_cast<double>(frame_work_samps) * (rate_hz / radar_meta::kWorkRateHz);
-    out.echo_cfg.rx_window_samples = static_cast<size_t>(
-        std::ceil(pre_samps + frame_native_samps + two_way_samps + tail_samps + cal_delay_native + 1024.0));
+    out.echo_cfg.rx_window_samples = runtime::align_rx_window_samples(
+        static_cast<size_t>(
+            std::ceil(pre_samps + frame_native_samps + two_way_samps +
+                      tail_samps + cal_delay_native + 1024.0)));
 
     out.freq_plan.mode = freq_mode;
     out.freq_plan.nominal_hz = freq_hz;

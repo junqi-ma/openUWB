@@ -55,11 +55,12 @@ env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --outp
 
 ## 架构与预设概览
 
-OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`）：
+OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`），完整模块 DAG、公开/内部头文件边界及 Radio HAL 扩展说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ```text
 support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
 radio   -> dsp  (仅 openuwb_radio 可链接 UHD)
+tx_runtime -> { phy_hrp, dsp, radio }
 ```
 
 | 预设 | 用途 |

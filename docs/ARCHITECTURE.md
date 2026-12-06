@@ -1,0 +1,72 @@
+# OpenUWB Architecture
+
+OpenUWB is structured as a set of unidirectional C++17 domain libraries with strict header, link, and hardware-isolation boundaries.
+
+## 1. Domain Library DAG
+
+```mermaid
+flowchart LR
+    support["openuwb_support"] --> dsp["openuwb_dsp"]
+    dsp --> phy_hrp["openuwb_phy_hrp"]
+    phy_hrp --> sic["openuwb_sic"]
+    phy_hrp --> sensing["openuwb_sensing (header-only)"]
+    phy_hrp --> twr_core["openuwb_twr_core"]
+    twr_core --> twr_phy["openuwb_twr_phy"]
+    dsp --> twr_phy
+    dsp --> radio["openuwb_radio (+ optional UHD)"]
+    phy_hrp --> tx_runtime["openuwb_tx_runtime"]
+    dsp --> tx_runtime
+    radio --> tx_runtime
+    phy_hrp --> runtime["openuwb_runtime"]
+    sic --> runtime
+    sensing --> runtime
+    radio --> runtime
+```
+
+Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../tools/check_layer_boundaries.py) via the `openuwb_layer_boundaries` test):
+1. **Unidirectional DAG**: Lower layers never include or link higher layers. For example, shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>` so `tx_runtime` does not depend on `runtime`.
+2. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`). All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
+3. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
+
+## 2. Public vs. Internal/QA Header Boundary
+
+Headers under `include/openuwb/` are installed to `<prefix>/include/openuwb/`, **except** QA-only and internal-diagnostic headers excluded in [`include/openuwb/CMakeLists.txt`](../include/openuwb/CMakeLists.txt):
+- `twr/twr_test_output.h` (QA artifact path policy)
+- `twr/twr_fake_link.h` (backing `openuwb_twr_fake_link`, which is not installed)
+- `radio/fake_burst_backend.h` and `radio/fake_tx_backend.h` (test mocks)
+- `phy/hrp/rx/softchip_fir_diag.h` (internal FIR diagnostic helper)
+
+Downstream projects consume installed targets via `find_package(OpenUWB CONFIG REQUIRED)`:
+
+```cmake
+cmake_minimum_required(VERSION 3.16)
+project(my_uwb_app CXX)
+
+find_package(OpenUWB CONFIG REQUIRED)
+add_executable(my_uwb_app main.cc)
+target_link_libraries(my_uwb_app PRIVATE openuwb::runtime openuwb::phy_hrp)
+# Or for TX-only consumers:
+# target_link_libraries(my_tx_app PRIVATE openuwb::tx_runtime)
+```
+
+Installed consumers are verified in `tests/integration/install_consumer/run_native_install_consumer.sh`.
+
+## 3. Radio HAL Extension Points
+
+All hardware transport is abstracted behind three UHD-free C++ interfaces in `include/openuwb/radio/`:
+
+| Interface | Header | Purpose | Existing Implementations |
+| --- | --- | --- | --- |
+| `openuwb::pipeline::ISc16StreamSource` | [`sc16_stream_source.h`](../include/openuwb/radio/sc16_stream_source.h) | Continuous RX SC16 sample stream (`open`, `start_stream`, `read_samples`, `close`) | `UhdDeviceSc16Source`, `FileSc16StreamSource`, `FixedToneCancelSource` |
+| `openuwb::tx::ITxBurstBackend` | [`tx_burst_backend.h`](../include/openuwb/radio/tx_burst_backend.h) | Timed or untimed single/multi-channel SC16 TX bursts | `UhdTxBackend`, `FileTxSinkBackend` |
+| `openuwb::echo::IRadioBurstBackend` | [`echo_burst_backend.h`](../include/openuwb/radio/echo_burst_backend.h) | Synchronized RX-before-TX timed monostatic radar bursts | `UhdBurstBackend` |
+
+To add a new SDR backend (e.g., SoapySDR, BladeRF, or a custom FPGA DMA driver):
+1. Implement the relevant interface (`ISc16StreamSource`, `ITxBurstBackend`, or `IRadioBurstBackend`) inside `lib/radio/` using PIMPL so vendor SDK headers stay out of `include/openuwb/radio/`.
+2. Gate any optional vendor SDK in `CMakeLists.txt` / `lib/radio/CMakeLists.txt` so `no-uhd` and offline replay remain buildable without the SDK.
+3. No changes to `dsp/`, `phy/hrp/`, `sic/`, `sensing/`, or `runtime/` are required.
+
+## 4. Runtime Assets vs. Test Fixtures
+
+- **`data/`** (~152 KB): Production resampler filter coefficients (`resampler_65_48/`, `resampler_65_32/`, `resampler_tx/`) and the reference preamble template (`reference_preamble_code10_998p4.cf32`). Installed to `<prefix>/share/openuwb/` and resolved via `UWB_RESOURCE_DIR` or CMake compile definitions.
+- **`testdata/`**: Unit and integration test fixtures. Optional large raw captures are indexed in [`testdata/MANIFEST.json`](../testdata/MANIFEST.json) and fetched on demand with [`tools/fetch_datasets.py`](../tools/fetch_datasets.py).

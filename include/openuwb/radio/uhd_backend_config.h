@@ -23,8 +23,8 @@
  * usrp_sink_impl.cc async_event_loop EVENT_CODE_* bit tests).
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_UHD_BACKEND_CONFIG_H
-#define INCLUDED_GNURADIO_UWB_UWB_UHD_BACKEND_CONFIG_H
+#ifndef INCLUDED_OPENUWB_RADIO_UHD_BACKEND_CONFIG_H
+#define INCLUDED_OPENUWB_RADIO_UHD_BACKEND_CONFIG_H
 
 // Self-containment regression guard (same pattern as qa_uwb_echo_timer):
 // this shared header must pull in its own size_t.
@@ -651,4 +651,4 @@ inline std::string print_uhd_dry_run_plan(const UhdDryRunPlan& p)
 } // namespace uhd
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_UHD_BACKEND_CONFIG_H */
+#endif /* INCLUDED_OPENUWB_RADIO_UHD_BACKEND_CONFIG_H */

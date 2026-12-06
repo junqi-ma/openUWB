@@ -48,13 +48,13 @@
  * build has UHD enabled (UWB_HAVE_UHD defined by CMake).
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_UHD_BURST_BACKEND_H
-#define INCLUDED_GNURADIO_UWB_UWB_UHD_BURST_BACKEND_H
+#ifndef INCLUDED_OPENUWB_RADIO_UHD_BURST_BACKEND_H
+#define INCLUDED_OPENUWB_RADIO_UHD_BURST_BACKEND_H
 
 #ifndef UWB_HAVE_UHD
 #error \
-    "uwb_uhd_burst_backend.h requires UHD support (build with UHD found; "\
-"ENABLE_UHD_BACKEND). The rest of gr-uwb builds and tests without UHD."
+    "uhd_burst_backend.h requires UHD support (build with UHD found; "\
+"ENABLE_UHD_BACKEND). The rest of openUWB builds and tests without UHD."
 #endif
 
 #include <openuwb/support/api.h>
@@ -198,4 +198,4 @@ inline void assign_tx_channels(UhdBurstBackendConfig& cfg,
 } // namespace uhd
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_UHD_BURST_BACKEND_H */
+#endif /* INCLUDED_OPENUWB_RADIO_UHD_BURST_BACKEND_H */

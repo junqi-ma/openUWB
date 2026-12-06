@@ -20,7 +20,7 @@
  */
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/support/radar_meta_core.h>
 
 #include <algorithm>
 #include <chrono>

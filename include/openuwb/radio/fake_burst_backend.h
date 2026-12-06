@@ -36,8 +36,8 @@
  * sequences).
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_FAKE_BURST_BACKEND_H
-#define INCLUDED_GNURADIO_UWB_UWB_FAKE_BURST_BACKEND_H
+#ifndef INCLUDED_OPENUWB_RADIO_FAKE_BURST_BACKEND_H
+#define INCLUDED_OPENUWB_RADIO_FAKE_BURST_BACKEND_H
 
 #include <openuwb/radio/echo_burst_backend.h>
 #include <openuwb/radio/echo_scheduler_core.h>
@@ -813,4 +813,4 @@ private:
 } // namespace echo
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_FAKE_BURST_BACKEND_H */
+#endif /* INCLUDED_OPENUWB_RADIO_FAKE_BURST_BACKEND_H */

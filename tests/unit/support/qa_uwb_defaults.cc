@@ -10,7 +10,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/support/radar_meta_core.h>
 
 #include <cmath>
 

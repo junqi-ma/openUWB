@@ -47,7 +47,7 @@
 
 // The one layer that appends the FCS (see uwb_twr_phy.cc).
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/support/radar_meta_core.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_types.h>
 

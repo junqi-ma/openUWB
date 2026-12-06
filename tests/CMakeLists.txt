@@ -928,6 +928,13 @@ if(TEST uwb_qa_uwb_radar_control.cc)
     set_tests_properties(uwb_qa_uwb_radar_control.cc PROPERTIES LABELS "sensing")
 endif()
 
+if(Python3_Interpreter_FOUND)
+    add_test(NAME openuwb_layer_boundaries
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_layer_boundaries.py
+                --root ${CMAKE_SOURCE_DIR})
+    set_tests_properties(openuwb_layer_boundaries PROPERTIES LABELS "arch;rx_sic")
+endif()
+
 if(Python3_Interpreter_FOUND AND TARGET openuwb_tx AND TARGET openuwb_rx)
     add_test(NAME uwb_qa_tx_rx_loopback
         COMMAND ${Python3_EXECUTABLE}

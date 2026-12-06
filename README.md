@@ -55,11 +55,12 @@ You can also build and test inside Docker using the provided [Dockerfile](Docker
 
 ## Architecture & Build Presets
 
-OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`):
+OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full DAG, public/internal header boundary, and Radio HAL extension guide.
 
 ```text
 support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
 radio   -> dsp  (only openuwb_radio may link UHD)
+tx_runtime -> { phy_hrp, dsp, radio }
 ```
 
 | Preset | Purpose |

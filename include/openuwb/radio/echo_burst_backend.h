@@ -31,8 +31,8 @@
  * throw across this interface — every failure is a per-burst status.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_ECHO_BURST_BACKEND_H
-#define INCLUDED_GNURADIO_UWB_UWB_ECHO_BURST_BACKEND_H
+#ifndef INCLUDED_OPENUWB_RADIO_ECHO_BURST_BACKEND_H
+#define INCLUDED_OPENUWB_RADIO_ECHO_BURST_BACKEND_H
 
 #include <cstddef>
 #include <cstdint>
@@ -238,4 +238,4 @@ inline const char* burst_status_to_string(BurstStatus s)
 } // namespace echo
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_ECHO_BURST_BACKEND_H */
+#endif /* INCLUDED_OPENUWB_RADIO_ECHO_BURST_BACKEND_H */

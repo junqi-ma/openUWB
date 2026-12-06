@@ -60,9 +60,18 @@ done
 for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demod_pipeline.h \
          openuwb/runtime/uhd_sc16_pipeline.h openuwb/support/simd.h \
          openuwb/support/simd_config.h openuwb/support/timing_config.h \
+         openuwb/support/domain_config.h openuwb/tx/tx_pipeline.h \
          openuwb/dsp/rational_resampler_core.h; do
     if [ ! -f "$INCDIR/$h" ]; then
         echo "FAIL: installed primary header missing: $INCDIR/$h" >&2
+        exit 1
+    fi
+done
+for h in openuwb/twr/twr_test_output.h openuwb/twr/twr_fake_link.h \
+         openuwb/radio/fake_burst_backend.h openuwb/radio/fake_tx_backend.h \
+         openuwb/phy/hrp/rx/softchip_fir_diag.h; do
+    if [ -e "$INCDIR/$h" ]; then
+        echo "FAIL: QA/internal header must not be installed: $INCDIR/$h" >&2
         exit 1
     fi
 done
@@ -79,6 +88,15 @@ fi
 # PRIMARY: find_package(OpenUWB CONFIG REQUIRED), openuwb::* targets, only
 # <openuwb/...> includes.
 mkdir -p "$WORK/primary"
+cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
+#include <openuwb/tx/tx_pipeline.h>
+
+int main()
+{
+    openuwb::tx::TxPipelineConfig cfg;
+    return cfg.domain_cfg.common.kind == openuwb::runtime::ConfigKind::Tx ? 0 : 1;
+}
+EOF
 cat > "$WORK/primary/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.16)
 project(openuwb_package_consumer_check CXX)
@@ -93,6 +111,8 @@ add_executable(uwb_twr_config_consumer "$ROOT/install_consumer.cc")
 target_link_libraries(uwb_twr_config_consumer PRIVATE openuwb::twr_core)
 add_executable(uwb_twr_core_consumer "$ROOT/twr_core_consumer.cc")
 target_link_libraries(uwb_twr_core_consumer PRIVATE openuwb::twr_core)
+add_executable(tx_runtime_consumer "$WORK/primary/tx_runtime_consumer.cc")
+target_link_libraries(tx_runtime_consumer PRIVATE openuwb::tx_runtime)
 EOF
 
 echo "configuring consumers via find_package(OpenUWB CONFIG) against prefix only: $PREFIX"
@@ -107,6 +127,7 @@ echo "running consumers"
 "$BIN"
 "$WORK/primary/build/uwb_twr_config_consumer"
 "$WORK/primary/build/uwb_twr_core_consumer"
+"$WORK/primary/build/tx_runtime_consumer"
 
 # Dependency proof, for BOTH packages: no GNU Radio / PMT in the direct
 # NEEDED set, and none transitively.

@@ -23,8 +23,8 @@
  *     never a (2, L) fill+copy.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_ECHO_MULTITX_H
-#define INCLUDED_GNURADIO_UWB_UWB_ECHO_MULTITX_H
+#ifndef INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
+#define INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
 
 #include <openuwb/radio/echo_scheduler_core.h>
 
@@ -748,4 +748,4 @@ multitx_jam_ptr(const MultiTxWindowBank& bank, int64_t delta,
 } // namespace echo
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_ECHO_MULTITX_H */
+#endif /* INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H */

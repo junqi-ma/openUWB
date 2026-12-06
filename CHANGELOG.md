@@ -14,12 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Out-of-tree `UWB_TESTDATA_DIR` resolution in QA tests.
 - Separated shipped runtime assets (resampler taps and preamble template) into top-level `data/` (installed to `${CMAKE_INSTALL_DATADIR}/openuwb`).
 - Added `testdata/MANIFEST.json` and `tools/fetch_datasets.py` for SHA-256-verified retrieval of optional large captures.
+- Added `docs/ARCHITECTURE.md`, `include/openuwb/support/domain_config.h`, and automated DAG / UHD-isolation / legacy-compat verification (`tools/check_layer_boundaries.py`, registered as `openuwb_layer_boundaries` in CTest).
+
+### Changed
+- Excluded QA/internal-only headers (`twr_test_output.h`, `twr_fake_link.h`, `fake_burst_backend.h`, `fake_tx_backend.h`, `softchip_fir_diag.h`) from `include/openuwb` installation and added `openuwb::tx_runtime` + negative header checks to `run_native_install_consumer.sh`.
+- Cleaned stale `INCLUDED_GNURADIO_UWB_` header guards in `include/openuwb/radio/`.
 
 ### Fixed
+- Resolved cross-layer `tx -> runtime` header dependency by moving shared domain config types to `include/openuwb/support/domain_config.h`.
 - `UwbSimd.cmake` no longer forces `-O3` on `Debug` builds (fixing `scalar-debug`).
 - Removed hardcoded developer paths in `tools/rx/analyze_sfd_failed_preamble_corr.py` and `tools/rx/analyze_timing_failed.py`.
 
 ### Removed
+- Removed obsolete forwarding headers `include/openuwb/runtime/echo_scheduler_core.h` and `include/openuwb/sensing/radar_meta_core.h`.
 - Removed legacy `include/gnuradio/uwb/` forwarding headers, `find_package(uwb)` compatibility package (`uwbConfig.cmake`), `uwb_core`/`uwb_native` aggregate libraries, TWR target aliases, and legacy `apps/` binary symlinks.
 - Slimmed repository working tree by removing raw experiment outputs (`docs/performance/data_*`, `analysis_outputs/`) and large unreferenced/duplicate captures from `testdata/`.
 

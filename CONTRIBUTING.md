@@ -40,8 +40,9 @@ Other useful presets in `CMakePresets.json`:
    ```text
    support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
    radio -> dsp  (ONLY openuwb_radio may link UHD)
+   tx_runtime -> { phy_hrp, dsp, radio }
    ```
-   Do not introduce reverse `#include` or link dependencies across layers.
+   Do not introduce reverse `#include` or link dependencies across layers (checked by `tools/check_layer_boundaries.py` / `openuwb_layer_boundaries` in CTest; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 3. **Header/Source Separation**: Keep heavy non-template implementations in `lib/<domain>/*.cc`, not in `include/openuwb/`.
 4. **SIMD Portability**: Never pass `-march=native` in CMake. Use `uwb_simd_apply()` and `cmake/Modules/UwbSimd.cmake` so AVX2/AVX-512/SCALAR builds remain consistent.
 5. **Verification Honesty**: Clearly distinguish between **software/offline-replay verification** and **live hardware (USRP / DW3000 / QM35) verification**. Never claim hardware validation without actual hardware runs.

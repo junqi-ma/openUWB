@@ -31,9 +31,12 @@ set(UWB_APPS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../apps)
 set(UWB_QA_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/qa_work")
 file(MAKE_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
 
-# Define UWB_TESTDATA_DIR at directory scope BEFORE the PCH prototypes so GCC
-# validates identical -D macros across PCH and all QA translation units.
-add_compile_definitions("UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
+# Define UWB_TESTDATA_DIR and UWB_SOURCE_DATA_DIR at directory scope BEFORE the
+# PCH prototypes so GCC validates identical -D macros across PCH and all QA
+# translation units.
+add_compile_definitions(
+    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\"")
 
 ########################################################################
 # Stage 1: precompiled headers for the QA executables.

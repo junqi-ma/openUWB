@@ -462,14 +462,24 @@ std::vector<std::string> testdata_candidates(const std::string& explicit_dir)
     std::vector<std::string> cands;
     if (!explicit_dir.empty())
         cands.push_back(explicit_dir);
+    if (const char* env_res = std::getenv("UWB_RESOURCE_DIR")) {
+        if (*env_res)
+            cands.push_back(env_res);
+    }
     const char* env = std::getenv("UWB_TESTDATA_DIR");
     if (env && *env)
         cands.push_back(env);
+#ifdef UWB_SOURCE_DATA_DIR
+    if (std::string(UWB_SOURCE_DATA_DIR).size() > 0)
+        cands.push_back(UWB_SOURCE_DATA_DIR);
+#endif
     const std::string compiled = UWB_TESTDATA_DIR;
     if (!compiled.empty())
         cands.push_back(compiled);
-    for (const char* p : { "", "../", "../../", "../../../", "../../../../" })
+    for (const char* p : { "", "../", "../../", "../../../", "../../../../" }) {
+        cands.push_back(std::string(p) + "data");
         cands.push_back(std::string(p) + "testdata");
+    }
     return cands;
 }
 
@@ -510,26 +520,28 @@ bool load_taps(const Options& o, twr::M2aNativeRate rate, std::vector<float>& tx
                std::string& why)
 {
     const bool uc200 = rate == twr::M2aNativeRate::Uc200_737280000;
-    const std::string tx_rel = uc200 ? "twr/m2a/taps/tx_48_65.f32"
-                                     : "twr/m2a/taps/tx_32_65.f32";
+    const std::string tx_fname = uc200 ? "tx_48_65.f32" : "tx_32_65.f32";
     const std::string rx_rel = uc200 ? "resampler_65_48/taps_quality_minorder.txt"
                                      : "resampler_65_32/taps_quality_minorder.txt";
     std::string last;
     for (const auto& base : testdata_candidates(o.testdata)) {
-        const std::string tp = join_path(base, tx_rel);
-        const std::string rp = join_path(base, rx_rel);
+        std::string tp = join_path(base, "resampler_tx/" + tx_fname);
         std::string e1;
-        if (load_f32(tp, tx, e1)) {
-            std::string e2;
-            if (load_f32(rp, rx, e2)) {
-                tx_path = tp;
-                rx_path = rp;
-                return true;
+        if (!load_f32(tp, tx, e1)) {
+            tp = join_path(base, "twr/m2a/taps/" + tx_fname);
+            if (!load_f32(tp, tx, e1)) {
+                last = e1;
+                continue;
             }
-            last = e2;
-        } else {
-            last = e1;
         }
+        const std::string rp = join_path(base, rx_rel);
+        std::string e2;
+        if (load_f32(rp, rx, e2)) {
+            tx_path = tp;
+            rx_path = rp;
+            return true;
+        }
+        last = e2;
     }
     why = "cannot locate the frozen taps (last error: " + last + ")";
     return false;

@@ -86,13 +86,23 @@ constexpr size_t kBlock = 8192;
 // ---------------------------------------------------------------------------
 std::string testdata_path(const std::string& rel)
 {
+#ifdef UWB_SOURCE_DATA_DIR
+    {
+        const std::string from_data = std::string(UWB_SOURCE_DATA_DIR) + "/" + rel;
+        std::ifstream f(from_data, std::ios::binary);
+        if (f)
+            return from_data;
+    }
+#endif
     const std::string from_def = std::string(UWB_TESTDATA_DIR) + "/" + rel;
     {
         std::ifstream f(from_def, std::ios::binary);
         if (f)
             return from_def;
     }
-    const char* prefixes[] = { "../../../testdata/", "../../testdata/",
+    const char* prefixes[] = { "../../../data/", "../../data/",
+                               "../data/", "data/",
+                               "../../../testdata/", "../../testdata/",
                                "../testdata/", "testdata/" };
     for (const char* p : prefixes) {
         std::ifstream f(std::string(p) + rel, std::ios::binary);

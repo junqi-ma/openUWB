@@ -47,6 +47,14 @@ constexpr size_t kSps = 1016;
 
 std::string testdata_path(const std::string& rel)
 {
+#ifdef UWB_SOURCE_DATA_DIR
+    {
+        const std::string cand = std::string(UWB_SOURCE_DATA_DIR) + "/" + rel;
+        std::ifstream f(cand, std::ios::binary);
+        if (f)
+            return cand;
+    }
+#endif
     return std::string(UWB_TESTDATA_DIR) + "/" + rel;
 }
 
@@ -72,7 +80,7 @@ const std::vector<float>& rx_taps()
 
 const std::vector<float>& tx_taps()
 {
-    static const auto taps = load_f32("twr/m2a/taps/tx_48_65.f32");
+    static const auto taps = load_f32("resampler_tx/tx_48_65.f32");
     return taps;
 }
 

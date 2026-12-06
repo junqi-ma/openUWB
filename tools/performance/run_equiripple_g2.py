@@ -20,8 +20,8 @@ import subprocess
 import sys
 
 TAPS = {
-    "kaiser_realtime": "testdata/resampler_65_48/taps_realtime_minorder.txt",
-    "kaiser_quality": "testdata/resampler_65_48/taps_quality_minorder.txt",
+    "kaiser_realtime": "data/resampler_65_48/taps_realtime_minorder.txt",
+    "kaiser_quality": "data/resampler_65_48/taps_quality_minorder.txt",
     "eq_realtime_hpad16": "testdata/resampler_65_48_equiripple/taps_realtime_eq_hpad16.txt",
     "eq_quality_hpad32": "testdata/resampler_65_48_equiripple/taps_quality_eq_hpad32.txt",
     "eq_realtime_cons": "testdata/resampler_65_48_equiripple/taps_realtime_eq_conservative.txt",

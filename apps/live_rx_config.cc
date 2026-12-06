@@ -65,7 +65,8 @@ size_t parse_strict_size(const std::string& key, const std::string& text)
 //   2. $UWB_RESOURCE_DIR
 //   3. $UWB_TESTDATA_DIR
 //   4. the installed resource dir (UWB_INSTALL_RESOURCE_DIR, compiled in)
-//   5. the build-tree testdata fallback (UWB_TESTDATA_DIR, compiled in)
+//   5. the build-tree data fallback (UWB_SOURCE_DATA_DIR, compiled in)
+//   6. the build-tree testdata fallback (UWB_TESTDATA_DIR, compiled in)
 // An installed binary therefore never depends on a source checkout, an old
 // build tree, RPATH or PYTHONPATH; the source-tree path is only a build-tree
 // convenience and never refers to another worktree.
@@ -80,6 +81,9 @@ std::string resolve_res_dir(const LiveRxConfig& o)
     if (env_td && *env_td) candidates.push_back(env_td);
 #ifdef UWB_INSTALL_RESOURCE_DIR
     candidates.push_back(UWB_INSTALL_RESOURCE_DIR);
+#endif
+#ifdef UWB_SOURCE_DATA_DIR
+    candidates.push_back(UWB_SOURCE_DATA_DIR);
 #endif
 #ifdef UWB_TESTDATA_DIR
     candidates.push_back(UWB_TESTDATA_DIR);

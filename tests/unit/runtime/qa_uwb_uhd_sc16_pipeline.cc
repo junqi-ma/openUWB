@@ -462,6 +462,13 @@ std::string find_taps_path(const std::string& rel)
 {
     const char* prefixes[] = {
         "",
+        "data/",
+        "../data/",
+        "../../data/",
+        "../../../data/",
+#ifdef UWB_SOURCE_DATA_DIR
+        UWB_SOURCE_DATA_DIR "/",
+#endif
         "testdata/",
         "../testdata/",
         "../../testdata/",

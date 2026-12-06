@@ -29,6 +29,13 @@ std::string find_path(const std::string& rel)
 {
     const char* prefixes[] = {
         "", "../", "../../", "../../../", "../../../../",
+#ifdef UWB_SOURCE_DATA_DIR
+        UWB_SOURCE_DATA_DIR "/",
+#endif
+#ifdef UWB_TESTDATA_DIR
+        UWB_TESTDATA_DIR "/",
+        UWB_TESTDATA_DIR "/../",
+#endif
     };
     for (const char* p : prefixes) {
         const std::string path = std::string(p) + rel;
@@ -90,7 +97,7 @@ std::vector<gr_complex> run_core_full(RationalResampler65_32Core& core,
 const std::vector<float>& minorder_taps()
 {
     static std::vector<float> taps = load_f32(find_path(
-        "testdata/resampler_65_32/taps_quality_minorder.txt"));
+        "resampler_65_32/taps_quality_minorder.txt"));
     return taps;
 }
 

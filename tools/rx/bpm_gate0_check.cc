@@ -101,7 +101,7 @@ try {
     auto rx = load_window(path, format, start, count);
     std::string tmpl_path = (code == 9)
         ? "testdata/reference_preamble.bin"
-        : "testdata/reference_preamble_code10_998p4.cf32";
+        : "data/reference_preamble_code10_998p4.cf32";
     if (code != 9 && code != 10)
         throw std::runtime_error("only code 9 (bin) and 10 (cf32) templates exist");
     const auto tmpl = load_cf32_vec(tmpl_path);

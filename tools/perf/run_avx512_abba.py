@@ -39,10 +39,10 @@ import sys
 import time
 
 TAPS = {
-    "eq16": "testdata/resampler_65_48/taps_realtime_eq16.txt",
-    "realtime": "testdata/resampler_65_48/taps_realtime_minorder.txt",
-    "eq32": "testdata/resampler_65_48/taps_quality_eq32.txt",
-    "quality": "testdata/resampler_65_48/taps_quality_minorder.txt",
+    "eq16": "data/resampler_65_48/taps_realtime_eq16.txt",
+    "realtime": "data/resampler_65_48/taps_realtime_minorder.txt",
+    "eq32": "data/resampler_65_48/taps_quality_eq32.txt",
+    "quality": "data/resampler_65_48/taps_quality_minorder.txt",
 }
 
 # (rate, length, fixed_phase) cells.  56000 is the production packet window;

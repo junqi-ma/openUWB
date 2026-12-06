@@ -206,7 +206,7 @@ def compare_decoders(
 ) -> dict:
     env = os.environ.copy()
     env.pop("LD_LIBRARY_PATH", None)
-    data = REPO / "testdata"
+    data = REPO / "data"
     tmpl = data / "reference_preamble_code10_998p4.cf32"
     taps = data / "resampler_65_48/taps_realtime_eq16.txt"
 

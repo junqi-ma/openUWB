@@ -29,8 +29,8 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools" / "rx" / "low_snr_eval"))
 import fixed_scenarios as fs  # noqa: E402
 
-TAPS = REPO / "testdata" / "resampler_65_48" / "taps_realtime_eq16.txt"
-TEMPLATE = REPO / "testdata" / "reference_preamble_code10_998p4.cf32"
+TAPS = REPO / "data" / "resampler_65_48" / "taps_realtime_eq16.txt"
+TEMPLATE = REPO / "data" / "reference_preamble_code10_998p4.cf32"
 
 
 def case_name(snr: float) -> str:

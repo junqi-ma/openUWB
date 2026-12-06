@@ -81,9 +81,16 @@ std::string resolve_rx_taps_path(double native_rate_hz,
 #ifdef UWB_INSTALL_RESOURCE_DIR
     roots.push_back(UWB_INSTALL_RESOURCE_DIR);
 #endif
+#ifdef UWB_SOURCE_DATA_DIR
+    roots.push_back(UWB_SOURCE_DATA_DIR);
+#endif
 #ifdef UWB_TESTDATA_DIR
     roots.push_back(UWB_TESTDATA_DIR);
 #endif
+    roots.push_back("data");
+    roots.push_back("../data");
+    roots.push_back("../../data");
+    roots.push_back("../../../data");
     roots.push_back("testdata");
     roots.push_back("../testdata");
     roots.push_back("../../testdata");

@@ -35,6 +35,7 @@ target_include_directories(openuwb_twr_native_phy_demo PRIVATE
 target_link_libraries(openuwb_twr_native_phy_demo PRIVATE
     openuwb_twr_phy Volk::volk Threads::Threads)
 target_compile_definitions(openuwb_twr_native_phy_demo PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
 endif()
 
@@ -91,6 +92,7 @@ add_executable(openuwb_pipeline_runner uwb_uhd_sc16_pipeline_runner.cc)
 target_link_libraries(openuwb_pipeline_runner openuwb_runtime Threads::Threads)
 uwb_simd_apply(openuwb_pipeline_runner)
 target_compile_definitions(openuwb_pipeline_runner PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
 endif()
 
@@ -113,6 +115,7 @@ add_executable(openuwb_tx
 target_link_libraries(openuwb_tx uwb_tx_cli Threads::Threads)
 uwb_simd_apply(openuwb_tx)
 target_compile_definitions(openuwb_tx PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 endif()
@@ -126,6 +129,7 @@ add_executable(openuwb_radar
 target_link_libraries(openuwb_radar openuwb_runtime openuwb_tx_runtime Threads::Threads)
 uwb_simd_apply(openuwb_radar)
 target_compile_definitions(openuwb_radar PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 endif()
@@ -164,6 +168,7 @@ add_executable(openuwb_rx
 target_link_libraries(openuwb_rx openuwb_runtime Threads::Threads)
 uwb_simd_apply(openuwb_rx)
 target_compile_definitions(openuwb_rx PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 # The console contract of the installed receiver stays next to the binary it

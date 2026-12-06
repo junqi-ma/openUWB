@@ -55,12 +55,17 @@ constexpr float kKernelTol = 1e-4f; // default (VOLK/AVX2) vs scalar
 std::string find_path(const std::string& rel_to_testdata)
 {
     std::vector<std::string> cands;
+#ifdef UWB_SOURCE_DATA_DIR
+    cands.push_back(std::string(UWB_SOURCE_DATA_DIR) + "/" + rel_to_testdata);
+#endif
 #ifdef UWB_TESTDATA_DIR
     cands.push_back(std::string(UWB_TESTDATA_DIR) + "/" + rel_to_testdata);
 #endif
     const char* prefixes[] = { "", "../", "../../", "../../../", "../../../../" };
-    for (const char* p : prefixes)
+    for (const char* p : prefixes) {
+        cands.push_back(std::string(p) + "data/" + rel_to_testdata);
         cands.push_back(std::string(p) + "testdata/" + rel_to_testdata);
+    }
     for (const auto& c : cands) {
         std::ifstream f(c, std::ios::binary);
         if (f)
@@ -86,13 +91,13 @@ std::vector<float> load_f32(const std::string& path)
 const std::vector<float>& tx_48_65_taps()
 {
     static std::vector<float> taps =
-        load_f32(find_path("twr/m2a/taps/tx_48_65.f32"));
+        load_f32(find_path("resampler_tx/tx_48_65.f32"));
     return taps;
 }
 const std::vector<float>& tx_32_65_taps()
 {
     static std::vector<float> taps =
-        load_f32(find_path("twr/m2a/taps/tx_32_65.f32"));
+        load_f32(find_path("resampler_tx/tx_32_65.f32"));
     return taps;
 }
 const std::vector<float>& rx_65_48_taps()

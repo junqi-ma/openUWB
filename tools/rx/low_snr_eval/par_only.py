@@ -85,8 +85,8 @@ def fixed_runs(fixture, positions, truth, decoder, strategy, out, par_window):
     seed_list = out / f"{fixture.stem}-{strategy}-starts.txt"
     seed_list.write_text("".join(f"{s}\n" for s in starts))
     pre = PRE_GUARD[strategy]
-    args = [decoder, fixture, seed_list, ROOT / "testdata/reference_preamble_code10_998p4.cf32",
-            ROOT / "testdata/resampler_65_48/taps_realtime_eq16.txt", "256", "4z2",
+    args = [decoder, fixture, seed_list, ROOT / "data/reference_preamble_code10_998p4.cf32",
+            ROOT / "data/resampler_65_48/taps_realtime_eq16.txt", "256", "4z2",
             pre, 450000]
     if par_window:
         order = ("guarded", par_window, par_window, "guarded")

@@ -37,15 +37,15 @@ using namespace openuwb;
 
 namespace {
 
-std::string testdata_root()
+std::string data_root()
 {
-    const char* env = std::getenv("UWB_TESTDATA_DIR");
-    if (env && *env)
-        return std::string(env) + "/";
-#ifdef UWB_TESTDATA_DIR
-    return std::string(UWB_TESTDATA_DIR) + "/";
+    const char* env_res = std::getenv("UWB_RESOURCE_DIR");
+    if (env_res && *env_res)
+        return std::string(env_res) + "/";
+#ifdef UWB_SOURCE_DATA_DIR
+    return std::string(UWB_SOURCE_DATA_DIR) + "/";
 #else
-    return "../../../testdata/";
+    return "../../../data/";
 #endif
 }
 
@@ -192,7 +192,7 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
 
 BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
 {
-    const std::string root = testdata_root();
+    const std::string root = data_root();
     const auto rx_taps =
         load_text_taps(root + "resampler_65_48/taps_realtime_minorder.txt");
     BOOST_REQUIRE_MESSAGE(!rx_taps.empty(), "missing RX 65/48 taps");

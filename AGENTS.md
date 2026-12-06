@@ -67,7 +67,7 @@ Ninja + PCH + 重型头文件声明/实现分离重构（[构建加速验收报�
 - 仅在有明确性能对比需求或用户要求时再做串行 ABBA 回归（避免每次小改都跑全场景大矩阵）。
   性能测试串行、同环境对照；有调度反馈的 locked 回放采用 ABBA 配对。
   记录提交、CPU、ISA、构建参数、worker/queue、夹具种子/哈希和统计口径。
-- 测试信号通常在 `testdata/`；实验摘要在 `docs/performance/data_*`。
+- 运行时滤波器系数与前导模板在 `data/`（安装至 `share/openuwb`），单元/集成测试夹具在 `testdata/`（可选大捕获索引见 `testdata/MANIFEST.json`）；实验报告在 `docs/performance/*.md`。
   新复现工具放入 `tools/`，生成数据放 build 或临时目录并记录来源。
 - TWR 相关修改还须遵守历史快照中“验证环境”和“TWR 开发必须遵守”两节的约束；
   未获得 ToA/硬件证据不得声明测距有效。

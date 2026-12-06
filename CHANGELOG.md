@@ -12,12 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reproducible `Dockerfile`, `.dockerignore`, `pyproject.toml`, and GitHub Actions CI (`.github/workflows/ci.yml`).
 - Project version `0.1.0`, `OpenUWBConfigVersion.cmake`, opt-in `-DUWB_ENABLE_WARNINGS=ON`, and `asan-ubsan` CMake preset.
 - Out-of-tree `UWB_TESTDATA_DIR` resolution in QA tests.
+- Separated shipped runtime assets (resampler taps and preamble template) into top-level `data/` (installed to `${CMAKE_INSTALL_DATADIR}/openuwb`).
+- Added `testdata/MANIFEST.json` and `tools/fetch_datasets.py` for SHA-256-verified retrieval of optional large captures.
 
 ### Fixed
 - `UwbSimd.cmake` no longer forces `-O3` on `Debug` builds (fixing `scalar-debug`).
+- Removed hardcoded developer paths in `tools/rx/analyze_sfd_failed_preamble_corr.py` and `tools/rx/analyze_timing_failed.py`.
 
 ### Removed
 - Removed legacy `include/gnuradio/uwb/` forwarding headers, `find_package(uwb)` compatibility package (`uwbConfig.cmake`), `uwb_core`/`uwb_native` aggregate libraries, TWR target aliases, and legacy `apps/` binary symlinks.
+- Slimmed repository working tree by removing raw experiment outputs (`docs/performance/data_*`, `analysis_outputs/`) and large unreferenced/duplicate captures from `testdata/`.
 
 ## [0.1.0] - 2026-12-06
 

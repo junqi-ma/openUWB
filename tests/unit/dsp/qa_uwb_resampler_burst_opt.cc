@@ -86,14 +86,19 @@ constexpr size_t kScratchBytesPerEntry = sizeof(uint8_t) + sizeof(uint32_t);
 std::string find_testdata(const std::string& rel)
 {
     std::vector<std::string> cands;
+#ifdef UWB_SOURCE_DATA_DIR
+    cands.push_back(std::string(UWB_SOURCE_DATA_DIR) + "/" + rel);
+#endif
 #ifdef UWB_TESTDATA_DIR
     cands.push_back(std::string(UWB_TESTDATA_DIR) + "/" + rel);
 #endif
     // CTest CWD is the build dir (gr-uwb/build-*); a hand run is usually one
     // level deeper (gr-uwb/build-*/lib).
     const char* prefixes[] = { "", "../", "../../", "../../../", "../../../../" };
-    for (const char* p : prefixes)
+    for (const char* p : prefixes) {
+        cands.push_back(std::string(p) + "data/" + rel);
         cands.push_back(std::string(p) + "testdata/" + rel);
+    }
     for (const auto& c : cands) {
         std::ifstream f(c, std::ios::binary);
         if (f)
@@ -152,7 +157,7 @@ const std::vector<float>& taps_65_32_quality()
 }
 const std::vector<float>& taps_48_65_tx()
 {
-    return real_taps("twr/m2a/taps/tx_48_65.f32");
+    return real_taps("resampler_tx/tx_48_65.f32");
 }
 
 // ------------------------------------------------------------- input data --

@@ -33,6 +33,12 @@ std::string find_path(const std::string& rel)
 {
     const char* prefixes[] = {
         "", "../", "../../", "../../../", "../../../../",
+#ifdef UWB_SOURCE_DATA_DIR
+        UWB_SOURCE_DATA_DIR "/",
+#endif
+#ifdef UWB_TESTDATA_DIR
+        UWB_TESTDATA_DIR "/",
+#endif
     };
     for (const char* p : prefixes) {
         const std::string path = std::string(p) + rel;
@@ -143,7 +149,7 @@ BOOST_AUTO_TEST_CASE(test_sc16_clip_and_roundtrip)
 BOOST_AUTO_TEST_CASE(test_oneshot_65_48_matches_core)
 {
     const auto taps = load_f32(find_path(
-        "testdata/resampler_65_48/taps_quality_minorder.txt"));
+        "resampler_65_48/taps_quality_minorder.txt"));
     BOOST_REQUIRE(!taps.empty());
     std::vector<std::complex<float>> x(1024);
     for (size_t i = 0; i < x.size(); ++i) {
@@ -183,7 +189,7 @@ BOOST_AUTO_TEST_CASE(test_oneshot_65_48_matches_core)
 BOOST_AUTO_TEST_CASE(test_map_formula)
 {
     const auto taps = load_f32(find_path(
-        "testdata/resampler_65_48/taps_quality_minorder.txt"));
+        "resampler_65_48/taps_quality_minorder.txt"));
     RationalResampler65_48Core core(taps);
     const int64_t p = 1000000;
     const int64_t got = core.map_input_offset_to_output(p);

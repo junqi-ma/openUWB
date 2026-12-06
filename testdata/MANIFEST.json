@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "git_commit": "5a6e3a7",
+  "default_url_base": "https://github.com/junqi-ma/openUWB/releases/download/datasets-v0.1",
+  "datasets": [
+    {
+      "name": "uwb_code9_preamble64_payload128_standard_sfd.cfile",
+      "path": "testdata/uwb_code9_preamble64_payload128_standard_sfd.cfile",
+      "size_bytes": 41987584,
+      "sha256": "d8e4e2fdee360dca18e1f1f0dc8287a3fbd0b4a35a612ad94af2a2462ee363db",
+      "description": "Complex float32 HRP UWB capture (code 9, 64 SYNC, 128B payload, standard SFD)",
+      "generator": "MATLAB test signal export (see testdata/UWB_test_signal_description.md)"
+    },
+    {
+      "name": "uwb_code9_preamble64_payload128_standard_sfd_int16.dat",
+      "path": "testdata/uwb_code9_preamble64_payload128_standard_sfd_int16.dat",
+      "size_bytes": 20993792,
+      "sha256": "2087961e37ff0cfc592bc171eafb4fc2bbdd3dcafe47451dd95ff6f713cb2789",
+      "description": "Interleaved int16 (SC16) HRP UWB capture (code 9, 64 SYNC, 128B payload, standard SFD)",
+      "generator": "MATLAB test signal export (see testdata/UWB_test_signal_description.md)"
+    },
+    {
+      "name": "uwb_code9_preamble64_payload128_standard_sfd_metadata.mat",
+      "path": "testdata/uwb_code9_preamble64_payload128_standard_sfd_metadata.mat",
+      "size_bytes": 22976,
+      "sha256": "19b971a02bf8897b656bf922171c0ab20193e0037efd27b27b54013157e9d0ac",
+      "description": "MATLAB metadata for uwb_code9_preamble64_payload128_standard_sfd captures",
+      "generator": "MATLAB test signal export"
+    }
+  ]
+}

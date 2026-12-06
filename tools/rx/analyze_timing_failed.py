@@ -198,20 +198,24 @@ def analyze_window(cf32_path: Path, row: dict, tmpl_conj: np.ndarray) -> dict:
 
 
 def main():
+    repo_root = Path(__file__).resolve().parents[2]
     ap = argparse.ArgumentParser()
     ap.add_argument('--log', type=Path, default=Path('/tmp/uwb_exp_cfo_tail_008/d3p8m_period1ms.log'))
-    ap.add_argument('--source', type=Path, default=Path('/media/oi/Data/uwb/clean_distance/2026-11-16/d3p8m_period1ms/rx_2s_r01.sc16'))
-    ap.add_argument('--out-dir', type=Path, default=Path('/home/oi/Desktop/uwb-gnuradio/docs/performance/timing_failed_12_20261116'))
+    ap.add_argument('--source', type=Path, default=Path('/tmp/rx_2s_r01.sc16'))
+    ap.add_argument('--out-dir', type=Path, default=Path('/tmp/timing_failed_12'))
     ap.add_argument('--export-bin', type=Path, default=Path('/tmp/uwb_window_diag/export_preprocessed'))
-    ap.add_argument('--repo-root', type=Path, default=Path('/home/oi/Desktop/uwb-gnuradio/.worktrees/rx-sfd-sync-opt'))
+    ap.add_argument('--repo-root', type=Path, default=repo_root)
     ap.add_argument('--limit', type=int, default=12)
     args = ap.parse_args()
 
     rows = pick_timing_failed(args.log, args.limit)
     print(f"Selected {len(rows)} TIMING_FAILED windows from {args.log}")
-    export_windows(rows, args.source, args.out_dir, args.export_bin, args.repo_root / 'testdata')
+    res_dir = args.repo_root / 'data'
+    if not (res_dir / 'reference_preamble_code10_998p4.cf32').is_file():
+        res_dir = args.repo_root / 'testdata'
+    export_windows(rows, args.source, args.out_dir, args.export_bin, res_dir)
 
-    tmpl = np.fromfile(args.repo_root / 'testdata/reference_preamble_code10_998p4.cf32', dtype='<c8')
+    tmpl = np.fromfile(res_dir / 'reference_preamble_code10_998p4.cf32', dtype='<c8')
     assert len(tmpl) == SYM_LEN, len(tmpl)
     tmpl = tmpl / np.linalg.norm(tmpl)
     tmpl_conj = np.conj(tmpl)

@@ -46,12 +46,18 @@ std::string find_path(const std::string& rel)
         "../../",
         "../../../",
         "../../../../",
+#ifdef UWB_SOURCE_DATA_DIR
+        UWB_SOURCE_DATA_DIR "/",
+        UWB_SOURCE_DATA_DIR "/../",
+        UWB_SOURCE_DATA_DIR "/resampler_65_48/",
+#endif
 #ifdef UWB_TESTDATA_DIR
         UWB_TESTDATA_DIR "/../",
         UWB_TESTDATA_DIR "/resampler_65_48/",
 #endif
         // Absolute-ish from repo conventions used by other QA files
         "../../../testdata/resampler_65_48/",
+        "../../../data/resampler_65_48/",
     };
     // If rel already contains the testdata prefix, try as-is under each root.
     for (const char* p : prefixes) {
@@ -527,8 +533,8 @@ BOOST_AUTO_TEST_CASE(test_core_multiworker_chunked_and_profile)
 BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
 {
     const std::vector<std::string> tap_files = {
-        "testdata/resampler_65_48/taps_realtime_minorder.txt",
-        "testdata/resampler_65_48/taps_quality_minorder.txt"
+        "resampler_65_48/taps_realtime_minorder.txt",
+        "resampler_65_48/taps_quality_minorder.txt"
     };
 
     const std::vector<size_t> test_sizes = {

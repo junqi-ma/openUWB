@@ -103,6 +103,8 @@ radio   -> dsp  (only openuwb_radio may link UHD)
 
 ## Repository Navigation
 
+- Runtime assets (shipped resampler taps & preamble template): `data/` (installed to `share/openuwb/`)
+- Unit/integration test fixtures: `testdata/` (optional large captures indexed in `testdata/MANIFEST.json`; manage via `python3 tools/fetch_datasets.py --list`)
 - Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Containerized build: [Dockerfile](Dockerfile)

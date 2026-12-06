@@ -367,28 +367,31 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfig.cmake
     DESTINATION ${OPENUWB_CMAKE_DIR})
 
 # Install the runtime resources the native live receiver needs (resampler
-# taps + preamble template), so an INSTALLED uwb_dw3000_live does not depend
+# taps + preamble template), so an INSTALLED openuwb_rx/tx/radar does not depend
 # on a source checkout, an old build tree, RPATH or PYTHONPATH.
 ########################################################################
 install(FILES
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_quality_minorder.txt
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_quality_eq32.txt
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_realtime_minorder.txt
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_realtime_eq16.txt
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_ch250_eq16.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_quality_minorder.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_quality_eq32.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_realtime_minorder.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_realtime_eq16.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_ch250_eq16.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_ch250_eq24.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_ch250_eq32.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_48/taps_ch250_eq48.txt
     DESTINATION ${UWB_DATA_DIR}/resampler_65_48
 )
 install(FILES
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_32/taps_quality_minorder.txt
-    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_32/taps_realtime_minorder.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_32/taps_quality_minorder.txt
+    ${CMAKE_SOURCE_DIR}/data/resampler_65_32/taps_realtime_minorder.txt
     DESTINATION ${UWB_DATA_DIR}/resampler_65_32
 )
 install(FILES
-    ${CMAKE_SOURCE_DIR}/testdata/twr/m2a/taps/tx_48_65.f32
-    ${CMAKE_SOURCE_DIR}/testdata/twr/m2a/taps/tx_32_65.f32
+    ${CMAKE_SOURCE_DIR}/data/resampler_tx/tx_48_65.f32
+    ${CMAKE_SOURCE_DIR}/data/resampler_tx/tx_32_65.f32
     DESTINATION ${UWB_DATA_DIR}/resampler_tx
 )
 install(FILES
-    ${CMAKE_SOURCE_DIR}/testdata/reference_preamble_code10_998p4.cf32
+    ${CMAKE_SOURCE_DIR}/data/reference_preamble_code10_998p4.cf32
     DESTINATION ${UWB_DATA_DIR}
 )

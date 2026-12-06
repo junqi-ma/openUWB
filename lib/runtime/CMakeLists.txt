@@ -29,5 +29,6 @@ target_link_libraries(openuwb_runtime PUBLIC ${_uwb_runtime_deps})
 set_target_properties(openuwb_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 uwb_simd_apply(openuwb_runtime)
 target_compile_definitions(openuwb_runtime PRIVATE
+    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")

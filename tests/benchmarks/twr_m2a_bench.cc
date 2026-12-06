@@ -59,6 +59,9 @@
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "testdata"
 #endif
+#ifndef UWB_SOURCE_DATA_DIR
+#define UWB_SOURCE_DATA_DIR "data"
+#endif
 
 namespace twr = openuwb::twr;
 namespace mod = openuwb::mod;
@@ -256,7 +259,7 @@ double percentile_sorted(const std::vector<double>& v, double p)
 // Taps + frames + config
 // ===========================================================================
 
-std::string testdata_dir() { return UWB_TESTDATA_DIR; }
+std::string data_dir() { return UWB_SOURCE_DATA_DIR; }
 
 std::vector<float> load_f32(const std::string& path)
 {
@@ -275,18 +278,18 @@ std::vector<float> load_f32(const std::string& path)
 const std::vector<float>& tx_taps_for(twr::M2aNativeRate r)
 {
     static const std::vector<float> t48 =
-        load_f32(testdata_dir() + "/twr/m2a/taps/tx_48_65.f32");
+        load_f32(data_dir() + "/resampler_tx/tx_48_65.f32");
     static const std::vector<float> t32 =
-        load_f32(testdata_dir() + "/twr/m2a/taps/tx_32_65.f32");
+        load_f32(data_dir() + "/resampler_tx/tx_32_65.f32");
     return (r == twr::M2aNativeRate::Uc200_737280000) ? t48 : t32;
 }
 
 const std::vector<float>& rx_taps_for(twr::M2aNativeRate r)
 {
     static const std::vector<float> t65_48 =
-        load_f32(testdata_dir() + "/resampler_65_48/taps_quality_minorder.txt");
+        load_f32(data_dir() + "/resampler_65_48/taps_quality_minorder.txt");
     static const std::vector<float> t65_32 =
-        load_f32(testdata_dir() + "/resampler_65_32/taps_quality_minorder.txt");
+        load_f32(data_dir() + "/resampler_65_32/taps_quality_minorder.txt");
     return (r == twr::M2aNativeRate::Uc200_737280000) ? t65_48 : t65_32;
 }
 

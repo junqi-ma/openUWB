@@ -17,10 +17,10 @@ import numpy as np
 from scipy.signal import firwin, resample_poly
 
 PROFILES = {
-    'realtime_minorder': 'testdata/resampler_65_48/taps_realtime_minorder.txt',
-    'realtime_eq16': 'testdata/resampler_65_48/taps_realtime_eq16.txt',
-    'quality_minorder': 'testdata/resampler_65_48/taps_quality_minorder.txt',
-    'quality_eq32': 'testdata/resampler_65_48/taps_quality_eq32.txt',
+    'realtime_minorder': 'data/resampler_65_48/taps_realtime_minorder.txt',
+    'realtime_eq16': 'data/resampler_65_48/taps_realtime_eq16.txt',
+    'quality_minorder': 'data/resampler_65_48/taps_quality_minorder.txt',
+    'quality_eq32': 'data/resampler_65_48/taps_quality_eq32.txt',
     'realtime_eq_conservative': 'testdata/resampler_65_48_equiripple/taps_realtime_eq_conservative.txt',
     'quality_eq_conservative': 'testdata/resampler_65_48_equiripple/taps_quality_eq_conservative.txt',
 }

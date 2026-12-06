@@ -39,8 +39,8 @@ def main():
         rows = []
         for side, binary in (('A', args.baseline), ('B', args.current)):
             cmd = [binary, str(fixture), str(seeds),
-                   str(root/'testdata/reference_preamble_code10_998p4.cf32'),
-                   str(root/'testdata/resampler_65_48/taps_realtime_eq16.txt'),
+                   str(root/'data/reference_preamble_code10_998p4.cf32'),
+                   str(root/'data/resampler_65_48/taps_realtime_eq16.txt'),
                    '256', '4z2', '36864', '450000']
             done = subprocess.run(cmd, env=env, check=True, text=True, capture_output=True)
             (args.out/(name+'_'+side+'.jsonl')).write_text(done.stdout)

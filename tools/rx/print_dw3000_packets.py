@@ -56,8 +56,8 @@ def run(args: argparse.Namespace) -> int:
     if args.json_out and args.json_out.resolve() in {iq, starts}:
         raise RuntimeError('--json-out 不能覆盖输入文件')
     command = [str(decoder()), str(iq), str(starts),
-               str(ROOT / 'testdata/reference_preamble_code10_998p4.cf32'),
-               str(ROOT / 'testdata/resampler_65_48/taps_quality_minorder.txt'),
+               str(ROOT / 'data/reference_preamble_code10_998p4.cf32'),
+               str(ROOT / 'data/resampler_65_48/taps_quality_minorder.txt'),
                str(args.preamble), args.sfd, str(args.pre_guard), str(args.window)]
     print(f'输入：{iq}\n包窗：{starts}（{len(seeds)} 个）', flush=True)
     print(f'配置：737.28 → 998.4 MS/s，code 10，{args.preamble} SYNC，'

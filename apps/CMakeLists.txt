@@ -130,9 +130,6 @@ target_link_libraries(openuwb_pipeline_runner uwb_native Threads::Threads)
 uwb_simd_apply(openuwb_pipeline_runner)
 target_compile_definitions(openuwb_pipeline_runner PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
-if(UWB_HAVE_UHD)
-    target_link_libraries(openuwb_pipeline_runner UHD::UHD)
-endif()
 # TODO(openuwb-compat-removal): legacy target/binary name used by tools/ and QA.
 add_executable(uwb_uhd_sc16_pipeline_runner ALIAS openuwb_pipeline_runner)
 openuwb_compat_symlink(openuwb_pipeline_runner uwb_uhd_sc16_pipeline_runner)
@@ -143,13 +140,41 @@ endif()
 # Diagnostic counterpart of the GNU Radio capture flow: same UhdDeviceSc16Source
 # the pipeline uses, then the native detector cores over the captured buffer.
 ########################################################################
+if(UWB_ENABLE_TX_APPS)
+# The CLI parser is a standalone library so the TX CLI QA can link it without
+# pulling in main()/tx_session.cc.
+add_library(uwb_tx_cli STATIC openuwb_tx/tx_cli.cc)
+target_link_libraries(uwb_tx_cli PUBLIC openuwb_tx_runtime)
+target_include_directories(uwb_tx_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/openuwb_tx)
+uwb_simd_apply(uwb_tx_cli)
+add_executable(openuwb_tx
+    openuwb_tx/main.cc
+    openuwb_tx/tx_session.cc
+)
+target_link_libraries(openuwb_tx uwb_tx_cli Threads::Threads)
+uwb_simd_apply(openuwb_tx)
+target_compile_definitions(openuwb_tx PRIVATE
+    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
+    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
+endif()
+
+if(UWB_ENABLE_RADAR_APPS)
+add_executable(openuwb_radar
+    openuwb_radar/main.cc
+    openuwb_radar/radar_cli.cc
+    openuwb_radar/radar_session.cc
+)
+target_link_libraries(openuwb_radar openuwb_runtime openuwb_tx_runtime Threads::Threads)
+uwb_simd_apply(openuwb_radar)
+target_compile_definitions(openuwb_radar PRIVATE
+    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
+    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
+endif()
+
 if(UWB_ENABLE_RX_APPS)
 add_executable(openuwb_capture uwb_uhd_sc16_capture.cc)
 target_link_libraries(openuwb_capture uwb_native Threads::Threads)
 uwb_simd_apply(openuwb_capture)
-if(UWB_HAVE_UHD)
-    target_link_libraries(openuwb_capture UHD::UHD)
-endif()
 # TODO(openuwb-compat-removal): legacy target/binary name.
 add_executable(uwb_uhd_sc16_capture ALIAS openuwb_capture)
 openuwb_compat_symlink(openuwb_capture uwb_uhd_sc16_capture)
@@ -185,9 +210,6 @@ uwb_simd_apply(openuwb_rx)
 target_compile_definitions(openuwb_rx PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
-if(UWB_HAVE_UHD)
-    target_link_libraries(openuwb_rx UHD::UHD)
-endif()
 # TODO(openuwb-compat-removal): legacy target/binary name used by the console
 # QA, tools/rx scripts and the documented command line.
 add_executable(uwb_dw3000_live ALIAS openuwb_rx)
@@ -215,6 +237,12 @@ endif()
 if(TARGET openuwb_rx)
     list(APPEND _uwb_install_apps openuwb_rx)
 endif()
+if(TARGET openuwb_tx)
+    list(APPEND _uwb_install_apps openuwb_tx)
+endif()
+if(TARGET openuwb_radar)
+    list(APPEND _uwb_install_apps openuwb_radar)
+endif()
 if(_uwb_install_apps)
     install(TARGETS ${_uwb_install_apps} DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
@@ -233,6 +261,6 @@ foreach(_app IN ITEMS
         openuwb_twr_fake_demo openuwb_twr_native_phy_demo
         uwb_offline_postprocess_dump experiment_preamble_recovery
         benchmark_chain_workers openuwb_pipeline_runner openuwb_capture
-        fixed_tone_cancel_replay uwb_dw3000_decode openuwb_rx)
+        fixed_tone_cancel_replay uwb_dw3000_decode openuwb_rx openuwb_tx openuwb_radar)
     uwb_apply_stl_pch(${_app})
 endforeach()

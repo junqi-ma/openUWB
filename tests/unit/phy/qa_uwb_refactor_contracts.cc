@@ -439,4 +439,17 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     BOOST_CHECK_EQUAL(sfd_res.stage_total_us,
                       sfd_res.stage_timing_us + sfd_res.stage_cfo_us +
                           sfd_res.stage_sfd_us);
+
+    // 6. CIR-only early exit with large tap window (> 64) skips tail average.
+    auto cir_only_profile = fused_profile;
+    cir_only_profile.rx_stop_after_cir = true;
+    cir_only_profile.cir_pre_samples = 16;
+    cir_only_profile.cir_post_samples = 256;
+    const auto cir_res = demod::core::demodulate_one(
+        iq.data(), iq.size(), cir_only_profile, 107, kSeed, 1000, sync, scratch);
+    BOOST_REQUIRE_EQUAL(static_cast<int>(cir_res.status),
+                        static_cast<int>(demod::DemodStatus::Success));
+    BOOST_CHECK(cir_res.cir.ok);
+    BOOST_CHECK_EQUAL(cir_res.cir.cir_raw_taps.size(), 272u);
+    BOOST_CHECK(!scratch.cir_avg_tail_valid);
 }

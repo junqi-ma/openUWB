@@ -19,8 +19,8 @@
 #include <cstddef>
 #include <string>
 
-#include <gnuradio/uwb/uwb_defaults.h>
-#include <gnuradio/uwb/uwb_demod_grid.h>
+#include <openuwb/support/defaults.h>
+#include <openuwb/phy/hrp/rx/demod_grid.h>
 
 #include <openuwb/support/timing.h>
 
@@ -186,6 +186,7 @@ struct LiveRxConfig {
     double timed_t0_ms = 0.0;
     size_t timed_lookahead = 4, timed_alignment = 4;
     std::string res_dir;   // --res-dir: runtime resource root (see resolve_res_dir)
+    std::string cir_udp;   // --cir-udp host:port (optional complex CIR UCR5 export; empty = off)
     // Optional SIC stage (default off: zero allocation, zero extra hot-path
     // work and unchanged stdout).  The PHY parameters describe the INTERFERER
     // that is reconstructed and subtracted before the target demodulator runs.

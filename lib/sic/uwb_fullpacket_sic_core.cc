@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <openuwb/sic/fullpacket_sic_core.h>
 #include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/support/radar_meta_core.h>
 #include <openuwb/support/timing.h>
 #include <array>
 #include <volk/volk.h>
@@ -190,7 +190,11 @@ FullPacketResult fullpacket_cancel(
     if(lo<0 || hi>int64_t(n)) {r.reason="context_truncated";r.channel_us=us(tc);return r;}
     r.sub_lo=std::max(lo,roi_lo);r.sub_hi=std::min(hi,roi_hi);
     if(r.sub_hi<=r.sub_lo) {r.reason="no_overlap";r.channel_us=us(tc);return r;}
-    if(s.prefix_cache_enabled) {
+    const bool use_prefix_cache =
+        s.prefix_cache_enabled &&
+        profile.sync_repetitions == 64 &&
+        demod::GetSfdSequence(profile.sfd_mode).size() == 8;
+    if(use_prefix_cache) {
         if(s.prefix_input_len!=prefix_input || s.prefix_output_len!=prefix_output ||
            s.prefix_key.size()<prefix_input || s.prefix_rows.size()<phases*prefix_output ||
            plen<prefix_input) {
@@ -211,7 +215,7 @@ FullPacketResult fullpacket_cancel(
         if(g) {
             ++r.nonzero_phase_calls;r.reference_fir_output_samples+=plen;
         }
-        if(!s.prefix_cache_enabled || !g) {
+        if(!use_prefix_cache || !g) {
             phase_row(s.waveform.data(),plen,g,row,s.phase_tmp.data());
             if(g) r.fir_output_samples+=plen;
         } else {

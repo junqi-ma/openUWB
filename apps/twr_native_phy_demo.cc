@@ -72,10 +72,10 @@
  * new CMake line is needed for the channel model.
  */
 
-#include <gnuradio/uwb/uwb_cir_fir_simd.h>
-#include <gnuradio/uwb/uwb_twr_capability_evidence.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
-#include <gnuradio/uwb/uwb_twr_phy.h>
+#include <openuwb/dsp/cir_fir_simd.h>
+#include <openuwb/twr/twr_capability_evidence.h>
+#include <openuwb/twr/twr_frame.h>
+#include <openuwb/twr/twr_phy.h>
 
 #include <algorithm>
 #include <cerrno>

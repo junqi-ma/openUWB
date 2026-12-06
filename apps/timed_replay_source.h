@@ -18,8 +18,8 @@
 #include <mutex>
 #include <vector>
 
-#include <gnuradio/uwb/uwb_timed_rx_plan.h>
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/runtime/timed_rx_plan.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 namespace openuwb {
 namespace live {

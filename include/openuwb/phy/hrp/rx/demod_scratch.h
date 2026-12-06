@@ -88,6 +88,7 @@ struct DemodScratch {
     // Rotation ramp reused for the deferred per-sample phase of the fused CIR
     // estimator (and the SIC Ipatov path).
     std::vector<std::complex<float>> cir_phase_rot;
+    std::vector<std::complex<float>> cir_work_values;
 
     // Cached pre-duplicated real SYNC template for AVX2 fast dot.
     rxopt::RealSyncTemplate real_sync_template;

@@ -10,7 +10,8 @@
 # UWB_ENABLE_RX=ON (the default and every delivery preset) builds the complete
 # archive exactly as before.
 set(_uwb_phy_hrp_sources
-    uwb_hrp_mod_core.cc)
+    uwb_hrp_mod_core.cc
+    uwb_sync_cir_core.cc)
 if(UWB_ENABLE_RX)
     list(APPEND _uwb_phy_hrp_sources
         uwb_demod_pipeline.cc
@@ -29,3 +30,6 @@ add_library(openuwb_phy_hrp ${UWB_LIBRARY_TYPE} ${_uwb_phy_hrp_sources})
 target_link_libraries(openuwb_phy_hrp PUBLIC openuwb_dsp)
 set_target_properties(openuwb_phy_hrp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 uwb_simd_apply(openuwb_phy_hrp)
+if(UWB_ENABLE_RX)
+    target_compile_definitions(openuwb_phy_hrp PRIVATE UWB_PHY_HRP_HAVE_RX_SIMD=1)
+endif()

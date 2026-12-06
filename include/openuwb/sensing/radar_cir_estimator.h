@@ -13,7 +13,9 @@
 
 #pragma once
 
+#include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/dsp/detector_core.h>
 #include <openuwb/sensing/radar_timing_core.h>
 
@@ -182,15 +184,16 @@ inline bool estimate_radar_cir(const std::complex<float>* rx,
 
     if (!rx || n == 0 || preamble_start < 0 || samples_per_symbol == 0 ||
         scratch.sampled_code.empty() || !(scratch.code_energy > 0.f) ||
-        !std::isfinite(scratch.code_energy))
+        !std::isfinite(scratch.code_energy) ||
+        scratch.active_code_indices.empty() ||
+        scratch.active_code_indices.size() != scratch.active_code_values.size())
         return false;
     if (detail::cir_add_overflow(pre, post))
         return false;
 
     const size_t tap_count = pre + post;
-    if (tap_count == 0)
-        return false;
-    if (tap_count > scratch.raw_taps.size() ||
+    if (tap_count == 0 ||
+        tap_count > scratch.raw_taps.size() ||
         tap_count > scratch.norm_taps.size() ||
         tap_count > scratch.raw_taps.capacity() ||
         tap_count > scratch.norm_taps.capacity())
@@ -203,94 +206,52 @@ inline bool estimate_radar_cir(const std::complex<float>* rx,
     if (wlen > scratch.avg.size() || wlen > scratch.avg.capacity())
         return false;
 
-    const size_t available = preamble_repetitions;
-    if (skip_initial >= available)
+    if (skip_initial >= preamble_repetitions || max_repetitions == 0)
         return false;
 
-    const size_t count =
-        std::min(max_repetitions, available - skip_initial);
+    openuwb::cir::SyncCirRequest req;
+    req.cir_axis_origin = preamble_start;
+    req.samples_per_symbol = static_cast<double>(samples_per_symbol);
+    req.total_repetitions = preamble_repetitions;
+    req.skip_initial = skip_initial;
+    req.max_repetitions = max_repetitions;
+    req.pre = pre;
+    req.post = post;
+    req.single_repetition = false;
 
-    std::fill(scratch.avg.begin(),
-              scratch.avg.begin() + static_cast<std::ptrdiff_t>(wlen),
-              std::complex<float>(0.f, 0.f));
+    openuwb::cir::SyncCirCodeView cview;
+    cview.sampled_code_len = code_len;
+    cview.active_code_indices = scratch.active_code_indices.data();
+    cview.active_code_values = scratch.active_code_values.data();
+    cview.active_count = scratch.active_code_indices.size();
+    cview.code_energy = scratch.code_energy;
 
-    int64_t n64 = 0;
-    int64_t pre64 = 0;
-    int64_t wlen64 = 0;
-    int64_t period64 = 0;
-    int64_t last_ok = 0;
-    if (!radar_i64_from_size(n, n64) || !radar_i64_from_size(pre, pre64) ||
-        !radar_i64_from_size(wlen, wlen64) ||
-        !radar_i64_from_size(samples_per_symbol, period64) ||
-        !radar_i64_sub(n64, wlen64, last_ok))
-        return false;
+    openuwb::cir::SyncCirBuffers bufs;
+    bufs.avg = scratch.avg.data();
+    bufs.avg_cap = scratch.avg.size();
+    bufs.raw_taps = scratch.raw_taps.data();
+    bufs.raw_cap = scratch.raw_taps.size();
+    bufs.norm_taps = scratch.norm_taps.data();
+    bufs.norm_cap = scratch.norm_taps.size();
 
-    size_t valid = 0;
-    for (size_t k = skip_initial; k < skip_initial + count; ++k) {
-        int64_t k64 = 0;
-        int64_t offset = 0;
-        int64_t rs = 0;
-        int64_t lo = 0;
-        if (!radar_i64_from_size(k, k64) ||
-            !radar_i64_mul(k64, period64, offset) ||
-            !radar_i64_add(preamble_start, offset, rs) ||
-            !radar_i64_sub(rs, pre64, lo))
-            return false;
-        if (lo < 0 || lo > last_ok)
-            continue;
-        const std::complex<float>* src = rx + static_cast<size_t>(lo);
-        for (size_t m = 0; m < wlen; ++m)
-            scratch.avg[m] += src[m];
-        ++valid;
+    openuwb::cir::SyncCirOutput sout;
+    const bool ok = openuwb::cir::estimate_sync_cir_buffers(
+        rx, n, req, cview, bufs, sout);
+    if (!ok || sout.status != openuwb::cir::CirStatus::Ok) {
+        return detail::cir_fail_status(
+            out,
+            (sout.status == openuwb::cir::CirStatus::CirFailed)
+                ? CirStatus::CirFailed
+                : CirStatus::InvalidInput);
     }
-    if (valid == 0)
-        return detail::cir_fail_status(out, CirStatus::CirFailed);
-
-    const float inv_valid = 1.f / static_cast<float>(valid);
-    for (size_t m = 0; m < wlen; ++m)
-        scratch.avg[m] *= inv_valid;
-
-    const float energy = scratch.code_energy;
-    size_t peak_tap = 0;
-    float peak_abs = -1.f;
-    double nrm2 = 0.0;
-    for (size_t nn = 0; nn < tap_count; ++nn) {
-        std::complex<double> acc(0.0, 0.0);
-        for (size_t m = 0; m < code_len; ++m) {
-            const std::complex<float> c = scratch.sampled_code[m];
-            const std::complex<float> a = scratch.avg[nn + m];
-            acc += std::complex<double>(static_cast<double>(a.real()),
-                                        static_cast<double>(a.imag())) *
-                   std::complex<double>(static_cast<double>(c.real()),
-                                        -static_cast<double>(c.imag()));
-        }
-        const std::complex<float> raw(
-            static_cast<float>(acc.real() / static_cast<double>(energy)),
-            static_cast<float>(acc.imag() / static_cast<double>(energy)));
-        scratch.raw_taps[nn] = raw;
-        nrm2 += static_cast<double>(std::norm(raw));
-        const float mag = std::abs(raw);
-        if (mag > peak_abs) {
-            peak_abs = mag;
-            peak_tap = nn;
-        }
-    }
-
-    const float nrm = static_cast<float>(std::sqrt(nrm2));
-    if (!std::isfinite(nrm) || !(nrm > 0.f) || !std::isfinite(peak_abs))
-        return detail::cir_fail_status(out, CirStatus::CirFailed);
-
-    const float inv_n = 1.f / (nrm + 1e-12f);
-    for (size_t i = 0; i < tap_count; ++i)
-        scratch.norm_taps[i] = scratch.raw_taps[i] * inv_n;
 
     out.status = CirStatus::Ok;
-    out.tap_count = tap_count;
-    out.peak_tap = peak_tap;
-    out.peak_abs = peak_abs;
-    out.raw_l2_norm = nrm;
-    out.valid_repetitions = valid;
-    out.first_repetition = skip_initial;
+    out.tap_count = sout.tap_count;
+    out.peak_tap = sout.peak_tap;
+    out.peak_abs = sout.peak_abs;
+    out.raw_l2_norm = sout.raw_l2_norm;
+    out.valid_repetitions = sout.valid_repetitions;
+    out.first_repetition = sout.first_repetition;
     return true;
 }
 
@@ -326,68 +287,91 @@ inline bool estimate_radar_cir_repetition(
         tap_count > scratch.norm_taps.size() ||
         code_len > std::numeric_limits<size_t>::max() - (tap_count - 1))
         return false;
-    const size_t wlen = code_len + tap_count - 1;
 
-    int64_t rep64 = 0, period64 = 0, offset = 0, rep_start = 0, pre64 = 0;
-    int64_t lo = 0, n64 = 0, wlen64 = 0, last_ok = 0;
-    if (!radar_i64_from_size(repetition_index, rep64) ||
-        !radar_i64_from_size(samples_per_symbol, period64) ||
-        !radar_i64_mul(rep64, period64, offset) ||
-        !radar_i64_add(preamble_start, offset, rep_start) ||
-        !radar_i64_from_size(pre, pre64) ||
-        !radar_i64_sub(rep_start, pre64, lo) ||
-        !radar_i64_from_size(n, n64) || !radar_i64_from_size(wlen, wlen64) ||
-        !radar_i64_sub(n64, wlen64, last_ok) || lo < 0 || lo > last_ok)
-        return detail::cir_fail_status(out, CirStatus::CirFailed);
+    openuwb::cir::SyncCirRequest req;
+    req.cir_axis_origin = preamble_start;
+    req.samples_per_symbol = static_cast<double>(samples_per_symbol);
+    req.total_repetitions = preamble_repetitions;
+    req.pre = pre;
+    req.post = post;
+    req.single_repetition = true;
+    req.repetition_index = repetition_index;
 
-    const std::complex<float>* src = rx + static_cast<size_t>(lo);
-    const double energy = static_cast<double>(scratch.code_energy);
-    size_t peak_tap = 0;
-    float peak_abs = -1.f;
-    double nrm2 = 0.0;
-    for (size_t nn = 0; nn < tap_count; ++nn) {
-        double acc_re = 0.0;
-        double acc_im = 0.0;
-        for (size_t j = 0; j < scratch.active_code_indices.size(); ++j) {
-            const size_t m = scratch.active_code_indices[j];
-            const auto c = scratch.active_code_values[j];
-            const auto a = src[nn + m];
-            // HRP sampled_code is real {-1,0,+1}; keep the general complex
-            // form for correctness, but avoid constructing complex<double>
-            // temporaries in the 118 x tap_count inner loop.
-            const double cr = static_cast<double>(c.real());
-            const double ci = static_cast<double>(c.imag());
-            acc_re += static_cast<double>(a.real()) * cr +
-                      static_cast<double>(a.imag()) * ci;
-            acc_im += static_cast<double>(a.imag()) * cr -
-                      static_cast<double>(a.real()) * ci;
-        }
-        const std::complex<float> raw(
-            static_cast<float>(acc_re / energy),
-            static_cast<float>(acc_im / energy));
-        scratch.raw_taps[nn] = raw;
-        nrm2 += static_cast<double>(std::norm(raw));
-        const float mag = std::abs(raw);
-        if (mag > peak_abs) {
-            peak_abs = mag;
-            peak_tap = nn;
-        }
+    openuwb::cir::SyncCirCodeView cview;
+    cview.sampled_code_len = code_len;
+    cview.active_code_indices = scratch.active_code_indices.data();
+    cview.active_code_values = scratch.active_code_values.data();
+    cview.active_count = scratch.active_code_indices.size();
+    cview.code_energy = scratch.code_energy;
+
+    openuwb::cir::SyncCirBuffers bufs;
+    bufs.avg = scratch.avg.data();
+    bufs.avg_cap = scratch.avg.size();
+    bufs.raw_taps = scratch.raw_taps.data();
+    bufs.raw_cap = scratch.raw_taps.size();
+    bufs.norm_taps = scratch.norm_taps.data();
+    bufs.norm_cap = scratch.norm_taps.size();
+
+    openuwb::cir::SyncCirOutput sout;
+    const bool ok = openuwb::cir::estimate_sync_cir_buffers(
+        rx, n, req, cview, bufs, sout);
+    if (!ok || sout.status != openuwb::cir::CirStatus::Ok) {
+        return detail::cir_fail_status(
+            out,
+            (sout.status == openuwb::cir::CirStatus::CirFailed)
+                ? CirStatus::CirFailed
+                : CirStatus::InvalidInput);
     }
-    const float nrm = static_cast<float>(std::sqrt(nrm2));
-    if (!std::isfinite(nrm) || !(nrm > 0.f) || !std::isfinite(peak_abs))
-        return detail::cir_fail_status(out, CirStatus::CirFailed);
-    const float inv_n = 1.f / (nrm + 1e-12f);
-    for (size_t i = 0; i < tap_count; ++i)
-        scratch.norm_taps[i] = scratch.raw_taps[i] * inv_n;
 
     out.status = CirStatus::Ok;
-    out.tap_count = tap_count;
-    out.peak_tap = peak_tap;
-    out.peak_abs = peak_abs;
-    out.raw_l2_norm = nrm;
-    out.valid_repetitions = 1;
-    out.first_repetition = repetition_index;
+    out.tap_count = sout.tap_count;
+    out.peak_tap = sout.peak_tap;
+    out.peak_abs = sout.peak_abs;
+    out.raw_l2_norm = sout.raw_l2_norm;
+    out.valid_repetitions = sout.valid_repetitions;
+    out.first_repetition = sout.first_repetition;
     return true;
+}
+
+inline openuwb::cir::CirRecord make_cir_record(
+    const RadarCirEstimate& est,
+    const RadarCirScratch& scratch,
+    size_t pre_samples,
+    size_t post_samples,
+    int64_t cir_axis_origin,
+    uint64_t seq_id = 0,
+    openuwb::cir::CirSourceMode mode = openuwb::cir::CirSourceMode::MonostaticRadar) noexcept
+{
+    openuwb::cir::CirRecord rec;
+    rec.source_mode = mode;
+    rec.seq_id = seq_id;
+    rec.pre_samples = pre_samples;
+    rec.post_samples = post_samples;
+    rec.cir_axis_origin = cir_axis_origin;
+    switch (est.status) {
+    case CirStatus::Ok:
+        rec.status = openuwb::cir::CirStatus::Ok;
+        break;
+    case CirStatus::CirFailed:
+        rec.status = openuwb::cir::CirStatus::CirFailed;
+        break;
+    case CirStatus::InvalidInput:
+        rec.status = openuwb::cir::CirStatus::InvalidInput;
+        break;
+    }
+    if (est.status == CirStatus::Ok && est.tap_count > 0 &&
+        est.tap_count <= scratch.raw_taps.size() &&
+        est.tap_count <= scratch.norm_taps.size()) {
+        rec.raw_taps = scratch.raw_taps.data();
+        rec.norm_taps = scratch.norm_taps.data();
+        rec.tap_count = est.tap_count;
+    }
+    rec.peak_tap = est.peak_tap;
+    rec.peak_abs = est.peak_abs;
+    rec.raw_l2_norm = est.raw_l2_norm;
+    rec.valid_repetitions = est.valid_repetitions;
+    rec.first_repetition = est.first_repetition;
+    return rec;
 }
 
 } // namespace radar

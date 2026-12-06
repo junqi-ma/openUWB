@@ -30,7 +30,7 @@
 // this shared header must pull in its own size_t.
 #include <openuwb/support/checked_math.h>
 #include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/runtime/echo_scheduler_core.h>
+#include <openuwb/radio/echo_scheduler_core.h>
 
 #include <cmath>
 #include <cstdint>

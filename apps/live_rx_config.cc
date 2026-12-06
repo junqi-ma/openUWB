@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include <gnuradio/uwb/uwb_autocorr_gate.h>
+#include <openuwb/dsp/autocorr_gate.h>
 
 namespace openuwb {
 namespace live {
@@ -168,6 +168,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--timed-alignment") o.timed_alignment=std::stoul(value());
         else if (key=="--timed-t0-ms") o.timed_t0_ms=std::stod(value());
         else if (key=="--res-dir") o.res_dir=value();
+        else if (key=="--cir-udp") o.cir_udp=value();
         else if (key=="--sic") o.sic=value();
         else if (key=="--sic-backend") o.sic_backend=value();
         else if (key=="--sic-code") o.sic_code=parse_strict_size(key,value());

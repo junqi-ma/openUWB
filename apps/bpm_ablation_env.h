@@ -16,7 +16,7 @@
 // off); UWB_BPM_LEVEL=0 still restores the previous M0 behaviour for A/B.
 #pragma once
 
-#include <gnuradio/uwb/uwb_phy_profile.h>
+#include <openuwb/phy/hrp/common/profile.h>
 
 #include <cstdlib>
 

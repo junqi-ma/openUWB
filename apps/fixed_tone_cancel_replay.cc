@@ -16,8 +16,8 @@
  * Not a GNU Radio block, no device, no install.
  */
 
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_source.h>
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 #include <atomic>
 #include <chrono>

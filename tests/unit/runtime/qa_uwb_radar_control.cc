@@ -1,0 +1,196 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <boost/test/unit_test.hpp>
+
+#include <openuwb/radio/fake_burst_backend.h>
+#include <openuwb/runtime/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/radar_control.h>
+#include <openuwb/tx/tx_waveform_builder.h>
+
+#include <cmath>
+#include <complex>
+#include <vector>
+
+using namespace openuwb;
+
+BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
+{
+    runtime::FreqPlanConfig fcfg;
+    fcfg.mode = "scan";
+    fcfg.nominal_hz = 6489.6e6;
+    fcfg.start_hz = 6489.0e6;
+    fcfg.stop_hz = 6490.0e6;
+    fcfg.step_hz = 0.5e6;
+    fcfg.dwell_pulses = 2;
+    fcfg.once = true;
+
+    runtime::FreqPlanController ctrl(fcfg);
+    double f = 0.0;
+    BOOST_REQUIRE(ctrl.target_for_pulse(0, f));
+    BOOST_CHECK_CLOSE(f, 6489.0e6, 1e-6);
+    BOOST_REQUIRE(ctrl.target_for_pulse(1, f));
+    BOOST_CHECK_CLOSE(f, 6489.0e6, 1e-6);
+    BOOST_REQUIRE(ctrl.target_for_pulse(2, f));
+    BOOST_CHECK_CLOSE(f, 6489.5e6, 1e-6);
+    BOOST_REQUIRE(ctrl.target_for_pulse(4, f));
+    BOOST_CHECK_CLOSE(f, 6490.0e6, 1e-6);
+    BOOST_CHECK(!ctrl.target_for_pulse(6, f));
+
+    // Manual mode
+    runtime::FreqPlanConfig mcfg;
+    mcfg.mode = "manual";
+    mcfg.nominal_hz = 6489.6e6;
+    runtime::FreqPlanController mctrl(mcfg);
+    std::string err;
+    BOOST_REQUIRE(mctrl.push_manual_command("+250000", err));
+    BOOST_REQUIRE(mctrl.target_for_pulse(0, f));
+    BOOST_CHECK_CLOSE(f, 6489.6e6 + 250000.0, 1e-6);
+    BOOST_REQUIRE(mctrl.push_manual_command("q", err));
+    BOOST_CHECK(!mctrl.target_for_pulse(1, f));
+}
+
+BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
+{
+    tx::TxWaveformConfig wcfg;
+    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.mod_cfg.code_index = 9;
+    wcfg.mod_cfg.sync_repetitions = 64;
+    wcfg.mod_cfg.sfd_mode = "4z2";
+    tx::TxWaveformBuilder builder(wcfg);
+    std::string err;
+    BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
+    std::vector<std::complex<int16_t>> sense_wave, jam_wave;
+    BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
+    jam_wave = sense_wave;
+
+    runtime::JamPlanConfig jcfg;
+    jcfg.enable = true;
+    jcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    jcfg.delay_mode = echo::JamDelayMode::Uniform;
+    jcfg.delay_us = 0.0;
+    jcfg.delay_random_us = 0.5;
+    jcfg.freq_offsets_hz = {0.0, 245.67e3};
+    jcfg.dwell_pulses = 1;
+
+    runtime::JamPlanController jam(jcfg, sense_wave, jam_wave);
+    BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
+
+    echo::FakeBurstBackend::Config bcfg;
+    bcfg.device_time_start = 0;
+    bcfg.device_time_auto_advance = 3686400;
+    echo::FakeBurstBackend backend(bcfg);
+    BOOST_REQUIRE(backend.prepare(err));
+
+    std::vector<std::complex<int16_t>> rx_buf(sense_wave.size() + 4096);
+    echo::BurstFragment rx_frag{nullptr, reinterpret_cast<int16_t*>(rx_buf.data()), 0,
+                                rx_buf.size(), echo::kFlagTimeSpec | echo::kFlagStartOfBurst | echo::kFlagEndOfBurst, 1000};
+
+    for (uint64_t idx = 0; idx < 2; ++idx) {
+        runtime::RadarBurstMeta meta;
+        meta.schedule_index = idx;
+        meta.center_freq_hz = 6489.6e6;
+        echo::TxCommand tx_cmd;
+        tx_cmd.schedule_index = idx;
+        tx_cmd.tx_ticks = 2000 + static_cast<int64_t>(idx) * 3686400;
+        BOOST_REQUIRE_MESSAGE(
+            jam.on_burst_boundary(idx, backend, meta, tx_cmd, err), err);
+        BOOST_CHECK_EQUAL(tx_cmd.tx_channel_count, 2u);
+        BOOST_CHECK_CLOSE(meta.freq_offset_hz, jcfg.freq_offsets_hz[idx], 1e-6);
+
+        echo::RxCommand rx_cmd{idx, tx_cmd.tx_ticks - 1000, rx_buf.size(), &rx_frag, 1};
+        BOOST_CHECK(backend.issue_rx(rx_cmd, err) == echo::BurstStatus::Ok);
+        BOOST_CHECK(backend.issue_tx(tx_cmd, err) == echo::BurstStatus::Ok);
+        echo::BurstResult bres;
+        BOOST_REQUIRE(backend.collect_result(idx, 100, bres));
+        BOOST_CHECK_EQUAL(bres.tx_channel_count, 2u);
+    }
+
+    // PeakAlign convergence check
+    runtime::PeakAlignConfig pcfg;
+    pcfg.enable = true;
+    pcfg.target_tap = 16.0;
+    pcfg.gain = 0.5;
+    pcfg.max_step_native = 10.0;
+    runtime::PeakAlignController align(pcfg, 0.0);
+    cir::CirRecord rec;
+    rec.status = cir::CirStatus::Ok;
+    rec.peak_tap = 20;
+    BOOST_REQUIRE(align.emit(rec));
+    BOOST_CHECK_GT(align.cal_delay_native(), 0.0);
+}
+
+BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
+{
+    tx::TxWaveformConfig wcfg;
+    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.mod_cfg.code_index = 9;
+    wcfg.mod_cfg.sync_repetitions = 64;
+    wcfg.mod_cfg.sfd_mode = "4z2";
+    tx::TxWaveformBuilder builder(wcfg);
+    std::string err;
+    BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
+    std::vector<std::complex<int16_t>> sense_wave, jam_wave;
+    BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
+    jam_wave = sense_wave;
+
+    runtime::JamPlanConfig jcfg;
+    jcfg.enable = true;
+    jcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    jcfg.delay_mode = echo::JamDelayMode::Fixed;
+    jcfg.delay_us = -2.0;
+    jcfg.delay_random_us = 0.0;
+
+    runtime::JamPlanController jam(jcfg, sense_wave, jam_wave);
+    BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
+    BOOST_CHECK_GT(jam.sense_begin_native(), 0u);
+    BOOST_CHECK_GT(jam.phys_tx_len_native(), sense_wave.size());
+
+    echo::FakeBurstBackend::Config bcfg;
+    bcfg.device_time_start = 0;
+    bcfg.device_time_auto_advance = 3686400;
+    echo::FakeBurstBackend backend(bcfg);
+    BOOST_REQUIRE(backend.prepare(err));
+
+    runtime::RadarBurstMeta meta;
+    meta.schedule_index = 0;
+    meta.center_freq_hz = 6489.6e6;
+    echo::TxCommand tx_cmd;
+    tx_cmd.schedule_index = 0;
+    tx_cmd.tx_ticks = 2000;
+    BOOST_REQUIRE_MESSAGE(
+        jam.on_burst_boundary(0, backend, meta, tx_cmd, err), err);
+    BOOST_CHECK_EQUAL(
+        meta.sense_tx_offset_native,
+        static_cast<int64_t>(jam.sense_begin_native()));
+}
+
+BOOST_AUTO_TEST_CASE(freq_plan_manual_f_prefix_and_scan_grid_cap)
+{
+    runtime::FreqPlanConfig mcfg;
+    mcfg.mode = "manual";
+    mcfg.nominal_hz = 6489.6e6;
+    runtime::FreqPlanController manual(mcfg);
+    std::string err;
+    BOOST_REQUIRE(manual.push_manual_command("f 6500000000", err));
+    double f = 0.0;
+    BOOST_REQUIRE(manual.target_for_pulse(0, f));
+    BOOST_CHECK_CLOSE(f, 6500000000.0, 1e-6);
+    BOOST_CHECK_CLOSE(manual.current_freq_hz(), 6500000000.0, 1e-6);
+
+    runtime::FreqPlanConfig scfg;
+    scfg.mode = "scan";
+    scfg.start_hz = 6000.0e6;
+    scfg.stop_hz = 7000.0e6;
+    scfg.step_hz = 1.0; // naive grid would be 1e9 entries
+    scfg.dwell_pulses = 1;
+    scfg.once = true;
+    runtime::FreqPlanController scan(scfg);
+    BOOST_REQUIRE(scan.target_for_pulse(0, f));
+    BOOST_CHECK_CLOSE(f, 6000.0e6, 1e-6);
+    BOOST_CHECK(!scan.target_for_pulse(100001, f));
+}

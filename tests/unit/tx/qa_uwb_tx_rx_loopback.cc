@@ -1,0 +1,262 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * End-to-end per-frame TX -> native-rate resample -> demodulate_one loopback.
+ *
+ * This is the real-time counterpart of qa_uwb_hrp_mod_rx_loopback.cc: every
+ * frame goes through TxWaveformBuilder::build_frame() (sparse synthesizer),
+ * is upsampled from 737.28 to 998.4 MS/s with the frozen 65/48 RX core, and
+ * decoded with the real receiver.  Varying code/sync/SFD/pulse/PSDU length
+ * must all pass FCS.
+ */
+
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/phy/hrp/common/hrp_codec.h>
+#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demod_scratch.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/tx/tx_waveform_builder.h>
+
+#include <boost/test/unit_test.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace openuwb;
+
+namespace {
+
+std::string testdata_root()
+{
+    const char* env = std::getenv("UWB_TESTDATA_DIR");
+    if (env && *env)
+        return std::string(env) + "/";
+    return "../../../testdata/";
+}
+
+std::vector<float> load_text_taps(const std::string& path)
+{
+    // The shipped taps_*.txt fixtures are raw little-endian float32, not
+    // decimal text (see uwb_monostatic_echo_pipeline.cc::load_txt_taps).
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f)
+        return {};
+    const auto bytes = f.tellg();
+    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(float) != 0)
+        return {};
+    std::vector<float> out(static_cast<size_t>(bytes) / sizeof(float));
+    f.seekg(0);
+    if (!f.read(reinterpret_cast<char*>(out.data()), bytes))
+        return {};
+    return out;
+}
+
+std::vector<std::complex<float>> run_resampler(
+    core::RationalResampler65_48Core& rs,
+    const std::complex<float>* in,
+    size_t n)
+{
+    rs.reset();
+    std::vector<std::complex<float>> out(rs.expected_output_length(n));
+    size_t produced = rs.process(in, n, out.data(), out.size()).produced;
+    while (produced < out.size() && !rs.flush_complete()) {
+        const size_t more = rs.flush(out.data() + produced,
+                                     out.size() - produced);
+        if (more == 0)
+            break;
+        produced += more;
+    }
+    out.resize(produced);
+    return out;
+}
+
+std::vector<uint8_t> wire_psdu(const std::vector<uint8_t>& payload)
+{
+    std::vector<uint8_t> wire = payload;
+    if (!wire.empty()) {
+        const uint16_t crc = codec::crc16_802154(wire.data(), wire.size());
+        wire.push_back(static_cast<uint8_t>(crc & 0xFFu));
+        wire.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
+    } else {
+        // 0-byte payload still carries the 2-byte FCS.
+        const uint16_t crc = codec::crc16_802154(nullptr, 0);
+        wire.push_back(static_cast<uint8_t>(crc & 0xFFu));
+        wire.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
+    }
+    return wire;
+}
+
+struct LoopbackResult {
+    bool ok = false;
+    bool fcs = false;
+    size_t bytes = 0;
+};
+
+LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
+                            const mod::HrpModConfig& cfg,
+                            const std::vector<uint8_t>& payload,
+                            const std::vector<float>& rx_taps)
+{
+    LoopbackResult res;
+
+    // Native SC16 -> CF32 (the demod normalises amplitude itself).
+    std::vector<std::complex<float>> native(sc16.size());
+    for (size_t i = 0; i < sc16.size(); ++i) {
+        native[i] = std::complex<float>(
+            static_cast<float>(sc16[i].real()) / 32767.0f,
+            static_cast<float>(sc16[i].imag()) / 32767.0f);
+    }
+
+    const size_t t0 = 8192;
+    std::vector<std::complex<float>> in(t0 + native.size() + 2048);
+    std::copy(native.begin(), native.end(), in.begin() + t0);
+
+    core::RationalResampler65_48Core rs(rx_taps);
+    auto work = run_resampler(rs, in.data(), in.size());
+
+    // Ideal work-rate preamble template.
+    const auto wire = wire_psdu(payload);
+    mod::HrpModScratch scratch;
+    const size_t packet = mod::packet_samples_998p4(
+        cfg.sync_repetitions, 8, wire.size(), cfg.insert_sts, &cfg.pulse);
+    scratch.reserve(wire.size(), packet);
+    std::vector<std::complex<float>> ideal(packet);
+    size_t ideal_n = 0;
+    if (!mod::modulate_one(wire.data(), wire.size(), cfg, scratch,
+                           ideal.data(), ideal.size(), ideal_n)) {
+        return res;
+    }
+    std::vector<std::complex<float>> tmpl(
+        ideal.begin(), ideal.begin() + std::min<size_t>(1016, ideal_n));
+    double energy = 0.0;
+    for (const auto& z : tmpl)
+        energy += static_cast<double>(z.real()) * z.real() +
+                  static_cast<double>(z.imag()) * z.imag();
+    const float inv = energy > 0.0
+        ? static_cast<float>(1.0 / std::sqrt(energy))
+        : 1.0f;
+    for (auto& z : tmpl)
+        z *= inv;
+
+    demod::Qm35825Profile prof = demod::Qm35825Profile::Default();
+    prof.code_index = cfg.code_index;
+    prof.preamble_repetitions = cfg.sync_repetitions;
+    prof.sfd_mode = cfg.sfd_mode;
+    prof.max_psdu_bytes = 127;
+    prof.cir_skip_initial_repetitions =
+        std::min<size_t>(10, std::max<size_t>(1, cfg.sync_repetitions / 4));
+    prof.cir_repetitions = std::max<size_t>(
+        4, cfg.sync_repetitions - prof.cir_skip_initial_repetitions);
+    prof.cfo_skip_initial_repetitions =
+        std::min<size_t>(24, std::max<size_t>(1, cfg.sync_repetitions / 2));
+    prof.cfo_min_fit_repetitions =
+        std::max<size_t>(4, std::min<size_t>(32, cfg.sync_repetitions / 2));
+
+    demod::core::DemodScratch dscratch;
+    dscratch.reserve(work.size());
+    const int64_t predicted = static_cast<int64_t>(
+        std::llround(static_cast<double>(t0) * 65.0 / 48.0 + 28.0));
+    const auto dres = demod::core::demodulate_one(
+        work.data(), work.size(), prof, 1, predicted, 0, tmpl, dscratch);
+
+    res.ok = dres.status == demod::DemodStatus::Success;
+    res.fcs = dres.payload.fcs_pass;
+    res.bytes = dres.payload.bytes.size();
+    if (res.ok && res.fcs) {
+        // The decoder returns the wire PSDU (payload + FCS).
+        if (dres.payload.bytes.size() < payload.size() ||
+            !std::equal(payload.begin(), payload.end(),
+                        dres.payload.bytes.begin())) {
+            res.fcs = false;
+        }
+    }
+    return res;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
+{
+    const std::string root = testdata_root();
+    const auto rx_taps =
+        load_text_taps(root + "resampler_65_48/taps_realtime_minorder.txt");
+    BOOST_REQUIRE_MESSAGE(!rx_taps.empty(), "missing RX 65/48 taps");
+
+    tx::TxWaveformConfig wf;
+    wf.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wf.mod_cfg.code_index = 10;
+    wf.mod_cfg.sync_repetitions = 64;
+    wf.mod_cfg.sfd_mode = "4z2";
+    wf.psdu = {0x01, 0x02, 0x03, 0x04};
+    wf.append_fcs = true;
+    wf.enable_sparse_synth = true;
+    wf.max_native_samples_hint = 900000;
+
+    tx::TxWaveformBuilder builder(wf);
+    std::string err;
+    BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
+
+    const size_t syncs[] = {16, 64};
+    const size_t codes[] = {9, 10, 12};
+    const char* sfds[] = {"4z2", "ieee"};
+    const size_t lengths[] = {1, 16, 32};
+
+    for (size_t sync : syncs) {
+        for (size_t code : codes) {
+            for (const char* sfd : sfds) {
+                for (size_t len : lengths) {
+                    for (int pulse = 0; pulse < 2; ++pulse) {
+                        tx::TxFrameSpec spec;
+                        spec.mod_cfg.code_index = code;
+                        spec.mod_cfg.sync_repetitions = sync;
+                        spec.mod_cfg.sfd_mode = sfd;
+                        spec.mod_cfg.insert_sts = false;
+                        if (pulse == 0)
+                            spec.mod_cfg.pulse.shape = mod::PulseShape::Legacy;
+                        else
+                            spec.mod_cfg.pulse.shape = mod::PulseShape::Gaussian;
+                        spec.psdu.resize(len);
+                        for (size_t i = 0; i < len; ++i)
+                            spec.psdu[i] = static_cast<uint8_t>(0x40 + i + code);
+                        spec.append_fcs = true;
+                        spec.gain_mode = dsp::TxGainMode::FixedNominal;
+                        spec.amplitude_scale = 1.0f;
+
+                        std::vector<std::complex<int16_t>> sc16;
+                        tx::TxFrameBuildStats bstats;
+                        std::string berr;
+                        BOOST_REQUIRE_MESSAGE(
+                            builder.build_frame(spec, sc16, &bstats, &berr),
+                            "build_frame code=" << code << " sync=" << sync
+                                                << " len=" << len << ": "
+                                                << berr);
+                        BOOST_CHECK_MESSAGE(bstats.used_sparse,
+                                            "sparse path not used");
+
+                        const auto res = decode_frame(sc16, spec.mod_cfg,
+                                                      spec.psdu, rx_taps);
+                        BOOST_CHECK_MESSAGE(
+                            res.ok && res.fcs,
+                            "loopback failed code=" << code << " sync=" << sync
+                                                    << " sfd=" << sfd
+                                                    << " len=" << len
+                                                    << " pulse=" << pulse
+                                                    << " status_ok=" << res.ok
+                                                    << " fcs=" << res.fcs);
+                    }
+                }
+            }
+        }
+    }
+}

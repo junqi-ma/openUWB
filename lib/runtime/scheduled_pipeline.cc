@@ -10,8 +10,12 @@
 
 #include <openuwb/runtime/uhd_sc16_pipeline.h>
 #include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/dsp/detector_core.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/dsp/resample_window.h>
+#include <openuwb/phy/hrp/common/sync_cir_core.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
 #include <openuwb/support/timing.h>
@@ -41,14 +45,6 @@
 
 #if defined(__AVX2__) && defined(__FMA__)
 #include <immintrin.h>
-#endif
-
-#if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
-#include <uhd/usrp/multi_usrp.hpp>
-#include <uhd/stream.hpp>
-#include <uhd/types/metadata.hpp>
-#include <uhd/types/stream_cmd.hpp>
-#include <uhd/exception.hpp>
 #endif
 
 #ifndef UWB_TESTDATA_DIR
@@ -163,6 +159,55 @@ std::vector<float> load_resampler_taps(const std::string& dir,
         taps = load_taps_f32(dir + "/taps_quality.txt");
     }
     return taps;
+}
+
+std::vector<std::complex<float>> build_normalized_sync_template(
+    size_t code_index,
+    const char* sfd_mode)
+{
+    mod::HrpModConfig mcfg;
+    mcfg.code_index = code_index;
+    mcfg.sync_repetitions = 1;
+    mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
+    mod::HrpModScratch mscratch;
+    mscratch.reserve(1, 32 * 1016);
+    std::vector<std::complex<float>> prefix(32 * 1016);
+    size_t prefix_n = 0;
+    if (!mod::modulate_prefix_waveform(
+            mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
+        prefix_n < demod::kQm35SamplesPerSymbol) {
+        throw std::runtime_error(
+            "failed to synthesize SYNC template for UhdSc16Pipeline demod");
+    }
+    std::vector<std::complex<float>> tmpl(
+        prefix.begin(),
+        prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+    openuwb::core::uwb_l2_normalize(tmpl);
+    return tmpl;
+}
+
+std::vector<std::complex<float>> build_sic_sync_template(
+    size_t code_index,
+    const char* sfd_mode)
+{
+    mod::HrpModConfig mcfg;
+    mcfg.code_index = code_index;
+    mcfg.sync_repetitions = 1;
+    mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
+    mcfg.peak_amplitude = 0.8f;
+    mod::HrpModScratch mscratch;
+    mscratch.reserve(1, 32 * 1016);
+    std::vector<std::complex<float>> prefix(32 * 1016);
+    size_t prefix_n = 0;
+    if (!mod::modulate_prefix_waveform(
+            mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
+        prefix_n < demod::kQm35SamplesPerSymbol) {
+        throw std::runtime_error(
+            "failed to synthesize SIC SYNC template for UhdSc16Pipeline");
+    }
+    return std::vector<std::complex<float>>(
+        prefix.begin(),
+        prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
 }
 
 // openuwb::timing::elapsed_ns is the single library-wide implementation now
@@ -1713,6 +1758,8 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
     std::vector<std::complex<float>> sic_out;
     std::vector<std::complex<float>> sic_ihat;
 
+    sic::SicUnifiedConfig worker_sic_cfg = cfg_.sic_cfg;
+    std::string worker_sic_sfd;
     sic::SicUnifiedScratch sic_scratch;
     sic::SicUnifiedTemplates sic_templates;
     std::vector<std::complex<float>> sic_sync_tmpl;
@@ -1720,6 +1767,24 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
 
     radar::RadarCirCoreScratch radar_scratch;
     std::vector<std::complex<float>> radar_sync_tmpl;
+
+    demod::Qm35825Profile demod_prof = cfg_.demod_profile;
+    demod::core::DemodScratch demod_scratch;
+    std::vector<std::complex<float>> demod_tmpl;
+    cir::PreparedSyncCode sync_code;
+    cir::SyncCirScratch sync_cir_scratch;
+    bool has_sync_code = false;
+
+    const bool run_sic =
+        (cfg_.consumer_mode == ConsumerMode::SicOnly ||
+         cfg_.consumer_mode == ConsumerMode::Both ||
+         cfg_.consumer_mode == ConsumerMode::SicAndDemod);
+    const bool run_legacy_radar =
+        (cfg_.consumer_mode == ConsumerMode::SensingCir ||
+         cfg_.consumer_mode == ConsumerMode::Both);
+    const bool run_demod =
+        (cfg_.consumer_mode == ConsumerMode::CommDemod ||
+         cfg_.consumer_mode == ConsumerMode::SicAndDemod);
 
     try {
         // QA-only failure injection point (default empty => no-op, no lock).
@@ -1785,11 +1850,18 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
         sic_out.assign(work_capacity, std::complex<float>(0.0f, 0.0f));
         sic_ihat.assign(work_capacity, std::complex<float>(0.0f, 0.0f));
 
-        if (cfg_.consumer_mode == ConsumerMode::SicOnly || cfg_.consumer_mode == ConsumerMode::Both) {
-            load_sync_pulse_template(sic_sync_tmpl, cfg_.sic_sync_template_file);
+        if (run_sic) {
+            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod &&
+                cfg_.sic_sync_template_file.empty()) {
+                sic_sync_tmpl = build_sic_sync_template(
+                    worker_sic_cfg.comm_code, worker_sic_cfg.sfd_mode);
+            } else {
+                load_sync_pulse_template(sic_sync_tmpl, cfg_.sic_sync_template_file);
+            }
 
-            sic_preamble_tmpl.reserve(cfg_.sic_cfg.sync_reps * 1016);
-            for (size_t rep = 0; rep < cfg_.sic_cfg.sync_reps; ++rep) {
+            const size_t sic_reps = std::max<size_t>(1, worker_sic_cfg.sync_reps);
+            sic_preamble_tmpl.reserve(sic_reps * sic_sync_tmpl.size());
+            for (size_t rep = 0; rep < sic_reps; ++rep) {
                 sic_preamble_tmpl.insert(sic_preamble_tmpl.end(),
                                          sic_sync_tmpl.begin(), sic_sync_tmpl.end());
             }
@@ -1799,10 +1871,33 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
             sic_templates.preamble = sic_preamble_tmpl.data();
             sic_templates.preamble_len = sic_preamble_tmpl.size();
 
-            prepare_sic_unified(cfg_.sic_cfg, sic_templates, sic_scratch);
+            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod) {
+                worker_sic_sfd = (worker_sic_cfg.sfd_mode && *worker_sic_cfg.sfd_mode)
+                    ? worker_sic_cfg.sfd_mode
+                    : "4z2";
+                worker_sic_cfg.sfd_mode = worker_sic_sfd.c_str();
+                worker_sic_cfg.sync_reps = sic_reps;
+                worker_sic_cfg.sample_rate = demod::kQm35SampleRate;
+                worker_sic_cfg.samples_per_symbol = demod::kQm35SamplesPerSymbol;
+                worker_sic_cfg.allow_partial_window_clip = true;
+                if (worker_sic_cfg.max_window_samples == 0)
+                    worker_sic_cfg.max_window_samples = work_capacity;
+                if (worker_sic_cfg.max_packet_samples == 0)
+                    worker_sic_cfg.max_packet_samples = work_capacity;
+                if (worker_sic_cfg.roi_hi <= worker_sic_cfg.roi_lo) {
+                    worker_sic_cfg.roi_lo = 0;
+                    worker_sic_cfg.roi_hi = static_cast<int64_t>(worker_sic_cfg.max_window_samples);
+                }
+                if (worker_sic_cfg.sub_roi_hi <= worker_sic_cfg.sub_roi_lo) {
+                    worker_sic_cfg.sub_roi_lo = 0;
+                    worker_sic_cfg.sub_roi_hi = static_cast<int64_t>(worker_sic_cfg.max_window_samples);
+                }
+            }
+
+            prepare_sic_unified(worker_sic_cfg, sic_templates, sic_scratch);
         }
 
-        if (cfg_.consumer_mode == ConsumerMode::SensingCir || cfg_.consumer_mode == ConsumerMode::Both) {
+        if (run_legacy_radar) {
             load_sync_pulse_template(radar_sync_tmpl);
 
             prepare_radar_cir_core(cfg_.radar_cfg, radar_sync_tmpl.data(),
@@ -1810,6 +1905,33 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                                    cfg_.radar_cfg.cir_pre,
                                    cfg_.radar_cfg.cir_post,
                                    radar_scratch);
+        }
+
+        if (run_demod) {
+            demod_tmpl = build_normalized_sync_template(
+                demod_prof.code_index, demod_prof.sfd_mode);
+            demod_scratch.reserve(work_capacity);
+            if (demod_prof.cir_pre_samples + demod_prof.cir_post_samples > 64) {
+                demod_prof.cir_pre_samples = 8;
+                demod_prof.cir_post_samples = 30;
+            }
+            if (cfg_.cir_sink != nullptr) {
+                const int8_t* pcode = demod::GetPreambleCode(demod_prof.code_index);
+                if (pcode && cir::prepare_sync_cir_code(
+                                 pcode, demod::kQm35CodeLength, sync_code)) {
+                    const size_t want_pre =
+                        (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
+                            ? cfg_.radar_cfg.cir_pre
+                            : demod_prof.cir_pre_samples;
+                    const size_t want_post =
+                        (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
+                            ? cfg_.radar_cfg.cir_post
+                            : demod_prof.cir_post_samples;
+                    sync_cir_scratch.reserve(
+                        demod::kQm35SamplesPerSymbol, want_pre + want_post);
+                    has_sync_code = true;
+                }
+            }
         }
     } catch (const std::exception& e) {
         publish_worker_state(worker_id, WorkerReadyState::Failed, e.what());
@@ -1939,7 +2061,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
         }
 
         // 3. SIC processing
-        if (cfg_.consumer_mode == ConsumerMode::SicOnly || cfg_.consumer_mode == ConsumerMode::Both) {
+        if (run_sic) {
             auto t_sic_start = std::chrono::steady_clock::now();
             res.sic_executed = true;
 
@@ -1954,8 +2076,29 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
             sic_res.out = sic_out.data();
             sic_res.i_hat = sic_ihat.data();
 
+            sic::SicUnifiedConfig call_cfg = worker_sic_cfg;
+            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod) {
+                call_cfg.roi_lo = std::max<int64_t>(
+                    0, std::min<int64_t>(call_cfg.roi_lo, static_cast<int64_t>(dsp_n)));
+                call_cfg.roi_hi = std::min<int64_t>(
+                    static_cast<int64_t>(dsp_n), call_cfg.roi_hi);
+                if (call_cfg.roi_hi <= call_cfg.roi_lo) {
+                    call_cfg.roi_lo = 0;
+                    call_cfg.roi_hi = static_cast<int64_t>(dsp_n);
+                }
+                call_cfg.sub_roi_lo = std::max<int64_t>(
+                    0, std::min<int64_t>(call_cfg.sub_roi_lo, static_cast<int64_t>(dsp_n)));
+                call_cfg.sub_roi_hi = std::min<int64_t>(
+                    static_cast<int64_t>(dsp_n), call_cfg.sub_roi_hi);
+                if (call_cfg.sub_roi_hi <= call_cfg.sub_roi_lo) {
+                    call_cfg.sub_roi_lo = 0;
+                    call_cfg.sub_roi_hi = static_cast<int64_t>(dsp_n);
+                }
+                call_cfg.observed_end_sample = 0;
+            }
+
             bool sic_ok = sic::sic_process_unified(
-                dsp_in, dsp_n, sic_templates, cfg_.sic_cfg, sic_scratch, sic_res);
+                dsp_in, dsp_n, sic_templates, call_cfg, sic_scratch, sic_res);
 
             auto t_sic_end = std::chrono::steady_clock::now();
             res.timing.sic_us = std::chrono::duration<double, std::micro>(t_sic_end - t_sic_start).count();
@@ -1972,8 +2115,8 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
             }
         }
 
-        // 4. Sensing CIR processing
-        if (cfg_.consumer_mode == ConsumerMode::SensingCir || cfg_.consumer_mode == ConsumerMode::Both) {
+        // 4. Sensing CIR / Standard Demodulation processing
+        if (run_legacy_radar) {
             auto t_sens_start = std::chrono::steady_clock::now();
             res.radar_executed = true;
 
@@ -1997,6 +2140,151 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                 res.radar_peak_metric = 0.0f;
                 res.radar_detected_start = -1;
             }
+
+            if (cfg_.cir_sink != nullptr) {
+                res.has_cir_record = true;
+                res.cir_pre_samples = cfg_.radar_cfg.cir_pre;
+                res.cir_post_samples = cfg_.radar_cfg.cir_post;
+                res.cir_axis_origin = cir_res.cir_origin_sample;
+                res.cir_detected_sync_origin = cir_res.preamble_start_sample;
+                res.cir_samples_per_symbol =
+                    static_cast<double>(cfg_.radar_cfg.samples_per_symbol);
+                res.cir_estimator_us = static_cast<uint32_t>(res.timing.sensing_us);
+                res.demod_sfd_metric = cir_res.sfd_metric;
+                if (cir_ok && cir_res.status == radar::RadarCirStatus::Ok &&
+                    cir_res.tap_count > 0 &&
+                    cir_res.tap_count <= radar_scratch.cir.raw_taps.size() &&
+                    cir_res.tap_count <= radar_scratch.cir.norm_taps.size()) {
+                    res.cir_status = cir::CirStatus::Ok;
+                    res.cir_peak_tap = cir_res.peak_tap;
+                    res.cir_peak_abs = cir_res.peak_abs;
+                    res.cir_raw_l2_norm = cir_res.raw_l2_norm;
+                    res.cir_valid_repetitions = cir_res.valid_repetitions;
+                    res.cir_raw_taps.assign(
+                        radar_scratch.cir.raw_taps.begin(),
+                        radar_scratch.cir.raw_taps.begin() +
+                            static_cast<std::ptrdiff_t>(cir_res.tap_count));
+                    res.cir_norm_taps.assign(
+                        radar_scratch.cir.norm_taps.begin(),
+                        radar_scratch.cir.norm_taps.begin() +
+                            static_cast<std::ptrdiff_t>(cir_res.tap_count));
+                } else if (cir_res.status == radar::RadarCirStatus::SfdFailed) {
+                    res.cir_status = cir::CirStatus::SfdFailed;
+                } else if (cir_res.status == radar::RadarCirStatus::TimingFailed) {
+                    res.cir_status = cir::CirStatus::TimingFailed;
+                } else {
+                    res.cir_status = cir::CirStatus::CirFailed;
+                }
+            }
+        } else if (run_demod) {
+            auto t_sens_start = std::chrono::steady_clock::now();
+            res.radar_executed = true;
+            res.demod_executed = true;
+
+            const int64_t pred_start =
+                (demod_prof.sync_strategy == demod::SyncStrategy::Locked)
+                    ? static_cast<int64_t>(std::llround(
+                          static_cast<double>(cfg_.pre_guard_samples) *
+                          (cfg_.work_rate / cfg_.native_rate)))
+                    : -1;
+
+            demod::DemodResult d_res = demod::core::demodulate_one(
+                dsp_in, dsp_n, demod_prof, res.window_id,
+                pred_start, 0, demod_tmpl, demod_scratch);
+
+            res.demod_status = d_res.status;
+            res.demod_fcs_pass = (d_res.payload.ok && d_res.payload.fcs_pass);
+            res.demod_cfo_hz = d_res.cfo.ok ? d_res.cfo.cfo_hz : 0.0;
+            res.demod_sfd_metric = d_res.sfd.metric;
+            if (res.demod_fcs_pass) {
+                res.demod_psdu = d_res.payload.bytes;
+            }
+
+            res.radar_sfd_found = d_res.sfd.ok;
+            res.radar_peak_metric = d_res.cir.cir_peak_metric;
+            res.radar_detected_start = d_res.timing.preamble_start_sample;
+
+            if (cfg_.cir_sink != nullptr) {
+                res.has_cir_record = true;
+                res.cir_detected_sync_origin = d_res.timing.preamble_start_sample;
+                res.cir_samples_per_symbol =
+                    (d_res.timing.measured_period > 0.0)
+                        ? d_res.timing.measured_period
+                        : static_cast<double>(demod::kQm35SamplesPerSymbol);
+                res.cir_estimator_us = static_cast<uint32_t>(d_res.cir.cir_estimate_us);
+
+                const size_t want_pre =
+                    (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
+                        ? cfg_.radar_cfg.cir_pre
+                        : demod_prof.cir_pre_samples;
+                const size_t want_post =
+                    (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
+                        ? cfg_.radar_cfg.cir_post
+                        : demod_prof.cir_post_samples;
+                res.cir_pre_samples = want_pre;
+                res.cir_post_samples = want_post;
+
+                if (d_res.cir.ok &&
+                    want_pre == demod_prof.cir_pre_samples &&
+                    want_post == demod_prof.cir_post_samples &&
+                    !d_res.cir.cir_raw_taps.empty() &&
+                    d_res.cir.cir_raw_taps.size() == d_res.cir.cir_norm_taps.size()) {
+                    res.cir_status = cir::CirStatus::Ok;
+                    res.cir_axis_origin = d_res.cir.cir_axis_origin;
+                    res.cir_peak_tap = d_res.cir.peak_tap;
+                    res.cir_peak_abs = d_res.cir.cir_peak_metric;
+                    res.cir_raw_l2_norm = d_res.cir.raw_l2_norm;
+                    res.cir_valid_repetitions = d_res.cir.valid_repetitions;
+                    res.cir_raw_taps = d_res.cir.cir_raw_taps;
+                    res.cir_norm_taps = d_res.cir.cir_norm_taps;
+                } else if (has_sync_code &&
+                           d_res.timing.ok &&
+                           d_res.timing.preamble_start_sample >= 0) {
+                    cir::SyncCirRequest req;
+                    req.cir_axis_origin = d_res.timing.preamble_start_sample;
+                    req.samples_per_symbol = res.cir_samples_per_symbol;
+                    req.total_repetitions = demod_prof.preamble_repetitions;
+                    req.skip_initial = cfg_.radar_cfg.cir_skip_initial;
+                    req.max_repetitions = cfg_.radar_cfg.cir_repetitions;
+                    req.pre = want_pre;
+                    req.post = want_post;
+                    req.cfo_hz = res.demod_cfo_hz;
+                    req.sample_rate_hz = demod_prof.sample_rate;
+
+                    cir::SyncCirOutput sc_out;
+                    if (cir::estimate_sync_cir(
+                            dsp_in, dsp_n, req, sync_code, sync_cir_scratch, sc_out) &&
+                        sc_out.status == cir::CirStatus::Ok &&
+                        sc_out.tap_count > 0) {
+                        res.cir_status = cir::CirStatus::Ok;
+                        res.cir_axis_origin = req.cir_axis_origin;
+                        res.cir_peak_tap = sc_out.peak_tap;
+                        res.cir_peak_abs = sc_out.peak_abs;
+                        res.cir_raw_l2_norm = sc_out.raw_l2_norm;
+                        res.cir_valid_repetitions = sc_out.valid_repetitions;
+                        res.cir_raw_taps.assign(
+                            sync_cir_scratch.raw_taps.begin(),
+                            sync_cir_scratch.raw_taps.begin() +
+                                static_cast<std::ptrdiff_t>(sc_out.tap_count));
+                        res.cir_norm_taps.assign(
+                            sync_cir_scratch.norm_taps.begin(),
+                            sync_cir_scratch.norm_taps.begin() +
+                                static_cast<std::ptrdiff_t>(sc_out.tap_count));
+                    } else {
+                        res.cir_status = cir::CirStatus::CirFailed;
+                    }
+                } else if (d_res.status == demod::DemodStatus::SfdFailed) {
+                    res.cir_status = cir::CirStatus::SfdFailed;
+                } else if (d_res.status == demod::DemodStatus::TimingFailed) {
+                    res.cir_status = cir::CirStatus::TimingFailed;
+                } else {
+                    res.cir_status = cir::CirStatus::CirFailed;
+                }
+            }
+
+            auto t_sens_end = std::chrono::steady_clock::now();
+            res.timing.sensing_us =
+                std::chrono::duration<double, std::micro>(t_sens_end - t_sens_start).count();
         }
 
         auto t_end = std::chrono::steady_clock::now();
@@ -2048,6 +2336,36 @@ void UhdSc16Pipeline::emit_batch_unlocked(
             commit_acc_.results_emitted.fetch_add(1, std::memory_order_relaxed);
         }
         item->commit_time = std::chrono::steady_clock::now();
+        if (cfg_.cir_sink != nullptr && item->has_cir_record) {
+            cir::CirRecord rec;
+            rec.status = item->cir_status;
+            rec.source_mode = cfg_.cir_source_mode;
+            rec.seq_id = item->window_id;
+            rec.pre_samples = item->cir_pre_samples;
+            rec.post_samples = item->cir_post_samples;
+            rec.cir_axis_origin = item->cir_axis_origin;
+            rec.detected_sync_origin = item->cir_detected_sync_origin;
+            rec.cfo_hz = item->demod_cfo_hz;
+            rec.samples_per_symbol = item->cir_samples_per_symbol;
+            rec.center_freq_hz = cfg_.uhd_center_freq;
+            rec.rx_time_ticks = item->native_start_abs;
+            rec.sfd_metric = item->demod_sfd_metric;
+            rec.estimator_us = item->cir_estimator_us;
+            rec.repetition_index = 0xFFFF;
+            rec.repetition_count = static_cast<uint16_t>(item->cir_valid_repetitions);
+            rec.valid_repetitions = item->cir_valid_repetitions;
+            if (item->cir_status == cir::CirStatus::Ok &&
+                !item->cir_raw_taps.empty() &&
+                item->cir_raw_taps.size() == item->cir_norm_taps.size()) {
+                rec.raw_taps = item->cir_raw_taps.data();
+                rec.norm_taps = item->cir_norm_taps.data();
+                rec.tap_count = item->cir_raw_taps.size();
+                rec.peak_tap = item->cir_peak_tap;
+                rec.peak_abs = item->cir_peak_abs;
+                rec.raw_l2_norm = item->cir_raw_l2_norm;
+            }
+            cfg_.cir_sink->emit(rec);
+        }
         if (result_cb_) {
             // Invoked outside commit_mutex_ by the single active publisher so
             // observers always see strict window_id order without blocking

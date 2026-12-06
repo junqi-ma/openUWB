@@ -1583,3 +1583,24 @@ BOOST_AUTO_TEST_CASE(inplace_overflow_injection_is_fail_closed)
                           0);
     }
 }
+
+BOOST_AUTO_TEST_CASE(reconstruct_and_apply_packet_inplace_nan_fails_closed)
+{
+    // Regression #7: fullpacket_cancel_discrete_ex with out == y and
+    // transaction_prepared == false must scan y for NaN/Inf and leave y
+    // unmodified on failure.
+    TransactionRig tr(32, 19);
+    tr.y[10] = cf(std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    const std::vector<cf> y_orig = tr.y;
+
+    sic::DiscreteCirApplyOptions opts;
+    opts.transaction_prepared = false;
+    sic::DiscreteCirResult r = sic::fullpacket_cancel_discrete_ex(
+        tr.y.data(), tr.n, tr.pkt.phr, tr.pkt.psdu, true, tr.pkt.profile,
+        tr.model, tr.ref.data(), tr.ref.size(), 0, int64_t(tr.n), opts,
+        tr.scratch, tr.y.data(), nullptr);
+
+    BOOST_CHECK(!r.committed);
+    BOOST_CHECK_EQUAL(std::string(r.reason), "nonfinite_input");
+    BOOST_CHECK_EQUAL(std::memcmp(tr.y.data(), y_orig.data(), tr.n * sizeof(cf)), 0);
+}

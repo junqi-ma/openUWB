@@ -9,7 +9,7 @@
 #include "live_rx_config.h"
 #include "live_rx_session.h"
 
-#include <gnuradio/uwb/uwb_log.h>
+#include <openuwb/support/log.h>
 
 #include <exception>
 

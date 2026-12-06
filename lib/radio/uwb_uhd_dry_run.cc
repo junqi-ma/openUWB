@@ -53,7 +53,7 @@
  */
 
 #include <openuwb/radio/echo_multitx.h>
-#include <openuwb/runtime/echo_scheduler_core.h>
+#include <openuwb/radio/echo_scheduler_core.h>
 #include <openuwb/radio/uhd_backend_config.h>
 
 #include <cmath>

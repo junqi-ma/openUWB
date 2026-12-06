@@ -1183,6 +1183,49 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
         iq.data(), iq.size(), bounded, tr, sfd_seq, tmpl, sr_bounded, scratch));
 }
 
+BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
+{
+    // Regression #4: sparse-train fit_cfo (gaps > 4.5 symbols) with skip > 0
+    // must read scratch.metric[k], not scratch.metric[skip + k].
+    auto prof = Qm35825Profile::Default();
+    const double true_cfo_hz = 18500.0;
+    const double omega =
+        2.0 * 3.14159265358979323846 * true_cfo_hz / prof.sample_rate;
+
+    TimingResult tr;
+    tr.ok = true;
+    // Place 10 anchors spaced by 6 and 7 symbols (24/28 groups? No, 8 and 12 symbols = 2 and 3 groups of 4*P).
+    // 8 symbols > 4.5 symbols, so min_gap > 4.5*P triggers the sparse-train branch.
+    // Mixed 8/12-symbol gaps (2 and 3 groups of 4P) keep gap_gcd = 1.
+    int64_t pos = 1000;
+    const int64_t gaps_syms[] = { 8, 12, 8, 12, 8, 12, 8, 12, 8 };
+    tr.peak_samples.push_back(pos);
+    for (int64_t g : gaps_syms) {
+        pos += g * static_cast<int64_t>(kQm35SamplesPerSymbol);
+        tr.peak_samples.push_back(pos);
+    }
+    tr.peak_corr.resize(tr.peak_samples.size());
+    for (size_t i = 0; i < tr.peak_samples.size(); ++i) {
+        const double ph = omega * static_cast<double>(tr.peak_samples[i]) + 0.4;
+        tr.peak_corr[i] = gr_complex(static_cast<float>(std::cos(ph)),
+                                     static_cast<float>(std::sin(ph)));
+    }
+    tr.preamble_start_sample = tr.peak_samples.front();
+    tr.detected_peaks = tr.peak_samples.size();
+
+    // Force skip = 2 > 0 with nfit = 8.
+    prof.cfo_skip_initial_repetitions = 2;
+    prof.cfo_min_fit_repetitions = 8;
+    core::DemodScratch scratch;
+    scratch.reserve(static_cast<size_t>(pos + 2048));
+    std::vector<gr_complex> rx(static_cast<size_t>(pos + 2048),
+                               gr_complex(1.0f, 0.0f));
+    CfoResult cfo;
+    BOOST_REQUIRE(core::stage_cfo(rx.data(), rx.size(), prof, tr, cfo, scratch));
+    BOOST_CHECK(cfo.ok);
+    BOOST_CHECK_SMALL(std::abs(cfo.cfo_hz - true_cfo_hz), 50.0);
+}
+
 
 // ---------------------------------------------------------------------------
 // SFD-anchored CFO refit policy (single-pass rotation).

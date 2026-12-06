@@ -1,0 +1,47 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#pragma once
+
+#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/runtime/monostatic_echo_pipeline.h>
+#include <openuwb/runtime/radar_control.h>
+#include <openuwb/tx/tx_waveform_builder.h>
+
+#include <cstdint>
+#include <string>
+
+namespace openuwb {
+namespace apps {
+
+struct OpenUwbRadarOptions {
+    std::string mode = "monostatic"; // monostatic | bistatic
+    tx::TxWaveformConfig tx_waveform;
+    uhd::UhdBurstBackendConfig uhd_cfg;
+    runtime::MonostaticEchoConfig echo_cfg;
+    runtime::FreqPlanConfig freq_plan;
+    runtime::JamPlanConfig jam_plan;
+    size_t jam_code = 10;
+    float jam_scale = 0.3f;
+    runtime::PeakAlignConfig peak_align;
+    std::string udp_host;
+    uint16_t udp_port = 9999;
+    std::string output_prefix;
+    std::string replay_file;
+    bool use_fake_backend = false;
+    bool dry_run = false;
+    bool show_help = false;
+};
+
+bool parse_openuwb_radar_args(int argc,
+                              char** argv,
+                              OpenUwbRadarOptions& out,
+                              std::string& error);
+
+void print_openuwb_radar_usage(const char* prog);
+
+} // namespace apps
+} // namespace openuwb

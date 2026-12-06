@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numeric>
 
@@ -130,7 +131,7 @@ bool fit_cfo(const std::complex<float>* rx,
                     4.0 * static_cast<double>(kQm35SamplesPerSymbol);
                 for (size_t k = 0; k < nfit; ++k) {
                     const double ph =
-                        static_cast<double>(scratch.metric[skip + k]);
+                        static_cast<double>(scratch.metric[k]);
                     raw_phase[k] = ph;
                     anchor[k] = std::polar(1.0, ph);
                     const double dt = static_cast<double>(
@@ -254,7 +255,12 @@ void derotate_cfo_range(const std::complex<float>* rx,
     hi = std::min(hi, n);
     const double w = 2.0 * M_PI * cfo_hz / profile.sample_rate;
     if (lo < hi) {
-        if (profile.rx_fast_cfo_rotation) {
+        if (cfo_hz == 0.0) {
+            std::memcpy(scratch.derotated.data() + lo,
+                        rx + lo,
+                        (hi - lo) * sizeof(std::complex<float>));
+            rotation_kernel = profile.rx_fast_cfo_rotation ? 1 : 0;
+        } else if (profile.rx_fast_cfo_rotation) {
             rxopt::derotate_range_block(scratch.derotated.data(), rx, n, lo, hi, w);
             rotation_kernel = 1;
         } else {

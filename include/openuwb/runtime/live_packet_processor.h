@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/runtime/qm35_acquisition_tracker.h>
 #include <openuwb/dsp/rational_resampler_core.h>
@@ -18,6 +19,31 @@
 #include <vector>
 
 namespace openuwb::live {
+
+inline void apply_realtime_demod_fast_defaults(demod::Qm35825Profile& prof)
+{
+    prof.rx_fast_sfd = true;
+    prof.rx_fast_cfo_rotation = true;
+    prof.rx_seed_refine_tail = true;
+    prof.rx_timing_sparse = true;
+    prof.rx_softchip_on_demand = true;
+    prof.rx_fused_phr_cmf = true;
+    prof.rx_fused_payload_cmf = true;
+    prof.rx_sfo_from_cfo = true;
+    prof.cfo_refit_mode = 1; // auto
+}
+
+inline void apply_realtime_sic_fast_defaults(sic::SicUnifiedConfig& sc)
+{
+    sc.rx_timing_sparse = true;
+    sc.rx_timing_shaped_sparse = false;
+    sc.cfo_refit_mode = 1; // auto
+    sc.rx_wide_interval_probe = true;
+    sc.rx_wide_probe_step_symbols = 42;
+    sc.rx_wide_probe_fold_symbols = 4;
+    sc.rx_wide_probe_fallback = false;
+}
+
 // Identity and coordinates carried from planning through completion. Native
 // absolute coordinates belong to the scheduler; predicted_rel_work belongs to
 // the resampled window. Slot/generation are provenance, not a completion order.
@@ -83,7 +109,7 @@ struct PacketSicOptions {
 // The constructor and process() are defined in
 // lib/runtime/uwb_live_packet_processor.cc (target openuwb_runtime); the
 // per-candidate hot path below is unchanged and stays allocation-free.
-class PacketProcessor {
+class UWB_API PacketProcessor {
 public:
     PacketProcessor(const std::vector<float>& taps,
                     const std::vector<std::complex<float>>& tmpl,
@@ -94,6 +120,9 @@ public:
         const PacketRequest& request, const std::complex<int16_t>* iq,
         size_t count, const demod::Qm35825Profile& profile, bool auto_cir);
 
+    const std::complex<float>* last_work_data() const noexcept { return work_.data(); }
+    size_t last_work_len() const noexcept { return last_work_len_; }
+
 private:
     core::RationalResampler65_48Core rs_;
     const std::vector<std::complex<float>>& template_;
@@ -101,6 +130,7 @@ private:
     // SIC is enabled: on an L0/failure transaction it stays byte-identical, so
     // it is always the buffer handed to demodulate_one (fail-open contract).
     std::vector<std::complex<float>> work_;
+    size_t last_work_len_ = 0;
     demod::core::DemodScratch scratch_;
     PacketSicOptions sic_;
     sic::SicUnifiedScratch sic_scratch_;
@@ -147,7 +177,7 @@ struct PacketJob : PacketRequest {
 // Slots are pre-allocated once; submit() copies only from the caller's
 // power-of-two ring buffer outside the queue mutex and returns false when all
 // slots are busy. Workers drain all admitted slots before stopping.
-class PacketSlotPool {
+class UWB_API PacketSlotPool {
 public:
     class WorkerLoop {
     public:
@@ -237,6 +267,20 @@ public:
     [[nodiscard]] bool submit(const PacketRequest& req, size_t count,
                               const std::vector<std::complex<int16_t>>& ring);
 
+    bool wait_for_free_slot(std::chrono::milliseconds timeout)
+    {
+        std::unique_lock<std::mutex> l(mutex_);
+        return state_cv_.wait_for(l, timeout, [&] { return stopping_ || !free_.empty(); });
+    }
+
+    bool wait_drained_or_timeout(std::chrono::milliseconds timeout)
+    {
+        std::unique_lock<std::mutex> l(mutex_);
+        return state_cv_.wait_for(l, timeout, [&] {
+            return stopping_ || free_.size() == jobs_.size();
+        });
+    }
+
 private:
     void mark_ready()
     {
@@ -258,13 +302,17 @@ private:
 
     void release_slot(size_t slot)
     {
-        std::lock_guard<std::mutex> l(mutex_);
-        free_.push_back(slot);
+        {
+            std::lock_guard<std::mutex> l(mutex_);
+            free_.push_back(slot);
+        }
+        state_cv_.notify_all();
     }
 
     size_t max_window_ = 0;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
+    std::condition_variable state_cv_;
     std::vector<PacketJob> jobs_;
     std::deque<size_t> free_, pending_;
     std::vector<std::thread> threads_;

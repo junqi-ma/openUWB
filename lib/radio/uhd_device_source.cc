@@ -8,10 +8,7 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
-#include <openuwb/runtime/uhd_sc16_pipeline.h>
-#include <openuwb/radio/fixed_tone_cancel_source.h>
-#include <openuwb/dsp/rational_resampler_core.h>
-#include <openuwb/dsp/resample_window.h>
+#include <openuwb/radio/uhd_device_source.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
 #include <volk/volk.h>
@@ -73,7 +70,7 @@ bool UhdDeviceSc16Source::is_supported()
     return true;
 }
 
-UhdDeviceSc16Source::UhdDeviceSc16Source(const PipelineConfig& cfg)
+UhdDeviceSc16Source::UhdDeviceSc16Source(const UhdDeviceSourceConfig& cfg)
     : cfg_(cfg), eof_(false), actual_rate_(0.0)
 {
 }
@@ -207,7 +204,7 @@ bool UhdDeviceSc16Source::is_supported()
     return false;
 }
 
-UhdDeviceSc16Source::UhdDeviceSc16Source(const PipelineConfig& cfg)
+UhdDeviceSc16Source::UhdDeviceSc16Source(const UhdDeviceSourceConfig& cfg)
     : cfg_(cfg), eof_(true), actual_rate_(0.0)
 {
 }

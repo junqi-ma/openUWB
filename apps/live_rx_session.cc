@@ -18,18 +18,20 @@
 
 #include "bpm_ablation_env.h"
 
-#include <gnuradio/uwb/uwb_autocorr_gate.h>
-#include <gnuradio/uwb/uwb_demod_grid.h>
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_source.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_live_acquisition.h>
-#include <gnuradio/uwb/uwb_qm35_acquisition_tracker.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_target_lock_core.h>
-#include <gnuradio/uwb/uwb_timed_rx_plan.h>
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/dsp/autocorr_gate.h>
+#include <openuwb/phy/hrp/rx/demod_grid.h>
+#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/runtime/live_acquisition.h>
+#include <openuwb/runtime/qm35_acquisition_tracker.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/timed_rx_plan.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/runtime/cir_sink.h>
+#include <openuwb/runtime/live_packet_processor.h>
 #include <openuwb/runtime/preamble_xcorr_acquisition.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -155,6 +157,7 @@ struct Workers {
     // constant group delay cancels in the residual; the absolute t0 stays
     // consistent with the mapped observation convention.
     double resample_group_delay = 0.0;
+    std::unique_ptr<runtime::Ucr5UdpCirSink> cir_udp_sink;
     std::atomic<uint64_t> interference_events{0};
     std::atomic<uint64_t> target_dedup{0};
 
@@ -163,6 +166,20 @@ struct Workers {
             const std::vector<std::complex<float>>& tmpl)
         : report(r), lock(lk), pool(o.capacity, window) {
         resample_group_delay = taps.empty() ? 0.0 : 0.5 * (double(taps.size()) - 1.0);
+        if (!o.cir_udp.empty()) {
+            const auto colon = o.cir_udp.rfind(':');
+            if (colon == std::string::npos || colon == 0 || colon + 1 >= o.cir_udp.size())
+                throw std::runtime_error("--cir-udp must be host:port");
+            const std::string host = o.cir_udp.substr(0, colon);
+            const unsigned long port = std::stoul(o.cir_udp.substr(colon + 1));
+            if (port == 0 || port > 65535)
+                throw std::runtime_error("--cir-udp port out of range");
+            cir_udp_sink = std::make_unique<runtime::Ucr5UdpCirSink>(
+                host, static_cast<uint16_t>(port));
+            std::string sink_err;
+            if (!cir_udp_sink->open(sink_err))
+                throw std::runtime_error("cannot open --cir-udp: " + sink_err);
+        }
         // Built once, read-only, and shared by every worker's PacketProcessor.
         // With --sic off this stays null: no templates, scratch or residual
         // buffers are ever allocated.
@@ -193,6 +210,7 @@ struct Workers {
                 sc.sub_roi_lo = 0;
                 sc.sub_roi_hi = 0;
                 sc.observed_end_sample = 0;
+                live::apply_realtime_sic_fast_defaults(sc);
                 // Mirror the acquisition kernel selection.  The blind SIC search
                 // covers the whole work window, so the dense 1016-tap timing
                 // correlation would dominate the stage; the shaped-sparse
@@ -204,28 +222,18 @@ struct Workers {
                     (o.timing_shaped == "auto" && o.timing_sparse == "off");
                 sc.cfo_refit_mode = (o.cfo_refit == "auto") ? 1
                                   : (o.cfo_refit == "skip") ? 2 : 0;
-                // The SIC search covers the whole work window.  Probe it on a
-                // coarse SYMBOL grid with a local K=4 coherent fold instead of
-                // a stride-14 scan over hundreds of thousands of lags.  The
-                // probe still sees any preamble because the SYNC code is
-                // P-periodic; a miss fails fast to L0_Bypass.
-                sc.rx_wide_interval_probe = true;
-                sc.rx_wide_probe_step_symbols = 42;
-                sc.rx_wide_probe_fold_symbols = 4;
-                sc.rx_wide_probe_fallback = false;
             }
             live::PacketProcessor processor(taps, tmpl, window,
                                             std::move(sic_options));
             // Acquisition / interference profile: unchanged legacy wide acquisition.
             demod::Qm35825Profile acq;
+            live::apply_realtime_demod_fast_defaults(acq);
             acq.code_index = 10; acq.preamble_repetitions = 256;
             acq.cir_repetitions = 246;
             acq.sfd_mode = "4z2";
             acq.cir_soft_chip_mode = o.cir == "full"
                 ? demod::CirSoftChipMode::Full
                 : demod::CirSoftChipMode::Bypass;
-            acq.rx_fast_sfd = true; acq.rx_fast_cfo_rotation = true;
-            acq.rx_seed_refine_tail = true;
             acq.rx_softchip_on_demand = o.ondemand_resolved;
             acq.rx_fused_payload_cmf = o.fused;
             acq.rx_fused_phr_cmf = o.fused;
@@ -314,6 +322,11 @@ struct Workers {
                     report.result(job.id, job.seed, status_name(r.status), &r,
                         elapsed_us(job.ready, compute_end) / 1000, retry, &cost,
                         tag.str());
+                    if (cir_udp_sink && r.cir.ok) {
+                        const auto cir_rec = demod::make_rx_cir_record(
+                            r, job.id, o.freq, job.window_start);
+                        cir_udp_sink->emit(cir_rec);
+                    }
                     if (o.lock_fcs == "on" && o.stop_after_sfd != "on" &&
                         o.stop_after_cir != "on" &&
                         !job.target_slot && r.timing.ok && r.sfd.ok) {
@@ -342,7 +355,11 @@ struct Workers {
         });
     }
     ~Workers() { stop(); }
-    void stop() { pool.stop(); }
+    void stop() {
+        pool.stop();
+        if (cir_udp_sink)
+            cir_udp_sink->close();
+    }
     size_t backlog() { return pool.backlog(); }
     std::string failure() { return pool.failure(); }
     /** Submit from the ring buffer at absolute native `req.window_start`. */

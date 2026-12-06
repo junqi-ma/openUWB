@@ -100,9 +100,9 @@
  *         gr-uwb/lib/uwb_twr_core.cc gr-uwb/lib/uwb_twr_fake_link.cc
  */
 
-#include <gnuradio/uwb/uwb_twr_config.h>
-#include <gnuradio/uwb/uwb_twr_core.h>
-#include <gnuradio/uwb/uwb_twr_fake_link.h>
+#include <openuwb/twr/twr_config.h>
+#include <openuwb/twr/twr_core.h>
+#include <openuwb/twr/twr_fake_link.h>
 
 #include <cerrno>
 #include <cmath>

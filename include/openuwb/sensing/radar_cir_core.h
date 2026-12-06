@@ -386,5 +386,53 @@ inline bool radar_cir_one(const std::complex<float>* rx,
     return true;
 }
 
+inline openuwb::cir::CirRecord make_cir_record(
+    const RadarCirResult& res,
+    const RadarCirScratch& scratch,
+    size_t pre_samples,
+    size_t post_samples,
+    int64_t cir_axis_origin,
+    uint64_t seq_id = 0,
+    openuwb::cir::CirSourceMode mode = openuwb::cir::CirSourceMode::MonostaticRadar) noexcept
+{
+    openuwb::cir::CirRecord rec;
+    rec.source_mode = mode;
+    rec.seq_id = seq_id;
+    rec.pre_samples = pre_samples;
+    rec.post_samples = post_samples;
+    rec.cir_axis_origin = cir_axis_origin;
+    rec.detected_sync_origin = res.preamble_start_sample;
+    rec.sfd_metric = res.sfd_metric;
+    switch (res.status) {
+    case RadarCirStatus::Ok:
+        rec.status = openuwb::cir::CirStatus::Ok;
+        break;
+    case RadarCirStatus::SfdFailed:
+        rec.status = openuwb::cir::CirStatus::SfdFailed;
+        break;
+    case RadarCirStatus::TimingFailed:
+        rec.status = openuwb::cir::CirStatus::TimingFailed;
+        break;
+    case RadarCirStatus::CirFailed:
+        rec.status = openuwb::cir::CirStatus::CirFailed;
+        break;
+    case RadarCirStatus::InvalidInput:
+        rec.status = openuwb::cir::CirStatus::InvalidInput;
+        break;
+    }
+    if (res.status == RadarCirStatus::Ok && res.tap_count > 0 &&
+        res.tap_count <= scratch.raw_taps.size() &&
+        res.tap_count <= scratch.norm_taps.size()) {
+        rec.raw_taps = scratch.raw_taps.data();
+        rec.norm_taps = scratch.norm_taps.data();
+        rec.tap_count = res.tap_count;
+    }
+    rec.peak_tap = res.peak_tap;
+    rec.peak_abs = res.peak_abs;
+    rec.raw_l2_norm = res.raw_l2_norm;
+    rec.valid_repetitions = res.valid_repetitions;
+    return rec;
+}
+
 } // namespace radar
 } // namespace openuwb

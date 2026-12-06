@@ -8,6 +8,7 @@
 # without dropping the pipeline tests.
 set(_uwb_runtime_sources
     scheduled_pipeline.cc
+    uwb_cir_sink.cc
     uwb_live_packet_processor.cc
     uwb_preamble_xcorr_acquisition.cc
     uwb_target_lock_core.cc
@@ -16,6 +17,9 @@ set(_uwb_runtime_deps
     openuwb_phy_hrp openuwb_sic openuwb_radio)
 if(UWB_ENABLE_RADAR)
     list(APPEND _uwb_runtime_sources
+        uwb_bistatic_rx_pipeline.cc
+        uwb_monostatic_echo_pipeline.cc
+        uwb_radar_control.cc
         uwb_scheduled_extractor_core.cc)
     list(APPEND _uwb_runtime_deps openuwb_sensing)
 endif()
@@ -24,3 +28,6 @@ add_library(openuwb_runtime ${UWB_LIBRARY_TYPE} ${_uwb_runtime_sources})
 target_link_libraries(openuwb_runtime PUBLIC ${_uwb_runtime_deps})
 set_target_properties(openuwb_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 uwb_simd_apply(openuwb_runtime)
+target_compile_definitions(openuwb_runtime PRIVATE
+    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
+    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")

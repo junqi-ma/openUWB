@@ -237,6 +237,13 @@ SampleRange compute_predicted_single_pass_range(
 {
     if (profile.cfo_refit_mode == 0)
         return SampleRange{};
+    if (profile.rx_stop_after_sfd || profile.rx_stop_after_cir) {
+        const int64_t slack =
+            static_cast<int64_t>(4 * kQm35SamplesPerSymbol + 64 + 128);
+        return clamp_sample_range(
+            static_cast<int64_t>(sfd1_range.lo) - slack,
+            static_cast<int64_t>(sfd1_range.hi) + slack, n);
+    }
     const bool on_demand = profile.rx_softchip_on_demand ||
                            profile.rx_fused_payload_cmf ||
                            profile.rx_fused_phr_cmf;
@@ -430,7 +437,9 @@ bool estimate_cir(const std::complex<float>* rx,
     // already passes a derotated frame the windows are simply summed directly,
     // and the soft-chip stage can always consume the result.
     const size_t tail_reps = profile.preamble_repetitions;
-    const size_t tail_n = std::min<size_t>(32, tail_reps);
+    const size_t tail_n = profile.rx_stop_after_cir
+        ? 0
+        : std::min<size_t>(32, tail_reps);
     const size_t tail_span = 2 * (kQm35ChipsPerSymbol - 1) + tap_count;
     const size_t tail_k0 = tail_reps - tail_n;
     const int64_t tail_stride =
@@ -574,23 +583,36 @@ bool estimate_cir(const std::complex<float>* rx,
 
     // ---- CIR taps: sparse ternary template correlation (Task A2). ----
     std::array<std::complex<float>, 64> stack_values{};
-    std::vector<std::complex<float>> heap_values;
     std::complex<float>* values = nullptr;
-    if (tap_count <= stack_values.size()) {
+    const bool raw_already_scaled = (tap_count > stack_values.size());
+    if (!raw_already_scaled) {
         values = stack_values.data();
         rxopt::correlate_cir_sparse_raw(scratch.corr.data(),
                                         scratch.cir_template, tap_count,
                                         values);
     } else {
-        heap_values.resize(tap_count);
-        values = heap_values.data();
+        scratch.cir_work_values.resize(tap_count);
+        values = scratch.cir_work_values.data();
         rxopt::correlate_cir_sparse(scratch.corr.data(), scratch.cir_template,
-                                    tap_count, heap_values);
+                                    tap_count, values);
     }
     const float nrm = std::sqrt(
         openuwb::core::sample_power_sum(values, tap_count));
     if (!(nrm > 0.0f))
         return false;
+
+    const float inv_energy = raw_already_scaled
+        ? 1.0f
+        : (1.0f / scratch.cir_template.code_energy);
+    const float raw_scale =
+        inv_energy * (fused_rotation ? (1.0f / static_cast<float>(valid)) : 1.0f);
+    out.cir_raw_taps.resize(tap_count);
+    for (size_t i = 0; i < tap_count; ++i)
+        out.cir_raw_taps[i] = values[i] * raw_scale;
+    out.raw_l2_norm = nrm * raw_scale;
+    out.valid_repetitions = valid;
+    out.cir_axis_origin = start;
+
     for (size_t i = 0; i < tap_count; ++i)
         values[i] /= (nrm + 1e-12f);
 
@@ -608,11 +630,14 @@ bool estimate_cir(const std::complex<float>* rx,
     out.pre_samples = pre;
     out.post_samples = post;
     out.cir_peak_metric = peak_mag;
+    out.peak_tap = peak_idx;
     out.cir_values.resize(tap_count);
     out.cir_filter_taps.resize(tap_count);
+    out.cir_norm_taps.resize(tap_count);
     for (size_t i = 0; i < tap_count; ++i) {
         out.cir_values[i] = values[i].real(); // golden CIR is real (Q=0 channel)
         out.cir_filter_taps[i] = std::conj(values[i]);
+        out.cir_norm_taps[i] = values[i];
     }
     out.cir_estimate_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1507,7 +1532,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         // same phase basis as Metrics::complex_value, ready for the pilot
         // refinement below.
         if (!rxfusion::correlate_phr_known_hop(
-                scratch.derotated.data(), n, taps,
+                rx, n, taps,
                 tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
                 scratch.fused_phr.pn.data(), pol, scratch.softchip.rot, pm,
                 scratch.fused_phr.kernel, &timings))
@@ -1515,7 +1540,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         scratch.fused_phr.metrics2_valid = true;
     } else {
         if (!rxfusion::correlate_phr(
-                scratch.derotated.data(), n, taps,
+                rx, n, taps,
                 tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
                 scratch.fused_phr.pn.data(), pol, scratch.softchip.rot,
                 scratch.fused_phr.metrics, scratch.fused_phr.kernel,
@@ -1579,19 +1604,16 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     // leaves `applied=false` and the payload keeps the original rotation.
     if (decoded && profile.rx_phr_phase_refine &&
         scratch.fused_phr.metrics2_valid) {
-        auto& z0 = pm.z0;
-        auto& z1 = pm.z1;
+        std::array<std::complex<float>, rxfusion::kPhrSymbols> win_pilots{};
         for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
-            const std::complex<float> win =
-                (pg0[s] == 0) ? z0[s] : z1[s];
-            z0[s] = win; // alias the winning half into the pilot slot
+            win_pilots[s] = (pg0[s] == 0) ? pm.z0[s] : pm.z1[s];
         }
         const double phr_symbol_samples =
             static_cast<double>(rxfusion::kPhrChipsPerSymbol) * spc_phr;
         // Last PHR symbol window start -> payload s=0 window start is one PHR
         // symbol; the refine helper adds the centre-symbol offset itself.
         scratch.phr_refine = rxopt::refine_phase_cfo_from_phr(
-            z0.data(), rxfusion::kPhrSymbols, pg1.data(), pol,
+            win_pilots.data(), rxfusion::kPhrSymbols, pg1.data(), pol,
             scratch.softchip.rot, phr_symbol_samples, phr_symbol_samples);
         // Reliability gate: the lag-1 phase-difference slope is extrapolated
         // over ~11 PHR symbols, so a noisy estimate hurts marginal packets.
@@ -1606,8 +1628,8 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
             const float s1 = static_cast<float>(
                 (1 - 2 * static_cast<int>(pg1[k + 1])) *
                 static_cast<int>(pol));
-            const std::complex<float> p = (s1 * z0[k + 1]) *
-                                          std::conj(s0 * z0[k]);
+            const std::complex<float> p = (s1 * win_pilots[k + 1]) *
+                                          std::conj(s0 * win_pilots[k]);
             prod_re += p.real();
             prod_abs += std::abs(p);
         }

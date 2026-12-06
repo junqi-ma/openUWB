@@ -51,14 +51,16 @@ inline void hash_bytes(uint64_t& h, const void* data, size_t n)
 
 inline void hash_words64(uint64_t& h, const void* data, size_t n)
 {
-    const auto* p64 = static_cast<const uint64_t*>(data);
+    const auto* p8 = static_cast<const uint8_t*>(data);
     const size_t n64 = n / 8;
     for (size_t i = 0; i < n64; ++i) {
-        h = (h ^ p64[i]) * kFnvPrime;
+        uint64_t word = 0;
+        std::memcpy(&word, p8 + i * 8, sizeof(word));
+        h = (h ^ word) * kFnvPrime;
     }
-    const auto* p8 = static_cast<const uint8_t*>(data) + n64 * 8;
+    const auto* tail = p8 + n64 * 8;
     for (size_t i = 0; i < (n & 7); ++i) {
-        h = (h ^ static_cast<uint64_t>(p8[i])) * kFnvPrime;
+        h = (h ^ static_cast<uint64_t>(tail[i])) * kFnvPrime;
     }
 }
 
@@ -304,7 +306,9 @@ uint64_t compute_unified_template_hash(const SicUnifiedTemplates& tmpl)
         hash_words64(h, tmpl.sync, tmpl.sync_len * sizeof(std::complex<float>));
     }
     hash_u64(h, static_cast<uint64_t>(tmpl.preamble_len));
-    hash_u64(h, reinterpret_cast<uintptr_t>(tmpl.preamble));
+    if (tmpl.preamble && tmpl.preamble_len > 0) {
+        hash_words64(h, tmpl.preamble, tmpl.preamble_len * sizeof(std::complex<float>));
+    }
     hash_u64(h, static_cast<uint64_t>(tmpl.impulse_sync_len));
     if (tmpl.impulse_sync && tmpl.impulse_sync_len > 0) {
         hash_words64(h, tmpl.impulse_sync, tmpl.impulse_sync_len * sizeof(std::complex<float>));
@@ -1233,7 +1237,7 @@ bool reconstruct_and_subtract_empirical_l1(
     int64_t obs,
     const SicUnifiedChannel& channel,
     const SicUnifiedConfig& cfg,
-    const SicUnifiedScratch& scratch,
+    SicUnifiedScratch& scratch,
     std::complex<float>* out,
     std::complex<float>* i_hat,
     SicUnifiedResult& result)
@@ -1340,7 +1344,12 @@ bool reconstruct_and_subtract_empirical_l1(
 
     const auto t_sub0 = Clock::now();
 
-    if (out != y) {
+    cf* stage_out = out;
+    if (out == y) {
+        if (scratch.work_accum.size() < n)
+            scratch.work_accum.resize(n);
+        stage_out = scratch.work_accum.data();
+    } else {
         if (sub_lo > 0) {
             std::copy(y, y + sub_lo, out);
         }
@@ -1383,8 +1392,8 @@ bool reconstruct_and_subtract_empirical_l1(
             double ey = 0.0;
             for (size_t j = 0; j < len; ++j) {
                 const cf yv = y[a + j];
-                if (out != y) {
-                    out[a + j] = yv;
+                if (stage_out != y) {
+                    stage_out[a + j] = yv;
                 }
                 ey += std::norm(yv);
             }
@@ -1433,8 +1442,8 @@ bool reconstruct_and_subtract_empirical_l1(
         const cd scale_cd = beta * sym_rot;
         if (!std::isfinite(delta_e) || !std::isfinite(scale_cd.real()) ||
             !std::isfinite(scale_cd.imag()) || delta_e >= 0.0) {
-            if (out != y) {
-                std::copy(y + a, y + a + len, out + a);
+            if (stage_out != y) {
+                std::copy(y + a, y + a + len, stage_out + a);
             }
             e_y_tot += ey_sym;
             e_out_tot += ey_sym;
@@ -1443,7 +1452,7 @@ bool reconstruct_and_subtract_empirical_l1(
 
         const float kr = static_cast<float>(scale_cd.real());
         const float ki = static_cast<float>(scale_cd.imag());
-        float* poutf = reinterpret_cast<float*>(out + a);
+        float* poutf = reinterpret_cast<float*>(stage_out + a);
         const double eout_sym = i_hat
             ? subtract_scaled_symbol_impl<true>(
                   pyf, psf, kr, ki, len, poutf, reinterpret_cast<float*>(i_hat + a))
@@ -1456,7 +1465,14 @@ bool reconstruct_and_subtract_empirical_l1(
 
     if (!any_subtracted || !std::isfinite(e_y_tot) || !std::isfinite(e_out_tot) ||
         !(e_y_tot > 0.0) || !(e_out_tot > 0.0)) {
+        if (i_hat && i_hat != y && i_hat != out) {
+            std::fill(i_hat, i_hat + n, cf(0.f, 0.f));
+        }
         return false;
+    }
+
+    if (stage_out != out) {
+        std::copy(stage_out + sub_lo, stage_out + sub_hi, out + sub_lo);
     }
 
     result.committed = true;

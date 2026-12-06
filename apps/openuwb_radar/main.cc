@@ -1,0 +1,28 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "radar_cli.h"
+#include "radar_session.h"
+
+#include <iostream>
+#include <string>
+
+int main(int argc, char** argv)
+{
+    openuwb::apps::OpenUwbRadarOptions opts;
+    std::string err;
+    if (!openuwb::apps::parse_openuwb_radar_args(argc, argv, opts, err)) {
+        std::cerr << "openuwb_radar error: " << err << "\n";
+        openuwb::apps::print_openuwb_radar_usage(argv[0]);
+        return 1;
+    }
+    if (opts.show_help) {
+        openuwb::apps::print_openuwb_radar_usage(argv[0]);
+        return 0;
+    }
+    return openuwb::apps::run_openuwb_radar(opts);
+}

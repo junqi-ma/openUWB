@@ -40,7 +40,7 @@
 #define INCLUDED_GNURADIO_UWB_UWB_FAKE_BURST_BACKEND_H
 
 #include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/runtime/echo_scheduler_core.h>
+#include <openuwb/radio/echo_scheduler_core.h>
 
 #include <chrono>
 #include <condition_variable>

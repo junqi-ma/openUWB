@@ -39,7 +39,10 @@ endif()
 if(UWB_ENABLE_RADIO)
     add_subdirectory(radio)
 endif()
-if(UWB_ENABLE_RADIO)
+if(UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
+    add_subdirectory(tx)
+endif()
+if(UWB_ENABLE_RUNTIME)
     add_subdirectory(runtime)
 endif()
 
@@ -96,7 +99,7 @@ endif()
 
 foreach(_lib IN ITEMS openuwb_dsp openuwb_phy_hrp
         openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
-        openuwb_runtime)
+        openuwb_tx_runtime openuwb_runtime)
     uwb_apply_stl_pch(${_lib})
 endforeach()
 
@@ -130,6 +133,9 @@ endif()
 if(TARGET openuwb_radio)
     set_target_properties(openuwb_radio PROPERTIES EXPORT_NAME radio)
 endif()
+if(TARGET openuwb_tx_runtime)
+    set_target_properties(openuwb_tx_runtime PROPERTIES EXPORT_NAME tx_runtime)
+endif()
 if(TARGET openuwb_runtime)
     set_target_properties(openuwb_runtime PROPERTIES EXPORT_NAME runtime)
 endif()
@@ -138,7 +144,7 @@ set(_uwb_install_libs
     openuwb_support openuwb_dsp openuwb_phy_hrp uwb_core uwb_native)
 foreach(_optional_lib IN ITEMS
         openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
-        openuwb_runtime)
+        openuwb_tx_runtime openuwb_runtime)
     if(TARGET ${_optional_lib})
         list(APPEND _uwb_install_libs ${_optional_lib})
     endif()

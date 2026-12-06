@@ -28,7 +28,8 @@
 
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/dsp/tx_pulse_event.h>
+#include <openuwb/support/radar_meta_core.h>
 
 #include <complex>
 #include <cstddef>
@@ -58,6 +59,13 @@ inline constexpr size_t kStsSpreadingBprf = 8;
 inline constexpr size_t kStsDrbgBits = 128;
 inline constexpr size_t kStsDrbgBlocksBprf =
     kStsActiveChipsBprf / (kStsDrbgBits * kStsSpreadingBprf); // 32
+
+// Multi-slot modulator caches.  The BPRF preamble codes 9..12 map directly to
+// the four PN slots, so a code-hopping burst never re-generates or evicts a
+// spreading sequence.  The prefix event cache is an LRU of the full
+// SYNC+SFD+STS event lists; the TX synthesizer consumes them by reference.
+inline constexpr size_t kPnCacheSlots = 4;
+inline constexpr size_t kPrefixCacheSlots = 8;
 
 inline constexpr size_t kGaussianPulseTaps = 49;
 inline constexpr size_t kGaussianPulseCenter = 12;
@@ -99,10 +107,9 @@ struct HrpModConfig {
 // One non-zero unit impulse of the BPRF chip sequence.  Positions are relative
 // to the packet origin on the work grid; every impulse is exactly +/-1 and the
 // expansion places it at `sample_offset`, never at an interpolated position.
-struct PulseEvent {
-    uint32_t sample_offset = 0;
-    int8_t sign = 1;
-};
+// The POD layout is shared with openuwb_dsp (dsp::TxPulseEvent) so the sparse
+// synthesizer can consume the list without a PHY dependency.
+using PulseEvent = dsp::TxPulseEvent;
 
 // Read-only view returned by modulate_pulse_list().  The storage is owned by
 // HrpModScratch and stays valid until the next modulation call on that scratch.
@@ -112,6 +119,21 @@ struct PulseList {
     const PulseEvent* events = nullptr;
     size_t count = 0;
     size_t packet_samples = 0;
+};
+
+// Split view of a packet's sparse pulse events.  The prefix events point
+// straight into the persistent prefix cache (zero copy) and stay valid until
+// the next modulation call on the same scratch; the dynamic events point into
+// the scratch-owned PHR+payload buffer.  `prefix_generation` is a stable
+// non-zero token for the exact prefix configuration, so a downstream cache can
+// detect a hit without re-hashing the event list.
+struct SplitPulseList {
+    const PulseEvent* prefix_events = nullptr;
+    size_t prefix_count = 0;
+    const PulseEvent* dynamic_events = nullptr;
+    size_t dynamic_count = 0;
+    size_t packet_samples = 0;
+    uint64_t prefix_generation = 0;
 };
 
 struct HrpPrefixCache {
@@ -131,6 +153,20 @@ struct HrpPrefixCache {
     std::vector<PulseEvent> events;
     size_t event_count = 0;
     bool events_valid = false;
+    // LRU bookkeeping for the 8-slot prefix cache.  `generation_token` is a
+    // process-wide-unique, monotonically increasing token handed to the
+    // sparse synthesizer so it can identify a cached prefix without hashing
+    // or re-scanning the event list.
+    uint64_t last_used_seq = 0;
+    uint64_t generation_token = 0;
+};
+
+// One PN spreading cache slot.  `spread` holds the full BPRF spreading
+// sequence for `code_index` generated with `fill_bprf_spread`.
+struct PnCacheEntry {
+    std::vector<int8_t> spread;
+    size_t code_index = 0;
+    bool valid = false;
 };
 
 struct HrpModScratch {
@@ -139,19 +175,34 @@ struct HrpModScratch {
     std::vector<int8_t> conv_in;
     std::vector<int8_t> coded;
     std::vector<int8_t> phr19;
+    // Active PN spreading sequence.  For codes 9..12 it is one of pn_slots,
+    // kept here so existing `scratch.spread` consumers stay valid; the multi
+    // slot cache below avoids regenerating the sequence on code changes.
     std::vector<int8_t> spread;
     size_t pn_code_index = 0;
     bool pn_valid = false;
+    PnCacheEntry pn_slots[kPnCacheSlots];
     std::vector<int8_t> g0;
     std::vector<int8_t> g1;
     std::vector<float> iq_re;
     std::vector<float> iq_im; // zeros for VOLK interleave
+    // Active prefix cache entry (also the working buffer).  prefix_slots is
+    // the 8-entry LRU of immutable prefix snapshots; the active entry is
+    // swapped with a slot on a hit, so a hit never copies the event list.
     HrpPrefixCache prefix;
+    HrpPrefixCache prefix_slots[kPrefixCacheSlots];
+    uint64_t prefix_use_seq = 0;        // monotonic LRU clock
+    uint64_t prefix_generation_seq = 0; // monotonic generation token
     // Sparse output of modulate_pulse_list().  Capacity is reserved once by
     // reserve(); the hot call only writes into the existing storage.
     std::vector<PulseEvent> pulse_events;
     size_t pulse_count = 0;
     size_t pulse_packet_samples = 0;
+    // PHR + payload events of the split path.  Prefix events are referenced
+    // directly from the prefix cache, so this buffer only ever holds the
+    // per-frame dynamic tail.
+    std::vector<PulseEvent> dynamic_events;
+    size_t dynamic_count = 0;
 
     // Active pulse taps.  Empty for Legacy (uses the static kPulse48 table).
     std::vector<float> pulse_taps;
@@ -251,6 +302,51 @@ bool modulate_unit_impulses(const uint8_t* psdu, size_t psdu_len,
 bool modulate_pulse_list(const uint8_t* psdu, size_t psdu_len,
                          const HrpModConfig& cfg, HrpModScratch& scratch,
                          size_t sample_cap, PulseList& out);
+
+// Full-packet sparse pulse events for the real-time TX synthesizer.
+//
+// Unlike modulate_pulse_list() (the SIC unit-impulse contract, restricted to
+// External 2-tap identity pulses) this is a transmit path: it accepts every
+// pulse_spec_valid() shaping (Legacy / Gaussian / Blackman / arbitrary
+// External tap counts) and reproduces modulate_one()'s chip placement and
+// shaping tail.
+//
+// Contract:
+//   - out.events is strictly increasing in sample_offset and every sign is
+//     +1 or -1;
+//   - out.packet_samples == packet_samples_998p4(sync_repetitions, n_sfd,
+//     psdu_len, insert_sts, &cfg.pulse), i.e. the full shaped packet length on
+//     the 998.4 MS/s work grid;
+//   - when prefix_event_count_out is non-null it receives the number of
+//     leading events belonging to SYNC + SFD + STS, strictly before phr_chip0
+//     (0 when the pulse list is empty or the prefix cache is unavailable);
+//   - the returned view is owned by `scratch` and stays valid until the next
+//     modulation call on that scratch.
+bool generate_pulse_events(const uint8_t* psdu,
+                           size_t psdu_len,
+                           const HrpModConfig& cfg,
+                           HrpModScratch& scratch,
+                           size_t sample_cap,
+                           PulseList& out,
+                           size_t* prefix_event_count_out = nullptr);
+
+// Unified split event generator.
+//
+// - unit_impulse_only == false (TX): accepts every pulse_spec_valid() shaping.
+// - unit_impulse_only == true (SIC): keeps the External 2-tap unit-impulse
+//   gate of modulate_pulse_list().
+//
+// Contract: prefix_events + dynamic_events are strictly increasing as a whole,
+// every sign is +1/-1, and packet_samples is the full shaped length on the
+// 998.4 MS/s work grid.  The prefix view is owned by the prefix cache and the
+// dynamic view by `scratch`; both stay valid until the next modulation call.
+bool generate_split_pulse_events(const uint8_t* psdu,
+                                 size_t psdu_len,
+                                 const HrpModConfig& cfg,
+                                 HrpModScratch& scratch,
+                                 size_t sample_cap,
+                                 SplitPulseList& out,
+                                 bool unit_impulse_only = false);
 
 bool modulate_prefix_pulse_list(const HrpModConfig& cfg,
                                 HrpModScratch& scratch,

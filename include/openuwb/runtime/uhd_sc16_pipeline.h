@@ -11,9 +11,14 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/phy/hrp/common/cir_record.h>
+#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/sensing/radar_cir_core.h>
+#include <openuwb/runtime/cir_sink.h>
 #include <openuwb/runtime/scheduled_extractor_core.h>
 #include <openuwb/radio/sc16_stream_source.h>
+#include <openuwb/radio/uhd_device_source.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <atomic>
@@ -51,7 +56,9 @@ enum class StreamSourceType {
 enum class ConsumerMode {
     SicOnly,
     SensingCir,
-    Both
+    Both,
+    CommDemod,
+    SicAndDemod
 };
 
 enum class WindowTerminalState {
@@ -182,6 +189,30 @@ struct WindowResult {
     bool radar_sfd_found = false;
     float radar_peak_metric = 0.0f;
     int64_t radar_detected_start = -1;
+
+    // Standard demodulation result (CommDemod / SicAndDemod)
+    bool demod_executed = false;
+    demod::DemodStatus demod_status = demod::DemodStatus::InvalidInput;
+    bool demod_fcs_pass = false;
+    double demod_cfo_hz = 0.0;
+    float demod_sfd_metric = 0.0f;
+    std::vector<uint8_t> demod_psdu;
+
+    // Owned complex CIR export payload (populated only when cfg_.cir_sink != nullptr)
+    bool has_cir_record = false;
+    cir::CirStatus cir_status = cir::CirStatus::InvalidInput;
+    size_t cir_pre_samples = 0;
+    size_t cir_post_samples = 0;
+    int64_t cir_axis_origin = -1;
+    int64_t cir_detected_sync_origin = -1;
+    size_t cir_peak_tap = 0;
+    float cir_peak_abs = 0.0f;
+    float cir_raw_l2_norm = 0.0f;
+    size_t cir_valid_repetitions = 0;
+    double cir_samples_per_symbol = 1016.0;
+    uint32_t cir_estimator_us = 0;
+    std::vector<std::complex<float>> cir_raw_taps;
+    std::vector<std::complex<float>> cir_norm_taps;
 };
 
 struct UWB_API PipelineLedger {
@@ -352,6 +383,10 @@ struct PipelineConfig {
     // DSP configs
     openuwb::sic::SicUnifiedConfig sic_cfg;
     openuwb::core::RadarCirConfig radar_cfg;
+    openuwb::demod::Qm35825Profile demod_profile;
+    openuwb::runtime::ICirSink* cir_sink = nullptr;
+    openuwb::cir::CirSourceMode cir_source_mode =
+        openuwb::cir::CirSourceMode::BistaticSensing;
     // Optional override for the public SYNC template used by SIC (one shaped
     // SYNC symbol, 1016 CF32 samples at 998.4 MS/s).  Empty keeps the
     // historical `testdata/reference_preamble.bin` (sensing code 9).  A SIC
@@ -361,6 +396,20 @@ struct PipelineConfig {
 
     size_t native_window_capacity() const {
         return pre_guard_samples + capture_samples + post_guard_samples;
+    }
+
+    operator UhdDeviceSourceConfig() const {
+        UhdDeviceSourceConfig out;
+        out.native_rate = native_rate;
+        out.uhd_args = uhd_args;
+        out.uhd_subdev = uhd_subdev;
+        out.uhd_channel = uhd_channel;
+        out.uhd_antenna = uhd_antenna;
+        out.uhd_center_freq = uhd_center_freq;
+        out.uhd_gain = uhd_gain;
+        out.uhd_clock_source = uhd_clock_source;
+        out.uhd_time_source = uhd_time_source;
+        return out;
     }
 };
 
@@ -461,30 +510,7 @@ private:
     std::chrono::steady_clock::time_point start_time_;
 };
 
-class UWB_API UhdDeviceSc16Source : public ISc16StreamSource {
-public:
-    explicit UhdDeviceSc16Source(const PipelineConfig& cfg);
-    ~UhdDeviceSc16Source() override;
-
-    bool open() override;
-    void close() override;
-    // Issues STREAM_MODE_START_CONTINUOUS.  Split out of open() so the device
-    // does not start streaming while the DSP workers are still initialising.
-    bool start_stream() override;
-    size_t read_samples(std::complex<int16_t>* dest,
-                        size_t max_samples,
-                        StreamReadMeta& meta) override;
-    double actual_rx_rate() const override;
-    bool is_eof() const override { return eof_; }
-    static bool is_supported();
-
-private:
-    PipelineConfig cfg_;
-    bool eof_{false};
-    double actual_rate_{0.0};
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
+// UhdDeviceSc16Source is declared in <openuwb/radio/uhd_device_source.h>.
 
 // ---------------------------------------------------------------------------
 // Pipeline Manager

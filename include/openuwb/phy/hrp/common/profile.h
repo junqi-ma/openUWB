@@ -338,6 +338,10 @@ struct Qm35825Profile {
     bool rx_sfo_from_cfo = true;
     double carrier_freq_hz = 6489.6e6; // IEEE 802.15.4a/z CH5 default (Hz)
 
+    // Monostatic / co-sourced crystal mode: lock CFO to 0 Hz and skip Stage-2/3
+    // carrier offset estimation so slow-time phase across bursts is preserved.
+    bool rx_cfo_locked_zero = false;
+
     static Qm35825Profile Default() { return Qm35825Profile{}; }
 };
 

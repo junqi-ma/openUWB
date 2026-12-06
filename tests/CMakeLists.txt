@@ -108,6 +108,17 @@ set(UWB_QA_LINK_OVERRIDES
     qa_uwb_demod_sic_avx512.cc=openuwb_phy_hrp
     # phy/: the pure HRP modulator QA also exercises the header-only radar SFD core.
     qa_uwb_hrp_mod_core.cc=openuwb_phy_hrp+openuwb_sensing
+    # phy/: shared complex CIR QA
+    qa_uwb_sync_cir_core.cc=openuwb_phy_hrp+openuwb_sensing
+    # radio/: pure TX pipeline QA
+    qa_uwb_tx_pipeline.cc=openuwb_tx_runtime
+    # phy/: full-TX sparse pulse events
+    qa_uwb_tx_pulse_events.cc=openuwb_phy_hrp
+    # tx/: frame sources, real-time pipeline and CLI
+    qa_uwb_tx_frame_source.cc=openuwb_tx_runtime
+    qa_uwb_tx_pipeline_realtime.cc=openuwb_tx_runtime
+    qa_uwb_tx_rx_loopback.cc=openuwb_tx_runtime
+    qa_uwb_tx_cli.cc=uwb_tx_cli
     # phy/: TX->RX demodulator loopback QA runs whenever RX is enabled.
     qa_uwb_hrp_mod_rx_loopback.cc=openuwb_phy_hrp
     # phy/: the refactor contract walks the live packet processor (runtime).
@@ -120,6 +131,9 @@ set(UWB_QA_LINK_OVERRIDES
     qa_uwb_twr_phy_impairment.cc=openuwb_twr_phy
     # radio/: the tone-source decorator QA feeds the SC16 pipeline.
     qa_uwb_fixed_tone_cancel_source.cc=openuwb_radio+openuwb_runtime
+    # runtime/: monostatic echo pipeline also links tx_runtime for TxWaveformBuilder
+    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime+openuwb_tx_runtime
+    qa_uwb_radar_control.cc=openuwb_runtime+openuwb_tx_runtime
 )
 
 # Map a QA source path to its minimal library set.
@@ -155,6 +169,8 @@ function(uwb_qa_link_libs_for qa_source out_var)
         set(_libs openuwb_runtime)
     elseif(_dir STREQUAL "radio")
         set(_libs openuwb_radio)
+    elseif(_dir STREQUAL "tx")
+        set(_libs openuwb_tx_runtime)
     else()
         set(_libs openuwb_phy_hrp)
     endif()
@@ -189,8 +205,28 @@ function(uwb_qa_in_scope qa_source out_var)
            OR _dir STREQUAL "radio")
             set(_in_scope TRUE)
         endif()
+        if(_name STREQUAL "qa_uwb_tx_pipeline.cc" OR
+           _name STREQUAL "qa_uwb_monostatic_echo_pipeline.cc" OR
+           _name STREQUAL "qa_uwb_radar_control.cc")
+            set(_in_scope FALSE)
+        endif()
     elseif(UWB_DEV_SCOPE STREQUAL "tx")
-        if(_name STREQUAL "qa_uwb_hrp_mod_core.cc")
+        if(_dir STREQUAL "tx")
+            set(_in_scope TRUE)
+        endif()
+        # The RX loopback needs the demod pipeline, which the tx-only preset
+        # does not build.
+        if(_name STREQUAL "qa_uwb_tx_rx_loopback.cc")
+            set(_in_scope FALSE)
+        endif()
+        if(_name STREQUAL "qa_uwb_hrp_mod_core.cc" OR
+           _name STREQUAL "qa_uwb_rational_resampler_m2a.cc" OR
+           _name STREQUAL "qa_uwb_sc16_quantize.cc" OR
+           _name STREQUAL "qa_uwb_sparse_pulse_kernels.cc" OR
+           _name STREQUAL "qa_uwb_tx_pipeline.cc" OR
+           _name STREQUAL "qa_uwb_tx_pulse_events.cc" OR
+           _name STREQUAL "qa_uwb_tx_sparse_synth.cc" OR
+           _name STREQUAL "qa_uwb_sync_cir_core.cc")
             set(_in_scope TRUE)
         endif()
     elseif(UWB_DEV_SCOPE STREQUAL "radar")
@@ -312,6 +348,19 @@ set(UWB_UNIT_QA_SOURCES
     # rejection, ring wrap/holdoff/reset and AVX2/scalar parity. Appended last
     # so the historical test order above is untouched.
     ${UWB_UNIT_DIR}/runtime/qa_uwb_preamble_xcorr_acquisition.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_sync_cir_core.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_sc16_quantize.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_sparse_pulse_kernels.cc
+    ${UWB_UNIT_DIR}/radio/qa_uwb_tx_pipeline.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_tx_pulse_events.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_tx_sparse_synth.cc
+    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_frame_source.cc
+    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_pipeline_realtime.cc
+    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_rx_loopback.cc
+    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_cli.cc
+    ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
+    ${UWB_UNIT_DIR}/runtime/qa_uwb_monostatic_echo_pipeline.cc
+    ${UWB_UNIT_DIR}/runtime/qa_uwb_radar_control.cc
 )
 
 set(UWB_SHARDED_QA_BINARIES
@@ -401,6 +450,12 @@ foreach(_t IN ITEMS
         uwb_qa_uwb_twr_native_phy.cc
         uwb_qa_uwb_hrp_mod_core.cc
         uwb_qa_uwb_hrp_mod_rx_loopback.cc
+        uwb_qa_uwb_tx_pulse_events.cc
+        uwb_qa_uwb_tx_sparse_synth.cc
+        uwb_qa_uwb_tx_frame_source.cc
+        uwb_qa_uwb_tx_pipeline_realtime.cc
+        uwb_qa_uwb_tx_rx_loopback.cc
+        uwb_qa_uwb_tx_cli.cc
         uwb_qa_uwb_preamble_sic_core_basics.cc
         uwb_qa_uwb_preamble_sic_core_model.cc
         uwb_qa_uwb_preamble_sic_core_perf.cc
@@ -838,6 +893,45 @@ foreach(_t IN ITEMS
         set_tests_properties(${_t} PROPERTIES LABELS "infra")
     endif()
 endforeach()
+
+if(TEST uwb_qa_uwb_sync_cir_core.cc)
+    if(UWB_ENABLE_RX)
+        target_compile_definitions(uwb_qa_uwb_sync_cir_core.cc PRIVATE UWB_TEST_WITH_RX_DEMOD=1)
+    endif()
+    set_tests_properties(uwb_qa_uwb_sync_cir_core.cc PROPERTIES LABELS "core;rx_sic;sensing")
+endif()
+if(TEST uwb_qa_uwb_sc16_quantize.cc)
+    set_tests_properties(uwb_qa_uwb_sc16_quantize.cc PROPERTIES LABELS "dsp_extra")
+endif()
+if(TEST uwb_qa_uwb_sparse_pulse_kernels.cc)
+    set_tests_properties(uwb_qa_uwb_sparse_pulse_kernels.cc PROPERTIES LABELS "dsp_extra")
+endif()
+if(TEST uwb_qa_uwb_tx_pipeline.cc)
+    set_tests_properties(uwb_qa_uwb_tx_pipeline.cc PROPERTIES LABELS "radio_tx")
+endif()
+if(TEST uwb_qa_uwb_tx_rx_loopback.cc)
+    set_tests_properties(uwb_qa_uwb_tx_rx_loopback.cc PROPERTIES
+        LABELS "radio_tx;rx_sic")
+endif()
+if(TEST uwb_qa_uwb_cir_sink.cc)
+    set_tests_properties(uwb_qa_uwb_cir_sink.cc PROPERTIES LABELS "sensing")
+endif()
+if(TEST uwb_qa_uwb_monostatic_echo_pipeline.cc)
+    set_tests_properties(uwb_qa_uwb_monostatic_echo_pipeline.cc PROPERTIES LABELS "sensing")
+endif()
+if(TEST uwb_qa_uwb_radar_control.cc)
+    set_tests_properties(uwb_qa_uwb_radar_control.cc PROPERTIES LABELS "sensing")
+endif()
+
+if(Python3_Interpreter_FOUND AND TARGET openuwb_tx AND TARGET openuwb_rx)
+    add_test(NAME uwb_qa_tx_rx_loopback
+        COMMAND ${Python3_EXECUTABLE}
+                ${UWB_INTEGRATION_DIR}/tx_rx_loopback/qa_tx_rx_loopback.py
+                $<TARGET_FILE:openuwb_tx>
+                $<TARGET_FILE:openuwb_rx>)
+    set_tests_properties(uwb_qa_tx_rx_loopback PROPERTIES
+        TIMEOUT 60 LABELS "core;radio_tx")
+endif()
 
 if(TEST uwb_qa_uwb_uhd_backend_device.cc)
     set_tests_properties(uwb_qa_uwb_uhd_backend_device.cc PROPERTIES LABELS "radio_rx")

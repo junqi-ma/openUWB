@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/profile.h>
 
 #include <complex>
@@ -175,11 +176,18 @@ struct CirResult {
     size_t pre_samples = 0;             // CIR window before first path
     size_t post_samples = 0;            // CIR window after first path
     float cir_peak_metric = 0.0f;       // peak CIR magnitude
-    std::vector<float> cir_values;      // CIR tap magnitudes (diagnostics only)
+    std::vector<float> cir_values;      // CIR tap magnitudes (legacy diagnostics only)
     // Pre-conjugated CMF coefficients h[q] = conj(values[q]) exactly as used by
     // the soft-chip FIR.  Populated for the experimental fused payload path and
     // for diagnostics; the default path does not read it.
     std::vector<std::complex<float>> cir_filter_taps;
+    // Standard unified complex CIR outputs (raw = code_energy-scaled, norm = L2-normalized)
+    std::vector<std::complex<float>> cir_raw_taps;
+    std::vector<std::complex<float>> cir_norm_taps;
+    float raw_l2_norm = 0.0f;
+    size_t peak_tap = 0;
+    size_t valid_repetitions = 0;
+    int64_t cir_axis_origin = -1;
     size_t soft_chip_count = 0;         // number of soft chips produced
     double samples_per_chip = 0.0;      // measured chip period
 
@@ -456,6 +464,49 @@ struct DemodTolerance {
     float cir_tolerance = 0.1f;         // normalized CIR L2 error
     size_t soft_chip_symbol_tol = 1;   // soft-chip alignment tolerance
 };
+
+/// Construct a zero-copy unified complex CirRecord view from DemodResult.
+/// The returned pointers remain valid as long as `res` is alive and unmodified.
+inline openuwb::cir::CirRecord make_rx_cir_record(
+    const DemodResult& res,
+    uint64_t packet_id = 0,
+    double center_freq_hz = 0.0,
+    int64_t rx_time_ticks = -1) noexcept
+{
+    openuwb::cir::CirRecord rec;
+    rec.source_mode = openuwb::cir::CirSourceMode::CommRx;
+    rec.seq_id = packet_id;
+    rec.center_freq_hz = center_freq_hz;
+    rec.rx_time_ticks = rx_time_ticks;
+    rec.pre_samples = res.cir.pre_samples;
+    rec.post_samples = res.cir.post_samples;
+    rec.detected_sync_origin = res.timing.preamble_start_sample;
+    rec.cir_axis_origin = res.cir.cir_axis_origin;
+    rec.cfo_hz = res.cfo.ok ? res.cfo.cfo_hz : 0.0;
+    rec.samples_per_symbol =
+        (res.timing.measured_period > 0.0) ? res.timing.measured_period : 1016.0;
+    rec.sfd_metric = res.sfd.metric;
+    rec.estimator_us = static_cast<uint32_t>(res.cir.cir_estimate_us);
+
+    if (res.cir.ok && !res.cir.cir_raw_taps.empty() &&
+        res.cir.cir_raw_taps.size() == res.cir.cir_norm_taps.size()) {
+        rec.status = openuwb::cir::CirStatus::Ok;
+        rec.raw_taps = res.cir.cir_raw_taps.data();
+        rec.norm_taps = res.cir.cir_norm_taps.data();
+        rec.tap_count = res.cir.cir_raw_taps.size();
+        rec.peak_tap = res.cir.peak_tap;
+        rec.peak_abs = res.cir.cir_peak_metric;
+        rec.raw_l2_norm = res.cir.raw_l2_norm;
+        rec.valid_repetitions = res.cir.valid_repetitions;
+    } else if (res.status == DemodStatus::SfdFailed) {
+        rec.status = openuwb::cir::CirStatus::SfdFailed;
+    } else if (res.status == DemodStatus::TimingFailed) {
+        rec.status = openuwb::cir::CirStatus::TimingFailed;
+    } else {
+        rec.status = openuwb::cir::CirStatus::CirFailed;
+    }
+    return rec;
+}
 
 } // namespace demod
 } // namespace openuwb

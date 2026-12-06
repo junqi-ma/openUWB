@@ -251,37 +251,46 @@ bool run_initial_cfo_and_bootstrap_sfd(
     // 64-SYNC fixture) buys <50 Hz accuracy for ~1/3 of the work.  Modes 1/2
     // can skip Stage 3, so they keep the full interior window to satisfy
     // cfo_refit_min_peaks and the auto/legacy rotation contract.
-    const size_t n_rep = profile.preamble_repetitions;
-    const size_t margin = (n_rep >= 16) ? std::min<size_t>(32, n_rep / 8) : 0;
-    size_t ml_begin = margin;
-    size_t ml_end = n_rep - margin;
-    if (profile.cfo_refit_mode == 0 && n_rep >= 64 && ml_end > ml_begin) {
-        const size_t interior = ml_end - ml_begin;
-        const size_t window = std::min<size_t>(64, interior);
-        ml_begin += (interior - window) / 2;
-        ml_end = ml_begin + window;
-    }
-    bool cfo_ok = false;
-    if (res.timing.preamble_start_sample >= 0 && ml_end > ml_begin) {
-        cfo_ok = estimate_stage_cfo_ml(
-            rx, n, profile, template_wf, res.timing.preamble_start_sample,
-            ml_begin, ml_end, /*has_cfo_hint=*/false, 0.0, res.timing,
-            scratch, res.cfo);
-    }
-    if (!cfo_ok && !fit_cfo(rx, n, profile, res.timing, res.cfo, scratch)) {
-        clock.lap(res.stage_cfo_us, res.stage_total_us);
-        res.stage_cfo_fit_us += res.cfo.fit_us;
-        res.status = DemodStatus::CfoFailed;
-        return false;
-    }
-    if (profile.rx_sfo_from_cfo &&
-        profile.carrier_freq_hz > 0.0 &&
-        std::isfinite(profile.carrier_freq_hz) &&
-        std::isfinite(res.cfo.cfo_hz)) {
-        const double nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
-        const double denom = 1.0 + res.cfo.cfo_hz / profile.carrier_freq_hz;
-        if (denom > 0.0 && std::isfinite(denom)) {
-            res.timing.measured_period = nominal_period / denom;
+    if (profile.rx_cfo_locked_zero) {
+        res.cfo = CfoResult{};
+        res.cfo.ok = true;
+        res.cfo.cfo_hz = 0.0;
+        res.cfo.residual_phase = 0.0;
+        res.cfo.peaks_used = res.timing.detected_peaks;
+        res.timing.measured_period = static_cast<double>(kQm35SamplesPerSymbol);
+    } else {
+        const size_t n_rep = profile.preamble_repetitions;
+        const size_t margin = (n_rep >= 16) ? std::min<size_t>(32, n_rep / 8) : 0;
+        size_t ml_begin = margin;
+        size_t ml_end = n_rep - margin;
+        if (profile.cfo_refit_mode == 0 && n_rep >= 64 && ml_end > ml_begin) {
+            const size_t interior = ml_end - ml_begin;
+            const size_t window = std::min<size_t>(64, interior);
+            ml_begin += (interior - window) / 2;
+            ml_end = ml_begin + window;
+        }
+        bool cfo_ok = false;
+        if (res.timing.preamble_start_sample >= 0 && ml_end > ml_begin) {
+            cfo_ok = estimate_stage_cfo_ml(
+                rx, n, profile, template_wf, res.timing.preamble_start_sample,
+                ml_begin, ml_end, /*has_cfo_hint=*/false, 0.0, res.timing,
+                scratch, res.cfo);
+        }
+        if (!cfo_ok && !fit_cfo(rx, n, profile, res.timing, res.cfo, scratch)) {
+            clock.lap(res.stage_cfo_us, res.stage_total_us);
+            res.stage_cfo_fit_us += res.cfo.fit_us;
+            res.status = DemodStatus::CfoFailed;
+            return false;
+        }
+        if (profile.rx_sfo_from_cfo &&
+            profile.carrier_freq_hz > 0.0 &&
+            std::isfinite(profile.carrier_freq_hz) &&
+            std::isfinite(res.cfo.cfo_hz)) {
+            const double nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
+            const double denom = 1.0 + res.cfo.cfo_hz / profile.carrier_freq_hz;
+            if (denom > 0.0 && std::isfinite(denom)) {
+                res.timing.measured_period = nominal_period / denom;
+            }
         }
     }
     scratch.cached_seq.update(profile.code_index, profile.sfd_mode);
@@ -430,6 +439,35 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
     TimingResult& cfo_timing)
 {
     const auto sfd_cfo_t0 = std::chrono::steady_clock::now();
+    if (profile.rx_cfo_locked_zero) {
+        res.cfo.ok = true;
+        res.cfo.cfo_hz = 0.0;
+        res.cfo.residual_phase = 0.0;
+        res.cfo_refit_hz = 0.0;
+        res.cfo_refit_peaks = 0;
+        res.stage_sfd_cfo_refit_us += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - sfd_cfo_t0).count());
+
+        const SampleRange final_sfd_range = compute_sfd_window_range(
+            n, cfo_timing, cfg.full_repetitions, sync_state.sfd_len);
+        const SampleRange sec_range = compute_anchored_prefix_range(
+            n, profile, integer_grid_ok, cfo_timing, final_sfd_range);
+        if (sync_state.predicted_span.covers_with_cfo(sec_range, 0.0, 0)) {
+            res.cfo_refit_action = 2;
+            sync_state.derotated_span = sync_state.predicted_span;
+            return true;
+        }
+        const RotationStepResult rot2 = rotate_window_range(
+            rx, n, profile, 0.0, sec_range, 2u, scratch, res);
+        res.cfo.rotate_us = rot2.rotate_us;
+        res.cfo.rotation_kernel = rot2.kernel;
+        res.cfo_refit_rotate_us = rot2.rotate_us;
+        res.stage_sfd_cfo_refit_us += rot2.rotate_us;
+        sync_state.derotated_span = DerotatedSpan{
+            sec_range, 0.0, 0, !sec_range.empty()};
+        return true;
+    }
     // SFD-anchored full-preamble ML refit.  The SFD pins the end of the last
     // SYNC, so the whole preamble grid (minus the startup exclusion) is a
     // measured interval: no 40-SYMBOL tail retrack, no zero placeholders, and

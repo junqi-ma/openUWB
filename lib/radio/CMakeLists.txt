@@ -1,7 +1,7 @@
 # radio: stream sources and device backends.
-set(sources uwb_fixed_tone_cancel_source.cc uhd_device_source.cc)
+set(sources uwb_fixed_tone_cancel_source.cc uhd_device_source.cc uwb_file_tx_sink_backend.cc)
 if(UWB_HAVE_UHD)
-    list(APPEND sources uwb_uhd_burst_backend.cc)
+    list(APPEND sources uwb_uhd_burst_backend.cc uwb_uhd_tx_backend.cc)
 endif()
 add_library(openuwb_radio ${UWB_LIBRARY_TYPE} ${sources})
 target_link_libraries(openuwb_radio PUBLIC openuwb_dsp)

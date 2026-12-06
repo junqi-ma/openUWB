@@ -23,10 +23,10 @@
  * shape the energy Region, they never change the thresholds.
  */
 
-#include <gnuradio/uwb/uwb_defaults.h>
-#include <gnuradio/uwb/uwb_detector_core.h>
-#include <gnuradio/uwb/uwb_preamble_verifier_sc16.h>
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/support/defaults.h>
+#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/preamble_verifier_sc16.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 #include <volk/volk.h>
 

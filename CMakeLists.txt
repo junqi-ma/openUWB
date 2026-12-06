@@ -170,12 +170,25 @@ set(UWB_ENABLE_RUNTIME OFF)
 if(UWB_ENABLE_RX AND UWB_ENABLE_SIC)
     set(UWB_ENABLE_RUNTIME ON)
 endif()
-set(UWB_ENABLE_RADIO ${UWB_ENABLE_RUNTIME})
+set(UWB_ENABLE_RADIO OFF)
+if(UWB_ENABLE_RUNTIME OR UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
+    set(UWB_ENABLE_RADIO ON)
+endif()
 # The receive applications need the runtime + radio chain.
 set(UWB_ENABLE_RX_APPS OFF)
 if(UWB_ENABLE_RUNTIME AND
    (UWB_DEV_SCOPE STREQUAL "all" OR UWB_DEV_SCOPE STREQUAL "rx"))
     set(UWB_ENABLE_RX_APPS ON)
+endif()
+set(UWB_ENABLE_TX_APPS OFF)
+if(UWB_ENABLE_TX AND
+   (UWB_DEV_SCOPE STREQUAL "all" OR UWB_DEV_SCOPE STREQUAL "tx"))
+    set(UWB_ENABLE_TX_APPS ON)
+endif()
+set(UWB_ENABLE_RADAR_APPS OFF)
+if(UWB_ENABLE_RADAR AND
+   (UWB_DEV_SCOPE STREQUAL "all" OR UWB_DEV_SCOPE STREQUAL "radar"))
+    set(UWB_ENABLE_RADAR_APPS ON)
 endif()
 
 # A partial tree must never produce install rules or install_consumer.
@@ -370,7 +383,18 @@ install(FILES
     ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_quality_eq32.txt
     ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_realtime_minorder.txt
     ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_realtime_eq16.txt
+    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_48/taps_ch250_eq16.txt
     DESTINATION ${UWB_DATA_DIR}/resampler_65_48
+)
+install(FILES
+    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_32/taps_quality_minorder.txt
+    ${CMAKE_SOURCE_DIR}/testdata/resampler_65_32/taps_realtime_minorder.txt
+    DESTINATION ${UWB_DATA_DIR}/resampler_65_32
+)
+install(FILES
+    ${CMAKE_SOURCE_DIR}/testdata/twr/m2a/taps/tx_48_65.f32
+    ${CMAKE_SOURCE_DIR}/testdata/twr/m2a/taps/tx_32_65.f32
+    DESTINATION ${UWB_DATA_DIR}/resampler_tx
 )
 install(FILES
     ${CMAKE_SOURCE_DIR}/testdata/reference_preamble_code10_998p4.cf32

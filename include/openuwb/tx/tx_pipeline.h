@@ -1,0 +1,109 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Native TX burst pipeline driving ITxBurstBackend over EchoGrid.
+ *
+ * Two execution paths:
+ *   - static: frame_source == null or is_static() == true.  The legacy
+ *     single-buffer zero-copy loop is kept byte-for-byte; no synthesis
+ *     thread and no slot pool are started.
+ *   - real-time: a preallocated TxSlotPool is filled by 1..N synthesis
+ *     workers and drained in sequence order by the send thread, which keeps a
+ *     low-jitter device-time estimate and supports per-frame PRI / tuning.
+ */
+#pragma once
+
+#include <openuwb/support/api.h>
+#include <openuwb/radio/tx_burst_backend.h>
+#include <openuwb/runtime/config.h>
+#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/tx/tx_frame_source.h>
+#include <openuwb/tx/tx_waveform_builder.h>
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace openuwb {
+namespace tx {
+
+struct TxPipelineConfig {
+    runtime::TxConfig domain_cfg;
+    TxWaveformConfig waveform;
+    TxBurstConfig burst;
+    echo::EchoSchedulerConfig scheduler;
+    uint64_t max_pulses = 0;    // 0 = unlimited until duration_s or stop
+    double duration_s = 0.0;    // <= 0 = unlimited until max_pulses or stop
+    double arm_delay_s = 0.05;
+    bool dynamic_seq = false;   // overwrite first 4 bytes of PSDU with seq counter
+    bool dry_run = false;
+
+    /// Real-time frame source.  Null keeps the legacy single-frame loop
+    /// (build_default()).  A static source also stays on the legacy path.
+    std::shared_ptr<ITxFrameSource> frame_source;
+    /// Preallocated slot ring depth (2..32).  0 selects the default 6.
+    size_t slot_depth = 6;
+    /// Synthesis workers for the real-time path (1..8).
+    size_t synth_workers = 1;
+    /// Use the sparse synthesizer when the frame pulse is supported.
+    bool enable_sparse_synth = true;
+    /// Re-anchor the device-time grid from the backend every N seconds.
+    double resync_period_s = 1.0;
+    /// Minimum lead time above the current device estimate, in samples.
+    int64_t lead_ticks = 256;
+    /// Use steady_clock extrapolation between device_time_ticks() RPCs.
+    /// Disable for backends (Fake/File) whose device time only advances on
+    /// send_burst, where wall-clock extrapolation would diverge.
+    bool estimate_device_time = false;
+};
+
+struct TxPipelineStats {
+    uint64_t pulses_attempted = 0;
+    uint64_t pulses_sent = 0;
+    uint64_t pulses_failed = 0;
+    uint64_t skipped_slots = 0;
+    uint64_t late_commands = 0;
+    uint64_t total_samples_sent = 0;
+    uint64_t burst_samples = 0;
+    double elapsed_s = 0.0;
+    echo::TxAsyncCounts tx_async;
+
+    // Real-time path counters.
+    uint64_t frames_generated = 0;
+    uint64_t frames_skipped = 0;
+    uint64_t frames_underrun = 0;
+    uint64_t frames_fallback_legacy = 0;
+    uint64_t prefix_snapshot_hits = 0;
+    uint64_t tunes = 0;
+    uint64_t slot_pool_max_depth = 0;
+    uint64_t synth_us_total = 0;
+    uint64_t synth_us_max = 0;
+    uint64_t synth_us_min = 0;
+    /// Opt-in per-stage sums, filled when UWB_TX_SPARSE_PROFILE=1.
+    dsp::TxSparseSynthProfile profile_total;
+    double build_us_total = 0.0;
+    double event_gen_us_total = 0.0;
+    uint64_t events_total = 0;
+    uint64_t prefix_samples_total = 0;
+};
+
+class UWB_API TxPipeline {
+public:
+    TxPipeline(const TxPipelineConfig& cfg, ITxBurstBackend& backend);
+
+    bool run(TxPipelineStats& stats_out, std::string& error);
+    void request_stop();
+
+private:
+    TxPipelineConfig cfg_;
+    ITxBurstBackend& backend_;
+    std::atomic<bool> stop_requested_{ false };
+};
+
+} // namespace tx
+} // namespace openuwb

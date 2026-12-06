@@ -2,9 +2,13 @@
 # the tone-cancel core.
 set(sources
     uwb_detector_core.cc
+    uwb_cfo_rotator.cc
     uwb_fixed_tone_cancel_core.cc
     uwb_rational_resampler_core.cc
-    uwb_resampler_transposed.cc)
+    uwb_resampler_transposed.cc
+    uwb_sc16_quantize.cc
+    uwb_sparse_pulse_kernels.cc
+    uwb_tx_sparse_synth.cc)
 # The AVX-512 kernels live in their own translation units and are built only
 # when CMake selected the AVX-512 backend; the rest stays on AVX2/FMA.
 if(UWB_SIMD_HAVE_AVX512)

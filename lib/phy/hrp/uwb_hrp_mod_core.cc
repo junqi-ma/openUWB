@@ -8,12 +8,14 @@
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
-#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/support/radar_meta_core.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <volk/volk.h>
 
 namespace openuwb {
@@ -292,8 +294,10 @@ bool sfd_mode_is_4z(const char* sfd_mode)
 {
     if (!sfd_mode)
         return false;
-    const std::string s(sfd_mode);
-    return s == "4z1" || s == "4z2" || s == "4z3" || s == "4z4";
+    return std::strcmp(sfd_mode, "4z1") == 0 ||
+           std::strcmp(sfd_mode, "4z2") == 0 ||
+           std::strcmp(sfd_mode, "4z3") == 0 ||
+           std::strcmp(sfd_mode, "4z4") == 0;
 }
 
 // ---- detail namespace bodies ----
@@ -303,26 +307,24 @@ namespace detail {
 const int* rs_generator()
 {
     // g(x) = Π_{i=1..8} (x + α^i), α=2, low-first, deg 8.
-    static int g[9];
-    static bool ready = false;
-    if (!ready) {
-        std::fill(g, g + 9, 0);
-        g[0] = 1;
+    static const std::array<int, 9> g = [] {
+        std::array<int, 9> poly{};
+        poly[0] = 1;
         int deg = 0;
         for (int i = 1; i <= 8; ++i) {
             const int root = codec::rs_gf_pow(2, i);
             int ng[10] = {};
             for (int j = 0; j <= deg; ++j) {
-                ng[j] ^= codec::rs_gf_mul(g[j], root);
-                ng[j + 1] ^= g[j];
+                ng[j] ^= codec::rs_gf_mul(poly[j], root);
+                ng[j + 1] ^= poly[j];
             }
             ++deg;
             for (int j = 0; j <= deg; ++j)
-                g[j] = ng[j];
+                poly[j] = ng[j];
         }
-        ready = true;
-    }
-    return g;
+        return poly;
+    }();
+    return g.data();
 }
 
 void bits_to_nsyms(const int8_t* bits, int nsym, int* syms)
@@ -408,7 +410,7 @@ void encode_phr19(size_t psdu_bytes,
                          bool ranging,
                          std::vector<int8_t>& phr19)
 {
-    std::vector<int8_t> sys13(13, 0);
+    int8_t sys13[13] = {};
     // Data rate 6.81 Mb/s = index 2, MSB-first.
     sys13[0] = 1;
     sys13[1] = 0;
@@ -425,7 +427,27 @@ void encode_phr19(size_t psdu_bytes,
         idx = 0;
     sys13[11] = static_cast<int8_t>((idx >> 1) & 1);
     sys13[12] = static_cast<int8_t>(idx & 1);
-    codec::hrp_secded(sys13, phr19);
+    // codec::hrp_secded only accepts std::vector<int8_t>, so calling it would
+    // re-introduce a per-frame heap allocation.  Inline the identical parity
+    // computation here; the frozen public header keeps the codec contract.
+    static const uint16_t kParity[6] = {
+        0b1110110100111, // p1
+        0b0000000000011, // p2
+        0b0000111111100, // p3
+        0b0111000111100, // p4
+        0b1011011001101, // p5
+        0b1101101010110, // p6
+    };
+    phr19.resize(19);
+    for (int i = 0; i < 13; ++i)
+        phr19[i] = sys13[i];
+    for (int r = 0; r < 6; ++r) {
+        int p = 0;
+        for (int i = 0; i < 13; ++i)
+            if (kParity[r] & (1u << (12 - i)))
+                p ^= sys13[i];
+        phr19[13 + r] = static_cast<int8_t>(p);
+    }
 }
 
 void bpm_place(float* chips,
@@ -535,17 +557,101 @@ void copy_sfd_key(char* dst, size_t dst_n, const char* src)
 
 using codec::fill_bprf_spread;
 
+// Grow `buf` to at least `min_len` (never below its existing capacity) and
+// regenerate the whole BPRF spreading sequence into it.  Filling the complete
+// buffer matches the historical single-buffer behaviour, where consumers may
+// index anywhere below spread.size().
+bool fill_spread_buffer(std::vector<int8_t>& buf,
+                        size_t code_index,
+                        size_t min_len)
+{
+    const size_t target_len = std::max(buf.capacity(), min_len);
+    if (buf.size() < target_len)
+        buf.resize(target_len);
+    return fill_bprf_spread(buf.data(), buf.size(), code_index, 0);
+}
+
+void swap_pn_active(HrpModScratch& scratch, PnCacheEntry& slot)
+{
+    std::swap(scratch.spread, slot.spread);
+    std::swap(scratch.pn_code_index, slot.code_index);
+    std::swap(scratch.pn_valid, slot.valid);
+}
+
 bool ensure_pn(HrpModScratch& scratch, size_t code_index, size_t min_len)
 {
     if (scratch.pn_valid && scratch.pn_code_index == code_index &&
         scratch.spread.size() >= min_len) {
         return true;
     }
-    const size_t target_len = std::max(scratch.spread.capacity(), min_len);
-    if (scratch.spread.size() < target_len)
-        scratch.spread.resize(target_len);
-    if (!fill_bprf_spread(scratch.spread.data(), scratch.spread.size(),
-                          code_index, 0)) {
+
+    if (code_index >= 9 && code_index <= 12) {
+        // Cache hit: the active entry or a self-describing slot already holds
+        // the sequence.  The direct slot (code - 9) is the common case; after
+        // a swap the entry metadata identifies its new slot.  Swapping the
+        // whole vector + metadata keeps the previous active sequence cached
+        // instead of copying or evicting it.
+        const size_t direct = code_index - 9;
+        auto try_slot = [&](size_t i) {
+            PnCacheEntry& slot = scratch.pn_slots[i];
+            if (slot.valid && slot.code_index == code_index &&
+                slot.spread.size() >= min_len) {
+                swap_pn_active(scratch, slot);
+                return true;
+            }
+            return false;
+        };
+        if (try_slot(direct))
+            return true;
+        for (size_t i = 0; i < kPnCacheSlots; ++i)
+            if (i != direct && try_slot(i))
+                return true;
+
+        // Miss while the active entry is invalid: generate in place so the
+        // reserved scratch buffer keeps its capacity.
+        if (!scratch.pn_valid) {
+            if (!fill_spread_buffer(scratch.spread, code_index, min_len)) {
+                scratch.pn_valid = false;
+                scratch.pn_code_index = 0;
+                return false;
+            }
+            scratch.pn_code_index = code_index;
+            scratch.pn_valid = true;
+            return true;
+        }
+
+        // Miss with a live active sequence: generate into a spare slot, then
+        // swap it into the active position.  Four supported codes plus the
+        // active buffer guarantee a spare slot, so steady-state code hopping
+        // neither regenerates nor evicts.
+        size_t victim = kPnCacheSlots;
+        if (!scratch.pn_slots[direct].valid)
+            victim = direct;
+        else
+            for (size_t i = 0; i < kPnCacheSlots; ++i)
+                if (!scratch.pn_slots[i].valid) {
+                    victim = i;
+                    break;
+                }
+        if (victim == kPnCacheSlots)
+            victim = direct; // unreachable for codes 9..12
+
+        PnCacheEntry& slot = scratch.pn_slots[victim];
+        const size_t target_len =
+            std::max(std::max(slot.spread.capacity(), min_len),
+                     scratch.spread.capacity());
+        if (!fill_spread_buffer(slot.spread, code_index, target_len)) {
+            slot.valid = false;
+            return false;
+        }
+        slot.code_index = code_index;
+        slot.valid = true;
+        swap_pn_active(scratch, slot);
+        return true;
+    }
+
+    // Codes outside 9..12 keep the original single-buffer behaviour.
+    if (!fill_spread_buffer(scratch.spread, code_index, min_len)) {
         scratch.pn_valid = false;
         scratch.pn_code_index = 0;
         return false;
@@ -706,6 +812,35 @@ bool bpm_add_pulse_events(PulseEvent* events,
     return true;
 }
 
+// Caller-guaranteed variant: the destination already has room for every
+// PHR/payload event and all offsets are inside the packet, so the hot loop
+// only performs linear stores (no per-pulse capacity/sign/monotonic checks).
+void bpm_add_pulse_events_unchecked(PulseEvent* dst,
+                                    size_t& idx,
+                                    size_t chip0,
+                                    size_t nsym,
+                                    size_t cpb,
+                                    size_t cps,
+                                    const int8_t* spread,
+                                    const int8_t* g0,
+                                    const int8_t* g1)
+{
+    for (size_t s = 0; s < nsym; ++s) {
+        const int8_t* sp = spread + s * cpb;
+        const size_t hop = (sp[0] < 0) ? 1u : 0u;
+        const size_t half = (g0[s] & 1) ? (cps / 2) : 0u;
+        const size_t pos = chip0 + s * cps + half + hop * cpb;
+        const int pol = (g1[s] & 1) ? -1 : 1;
+        for (size_t c = 0; c < cpb; ++c) {
+            dst[idx].sample_offset = static_cast<uint32_t>(
+                (pos + c) * demod::kQm35SamplesPerChip);
+            dst[idx].sign =
+                static_cast<int8_t>(pol * static_cast<int>(sp[c]));
+            ++idx;
+        }
+    }
+}
+
 float abs_peak(const float* y, size_t n)
 {
     float peak = 0.f;
@@ -802,12 +937,66 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
                                  size_t n_sfd,
                                  HrpModScratch& scratch)
 {
-    if (!prefix_key_matches(scratch.prefix, cfg, n_sfd,
-                            scratch.pulse_generation))
-        prefix_key_update(scratch.prefix, cfg, n_sfd,
-                          scratch.pulse_generation);
-    if (scratch.prefix.events_valid)
+    const uint64_t pulse_generation = scratch.pulse_generation;
+    auto key_matches = [&](const HrpPrefixCache& p) {
+        return prefix_key_matches(p, cfg, n_sfd, pulse_generation);
+    };
+    auto cache_hit = [&](const HrpPrefixCache& p) {
+        return p.events_valid && key_matches(p);
+    };
+
+    // The active entry owns the working event buffer.  Callers that cleared
+    // its capacity cannot be served from the LRU slots: keep the historical
+    // fail-closed contract checked below.
+    if (scratch.prefix.events.capacity() == 0)
+        return false;
+
+    if (cache_hit(scratch.prefix)) {
+        scratch.prefix.last_used_seq = ++scratch.prefix_use_seq;
         return true;
+    }
+
+    const bool active_key_matches = key_matches(scratch.prefix);
+    if (!active_key_matches) {
+        // O(1) whole-entry swap: the previous active prefix moves into the
+        // slot instead of being copied or regenerated.
+        for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
+            HrpPrefixCache& slot = scratch.prefix_slots[i];
+            if (cache_hit(slot)) {
+                std::swap(scratch.prefix, slot);
+                scratch.prefix.last_used_seq = ++scratch.prefix_use_seq;
+                return true;
+            }
+        }
+
+        // Miss: reuse an empty slot if one exists, otherwise the least
+        // recently used one.
+        HrpPrefixCache* victim = nullptr;
+        for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
+            if (!scratch.prefix_slots[i].events_valid) {
+                victim = &scratch.prefix_slots[i];
+                break;
+            }
+        }
+        if (!victim) {
+            victim = &scratch.prefix_slots[0];
+            for (size_t i = 1; i < kPrefixCacheSlots; ++i)
+                if (scratch.prefix_slots[i].last_used_seq <
+                    victim->last_used_seq)
+                    victim = &scratch.prefix_slots[i];
+        }
+        // A never-used slot has no event storage.  Mirror the active buffer's
+        // capacity before the O(1) swap so the working buffer never shrinks
+        // (the historical capacity check below still governs the fit).
+        const size_t want_cap = scratch.prefix.events.capacity();
+        if (victim->events.capacity() < want_cap)
+            victim->events.reserve(want_cap);
+        std::swap(scratch.prefix, *victim);
+        prefix_key_update(scratch.prefix, cfg, n_sfd, pulse_generation);
+    }
+    // Otherwise the key matches but only the event list is missing; regenerate
+    // in place so the waveform cache (ensure_prefix) survives.
+
     const int8_t* pc = demod::GetPreambleCode(cfg.code_index);
     const size_t sync_chips =
         cfg.sync_repetitions * demod::kQm35ChipsPerSymbol;
@@ -836,6 +1025,10 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
     scratch.prefix.event_count = count;
     scratch.prefix.events_valid = true;
     scratch.prefix.events.resize(count);
+    scratch.prefix.last_used_seq = ++scratch.prefix_use_seq;
+    // Non-zero, process-monotonic token: every regenerated prefix gets a new
+    // one, while a cache hit (above) returns the stable existing token.
+    scratch.prefix.generation_token = ++scratch.prefix_generation_seq;
     return true;
 }
 
@@ -1005,16 +1198,16 @@ bool modulate_one_impl(const uint8_t* psdu,
     return true;
 }
 
-bool modulate_pulse_list_impl(const uint8_t* psdu,
-                                     size_t psdu_len,
-                                     const HrpModConfig& cfg,
-                                     HrpModScratch& scratch,
-                                     size_t sample_cap,
-                                     PulseList& out)
+bool generate_split_pulse_events_impl(const uint8_t* psdu,
+                                      size_t psdu_len,
+                                      const HrpModConfig& cfg,
+                                      HrpModScratch& scratch,
+                                      size_t sample_cap,
+                                      SplitPulseList& out,
+                                      bool unit_impulse_only)
 {
-    out = PulseList{};
-    scratch.pulse_count = 0;
-    scratch.pulse_packet_samples = 0;
+    out = SplitPulseList{};
+    scratch.dynamic_count = 0;
     if (psdu_len > 0 && !psdu)
         return false;
     if (psdu_len > radar_meta::kMaxPsduBytes)
@@ -1029,17 +1222,20 @@ bool modulate_pulse_list_impl(const uint8_t* psdu,
         return false;
     if (!pulse_spec_valid(cfg.pulse))
         return false;
-    // The sparse event list is the unit-impulse representation only.  Any
+    // The SIC sparse event list is the unit-impulse representation only.  Any
     // transmit shaping belongs to the estimated CIR, not to remodulation.
-    if (cfg.peak_amplitude != 1.f ||
-        cfg.pulse.shape != PulseShape::External ||
-        cfg.pulse.external_n_taps != 2 || cfg.external_taps.size() != 2 ||
-        cfg.external_taps[0] != 1.f || cfg.external_taps[1] != 0.f)
+    // The full-TX path (generate_pulse_events) skips this restriction: its
+    // event list is shaped later by the synthesizer.
+    if (unit_impulse_only &&
+        (cfg.peak_amplitude != 1.f ||
+         cfg.pulse.shape != PulseShape::External ||
+         cfg.pulse.external_n_taps != 2 || cfg.external_taps.size() != 2 ||
+         cfg.external_taps[0] != 1.f || cfg.external_taps[1] != 0.f))
         return false;
 
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
-    if (!detail::sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0)
+    if (!sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0)
         return false;
     if (!ensure_pulse(cfg, scratch))
         return false;
@@ -1049,56 +1245,103 @@ bool modulate_pulse_list_impl(const uint8_t* psdu,
         return false;
     if (g.n_out > sample_cap || g.n_out > kMaxHrpTxSamples)
         return false;
-    if (!detail::ensure_prefix_events(cfg, sfd, n_sfd, scratch))
-        return false;
-
-    const size_t phr_events = kPhrSymbols * kPhrChipsPerBurst;
-    const size_t pay_events = g.nsym * kPayloadChipsPerBurst;
-    const size_t total_events = scratch.prefix.event_count + phr_events +
-                                pay_events;
-    if (total_events > scratch.pulse_events.capacity())
+    if (!ensure_prefix_events(cfg, sfd, n_sfd, scratch))
         return false;
     if (scratch.prefix.event_count == 0)
         return false;
 
+    const size_t phr_events = kPhrSymbols * kPhrChipsPerBurst;
+    const size_t pay_events = g.nsym * kPayloadChipsPerBurst;
+    const size_t total_dynamic = phr_events + pay_events;
+    if (total_dynamic > scratch.dynamic_events.capacity())
+        return false;
+
+    // PHR: same BPM hop/half/polarity placement as the waveform path.  The
+    // capacity and packet-span checks above make the per-pulse checks
+    // redundant on this hot path.
+    const size_t n_pay_spread =
+        (g.nsym > 0) ? (kPayloadChipsPerBurst * g.nsym) : 0;
+    const size_t total_spread_needed = kPayloadScramblerOffset + n_pay_spread;
+    if (!ensure_pn(scratch, cfg.code_index, total_spread_needed))
+        return false;
+
+    scratch.dynamic_events.resize(total_dynamic);
+    PulseEvent* const dynamic = scratch.dynamic_events.data();
+    size_t idx = 0;
+    bpm_add_pulse_events_unchecked(dynamic, idx, g.phr_chip0, kPhrSymbols,
+                                   kPhrChipsPerBurst, kPhrChipsPerSymbol,
+                                   scratch.spread.data(),
+                                   scratch.g0.data(), scratch.g1.data());
+    if (g.nsym > 0) {
+        bpm_add_pulse_events_unchecked(
+            dynamic, idx, g.phr_chip0 + g.phr_chips, g.nsym,
+            kPayloadChipsPerBurst, kPayloadChipsPerSymbol,
+            scratch.spread.data() + kPayloadScramblerOffset,
+            scratch.g0.data() + kPhrSymbols,
+            scratch.g1.data() + kPhrSymbols);
+    }
+    if (idx != total_dynamic) {
+        scratch.dynamic_count = 0;
+        return false;
+    }
+    scratch.dynamic_count = idx;
+
+    if (scratch.prefix.generation_token == 0) {
+        out = SplitPulseList{};
+        return false;
+    }
+    out.prefix_events = scratch.prefix.events.data();
+    out.prefix_count = scratch.prefix.event_count;
+    out.dynamic_events = dynamic;
+    out.dynamic_count = idx;
+    out.packet_samples = g.n_out;
+    out.prefix_generation = scratch.prefix.generation_token;
+    return true;
+}
+
+bool modulate_pulse_list_impl(const uint8_t* psdu,
+                                     size_t psdu_len,
+                                     const HrpModConfig& cfg,
+                                     HrpModScratch& scratch,
+                                     size_t sample_cap,
+                                     PulseList& out,
+                                     bool unit_impulse_only,
+                                     size_t* prefix_event_count_out)
+{
+    out = PulseList{};
+    scratch.pulse_count = 0;
+    scratch.pulse_packet_samples = 0;
+    if (prefix_event_count_out)
+        *prefix_event_count_out = 0;
+
+    SplitPulseList split;
+    if (!generate_split_pulse_events_impl(psdu, psdu_len, cfg, scratch,
+                                          sample_cap, split,
+                                          unit_impulse_only))
+        return false;
+
+    const size_t total_events = split.prefix_count + split.dynamic_count;
+    if (total_events > scratch.pulse_events.capacity())
+        return false;
+
+    // Combined compatibility view: prefix events first, then the dynamic
+    // PHR/payload tail, exactly as the historical single-buffer path.
     scratch.pulse_events.resize(total_events);
     PulseEvent* const events = scratch.pulse_events.data();
-    std::memcpy(events, scratch.prefix.events.data(),
-                scratch.prefix.event_count * sizeof(PulseEvent));
-    size_t count = scratch.prefix.event_count;
+    if (split.prefix_count)
+        std::memcpy(events, split.prefix_events,
+                    split.prefix_count * sizeof(PulseEvent));
+    if (split.dynamic_count)
+        std::memcpy(events + split.prefix_count, split.dynamic_events,
+                    split.dynamic_count * sizeof(PulseEvent));
 
-    // PHR: same BPM hop/half/polarity placement as the waveform path.
-    const size_t n_pay_spread = (g.nsym > 0) ? (kPayloadChipsPerBurst * g.nsym) : 0;
-    const size_t total_spread_needed = kPayloadScramblerOffset + n_pay_spread;
-    if (!detail::ensure_pn(scratch, cfg.code_index, total_spread_needed))
-        return false;
-    if (!detail::bpm_add_pulse_events(events, total_events, count,
-                                      g.phr_chip0, kPhrSymbols,
-                                      kPhrChipsPerBurst,
-                                      kPhrChipsPerSymbol,
-                                      scratch.spread.data(),
-                                      scratch.g0.data(), scratch.g1.data()))
-        return false;
-
-    // payload: same spreading decision, appended after the PHR segment.
-    if (g.nsym > 0) {
-        if (!detail::bpm_add_pulse_events(
-                events, total_events, count,
-                g.phr_chip0 + g.phr_chips, g.nsym,
-                kPayloadChipsPerBurst, kPayloadChipsPerSymbol,
-                scratch.spread.data() + kPayloadScramblerOffset,
-                scratch.g0.data() + kPhrSymbols,
-                scratch.g1.data() + kPhrSymbols))
-            return false;
-    }
-    if (count != total_events)
-        return false;
-
-    scratch.pulse_count = count;
-    scratch.pulse_packet_samples = g.n_out;
+    scratch.pulse_count = total_events;
+    scratch.pulse_packet_samples = split.packet_samples;
     out.events = events;
-    out.count = count;
-    out.packet_samples = g.n_out;
+    out.count = total_events;
+    out.packet_samples = split.packet_samples;
+    if (prefix_event_count_out)
+        *prefix_event_count_out = split.prefix_count;
     return true;
 }
 
@@ -1128,7 +1371,32 @@ bool modulate_pulse_list(const uint8_t* psdu, size_t psdu_len,
                                 PulseList& out)
 {
     return detail::modulate_pulse_list_impl(psdu, psdu_len, cfg, scratch,
-                                            sample_cap, out);
+                                            sample_cap, out, true, nullptr);
+}
+
+bool generate_pulse_events(const uint8_t* psdu,
+                           size_t psdu_len,
+                           const HrpModConfig& cfg,
+                           HrpModScratch& scratch,
+                           size_t sample_cap,
+                           PulseList& out,
+                           size_t* prefix_event_count_out)
+{
+    return detail::modulate_pulse_list_impl(psdu, psdu_len, cfg, scratch,
+                                            sample_cap, out, false,
+                                            prefix_event_count_out);
+}
+
+bool generate_split_pulse_events(const uint8_t* psdu,
+                                 size_t psdu_len,
+                                 const HrpModConfig& cfg,
+                                 HrpModScratch& scratch,
+                                 size_t sample_cap,
+                                 SplitPulseList& out,
+                                 bool unit_impulse_only)
+{
+    return detail::generate_split_pulse_events_impl(
+        psdu, psdu_len, cfg, scratch, sample_cap, out, unit_impulse_only);
 }
 
 bool modulate_prefix_pulse_list(const HrpModConfig& cfg,
@@ -1221,6 +1489,10 @@ void HrpModScratch::invalidate_pn()
 {
     pn_valid = false;
     pn_code_index = 0;
+    for (size_t i = 0; i < kPnCacheSlots; ++i) {
+        pn_slots[i].valid = false;
+        pn_slots[i].code_index = 0;
+    }
 }
 
 void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
@@ -1242,13 +1514,32 @@ void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
     spread.resize(max_spread);
     pn_code_index = 0;
     pn_valid = false;
+    // PN slots stay lazily allocated: a code only pays for its buffer the
+    // first time it is used, then the buffer is reused by the swap cache.
+    for (size_t i = 0; i < kPnCacheSlots; ++i) {
+        pn_slots[i].code_index = 0;
+        pn_slots[i].valid = false;
+    }
     iq_re.reserve(max_samples);
     iq_im.assign(max_samples, 0.f);
     prefix.samples.reserve(max_samples);
     const size_t max_events =
         max_samples / demod::kQm35SamplesPerChip + 2;
     pulse_events.reserve(max_events);
+    dynamic_events.reserve(max_events);
+    dynamic_count = 0;
     prefix.events.reserve(max_events);
+    // The LRU slots are self-describing; only their metadata is reset here.
+    // Their event buffers keep their capacity and are warmed lazily on the
+    // first use of a distinct prefix.
+    for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
+        HrpPrefixCache& slot = prefix_slots[i];
+        slot.valid = false;
+        slot.events_valid = false;
+        slot.event_count = 0;
+        slot.last_used_seq = 0;
+        slot.generation_token = 0;
+    }
 }
 
 } // namespace mod

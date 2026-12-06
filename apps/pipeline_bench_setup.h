@@ -14,7 +14,7 @@
 
 #pragma once
 
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 #include <cmath>
 #include <cstdint>

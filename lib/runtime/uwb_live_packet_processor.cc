@@ -37,6 +37,7 @@ PacketProcessor::PacketProcessor(const std::vector<float>& taps,
     : rs_(taps), template_(tmpl),
       work_(rs_.expected_output_length(max_native_samples)),
       sic_(std::move(sic)) {
+    rs_.set_num_workers(1);
     rs_.set_kernel("transposed");
     scratch_.reserve(work_.size());
     if (sic_.enabled) {
@@ -74,6 +75,7 @@ PacketProcessingResult PacketProcessor::process(
     PacketProcessingResult out;
     const size_t made = core::resample_sc16_window(rs_, iq, count,
                                                    1.f/32768, work_);
+    last_work_len_ = made;
     out.resample_end = std::chrono::steady_clock::now();
     out.sic_end = out.resample_end;
     const std::complex<float>* demod_in = work_.data();
@@ -154,6 +156,7 @@ void PacketSlotPool::stop()
         stopping_ = true;
     }
     cv_.notify_all();
+    state_cv_.notify_all();
     for (auto& t : threads_) {
         if (t.joinable())
             t.join();

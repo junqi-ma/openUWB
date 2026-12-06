@@ -1,8 +1,8 @@
 #include <cmath>
 using std::isinf;
 using std::isnan;
-#include <gnuradio/uwb/uwb_kernel_backend.h>
-#include <gnuradio/uwb/uwb_sic_unified.h>
+#include <openuwb/support/kernel_backend.h>
+#include <openuwb/sic/sic_unified.h>
 #include <chrono>
 #include <iostream>
 #include <vector>

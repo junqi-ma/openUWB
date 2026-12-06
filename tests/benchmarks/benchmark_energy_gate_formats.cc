@@ -1,4 +1,4 @@
-#include <gnuradio/uwb/uwb_detector_core.h>
+#include <openuwb/dsp/detector_core.h>
 
 #include <algorithm>
 #include <chrono>

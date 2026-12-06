@@ -91,10 +91,10 @@ SOURCE = {
 }
 
 PROBE_HEAD = r"""
-#include <gnuradio/uwb/uwb_twr_math.h>
+#include <openuwb/twr/twr_math.h>
 #include <cstdio>
 #include <string>
-using namespace gr::uwb::twr;
+using namespace openuwb::twr;
 
 struct EP {
     long long ticks;

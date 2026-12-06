@@ -19,9 +19,9 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_echo_burst_backend.h>
-#include <gnuradio/uwb/uwb_uhd_burst_backend.h>
-#include <gnuradio/uwb/uwb_uhd_backend_config.h>
+#include <openuwb/radio/echo_burst_backend.h>
+#include <openuwb/radio/uhd_burst_backend.h>
+#include <openuwb/radio/uhd_backend_config.h>
 
 #include <uhd/device.hpp>
 

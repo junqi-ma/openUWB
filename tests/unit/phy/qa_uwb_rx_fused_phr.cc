@@ -1,4 +1,4 @@
-#include <gnuradio/uwb/uwb_demod_phr.h>
+#include <openuwb/phy/hrp/rx/demod_phr.h>
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Independent QA for the experimental fused PHR CMF/PN-despread path.
@@ -23,9 +23,9 @@
  */
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/fullpacket_rx_pipeline.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_rx_fused_cmf.h>
+#include <openuwb/runtime/fullpacket_rx_pipeline.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
 
 #include <openuwb/phy/hrp/rx/demod_payload.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>

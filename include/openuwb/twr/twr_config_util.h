@@ -246,10 +246,9 @@ inline std::string twr_duration_to_text(const Duration& d)
     return twr_int_to_text(d.nanos()) + "ns";
 }
 
-// Mirrors uhd::is_allowed_uhd_native_rate() (gr-uwb/include/gnuradio/uwb/
-// uwb_uhd_backend_config.h).  Re-implemented here because that header pulls
-// in GNU Radio; qa_uwb_twr_config cross-checks the two agree on a table of
-// values, so the duplication cannot silently drift.
+// Mirrors uhd::is_allowed_uhd_native_rate() (include/openuwb/radio/
+// uhd_backend_config.h).  qa_uwb_twr_config cross-checks the two agree on a
+// table of values, so the duplication cannot silently drift.
 inline constexpr double kTwrNativeRateUc200Hz = 737280000.0; // X410/UC200
 inline constexpr double kTwrNativeRateCg400Hz = 491520000.0; // CG400
 inline constexpr double kTwrNativeRateToleranceRel = 1e-9;
@@ -272,8 +271,8 @@ inline bool is_allowed_native_rate(double hz)
                kTwrNativeRateToleranceRel);
 }
 
-// Mirrors radar_meta::code_index_supported() (gr-uwb/include/gnuradio/uwb/
-// uwb_radar_pdu_meta.h).  Cross-checked by qa_uwb_twr_config.
+// Mirrors radar_meta::code_index_supported() (include/openuwb/sensing/
+// radar_meta_core.h).  Cross-checked by qa_uwb_twr_config.
 inline constexpr uint8_t kTwrCodeIndexMin = 9;
 inline constexpr uint8_t kTwrCodeIndexMax = 12;
 inline bool code_index_supported(uint8_t n)

@@ -10,8 +10,8 @@
 #define BOOST_TEST_MODULE qa_uwb_uhd_sc16_pipeline
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
+#include <openuwb/dsp/rational_resampler_core.h>
 
 #include <algorithm>
 #include <atomic>

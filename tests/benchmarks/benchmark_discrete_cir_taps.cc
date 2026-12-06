@@ -1,5 +1,5 @@
 // Offline tap-count cost experiment; production algorithm unchanged.
-#include <gnuradio/uwb/uwb_discrete_cir_sic.h>
+#include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/support/timing.h>
 #include <algorithm>
 #include <chrono>

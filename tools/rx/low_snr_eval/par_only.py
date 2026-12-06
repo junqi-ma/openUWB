@@ -168,7 +168,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     build = args.build.resolve()
-    fixed_bin, live_bin = (build / "apps" / p for p in ("uwb_dw3000_decode", "uwb_dw3000_live"))
+    fixed_bin, live_bin = (build / "apps" / p for p in ("uwb_dw3000_decode", "openuwb_rx"))
     metadata = {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                 text=True).strip(),
                 "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)),

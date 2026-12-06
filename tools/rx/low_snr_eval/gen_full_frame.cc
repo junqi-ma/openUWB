@@ -1,7 +1,7 @@
 // Full-frame BPRF generator for the low-SNR evaluation matrix.
 // Writes a CF32 stream at the 998.4 MS/s WORK grid with one frame per 1 ms
 // slot (998400 samples), using the production modulator mod::modulate_one.
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
 #include <cmath>
 #include <complex>

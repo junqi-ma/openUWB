@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Deliberately uses the packet API, not the stage aggregate.
 #include <boost/test/unit_test.hpp>
-#include <gnuradio/uwb/uwb_hrp_codec.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_demod_execution.h>
-#include <gnuradio/uwb/uwb_demod_finalize.h>
-#include <gnuradio/uwb/uwb_demod_pipeline.h>
-#include <gnuradio/uwb/uwb_resample_window.h>
-#include <gnuradio/uwb/uwb_live_packet_processor.h>
+#include <openuwb/phy/hrp/common/hrp_codec.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/rx/demod_execution.h>
+#include <openuwb/phy/hrp/rx/demod_finalize.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/dsp/resample_window.h>
+#include <openuwb/runtime/live_packet_processor.h>
 #include <condition_variable>
 #include <map>
 #include <mutex>

@@ -3,7 +3,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_gr_complex.h>
+#include <openuwb/support/gr_complex.h>
 
 #include <cmath>
 #include <cstdint>

@@ -14,7 +14,7 @@
 #define BOOST_TEST_MODULE qa_uwb_autocorr_gate
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_autocorr_gate.h>
+#include <openuwb/dsp/autocorr_gate.h>
 
 #include <cstdint>
 #include <stdexcept>

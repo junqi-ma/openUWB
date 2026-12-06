@@ -20,7 +20,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_fake_link.h>
+#include <openuwb/twr/twr_fake_link.h>
 
 #include <cstdint>
 #include <limits>

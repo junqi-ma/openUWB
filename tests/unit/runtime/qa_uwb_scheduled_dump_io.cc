@@ -9,8 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_scheduled_dump_io.h>
-#include <gnuradio/uwb/uwb_window_crop_core.h>
+#include <openuwb/runtime/scheduled_dump_io.h>
+#include <openuwb/dsp/window_crop_core.h>
 
 #include <cstdio>
 #include <cstdlib>

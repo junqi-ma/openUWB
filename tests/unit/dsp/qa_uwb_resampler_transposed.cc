@@ -38,10 +38,10 @@
 #define BOOST_TEST_MODULE qa_uwb_resampler_transposed
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_resample_window.h>
-#include <gnuradio/uwb/uwb_resampler_transposed.h>
-#include <gnuradio/uwb/uwb_simd.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/resample_window.h>
+#include <openuwb/dsp/resampler_transposed.h>
+#include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>
 
 #include <algorithm>

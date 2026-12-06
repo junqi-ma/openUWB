@@ -9,8 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_defaults.h>
-#include <gnuradio/uwb/uwb_radar_meta_core.h>
+#include <openuwb/support/defaults.h>
+#include <openuwb/sensing/radar_meta_core.h>
 
 #include <cmath>
 

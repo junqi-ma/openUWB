@@ -9,8 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_sic_unified.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
+#include <openuwb/sic/sic_unified.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
 #include <algorithm>
 #include <cmath>

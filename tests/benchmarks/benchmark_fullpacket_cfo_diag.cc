@@ -1,7 +1,7 @@
-#include <gnuradio/uwb/uwb_demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
 // Isolated CFO-kernel replay. Unchecked variants are diagnostics only.
 #include "fullpacket_cfo_diagnostics.h"
-#include <gnuradio/uwb/uwb_fullpacket_sic_core.h>
+#include <openuwb/sic/fullpacket_sic_core.h>
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
 #include <algorithm>

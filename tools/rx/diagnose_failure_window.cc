@@ -8,10 +8,10 @@
 #include <complex>
 #include <cmath>
 #include "window_diag_state.h"
-#include <gnuradio/uwb/uwb_demod_core.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_resample_window.h>
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_core.h>
+#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/resample_window.h>
+#include <openuwb/dsp/fixed_tone_cancel_core.h>
 using namespace openuwb;
 template<class T> std::vector<T> load(const std::string& path) {
     std::ifstream f(path,std::ios::binary|std::ios::ate);

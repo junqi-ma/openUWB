@@ -23,9 +23,6 @@ include(GNUInstallDirs)
 set(UWB_DATA_DIR ${CMAKE_INSTALL_DATADIR}/openuwb)
 # Primary package: find_package(OpenUWB CONFIG REQUIRED) + openuwb::* targets.
 set(OPENUWB_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/OpenUWB)
-# Legacy package kept for existing consumers.
-# TODO(openuwb-compat-removal): drop the uwb package once downstream migrated.
-set(UWB_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/uwb)
 
 find_package(Volk REQUIRED)
 find_package(Threads REQUIRED)
@@ -331,19 +328,14 @@ endif()
 message(STATUS "UHD backends (ENABLE_UHD_BACKEND=${ENABLE_UHD_BACKEND_UC}): ${UWB_HAVE_UHD}")
 
 if(UWB_HAVE_UHD)
-    # The exported openuwb::uwb_native references UHD::UHD; the installed config
+    # The exported openuwb::radio references UHD::UHD; the installed config
     # must define that target even when the consumer's UHD package does not
     # (some UHD packages only set UHD_LIBRARIES/UHD_INCLUDE_DIRS or pkg-config).
     # \${...} escapes keep the consumer-time ${CMAKE_CURRENT_LIST_DIR} literal.
     set(OPENUWB_CONFIG_UHD_DEP
         "include(\"\${CMAKE_CURRENT_LIST_DIR}/OpenUWBConfigUhdDep.cmake\")")
-    # The legacy package lives in a sibling directory (cmake/uwb vs
-    # cmake/OpenUWB), so it must reach across instead of looking beside itself.
-    set(UWB_CONFIG_UHD_DEP
-        "include(\"\${CMAKE_CURRENT_LIST_DIR}/../OpenUWB/OpenUWBConfigUhdDep.cmake\")")
 else()
     set(OPENUWB_CONFIG_UHD_DEP "# this build has no UHD dependency")
-    set(UWB_CONFIG_UHD_DEP "# this build has no UHD dependency")
 endif()
 
 
@@ -351,7 +343,7 @@ configure_file(cmake/cmake_uninstall.cmake.in cmake_uninstall.cmake @ONLY)
 add_custom_target(uninstall
     ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake)
 
-add_subdirectory(include/gnuradio/uwb)
+add_subdirectory(include/openuwb)
 add_subdirectory(lib)
 add_subdirectory(apps)
 # Phase 1: the unit QA, benchmarks and integration harness live in tests/.
@@ -373,16 +365,6 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfigVersion.cmake
     cmake/Modules/OpenUWBConfigUhdDep.cmake
     DESTINATION ${OPENUWB_CMAKE_DIR})
-
-# Legacy package name.  Same exported targets, with the old uwb:: spellings
-# re-created on top.
-# TODO(openuwb-compat-removal): remove the uwb package and its config.
-configure_package_config_file(
-    cmake/Modules/uwbConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/uwbConfig.cmake
-    INSTALL_DESTINATION ${UWB_CMAKE_DIR})
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/uwbConfig.cmake
-    DESTINATION ${UWB_CMAKE_DIR})
 
 # Install the runtime resources the native live receiver needs (resampler
 # taps + preamble template), so an INSTALLED uwb_dw3000_live does not depend

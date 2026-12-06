@@ -13,7 +13,7 @@
 #define BOOST_TEST_MODULE qa_uwb_timed_rx_plan
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_timed_rx_plan.h>
+#include <openuwb/runtime/timed_rx_plan.h>
 
 #include <cmath>
 #include <complex>

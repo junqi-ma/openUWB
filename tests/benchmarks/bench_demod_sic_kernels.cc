@@ -26,10 +26,10 @@
  * Usage: bench_demod_sic_kernels [--rounds N] [--iters N]
  */
 
-#include <gnuradio/uwb/uwb_cir_fir_simd.h>
-#include <gnuradio/uwb/uwb_kernel_backend.h>
-#include <gnuradio/uwb/uwb_rx_fused_cmf.h>
-#include <gnuradio/uwb/uwb_rx_sync_opt.h>
+#include <openuwb/dsp/cir_fir_simd.h>
+#include <openuwb/support/kernel_backend.h>
+#include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
+#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
 

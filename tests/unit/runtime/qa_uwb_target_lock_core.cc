@@ -14,10 +14,10 @@
 #define BOOST_TEST_MODULE qa_uwb_target_lock_core
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_demod_core.h>
-#include <gnuradio/uwb/uwb_qm35_acquisition_tracker.h>
-#include <gnuradio/uwb/uwb_target_lock_core.h>
-#include <gnuradio/uwb/uwb_timed_rx_plan.h>
+#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/runtime/qm35_acquisition_tracker.h>
+#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/timed_rx_plan.h>
 
 #include <cmath>
 #include <complex>

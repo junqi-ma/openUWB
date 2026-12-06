@@ -3,7 +3,7 @@
 // and the SIMD kernel-equivalence/microbench cases.
 #include "demod_core_test_helpers.h"
 
-#include <gnuradio/uwb/uwb_cir_fir_simd.h>
+#include <openuwb/dsp/cir_fir_simd.h>
 #include <chrono>
 #include <iostream>
 

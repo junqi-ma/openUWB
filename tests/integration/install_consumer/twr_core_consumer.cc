@@ -17,7 +17,7 @@
  * Exit 0 only when both exchanges produce the expected exact estimate.
  */
 
-#include <gnuradio/uwb/uwb_twr_core.h>
+#include <openuwb/twr/twr_core.h>
 
 #include <cstdio>
 #include <cstring>

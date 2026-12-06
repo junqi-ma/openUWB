@@ -1,9 +1,9 @@
 // Offline DW3000 SC16 windows -> existing 65/48 resampler -> full C++ demod.
 // No UHD device, GNU Radio scheduler, or CFO skip workaround.
-#include <gnuradio/uwb/uwb_demod_pipeline.h>
-#include <gnuradio/uwb/uwb_demod_sfd.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_resample_window.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demod_sfd.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/resample_window.h>
 #include "../../apps/bpm_ablation_env.h"
 #include <fstream>
 #include <iomanip>

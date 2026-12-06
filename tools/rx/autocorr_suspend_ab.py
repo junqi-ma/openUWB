@@ -39,9 +39,6 @@ from _common.paths import find_app  # noqa: E402
 
 SCHEMA = "uwb-autocorr-suspend-abba/1"
 
-# Phase 3: prefer the configured preset build.  The old spelling stays as the
-# last-resort error target.
-# TODO(openuwb-compat-removal): require the official binary.
 DEFAULT_BINARY = str(find_app("openuwb_rx", required=False) or "openuwb_rx")
 DEFAULT_OUT = "docs/performance/data_autocorr_suspend_20261120/abba.json"
 DEFAULT_ROUNDS = 4

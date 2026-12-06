@@ -3,13 +3,13 @@
  * TWR configuration, frame, timestamp and ranging admission contracts.
  */
 
-#include <gnuradio/uwb/uwb_twr_capability_evidence.h>
-#include <gnuradio/uwb/uwb_twr_config.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
-#include <gnuradio/uwb/uwb_twr_math.h>
-#include <gnuradio/uwb/uwb_twr_timestamp.h>
-#include <gnuradio/uwb/uwb_twr_tof_input.h>
-#include <gnuradio/uwb/uwb_twr_types.h>
+#include <openuwb/twr/twr_capability_evidence.h>
+#include <openuwb/twr/twr_config.h>
+#include <openuwb/twr/twr_frame.h>
+#include <openuwb/twr/twr_math.h>
+#include <openuwb/twr/twr_timestamp.h>
+#include <openuwb/twr/twr_tof_input.h>
+#include <openuwb/twr/twr_types.h>
 
 #include <cstdio>
 #include <string>

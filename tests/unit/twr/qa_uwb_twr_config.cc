@@ -30,12 +30,12 @@
  * and nothing else in the suite changes.
  */
 
-#include <gnuradio/uwb/uwb_twr_config.h>
+#include <openuwb/twr/twr_config.h>
 // The frame codec is the geometry authority the config layer validates
 // against (M0.1 / R3).  Both headers are stdlib-only, so co-including them
 // here is exactly what a consumer does.  qa_uwb_twr_frame.cc owns the other
 // half of this contract.
-#include <gnuradio/uwb/uwb_twr_frame.h>
+#include <openuwb/twr/twr_frame.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -43,8 +43,8 @@
 // GNU Radio (and, for the UHD backend config, the echo backend), so they are
 // included HERE and never in uwb_twr_config.h itself, which must stay
 // buildable without a radio.
-#include <gnuradio/uwb/uwb_radar_meta_core.h>
-#include <gnuradio/uwb/uwb_uhd_backend_config.h>
+#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/radio/uhd_backend_config.h>
 
 #include <algorithm>
 #include <cmath>

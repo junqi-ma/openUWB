@@ -11,16 +11,6 @@ Resolution order for a build directory
 1. ``$OPENUWB_BUILD_DIR`` (explicit override, used by CI and ABBA drivers).
 2. ``<repo>/build/<preset>`` for the presets that actually have a CMakeCache,
    preferring ``native-avx2``.
-3. TODO(openuwb-compat-removal): legacy ``<repo>/gr-uwb/build*`` trees from
-   checkouts made before Phase 3.  They are searched last and only because
-   historical experiment drivers may still point at them.
-
-Application lookup accepts either the official name (``openuwb_rx``) or the
-pre-Phase-3 name (``uwb_dw3000_live``); the official name wins when both
-exist.
-
-TODO(openuwb-compat-removal): delete the legacy trees/names once the tools,
-the docs and downstream scripts all use the openuwb_* names.
 """
 
 from __future__ import annotations
@@ -30,7 +20,6 @@ from pathlib import Path
 
 __all__ = [
     "PRESETS",
-    "APP_ALIASES",
     "repo_root",
     "build_dirs",
     "build_dir",
@@ -40,19 +29,7 @@ __all__ = [
 
 PRESETS = ("native-avx2", "native-avx512", "no-uhd", "scalar-debug")
 
-#: official binary name -> names it had before the Phase 3 rename.
-#: TODO(openuwb-compat-removal): keep only the official names.
-APP_ALIASES = {
-    "openuwb_rx": ("uwb_dw3000_live",),
-    "openuwb_pipeline_runner": ("uwb_uhd_sc16_pipeline_runner",),
-    "openuwb_capture": ("uwb_uhd_sc16_capture",),
-    "openuwb_twr_fake_demo": ("twr_fake_demo",),
-    "openuwb_twr_native_phy_demo": ("twr_native_phy_demo",),
-}
-
-#: Where CMake drops executables.  ``apps`` is the Phase 3 layout; the second
-#: entry is the legacy nested tree.  TODO(openuwb-compat-removal).
-_BINARY_SUBDIRS = ("apps", "gr-uwb/apps")
+_BINARY_SUBDIRS = ("apps",)
 
 
 def repo_root() -> Path:
@@ -66,10 +43,7 @@ def build_dirs() -> list[Path]:
     if override:
         return [Path(override).expanduser().resolve()]
     root = repo_root()
-    dirs = [root / "build" / preset for preset in PRESETS]
-    # TODO(openuwb-compat-removal): legacy build trees.
-    dirs.extend(sorted(root.glob("gr-uwb/build*")))
-    return dirs
+    return [root / "build" / preset for preset in PRESETS]
 
 
 def _is_build_dir(path: Path) -> bool:
@@ -109,21 +83,5 @@ def find_binary(name: str, required: bool = True) -> Path | None:
 
 
 def find_app(name: str, required: bool = True) -> Path | None:
-    """Locate an application, accepting its official or legacy name."""
-    names = (name,) + APP_ALIASES.get(name, ())
-    # If a legacy name was asked for, also try the official one.
-    for official, legacy_names in APP_ALIASES.items():
-        if name in legacy_names:
-            names = (official,) + names
-            break
-    for candidate_name in names:
-        found = find_binary(candidate_name, required=False)
-        if found is not None:
-            return found
-    if not required:
-        return None
-    raise SystemExit(
-        f"cannot find application {name!r} (tried {', '.join(names)}) in any "
-        "known build tree; build it with `cmake --build --preset native-avx2` "
-        "or set OPENUWB_BUILD_DIR"
-    )
+    """Locate an official application executable."""
+    return find_binary(name, required=required)

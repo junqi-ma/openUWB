@@ -1,7 +1,7 @@
 # UHD dependency closure for the installed native openUWB package.
 #
-# Included by OpenUWBConfig.cmake (and by the legacy uwbConfig.cmake) ONLY when
-# the installed openuwb::uwb_native was built with UHD, because the exported
+# Included by OpenUWBConfig.cmake ONLY when
+# the installed openuwb::radio was built with UHD, because the exported
 # OpenUWBTargets.cmake references UHD::UHD.
 #
 # Resolution order:
@@ -48,7 +48,7 @@ endif()
 if(NOT TARGET UHD::UHD)
     set(OPENUWB_UHD_DEP_OK FALSE)
     set(OpenUWB_NOT_FOUND_MESSAGE
-        "openUWB: the installed openuwb::uwb_native was built with UHD, but "
+        "openUWB: the installed openuwb::radio was built with UHD, but "
         "neither the UHD CMake config (target UHD::UHD or UHD_LIBRARIES) nor "
         "pkg-config module 'uhd' was found (UHD may also be disabled via "
         "CMAKE_DISABLE_FIND_PACKAGE_UHD)")

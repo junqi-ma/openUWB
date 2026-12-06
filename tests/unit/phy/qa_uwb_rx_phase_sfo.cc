@@ -1,4 +1,4 @@
-#include <gnuradio/uwb/uwb_rx_phase_sfo.h>
+#include <openuwb/phy/hrp/rx/rx_phase_sfo.h>
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Independent QA for the PHR pilot phase/CFO refinement and the 8-phase

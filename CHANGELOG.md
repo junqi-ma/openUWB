@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `UwbSimd.cmake` no longer forces `-O3` on `Debug` builds (fixing `scalar-debug`).
 
+### Removed
+- Removed legacy `include/gnuradio/uwb/` forwarding headers, `find_package(uwb)` compatibility package (`uwbConfig.cmake`), `uwb_core`/`uwb_native` aggregate libraries, TWR target aliases, and legacy `apps/` binary symlinks.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

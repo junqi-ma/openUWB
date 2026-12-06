@@ -17,9 +17,9 @@
  * qa_uwb_twr_m1b_e2e.cc.
  */
 
-#include <gnuradio/uwb/uwb_twr_core.h>
-#include <gnuradio/uwb/uwb_twr_fake_link.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
+#include <openuwb/twr/twr_core.h>
+#include <openuwb/twr/twr_fake_link.h>
+#include <openuwb/twr/twr_frame.h>
 
 #include "twr_m1b_test_support.h"
 

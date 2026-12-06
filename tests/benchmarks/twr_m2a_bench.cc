@@ -36,8 +36,8 @@
  * a hardware measurement.
  */
 
-#include <gnuradio/uwb/uwb_twr_frame.h>
-#include <gnuradio/uwb/uwb_twr_phy.h>
+#include <openuwb/twr/twr_frame.h>
+#include <openuwb/twr/twr_phy.h>
 
 #include <algorithm>
 #include <atomic>

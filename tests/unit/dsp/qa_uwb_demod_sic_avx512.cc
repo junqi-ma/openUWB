@@ -25,11 +25,11 @@
  * apps/bench_demod_sic_kernels and the A/B/C/D matrix, not here.
  */
 
-#include <gnuradio/uwb/uwb_demod_sic_avx512.h>
-#include <gnuradio/uwb/uwb_kernel_backend.h>
-#include <gnuradio/uwb/uwb_rx_matched_filter.h>
-#include <gnuradio/uwb/uwb_rx_sync_opt.h>
-#include <gnuradio/uwb/uwb_simd.h>
+#include <openuwb/dsp/demod_sic_avx512.h>
+#include <openuwb/support/kernel_backend.h>
+#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
+#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>
 
 #include <boost/test/unit_test.hpp>

@@ -11,8 +11,8 @@
  */
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_discrete_cir_sic.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
+#include <openuwb/sic/discrete_cir_sic.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
 #include <algorithm>
 #include <cmath>

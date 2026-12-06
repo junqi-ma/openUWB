@@ -16,7 +16,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_preamble_sic_core.h>
+#include <openuwb/sic/preamble_sic_core.h>
 
 #include <dirent.h>
 #include <sys/stat.h>

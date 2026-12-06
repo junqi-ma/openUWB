@@ -17,9 +17,9 @@
  * frame dropped), the causal half of B16, and the determinism half of B18.
  */
 
-#include <gnuradio/uwb/uwb_twr_core.h>
-#include <gnuradio/uwb/uwb_twr_fake_link.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
+#include <openuwb/twr/twr_core.h>
+#include <openuwb/twr/twr_fake_link.h>
+#include <openuwb/twr/twr_frame.h>
 
 #include "twr_m1b_test_support.h"
 

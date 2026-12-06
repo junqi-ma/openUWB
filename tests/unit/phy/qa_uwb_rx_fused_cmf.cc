@@ -1,11 +1,11 @@
-#include <gnuradio/uwb/uwb_demod_fec.h>
+#include <openuwb/phy/hrp/rx/demod_fec.h>
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/fullpacket_rx_pipeline.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_rx_fused_cmf.h>
-#include <gnuradio/uwb/uwb_softchip_fir_diag.h>
+#include <openuwb/runtime/fullpacket_rx_pipeline.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
+#include <openuwb/phy/hrp/rx/softchip_fir_diag.h>
 
 #include <algorithm>
 #include <cmath>

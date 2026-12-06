@@ -22,7 +22,7 @@
  * downstream DSP competition.
  */
 
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_cancel_core.h>
 
 #include <algorithm>
 #include <chrono>

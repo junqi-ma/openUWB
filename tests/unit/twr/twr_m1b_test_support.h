@@ -53,9 +53,9 @@
 #ifndef INCLUDED_GNURADIO_UWB_TWR_M1B_TEST_SUPPORT_H
 #define INCLUDED_GNURADIO_UWB_TWR_M1B_TEST_SUPPORT_H
 
-#include <gnuradio/uwb/uwb_twr_core.h>
-#include <gnuradio/uwb/uwb_twr_fake_link.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
+#include <openuwb/twr/twr_core.h>
+#include <openuwb/twr/twr_fake_link.h>
+#include <openuwb/twr/twr_frame.h>
 
 #include <cstddef>
 #include <cstdint>

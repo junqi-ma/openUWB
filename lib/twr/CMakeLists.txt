@@ -17,13 +17,6 @@ add_library(openuwb_twr_phy ${UWB_LIBRARY_TYPE} uwb_twr_phy.cc uwb_twr_phy_impai
 target_link_libraries(openuwb_twr_phy PUBLIC
     openuwb_twr_core openuwb_dsp Volk::volk Threads::Threads)
 set_target_properties(openuwb_twr_phy PROPERTIES POSITION_INDEPENDENT_CODE ON)
-# uwb_twr_phy.h includes the header-only resampler/demod cores, so it must
+# openuwb_twr_phy includes the header-only resampler/demod cores, so it must
 # compile them with the same ISA as the rest of the build.
 uwb_simd_apply(openuwb_twr_phy)
-
-# Phase 2 compatibility: the Phase 1 target names are still used by apps/ and
-# tests/.  ALIAS forwards them to the domain targets.
-# TODO(openuwb-compat-removal): switch the consumers and drop these.
-add_library(uwb_twr_core ALIAS openuwb_twr_core)
-add_library(uwb_twr_fake_link ALIAS openuwb_twr_fake_link)
-add_library(uwb_twr_phy ALIAS openuwb_twr_phy)

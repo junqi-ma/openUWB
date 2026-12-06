@@ -1,7 +1,7 @@
 // Export a known raw window through production tone and resampler cores.
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_core.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_resample_window.h>
+#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/resample_window.h>
 #include <complex>
 #include <fstream>
 #include <iostream>

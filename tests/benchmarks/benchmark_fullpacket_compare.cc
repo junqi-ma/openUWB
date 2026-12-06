@@ -1,8 +1,8 @@
 // Offline paired SIC and bounded, real-clock arrival replay. No GNU Radio block.
-#include <gnuradio/uwb/uwb_fullpacket_sic_core.h>
-#include <gnuradio/uwb/uwb_discrete_cir_sic.h>
-#include <gnuradio/uwb/fullpacket_rx_pipeline.h>
-#include <gnuradio/uwb/uwb_radar_cir_core.h>
+#include <openuwb/sic/fullpacket_sic_core.h>
+#include <openuwb/sic/discrete_cir_sic.h>
+#include <openuwb/runtime/fullpacket_rx_pipeline.h>
+#include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/support/timing.h>
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/json_parser.hpp>

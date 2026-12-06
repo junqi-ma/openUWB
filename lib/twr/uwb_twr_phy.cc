@@ -8,7 +8,7 @@
  * M2-A: offline native-rate PHY closed loop for TWR frames.
  *
  * Implementation of every declaration in
- * `include/gnuradio/uwb/uwb_twr_phy.h` (owned by the coordinator).  This file
+ * `include/openuwb/twr/twr_phy.h` (owned by the coordinator).  This file
  * is the ONE production pipeline; it never re-implements a core.  Each stage
  * calls the repository's existing header-only core:
  *

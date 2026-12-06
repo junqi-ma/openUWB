@@ -14,7 +14,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_log.h>
+#include <openuwb/support/log.h>
 
 #include <fcntl.h>
 #include <unistd.h>

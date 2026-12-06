@@ -8,10 +8,6 @@
 # Usage:
 #   find_package(OpenUWB CONFIG REQUIRED)
 #   target_link_libraries(app PRIVATE openuwb::runtime)
-#
-# The legacy package name and target spellings (find_package(uwb) +
-# uwb::uwb_native) are kept by the sibling cmake/uwb/uwbConfig.cmake.
-# TODO(openuwb-compat-removal): drop the legacy package in Phase 4.
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
@@ -23,9 +19,7 @@ find_dependency(Volk)
 set(OPENUWB_UHD_DEP_OK TRUE)
 @OPENUWB_CONFIG_UHD_DEP@
 if(OPENUWB_UHD_DEP_OK)
-    # Idempotent: a project may also have found the legacy uwb package, which
-    # includes the same target file.
-    if(NOT TARGET openuwb::uwb_native)
+    if(NOT TARGET openuwb::support)
         include("${CMAKE_CURRENT_LIST_DIR}/OpenUWBTargets.cmake")
     endif()
     set(OpenUWB_FOUND TRUE)

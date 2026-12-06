@@ -18,7 +18,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler_core.h>
 
 #include <algorithm>
 #include <cmath>

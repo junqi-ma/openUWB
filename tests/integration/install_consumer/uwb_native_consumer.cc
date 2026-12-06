@@ -20,14 +20,14 @@
  * Exit 0 only when every check passes.
  */
 
-#include <gnuradio/uwb/uwb_demod_pipeline.h>
-#include <gnuradio/uwb/uwb_hrp_codec.h>
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_core.h>
-#include <gnuradio/uwb/uwb_fixed_tone_cancel_source.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_sc16_stream_source.h>
-#include <gnuradio/uwb/uwb_target_lock_core.h>
-#include <gnuradio/uwb/uwb_uhd_sc16_pipeline.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/common/hrp_codec.h>
+#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/radio/fixed_tone_cancel_source.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/radio/sc16_stream_source.h>
+#include <openuwb/runtime/target_lock_core.h>
+#include <openuwb/runtime/uhd_sc16_pipeline.h>
 
 #include <cmath>
 #include <complex>

@@ -10,9 +10,6 @@ from pathlib import Path
 import numpy as np
 
 LOCK_PATH = "/tmp/uwb-sic-benchmark.lock"
-# Phase 3: no machine-specific absolute paths.  Point these at the two build
-# trees being compared (normally two presets or two worktrees).
-# TODO(openuwb-compat-removal): require explicit paths on the command line.
 _REPO = Path(__file__).resolve().parents[2]
 OLD_BUILD = os.environ.get("OPENUWB_OLD_BUILD", str(_REPO / "build" / "sic-unified-round2"))
 NEW_BUILD = os.environ.get("OPENUWB_NEW_BUILD", str(_REPO / "build" / "sic-unified-round3"))

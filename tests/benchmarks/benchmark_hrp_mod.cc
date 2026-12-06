@@ -19,8 +19,8 @@
  * Exit 0 if the 64-SYNC 127 B gates pass.
  */
 
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_radar_meta_core.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/sensing/radar_meta_core.h>
 
 #include <algorithm>
 #include <chrono>

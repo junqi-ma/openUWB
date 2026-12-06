@@ -1,25 +1,10 @@
-# Copyright 2011,2012 Free Software Foundation, Inc.
-#
+# Copyright (c) 2026 OpenUWB Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-#
 
 ########################################################################
 # Install public header files.
-#
-# Phase 3: `include/openuwb/` is the implementation tree and
-# `include/gnuradio/uwb/` is the compatibility tree (thin forwarding headers,
-# the gr::uwb namespace alias, and the generated SIMD backend header).  Both
-# are installed so an isolated consumer compiles against the prefix alone.
-#
-# TODO(openuwb-compat-removal): stop installing the gnuradio/uwb tree once
-# downstream includes have moved to <openuwb/...>.
 ########################################################################
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
-    DESTINATION include/gnuradio/uwb
-    FILES_MATCHING PATTERN "*.h"
-)
-
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../openuwb/
     DESTINATION include/openuwb
     FILES_MATCHING PATTERN "*.h"
 )
@@ -37,11 +22,4 @@ install(FILES
 install(FILES
     ${PROJECT_BINARY_DIR}/include/openuwb/support/timing_config.h
     DESTINATION include/openuwb/support
-)
-# TODO(openuwb-compat-removal): legacy location of the generated header, for
-# consumers that include <gnuradio/uwb/uwb_simd_config.h> directly.
-install(FILES
-    ${PROJECT_BINARY_DIR}/include/openuwb/support/simd_config.h
-    DESTINATION include/gnuradio/uwb
-    RENAME uwb_simd_config.h
 )

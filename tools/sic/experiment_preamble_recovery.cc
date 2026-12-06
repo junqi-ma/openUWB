@@ -1,9 +1,9 @@
 // Offline functional experiment. Generator truth is used only for constructing
 // mixtures and scoring; the online SIC receives public templates and coarse ROI.
-#include <gnuradio/uwb/uwb_sic_unified.h>
-#include <gnuradio/uwb/uwb_radar_cir_core.h>
-#include <gnuradio/uwb/uwb_demod_core.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
+#include <openuwb/sic/sic_unified.h>
+#include <openuwb/sensing/radar_cir_core.h>
+#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/dsp/rational_resampler_core.h>
 #include <algorithm>
 #include <cmath>
 #include <iostream>

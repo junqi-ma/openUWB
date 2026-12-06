@@ -9,7 +9,7 @@
  * synthetic waveform).  No sidecar and no injected truth is used.
  */
 #include <boost/test/unit_test.hpp>
-#include <gnuradio/uwb/uwb_discrete_cir_sic.h>
+#include <openuwb/sic/discrete_cir_sic.h>
 
 #include <algorithm>
 #include <array>

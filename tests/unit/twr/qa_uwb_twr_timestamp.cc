@@ -20,7 +20,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_timestamp.h>
+#include <openuwb/twr/twr_timestamp.h>
 
 #include <cmath>
 #include <cstdint>

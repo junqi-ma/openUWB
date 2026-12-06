@@ -33,8 +33,8 @@
 #define BOOST_TEST_MODULE qa_uwb_cfo_derotate
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_phy_profile.h>
-#include <gnuradio/uwb/uwb_rx_cfo_opt.h>
+#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
 
 #include <volk/volk.h>
 

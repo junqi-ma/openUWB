@@ -27,7 +27,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_tof_input.h>
+#include <openuwb/twr/twr_tof_input.h>
 
 #include <algorithm>
 #include <cmath>

@@ -1,9 +1,9 @@
 // Offline capacity benchmark of full DSP jobs. No production RX/queue is
 // emulated here; use benchmark_sc16_pipeline_steady for those measurements.
-#include <gnuradio/uwb/uwb_sic_unified.h>
-#include <gnuradio/uwb/uwb_radar_cir_core.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_demod_core.h>
+#include <openuwb/sic/sic_unified.h>
+#include <openuwb/sensing/radar_cir_core.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/phy/hrp/rx/demod_core.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>

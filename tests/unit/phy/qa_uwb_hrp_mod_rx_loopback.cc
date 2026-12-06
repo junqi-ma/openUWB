@@ -13,10 +13,10 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_demod_core.h>
-#include <gnuradio/uwb/uwb_gr_complex.h>
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_phy_profile.h>
+#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/support/gr_complex.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/common/profile.h>
 
 #include <algorithm>
 #include <cmath>

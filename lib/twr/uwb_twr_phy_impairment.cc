@@ -10,7 +10,7 @@
  *
  *     twr::m2a_apply_impairment(iq, native_rate_hz, imp, why)
  *
- * from `include/gnuradio/uwb/uwb_twr_phy.h`.  It is NOT part of the production
+ * from `include/openuwb/twr/twr_phy.h`.  It is NOT part of the production
  * pipeline: the harness applies it on the NATIVE CF32 grid between TX
  * resampling and the (optional) RX SC16 quantisation, so the decoder never
  * receives an impairment "truth".

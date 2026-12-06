@@ -3,7 +3,7 @@
 in-band SNR, for the low-SNR evaluation matrix.
 
 The 998.4 MS/s work-grid waveform is produced by `gen_full_frame` (which calls
-the production `gr::uwb::mod::modulate_one`).  This script resamples it 48/65
+the production `openuwb::mod::modulate_one`).  This script resamples it 48/65
 to 737.28 MS/s with the same Kaiser(beta=5.0) polyphase filter used by the
 earlier AWGN study, scales the PACKET rms to 542 LSB, adds white noise at the
 requested in-band (±250 MHz) SNR, and writes interleaved int16.

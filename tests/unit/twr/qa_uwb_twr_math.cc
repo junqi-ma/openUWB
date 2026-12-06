@@ -27,11 +27,11 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_math.h>
+#include <openuwb/twr/twr_math.h>
 // TEST-ONLY: the shared JSON reader.  The math HEADER deliberately does not
 // include the config layer; a test may, and reusing this parser avoids a
 // second, unverified JSON implementation.
-#include <gnuradio/uwb/uwb_twr_config.h>
+#include <openuwb/twr/twr_config.h>
 
 #include <cmath>
 #include <cstdint>

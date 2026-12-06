@@ -91,11 +91,11 @@
  * defines it, and the out-of-tree build script defines it too.
  */
 
-#include <gnuradio/uwb/uwb_twr_config.h>
+#include <openuwb/twr/twr_config.h>
 
 // The frame codec is the geometry authority the config layer validates
 // against, and its own vocabulary is part of what this suite pins.
-#include <gnuradio/uwb/uwb_twr_frame.h>
+#include <openuwb/twr/twr_frame.h>
 
 #include <boost/test/unit_test.hpp>
 

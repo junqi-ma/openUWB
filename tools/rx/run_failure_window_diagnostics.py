@@ -9,7 +9,7 @@ import subprocess
 
 def build(root):
     work = Path('/tmp/uwb_window_diag')
-    private = work/'include/gnuradio/uwb'
+    private = work/'include/openuwb'
     private.mkdir(parents=True, exist_ok=True)
     source_dir = root/'include/openuwb'
     files = {name: (source_dir/name).read_text() for name in

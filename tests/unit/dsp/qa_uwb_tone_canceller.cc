@@ -9,8 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
-#include <gnuradio/uwb/uwb_tone_canceller.h>
+#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/tone_canceller.h>
 
 #include <cmath>
 #include <complex>

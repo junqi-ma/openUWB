@@ -29,7 +29,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_protocol_time.h>
+#include <openuwb/twr/twr_protocol_time.h>
 
 #include <cstdint>
 #include <string>

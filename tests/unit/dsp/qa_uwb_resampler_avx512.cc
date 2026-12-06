@@ -51,8 +51,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/simd_config.h>
-#include <gnuradio/uwb/uwb_simd.h>
-#include <gnuradio/uwb/uwb_rational_resampler_core.h>
+#include <openuwb/support/simd.h>
+#include <openuwb/dsp/rational_resampler_core.h>
 
 #include <algorithm>
 #include <cmath>

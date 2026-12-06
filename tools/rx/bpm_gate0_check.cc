@@ -21,9 +21,9 @@
 //
 // Output: one JSON object on stdout.  Exit 0 when the frame decodes with FCS,
 // 2 on input errors, 1 when the frame does not decode (still prints JSON).
-#include <gnuradio/uwb/uwb_demod_payload.h>
-#include <gnuradio/uwb/uwb_demod_pipeline.h>
-#include <gnuradio/uwb/uwb_demod_sfd.h>
+#include <openuwb/phy/hrp/rx/demod_payload.h>
+#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demod_sfd.h>
 
 #include <complex>
 #include <cstdint>

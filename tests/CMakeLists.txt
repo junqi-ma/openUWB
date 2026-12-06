@@ -393,7 +393,7 @@ function(uwb_add_pure_twr_test test_name test_source)
     target_include_directories(${test_name}
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
     target_link_libraries(${test_name}
-        PRIVATE uwb_twr_core uwb_twr_fake_link Boost::unit_test_framework)
+        PRIVATE openuwb_twr_core openuwb_twr_fake_link Boost::unit_test_framework)
     set_target_properties(${test_name} PROPERTIES
         COMPILE_DEFINITIONS "BOOST_TEST_DYN_LINK;BOOST_TEST_MAIN")
     uwb_simd_apply(${test_name})
@@ -523,7 +523,7 @@ endif()
 if(TARGET openuwb_pipeline_runner)
     add_test(NAME uwb_qa_sc16_pipeline_runner_exit
         COMMAND sh ${UWB_INTEGRATION_DIR}/qa_uwb_uhd_sc16_pipeline_runner_exit.sh
-                --runner $<TARGET_FILE:uwb_uhd_sc16_pipeline_runner>
+                --runner $<TARGET_FILE:openuwb_pipeline_runner>
                 --fixture ${CMAKE_SOURCE_DIR}/testdata/uhd_sc16/sim_preamble_sc16_737m28_rate.bin
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(uwb_qa_sc16_pipeline_runner_exit PROPERTIES TIMEOUT 120)
@@ -557,7 +557,7 @@ if(Python3_Interpreter_FOUND AND UWB_ENABLE_TWR)
         ENVIRONMENT
             "PYTHONPATH="
             "PYTHONDONTWRITEBYTECODE=1"
-            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:twr_fake_demo>")
+            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:openuwb_twr_fake_demo>")
     set_tests_properties(uwb_qa_twr_fake_demo_py PROPERTIES
         TIMEOUT 300 RUN_SERIAL TRUE)
 
@@ -575,7 +575,7 @@ ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/twr/verify_m1_b_protocol.py \
         ENVIRONMENT
             "PYTHONPATH="
             "PYTHONDONTWRITEBYTECODE=1"
-            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:twr_fake_demo>")
+            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:openuwb_twr_fake_demo>")
     set_tests_properties(uwb_qa_twr_m1b_verify_py PROPERTIES
         TIMEOUT 300 RUN_SERIAL TRUE)
 
@@ -584,7 +584,7 @@ ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/twr/verify_m1_b_protocol.py \
     add_test(NAME uwb_qa_twr_m2a_native_phy_verify_py
         COMMAND sh -c
             "d=$(mktemp -d ${CMAKE_CURRENT_BINARY_DIR}/m2a_verify.XXXXXX) && \
-$<TARGET_FILE:twr_native_phy_demo> --frame poll --native-rate 737280000 --iq cf32 \
+$<TARGET_FILE:openuwb_twr_native_phy_demo> --frame poll --native-rate 737280000 --iq cf32 \
     --output $d/out.json && \
 ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/twr/verify_m2_a_native_phy.py \
     --output $d/out.json --self-test; rc=$?; rm -rf $d; exit $rc")
@@ -606,7 +606,7 @@ endif()
 if(UWB_ENABLE_BENCHMARKS OR UWB_DEV_SCOPE STREQUAL "tx")
 add_executable(benchmark_hrp_mod ${UWB_BENCH_DIR}/benchmark_hrp_mod.cc)
 target_link_libraries(benchmark_hrp_mod
-    uwb_core
+    openuwb_phy_hrp
     Volk::volk
 )
 add_test(NAME uwb_benchmark_hrp_mod
@@ -618,7 +618,7 @@ if(UWB_ENABLE_BENCHMARKS)
 add_executable(benchmark_energy_gate_formats
     ${UWB_BENCH_DIR}/benchmark_energy_gate_formats.cc)
 target_link_libraries(benchmark_energy_gate_formats
-    uwb_core
+    openuwb_dsp
 )
 
 # M2-A closeout: the A13 allocation/latency observation tool (G0 A.4).
@@ -628,7 +628,7 @@ add_executable(twr_m2a_bench ${UWB_BENCH_DIR}/twr_m2a_bench.cc)
 target_include_directories(twr_m2a_bench PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 target_link_libraries(twr_m2a_bench PRIVATE
-    uwb_twr_phy Volk::volk Threads::Threads)
+    openuwb_twr_phy Volk::volk Threads::Threads)
 target_compile_definitions(twr_m2a_bench PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
 endif()
@@ -636,7 +636,7 @@ endif()
 # 2026-11-11 round 2: pure-core resampler benchmark.
 add_executable(benchmark_sc16_burst_core
     ${UWB_BENCH_DIR}/benchmark_sc16_burst_core.cc)
-target_link_libraries(benchmark_sc16_burst_core uwb_native Threads::Threads)
+target_link_libraries(benchmark_sc16_burst_core openuwb_runtime Threads::Threads)
 uwb_simd_apply(benchmark_sc16_burst_core)
 target_compile_definitions(benchmark_sc16_burst_core PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
@@ -646,7 +646,7 @@ target_compile_definitions(benchmark_sc16_burst_core PRIVATE
 # (fixed_tone_cancel_replay) stays in apps/ as an operator tool.
 add_executable(benchmark_fixed_tone_cancel
     ${UWB_BENCH_DIR}/benchmark_fixed_tone_cancel.cc)
-target_link_libraries(benchmark_fixed_tone_cancel uwb_native Threads::Threads)
+target_link_libraries(benchmark_fixed_tone_cancel openuwb_runtime Threads::Threads)
 uwb_simd_apply(benchmark_fixed_tone_cancel)
 
 # 2026-11-11 round 2: steady-state pipeline benchmark driver.  It includes
@@ -654,7 +654,7 @@ uwb_simd_apply(benchmark_fixed_tone_cancel)
 # because uwb_uhd_sc16_pipeline_runner.cc uses them too.
 add_executable(benchmark_sc16_pipeline_steady
     ${UWB_BENCH_DIR}/benchmark_sc16_pipeline_steady.cc)
-target_link_libraries(benchmark_sc16_pipeline_steady uwb_native Threads::Threads)
+target_link_libraries(benchmark_sc16_pipeline_steady openuwb_runtime Threads::Threads)
 target_include_directories(benchmark_sc16_pipeline_steady PRIVATE ${UWB_APPS_DIR})
 uwb_simd_apply(benchmark_sc16_pipeline_steady)
 target_compile_definitions(benchmark_sc16_pipeline_steady PRIVATE
@@ -670,7 +670,7 @@ endif() # UWB_ENABLE_BENCHMARKS
 if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     add_executable(benchmark_fullpacket_compare
         ${UWB_BENCH_DIR}/benchmark_fullpacket_compare.cc)
-    target_link_libraries(benchmark_fullpacket_compare uwb_native)
+    target_link_libraries(benchmark_fullpacket_compare openuwb_runtime)
     # fullpacket_rx_pipeline.h stays in apps/ (shared with production).
     target_include_directories(benchmark_fullpacket_compare PRIVATE ${UWB_APPS_DIR})
 
@@ -679,7 +679,7 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # measurement.
     add_executable(benchmark_fullpacket_compare_fast_rx
         ${UWB_BENCH_DIR}/benchmark_fullpacket_compare.cc)
-    target_link_libraries(benchmark_fullpacket_compare_fast_rx uwb_native)
+    target_link_libraries(benchmark_fullpacket_compare_fast_rx openuwb_runtime)
     target_include_directories(benchmark_fullpacket_compare_fast_rx PRIVATE
         ${UWB_APPS_DIR})
     uwb_simd_apply(benchmark_fullpacket_compare_fast_rx)
@@ -688,14 +688,14 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # unchanged.
     add_executable(benchmark_fullpacket_cfo_diag
         ${UWB_BENCH_DIR}/benchmark_fullpacket_cfo_diag.cc)
-    target_link_libraries(benchmark_fullpacket_cfo_diag uwb_native)
+    target_link_libraries(benchmark_fullpacket_cfo_diag openuwb_runtime)
     target_compile_options(benchmark_fullpacket_cfo_diag PRIVATE -fPIC)
 
     # Offline-only copy of reconstruction, split by waveform fields for timing.
     add_executable(benchmark_fullpacket_segment_diag
         ${UWB_BENCH_DIR}/benchmark_fullpacket_segment_diag.cc
         ${UWB_BENCH_DIR}/fullpacket_segment_diagnostics.cc)
-    target_link_libraries(benchmark_fullpacket_segment_diag uwb_native)
+    target_link_libraries(benchmark_fullpacket_segment_diag openuwb_runtime)
     target_compile_options(benchmark_fullpacket_segment_diag PRIVATE -fPIC)
     add_test(NAME uwb_qa_fullpacket_segment_diag
         COMMAND benchmark_fullpacket_segment_diag --self-test)
@@ -706,20 +706,20 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # backend.
     add_executable(benchmark_discrete_cir_taps
         ${UWB_BENCH_DIR}/benchmark_discrete_cir_taps.cc)
-    target_link_libraries(benchmark_discrete_cir_taps uwb_native)
+    target_link_libraries(benchmark_discrete_cir_taps openuwb_runtime)
     target_compile_options(benchmark_discrete_cir_taps PRIVATE -fPIC)
 
     # Unified SIC timing benchmark.
     add_executable(bench_unified_timing
         ${UWB_BENCH_DIR}/bench_unified_timing.cc)
-    target_link_libraries(bench_unified_timing uwb_native)
+    target_link_libraries(bench_unified_timing openuwb_runtime)
     uwb_simd_apply(bench_unified_timing)
 
     # Phase-2 operator-level benchmark: one demod/SIC kernel at a time, with a
     # bit-identity gate against the AVX2 reference for every AVX-512 candidate.
     add_executable(bench_demod_sic_kernels
         ${UWB_BENCH_DIR}/bench_demod_sic_kernels.cc)
-    target_link_libraries(bench_demod_sic_kernels uwb_native)
+    target_link_libraries(bench_demod_sic_kernels openuwb_runtime)
     uwb_simd_apply(bench_demod_sic_kernels)
 endif()
 

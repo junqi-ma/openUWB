@@ -46,10 +46,10 @@
 #include <boost/test/unit_test.hpp>
 
 // The one layer that appends the FCS (see uwb_twr_phy.cc).
-#include <gnuradio/uwb/uwb_hrp_mod_core.h>
-#include <gnuradio/uwb/uwb_radar_meta_core.h>
-#include <gnuradio/uwb/uwb_twr_frame.h>
-#include <gnuradio/uwb/uwb_twr_types.h>
+#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/sensing/radar_meta_core.h>
+#include <openuwb/twr/twr_frame.h>
+#include <openuwb/twr/twr_types.h>
 
 #include <sys/stat.h>
 #include <dirent.h>

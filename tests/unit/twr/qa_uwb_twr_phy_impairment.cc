@@ -47,7 +47,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <gnuradio/uwb/uwb_twr_phy.h>
+#include <openuwb/twr/twr_phy.h>
 
 #include <algorithm>
 #include <array>

@@ -17,11 +17,6 @@
 #
 # Nothing below may depend on UHD; only openuwb_radio does, and only when
 # ENABLE_UHD_BACKEND did not turn it off.
-#
-# uwb_core / uwb_native are compatibility aggregates kept for downstream and
-# for the install export.
-# TODO(openuwb-compat-removal): drop the aggregates once consumers link the
-# domain targets directly.
 ########################################################################
 
 add_subdirectory(support)
@@ -46,46 +41,9 @@ if(UWB_ENABLE_RUNTIME)
     add_subdirectory(runtime)
 endif()
 
-########################################################################
-# Compatibility aggregates.
-#
-# A static archive needs a source, so both aggregates compile one empty TU: all
-# of their content is the PUBLIC link interface, which also carries the SIMD
-# compile flags so a header-only consumer instantiates the same kernels.
-########################################################################
-set(OPENUWB_COMPAT_TU ${CMAKE_CURRENT_BINARY_DIR}/openuwb_compat_empty.cc)
-file(WRITE ${OPENUWB_COMPAT_TU}
-    "// Phase 2 compatibility aggregate: see lib/CMakeLists.txt.\n")
-
-add_library(uwb_core ${UWB_LIBRARY_TYPE} ${OPENUWB_COMPAT_TU})
-set(_uwb_core_deps openuwb_support openuwb_dsp openuwb_phy_hrp)
-if(UWB_ENABLE_SIC)
-    list(APPEND _uwb_core_deps openuwb_sic)
-endif()
-if(UWB_ENABLE_RADAR)
-    list(APPEND _uwb_core_deps openuwb_sensing)
-endif()
-target_link_libraries(uwb_core PUBLIC ${_uwb_core_deps})
-set_target_properties(uwb_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-uwb_simd_apply(uwb_core)
-
-add_library(uwb_native ${UWB_LIBRARY_TYPE} ${OPENUWB_COMPAT_TU})
-set(_uwb_native_deps "")
-if(TARGET openuwb_runtime)
-    list(APPEND _uwb_native_deps openuwb_runtime)
-endif()
-if(TARGET openuwb_radio)
-    list(APPEND _uwb_native_deps openuwb_radio)
-endif()
-if(_uwb_native_deps)
-    target_link_libraries(uwb_native PUBLIC ${_uwb_native_deps})
-endif()
-set_target_properties(uwb_native PROPERTIES POSITION_INDEPENDENT_CODE ON)
-uwb_simd_apply(uwb_native)
-
 # Stage 2+: shared lightweight STL PCH prototype for all PIC+SIMD libraries
 # (openuwb_support uses baseline ISA without uwb_simd_apply and has only two tiny
-# TUs; uwb_core/uwb_native compile only openuwb_compat_empty.cc, so skip them).
+# TUs).
 if(UWB_ENABLE_PCH)
     set(OPENUWB_LIB_PCH_TU ${CMAKE_CURRENT_BINARY_DIR}/openuwb_lib_pch_proto.cc)
     file(WRITE ${OPENUWB_LIB_PCH_TU}
@@ -109,8 +67,6 @@ endforeach()
 # The exported names drop the `openuwb_` target prefix, so consumers write
 # openuwb::support, openuwb::dsp, openuwb::phy_hrp, openuwb::sic,
 # openuwb::twr_core, openuwb::twr_phy, openuwb::radio, openuwb::runtime.
-# The two compatibility aggregates keep their own names:
-# openuwb::uwb_core and openuwb::uwb_native.
 #
 # A scoped development build (UWB_DEV_SCOPE != all) sets
 # CMAKE_SKIP_INSTALL_RULES, so only the export-name bookkeeping below runs.
@@ -141,7 +97,7 @@ if(TARGET openuwb_runtime)
 endif()
 
 set(_uwb_install_libs
-    openuwb_support openuwb_dsp openuwb_phy_hrp uwb_core uwb_native)
+    openuwb_support openuwb_dsp openuwb_phy_hrp)
 foreach(_optional_lib IN ITEMS
         openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
         openuwb_tx_runtime openuwb_runtime)
@@ -170,7 +126,7 @@ install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
 if(UWB_ENABLE_RADAR)
 add_executable(uwb_uhd_burst_dry_run radio/uwb_uhd_dry_run.cc)
 target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
-target_link_libraries(uwb_uhd_burst_dry_run PRIVATE uwb_core)
+target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_phy_hrp openuwb_sensing)
 
 add_test(NAME uwb_uhd_burst_dry_run
     COMMAND uwb_uhd_burst_dry_run

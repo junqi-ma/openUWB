@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Offline-only segmented copy of fullpacket reconstruction at 1adf401.
 #pragma once
-#include <gnuradio/uwb/uwb_fullpacket_sic_core.h>
+#include <openuwb/sic/fullpacket_sic_core.h>
 #include <array>
 namespace openuwb::experiment::segment_diag {
 struct Result : sic::FullPacketResult {

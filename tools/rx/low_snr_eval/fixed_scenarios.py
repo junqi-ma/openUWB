@@ -96,7 +96,7 @@ def generate_fixtures(fixtures_dir: Path, build_dir: Path, force: bool = False) 
         return manifest
 
     gen_src = (REPO / "tools/rx/low_snr_eval/gen_full_frame.cc").read_text()
-    needle = "        gr::uwb::mod::append_ieee_fcs(wire);"
+    needle = "        openuwb::mod::append_ieee_fcs(wire);"
     if gen_src.count(needle) != 1:
         raise RuntimeError("Unexpected gen_full_frame.cc format")
     gen_src = gen_src.replace(

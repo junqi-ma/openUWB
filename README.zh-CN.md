@@ -35,6 +35,12 @@
 - **2026-11-24 — RX 前端与解调管线全面重构与加速（离线回放）**
   - 重构 HRP 解调核心阶段：Stage-1 Timing（局部 `K=4` 折叠快路径与稀疏锚点拟合）、Stage-2 CFO（解耦 SIMD 符号采样与复数域 ML 估计器）、Stage-3 SFD（软极性、低门限搜索与增量补旋）。
   - 新增 250 MHz 信道化 `65/48` 重采样滤波器（`--taps ch250_eq16/24/32/48`）、折叠前导码互相关捕获前端（`--acq-mode xcorr`）以及整段 AVX2 + 锁后静默期按需固定单音消除（`skip_samples` + `--tone-when-locked window`，配合 `--autocorr-when-locked suspend`）；以上均为离线 DW3000 实采回放验证（尚未上板）。
+- **2026-11-25 — 解调链路无用回退清理与 Stage-1 Timing 统一 CIR 累加架构（离线回放）**
+  - 清理 SFD、Payload 与 Timing 中的死代码及冗余回退分支，并在引入 SFD 物理一致性门控（`sync_before_sfd_ok`）与 `TargetLockCore::Verify` 异常脱困重捕后正式退役影子稠密 CFO 网格。
+  - 将 Stage-1 Timing（`uwb_demod_timing.cc`）收敛为单一 4 阶段零分配 CIR 累加流水线（Overlap-Core `K_g=2` 相干折叠、逐组归一化非相干 CIR 累加、SFO-safe 渐进早退、Hard-Sign O(M) 矩形变点定位与鲁棒锚点拟合），完成多场景离线 ABBA 回放验证（尚未上板及逐样点 MATLAB 交叉验证）。
+- **2026-12-05 ~ 2026-12-06 — 原生 TX / Radar 流水线、统一稀疏波形合成框架与主干加固（软件回环）**
+  - 基于统一复数 CIR（`SyncCirCore` / `CirRecord`）与 UCR4/UCR5/JSONL 输出落地原生 C++17 `openuwb_tx`（含 `openuwb_tx_runtime`）与 `openuwb_radar`（单站回波与双站接收）应用，并收口 `support`、`dsp`、`phy_hrp`、`sic`、`sensing`、`radio`、`tx_runtime`、`runtime` 单向分层依赖。
+  - 实现独立发射机每帧实时生成（`mod::generate_pulse_events()`、`dsp::TxSparseSynth` 65 相位 L1D 分块 AVX2 核、融合 SC16 量化、前缀快照、数字 CFO NCO、多模式动态帧源及预分配 `TxSlotPool` 多 worker 调度），将 TX 与离散 CIR SIC 统一至共享 `dsp::sparse_pulse_kernels`，并完成一轮核心缺陷修复与回归单测补齐（均为软件/回环验证，尚未上板）。
 
 ## 当前仓库导航
 

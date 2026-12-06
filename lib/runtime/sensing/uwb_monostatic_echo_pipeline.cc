@@ -12,7 +12,8 @@
 #include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/sensing/radar_meta.h>
 
 #include <algorithm>
 #include <array>
@@ -62,8 +63,8 @@ bool load_txt_taps(const std::string& path,
 std::string resolve_rx_taps_path(double native_rate_hz,
                                  const std::string& explicit_res_dir)
 {
-    const bool cg400 = uhd::rate_matches_strict(
-        uhd::kUhdCg400RateHz, native_rate_hz, uhd::kUhdDefaultRateTolRel);
+    const bool cg400 = support::rate_matches_strict(
+        support::kNativeRate491p52MHz, native_rate_hz, support::kUhdReadbackRateRelTol);
     const std::string dir_name = cg400 ? "resampler_65_32" : "resampler_65_48";
     const std::string file_name = "taps_realtime_minorder.txt";
 
@@ -113,8 +114,8 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
       require_sfd_(cfg.require_sfd),
       sic_cfg_(cfg.sic_cfg)
 {
-    const bool cg400 = uhd::rate_matches_strict(
-        uhd::kUhdCg400RateHz, native_rate_hz_, uhd::kUhdDefaultRateTolRel);
+    const bool cg400 = support::rate_matches_strict(
+        support::kNativeRate491p52MHz, native_rate_hz_, support::kUhdReadbackRateRelTol);
     size_t max_work = 0;
     if (cg400) {
         rs_65_32_ = std::make_unique<core::RationalResampler65_32Core>(rx_taps);
@@ -319,9 +320,9 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
     const int64_t tx_rel_native =
         (meta.tx_ticks - meta.rx_ticks) + meta.sense_tx_offset_native;
     const double cal_work = meta.cal_delay_native *
-        (radar_meta::kWorkRateHz / native_rate_hz_);
+        (support::kWorkRate998p4MHz / native_rate_hz_);
     const double tx_work_d = static_cast<double>(tx_rel_native) *
-        (radar_meta::kWorkRateHz / native_rate_hz_) +
+        (support::kWorkRate998p4MHz / native_rate_hz_) +
         resampler_group_delay_work + cal_work;
     const int64_t tx_origin_work = std::llround(tx_work_d);
 
@@ -530,7 +531,7 @@ bool MonostaticEchoPipeline::run(
         error = "tx_waveform must not be empty";
         return false;
     }
-    if (!uhd::is_allowed_uhd_native_rate(cfg_.native_rate_hz)) {
+    if (!support::is_supported_uhd_native_rate(cfg_.native_rate_hz)) {
         error = "native_rate_hz must be 737.28 MS/s or 491.52 MS/s";
         return false;
     }
@@ -550,8 +551,8 @@ bool MonostaticEchoPipeline::run(
     const double group_delay_work =
         rx_taps.empty() ? 0.0 : (0.5 * static_cast<double>(rx_taps.size() - 1)) / decim;
 
-    echo::EchoSchedulerPrepared sched_prep;
-    if (!echo::prepare_echo_scheduler(cfg_.scheduler, sched_prep, &error))
+    support::BurstSchedulePrepared sched_prep;
+    if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
         return false;
 
     if (!backend_.prepare(error))
@@ -687,12 +688,12 @@ bool MonostaticEchoPipeline::run(
         std::max<int64_t>(sched_prep.pre_guard_ticks + 1,
                           std::llround(cfg_.arm_delay_s * cfg_.native_rate_hz));
     const int64_t now0 = backend_.device_time_ticks();
-    echo::EchoGrid grid(sched_prep);
+    support::BurstScheduleGrid grid(sched_prep);
     if (!grid.arm(now0 + arm_ticks, 0)) {
         pool.request_stop();
         for (auto& t : workers)
             t.join();
-        error = "failed to arm Monostatic EchoGrid";
+        error = "failed to arm Monostatic BurstScheduleGrid";
         return false;
     }
 
@@ -701,19 +702,19 @@ bool MonostaticEchoPipeline::run(
     const uint64_t rx_total = cfg_.rx_window_samples;
     const size_t n_tx_frags = static_cast<size_t>((tx_total + max_frag - 1) / max_frag);
     const size_t n_rx_frags = static_cast<size_t>((rx_total + max_frag - 1) / max_frag);
-    if (n_tx_frags == 0 || n_tx_frags > echo::kEchoMaxFragmentsPerBurst ||
-        n_rx_frags == 0 || n_rx_frags > echo::kEchoMaxFragmentsPerBurst) {
+    if (n_tx_frags == 0 || n_tx_frags > support::kBurstMaxFragmentsPerBurst ||
+        n_rx_frags == 0 || n_rx_frags > support::kBurstMaxFragmentsPerBurst) {
         pool.request_stop();
         for (auto& t : workers)
             t.join();
-        error = "fragment count exceeds kEchoMaxFragmentsPerBurst";
+        error = "fragment count exceeds support::kBurstMaxFragmentsPerBurst";
         return false;
     }
 
-    std::array<echo::BurstFragment, echo::kEchoMaxFragmentsPerBurst> tx_frags{};
-    std::array<echo::BurstFragment, echo::kEchoMaxFragmentsPerBurst> rx_frags{};
+    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> tx_frags{};
+    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> rx_frags{};
     std::vector<echo::TxBurstFragment> patched_multi_frags(
-        echo::kEchoMaxFragmentsPerBurst);
+        support::kBurstMaxFragmentsPerBurst);
     const int16_t* tx_raw = reinterpret_cast<const int16_t*>(tx_waveform.data());
 
     std::vector<std::complex<int16_t>> discard_rx;
@@ -734,12 +735,12 @@ bool MonostaticEchoPipeline::run(
         }
 
         const int64_t now = backend_.device_time_ticks();
-        echo::EchoSlot slot;
+        support::ScheduledBurstSlot slot;
         const auto st = grid.next_schedule(now, slot);
-        if (st == echo::EchoScheduleStatus::SkipLimitExceeded ||
-            st == echo::EchoScheduleStatus::GridOverflow ||
-            st == echo::EchoScheduleStatus::NotArmed) {
-            error = "EchoGrid schedule failure";
+        if (st == support::BurstScheduleStatus::SkipLimitExceeded ||
+            st == support::BurstScheduleStatus::GridOverflow ||
+            st == support::BurstScheduleStatus::NotArmed) {
+            error = "BurstScheduleGrid schedule failure";
             break;
         }
         stats_out.skipped_slots += slot.skipped;
@@ -821,16 +822,16 @@ bool MonostaticEchoPipeline::run(
             if (std::abs(meta.center_freq_hz - last_center_freq_hz) > 0.5 ||
                 now_after >= slot.t_rx_whole) {
                 if (!grid.arm(now_after + arm_ticks, slot.index)) {
-                    error = "failed to re-arm EchoGrid after boundary hook";
+                    error = "failed to re-arm BurstScheduleGrid after boundary hook";
                     if (have_slot)
                         pool.release_free(pool_idx);
                     break;
                 }
                 const auto st2 = grid.next_schedule(now_after, slot);
-                if (st2 == echo::EchoScheduleStatus::SkipLimitExceeded ||
-                    st2 == echo::EchoScheduleStatus::GridOverflow ||
-                    st2 == echo::EchoScheduleStatus::NotArmed) {
-                    error = "EchoGrid schedule failure";
+                if (st2 == support::BurstScheduleStatus::SkipLimitExceeded ||
+                    st2 == support::BurstScheduleStatus::GridOverflow ||
+                    st2 == support::BurstScheduleStatus::NotArmed) {
+                    error = "BurstScheduleGrid schedule failure";
                     if (have_slot)
                         pool.release_free(pool_idx);
                     break;

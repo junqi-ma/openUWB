@@ -213,7 +213,7 @@ bool validate_tx_multi_flags(const echo::TxBurstFragment* frags,
         return false;
     };
     if (frags == nullptr || count == 0 ||
-        count > echo::kEchoMaxFragmentsPerBurst)
+        count > support::kBurstMaxFragmentsPerBurst)
         return fail("empty or oversized TX fragment list");
     if (expect_channels == 0 ||
         expect_channels > echo::kEchoMaxTxChannels)
@@ -475,7 +475,7 @@ bool UhdBurstBackend::prepare(std::string& error)
             impl->dev->set_tx_rate(d_cfg_.sample_rate_hz, t.phys_channel);
             const double tx_rate =
                 impl->dev->get_tx_rate(t.phys_channel);
-            if (!rate_matches_strict(d_cfg_.sample_rate_hz, tx_rate,
+            if (!support::rate_matches_strict(d_cfg_.sample_rate_hz, tx_rate,
                                      d_cfg_.rate_tolerance_rel)) {
                 std::ostringstream os;
                 os << "strict rate readback failed on TX channel "
@@ -489,7 +489,7 @@ bool UhdBurstBackend::prepare(std::string& error)
         }
         impl->dev->set_rx_rate(d_cfg_.sample_rate_hz, d_cfg_.rx_channel);
         const double rx_rate = impl->dev->get_rx_rate(d_cfg_.rx_channel);
-        if (!rate_matches_strict(d_cfg_.sample_rate_hz, rx_rate,
+        if (!support::rate_matches_strict(d_cfg_.sample_rate_hz, rx_rate,
                                  d_cfg_.rate_tolerance_rel)) {
             std::ostringstream os;
             os << "strict rate readback failed on RX channel "

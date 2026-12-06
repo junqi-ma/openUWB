@@ -198,7 +198,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
     BOOST_REQUIRE_MESSAGE(!rx_taps.empty(), "missing RX 65/48 taps");
 
     tx::TxWaveformConfig wf;
-    wf.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wf.native_rate_hz = support::kNativeRate737p28MHz;
     wf.mod_cfg.code_index = 10;
     wf.mod_cfg.sync_repetitions = 64;
     wf.mod_cfg.sfd_mode = "4z2";

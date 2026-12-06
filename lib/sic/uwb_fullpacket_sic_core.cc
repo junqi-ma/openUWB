@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <openuwb/sic/fullpacket_sic_core.h>
 #include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/timing.h>
 #include <array>
 #include <volk/volk.h>
@@ -128,8 +128,8 @@ FullPacketResult fullpacket_cancel(
         return fail("scratch_capacity");
     if(!fcs_pass) return fail("fcs_failed");
     if(profile.insert_sts || profile.ranging || !profile.sfd_mode ||
-       !radar_meta::code_index_supported(profile.code_index) ||
-       !radar_meta::sync_reps_supported(profile.sync_repetitions) ||
+       !hrp::is_valid_hrp_code_index(profile.code_index) ||
+       !hrp::sync_reps_supported(profile.sync_repetitions) ||
        demod::GetSfdSequence(profile.sfd_mode).empty() ||
        profile.pulse.shape!=mod::PulseShape::Legacy)
         return fail("unsupported_profile");

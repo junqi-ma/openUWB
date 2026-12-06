@@ -36,7 +36,7 @@ namespace tx {
 
 struct TxWaveformConfig {
     mod::HrpModConfig mod_cfg;
-    double native_rate_hz = uhd::kUhdRequiredRateHz; // 737.28e6 or 491.52e6
+    double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
     std::string resource_dir;
     std::string tx_taps_path;   // explicit override; empty = auto-resolve
     float sc16_scale = 0.0f;    // <=0 = auto-scale to 32767 * 0.99 / peak

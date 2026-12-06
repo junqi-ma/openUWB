@@ -140,8 +140,8 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
         }
         stats_out.burst_samples = sc16_wave.size();
 
-        echo::EchoSchedulerPrepared sched_prep;
-        if (!echo::prepare_echo_scheduler(cfg_.scheduler, sched_prep, &error))
+        support::BurstSchedulePrepared sched_prep;
+        if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
             return false;
         if (!backend_.prepare(error))
             return false;
@@ -151,9 +151,9 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
                               std::llround(cfg_.arm_delay_s * cfg_.burst.rate_hz));
         const int64_t now0 = backend_.device_time_ticks();
 
-        echo::EchoGrid grid(sched_prep);
+        support::BurstScheduleGrid grid(sched_prep);
         if (!grid.arm(now0 + arm_ticks, 0)) {
-            error = "failed to arm TX EchoGrid";
+            error = "failed to arm TX BurstScheduleGrid";
             return false;
         }
 
@@ -169,8 +169,8 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
         if (cfg_.dynamic_seq && dyn_psdu.size() < 4)
             dyn_psdu.resize(4, 0);
 
-        std::array<echo::BurstFragment, echo::kEchoMaxFragmentsPerBurst> frags{};
-        std::array<echo::TxBurstFragment, echo::kEchoMaxFragmentsPerBurst>
+        std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
+        std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
             multi_frags{};
 
         const auto t_start = SteadyClock::now();
@@ -199,15 +199,15 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
                 }
             }
 
-            echo::EchoSlot slot;
+            support::ScheduledBurstSlot slot;
             int64_t tx_ticks = 0;
             if (cfg_.burst.timed_mode) {
                 const int64_t now = backend_.device_time_ticks();
                 const auto st = grid.next_schedule(now, slot);
-                if (st == echo::EchoScheduleStatus::SkipLimitExceeded ||
-                    st == echo::EchoScheduleStatus::GridOverflow ||
-                    st == echo::EchoScheduleStatus::NotArmed) {
-                    error = "EchoGrid schedule failure";
+                if (st == support::BurstScheduleStatus::SkipLimitExceeded ||
+                    st == support::BurstScheduleStatus::GridOverflow ||
+                    st == support::BurstScheduleStatus::NotArmed) {
+                    error = "BurstScheduleGrid schedule failure";
                     return false;
                 }
                 stats_out.skipped_slots += slot.skipped;
@@ -220,8 +220,8 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
             const uint64_t total_samps = sc16_wave.size();
             const size_t n_frags = static_cast<size_t>(
                 (total_samps + max_frag - 1) / max_frag);
-            if (n_frags == 0 || n_frags > echo::kEchoMaxFragmentsPerBurst) {
-                error = "burst fragment count exceeds kEchoMaxFragmentsPerBurst";
+            if (n_frags == 0 || n_frags > support::kBurstMaxFragmentsPerBurst) {
+                error = "burst fragment count exceeds support::kBurstMaxFragmentsPerBurst";
                 return false;
             }
 
@@ -325,8 +325,8 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
         builders.push_back(std::move(b));
     }
 
-    echo::EchoSchedulerPrepared sched_prep;
-    if (!echo::prepare_echo_scheduler(cfg_.scheduler, sched_prep, &error))
+    support::BurstSchedulePrepared sched_prep;
+    if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
         return false;
     if (!backend_.prepare(error))
         return false;
@@ -539,11 +539,11 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
     }
 
     // ---- send thread (this thread) ----
-    std::array<echo::BurstFragment, echo::kEchoMaxFragmentsPerBurst> frags{};
-    std::array<echo::TxBurstFragment, echo::kEchoMaxFragmentsPerBurst>
+    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
+    std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
         multi_frags{};
 
-    echo::EchoGrid grid(sched_prep);
+    support::BurstScheduleGrid grid(sched_prep);
     bool grid_valid = false;
     bool have_last_tx = false;
     int64_t last_tx = 0;
@@ -609,8 +609,8 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
             : (static_cast<uint64_t>(tail_len) + frag_max - 1) / frag_max;
         const uint64_t n_total = n_prefix + n_tail;
         if (n_total == 0 ||
-            n_total > static_cast<uint64_t>(echo::kEchoMaxFragmentsPerBurst)) {
-            ferr = "burst fragment count exceeds kEchoMaxFragmentsPerBurst";
+            n_total > static_cast<uint64_t>(support::kBurstMaxFragmentsPerBurst)) {
+            ferr = "burst fragment count exceeds support::kBurstMaxFragmentsPerBurst";
             return false;
         }
 
@@ -785,21 +785,21 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
                         std::unique_lock<std::mutex> lk(m);
                         slot.state = TxSlot::State::Free;
                         cv_space.notify_all();
-                        error = "failed to arm TX EchoGrid";
+                        error = "failed to arm TX BurstScheduleGrid";
                         abort.store(true);
                         break;
                     }
                     grid_valid = true;
                 }
-                echo::EchoSlot eslot;
+                support::ScheduledBurstSlot eslot;
                 const auto st = grid.next_schedule(now, eslot);
-                if (st == echo::EchoScheduleStatus::SkipLimitExceeded ||
-                    st == echo::EchoScheduleStatus::GridOverflow ||
-                    st == echo::EchoScheduleStatus::NotArmed) {
+                if (st == support::BurstScheduleStatus::SkipLimitExceeded ||
+                    st == support::BurstScheduleStatus::GridOverflow ||
+                    st == support::BurstScheduleStatus::NotArmed) {
                     std::unique_lock<std::mutex> lk(m);
                     slot.state = TxSlot::State::Free;
                     cv_space.notify_all();
-                    error = "EchoGrid schedule failure";
+                    error = "BurstScheduleGrid schedule failure";
                     abort.store(true);
                     break;
                 }

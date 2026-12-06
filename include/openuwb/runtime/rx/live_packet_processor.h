@@ -2,7 +2,7 @@
 #pragma once
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/rx/demod_pipeline.h>
-#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/runtime/rx/target_lock_core.h>
@@ -159,7 +159,7 @@ inline core::TargetObservation make_target_observation(
     obs.quality = decoded.timing.metric;
     obs.from_target_window = request.target_slot;
     if (decoded.timing.ok) {
-        obs.observed_origin = request.window_start + core::map_obs_sample_to_native(
+        obs.observed_origin = request.window_start + openuwb::hrp::map_work_sample_to_native(
             decoded.timing.preamble_start_sample, work_rate, native_rate, group_delay);
         obs.residual = obs.observed_origin - request.seed;
     }

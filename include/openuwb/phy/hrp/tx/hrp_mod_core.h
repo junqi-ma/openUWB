@@ -29,7 +29,7 @@
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/common/profile.h>
 #include <openuwb/dsp/tx_pulse_event.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <complex>
 #include <cstddef>

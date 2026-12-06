@@ -21,7 +21,7 @@ using namespace openuwb;
 
 BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 {
-    for (double rate : {uhd::kUhdRequiredRateHz, uhd::kUhdCg400RateHz}) {
+    for (double rate : {support::kNativeRate737p28MHz, support::kNativeRate491p52MHz}) {
         tx::TxWaveformConfig wcfg;
         wcfg.native_rate_hz = rate;
         wcfg.mod_cfg.code_index = 10;
@@ -46,12 +46,12 @@ BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
 {
     tx::TxPipelineConfig cfg;
-    cfg.waveform.native_rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
     cfg.waveform.mod_cfg.sfd_mode = "4z2";
     cfg.waveform.psdu = {0x01, 0x02, 0x03, 0x04};
-    cfg.burst.rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.burst.rate_hz = support::kNativeRate737p28MHz;
     cfg.burst.timed_mode = true;
     cfg.burst.max_fragment_size = 32768;
     cfg.burst.channels.push_back(uhd::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
@@ -96,12 +96,12 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     std::remove((path + ".json").c_str());
 
     tx::TxPipelineConfig cfg;
-    cfg.waveform.native_rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
     cfg.waveform.mod_cfg.sfd_mode = "4z2";
     cfg.waveform.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
-    cfg.burst.rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.burst.rate_hz = support::kNativeRate737p28MHz;
     cfg.burst.timed_mode = true;
     cfg.burst.channels.push_back(uhd::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
     cfg.scheduler.pri_num = 368640; // 0.5 ms
@@ -112,7 +112,7 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
 
     tx::FileTxSinkBackend::Config fcfg;
     fcfg.output_sc16_path = path;
-    fcfg.rate_hz = uhd::kUhdRequiredRateHz;
+    fcfg.rate_hz = support::kNativeRate737p28MHz;
     fcfg.trailing_zeros_samples = 128;
     tx::FileTxSinkBackend sink(fcfg);
 

@@ -43,7 +43,7 @@
 // GNU Radio (and, for the UHD backend config, the echo backend), so they are
 // included HERE and never in uwb_twr_config.h itself, which must stay
 // buildable without a radio.
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/radio/uhd_backend_config.h>
 
 #include <algorithm>
@@ -55,7 +55,6 @@
 #include <vector>
 
 namespace twr = openuwb::twr;
-namespace radar_meta = openuwb::radar_meta;
 namespace uhd_cfg = openuwb::uhd;
 
 using namespace openuwb::twr;
@@ -440,7 +439,7 @@ BOOST_AUTO_TEST_CASE(native_rate_mirrors_uhd_backend_config)
                               std::numeric_limits<double>::quiet_NaN() };
     for (double hz : probes) {
         BOOST_REQUIRE_EQUAL(is_allowed_native_rate(hz),
-                            uhd_cfg::is_allowed_uhd_native_rate(hz));
+                            openuwb::support::is_supported_uhd_native_rate(hz));
     }
     // A +Inf sample rate used to be ACCEPTED by the mirrored UHD helper:
     // with a finite `requested`, scale became +Inf, |diff| became +Inf and
@@ -450,11 +449,11 @@ BOOST_AUTO_TEST_CASE(native_rate_mirrors_uhd_backend_config)
     // coercion is a hard prepare failure" contract.  The orchestrator fixed
     // uwb_uhd_backend_config.h:rate_matches_strict with an explicit
     // non-finite guard, so parity is now asserted rather than a divergence.
-    BOOST_REQUIRE(!uhd_cfg::is_allowed_uhd_native_rate(
+    BOOST_REQUIRE(!openuwb::support::is_supported_uhd_native_rate(
         std::numeric_limits<double>::infinity()));
-    BOOST_REQUIRE(!uhd_cfg::is_allowed_uhd_native_rate(
+    BOOST_REQUIRE(!openuwb::support::is_supported_uhd_native_rate(
         -std::numeric_limits<double>::infinity()));
-    BOOST_REQUIRE(!uhd_cfg::is_allowed_uhd_native_rate(
+    BOOST_REQUIRE(!openuwb::support::is_supported_uhd_native_rate(
         std::numeric_limits<double>::quiet_NaN()));
     BOOST_REQUIRE(!is_allowed_native_rate(std::numeric_limits<double>::infinity()));
     BOOST_REQUIRE(is_allowed_native_rate(737280000.0));
@@ -468,10 +467,10 @@ BOOST_AUTO_TEST_CASE(code_index_and_psdu_mirror_radar_pdu_meta)
     for (int i = 0; i <= 16; ++i) {
         const uint8_t code = static_cast<uint8_t>(i);
         BOOST_REQUIRE_EQUAL(code_index_supported(code),
-                            radar_meta::code_index_supported(static_cast<size_t>(i)));
+                            openuwb::hrp::is_valid_hrp_code_index(static_cast<size_t>(i)));
     }
     BOOST_REQUIRE_EQUAL(kTwrMaxPsduBytes,
-                        static_cast<uint16_t>(radar_meta::kMaxPsduBytes));
+                        static_cast<uint16_t>(openuwb::hrp::kMaxPsduBytes));
     BOOST_REQUIRE(code_index_supported(9));
     BOOST_REQUIRE(code_index_supported(12));
     BOOST_REQUIRE(!code_index_supported(8));

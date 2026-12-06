@@ -10,7 +10,6 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/support/radar_meta_core.h>
 
 #include <cmath>
 
@@ -51,10 +50,7 @@ BOOST_AUTO_TEST_CASE(test_defaults_production_values)
     BOOST_CHECK_EQUAL(
         static_cast<size_t>(std::llround(4.1e-6 * 491.52e6)),
         openuwb::defaults::kCg400NativeScheduledPostGuard);
-    BOOST_CHECK_CLOSE(openuwb::defaults::kQm35PacketIntervalS, 0.005, 1e-12);
-    BOOST_CHECK_EQUAL(openuwb::defaults::kMaxRadarBurstSamples, size_t(2097152));
-    BOOST_CHECK_EQUAL(openuwb::radar_meta::kMaxRadarBurstSamples,
-                      openuwb::defaults::kMaxRadarBurstSamples);
+    BOOST_CHECK_CLOSE(openuwb::defaults::kDefaultPeriodicIntervalS, 0.005, 1e-12);
     BOOST_CHECK_EQUAL(openuwb::defaults::kNativeScheduledPreGuard, size_t(7373));
     BOOST_CHECK_EQUAL(openuwb::defaults::kNativeScheduledCapture, size_t(140083));
     BOOST_CHECK_EQUAL(openuwb::defaults::kNativeScheduledPostGuard, size_t(3023));

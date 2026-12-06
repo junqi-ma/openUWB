@@ -451,11 +451,11 @@ inline Capabilities build_default_capabilities()
     c.build_id = "m0";
 
     // ---- MEASURED (existing code) ----
-    c.native_rates_hz.push_back(kTwrNativeRateUc200Hz); // is_allowed_uhd_native_rate()
+    c.native_rates_hz.push_back(kTwrNativeRateUc200Hz); // support::is_supported_uhd_native_rate()
     c.native_rates_hz.push_back(kTwrNativeRateCg400Hz);
     for (uint8_t i = kTwrCodeIndexMin; i <= kTwrCodeIndexMax; ++i)
-        c.code_indices.push_back(i); // radar_meta::code_index_supported()
-    c.max_psdu_bytes_seen.push_back(kTwrMaxPsduBytes); // radar_meta::kMaxPsduBytes
+        c.code_indices.push_back(i); // hrp::is_valid_hrp_code_index()
+    c.max_psdu_bytes_seen.push_back(kTwrMaxPsduBytes); // hrp::kMaxPsduBytes
     c.work_sample_rate_hz = kTwrWorkSampleRateHz;
     c.work_samples_per_symbol = kTwrWorkSamplesPerSymbol;
     c.mean_prf_hz = kTwrExistingMeanPrfHz; // 62.4e6 as MEASURED by this code base

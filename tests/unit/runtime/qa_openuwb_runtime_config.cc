@@ -11,7 +11,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/core/config.h>
+#include <openuwb/support/domain_config.h>
 
 #include <string>
 

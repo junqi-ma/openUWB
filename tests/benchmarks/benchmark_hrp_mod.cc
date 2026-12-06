@@ -20,7 +20,7 @@
  */
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <algorithm>
 #include <chrono>
@@ -120,7 +120,7 @@ main(int argc, char** argv)
     }
 
     HrpModScratch scratch;
-    scratch.reserve(openuwb::radar_meta::kMaxPsduBytes, kMaxHrpTxSamples);
+    scratch.reserve(openuwb::hrp::kMaxPsduBytes, kMaxHrpTxSamples);
     std::vector<gr_complex> tx(kMaxHrpTxSamples);
 
     const auto psdu_fixed = make_random_psdu(125, 20260909u, true);

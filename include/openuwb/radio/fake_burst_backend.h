@@ -40,7 +40,7 @@
 #define INCLUDED_OPENUWB_RADIO_FAKE_BURST_BACKEND_H
 
 #include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -508,7 +508,7 @@ private:
         uint64_t schedule_index = 0;
         int64_t rx_ticks = 0;
         uint64_t total_samples = 0;
-        BurstFragment fragments[kEchoMaxFragmentsPerBurst] = {};
+        BurstFragment fragments[support::kBurstMaxFragmentsPerBurst] = {};
         size_t fragment_count = 0;
     };
 
@@ -564,7 +564,7 @@ private:
                                             size_t nch)
     {
         if (frags == nullptr || count == 0 ||
-            count > kEchoMaxFragmentsPerBurst)
+            count > support::kBurstMaxFragmentsPerBurst)
             return false;
         if (nch < 2 || nch > kEchoMaxTxChannels)
             return false;
@@ -765,7 +765,7 @@ private:
 
     static bool valid_fragment_list(const BurstFragment* frags, size_t count)    {
         if (frags == nullptr || count == 0 ||
-            count > kEchoMaxFragmentsPerBurst)
+            count > support::kBurstMaxFragmentsPerBurst)
             return false;
         for (size_t i = 0; i < count; ++i) {
             const unsigned f = frags[i].flags;

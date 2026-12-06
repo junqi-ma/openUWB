@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Monostatic timed echo radar pipeline:
- *   Radio/Echo thread (EchoGrid + IRadioBurstBackend)
+ *   Radio/Echo thread (BurstScheduleGrid + IRadioBurstBackend)
  *     -> bounded RadarBurstPool (zero-alloc hot path)
  *     -> N DSP workers (65/48 or 65/32 resample -> radar_cir_one -> CirRecord)
  *     -> ICirSink (UCR5 UDP / FileCirSink)
@@ -22,7 +22,7 @@
 #include <openuwb/radio/echo_burst_backend.h>
 #include <openuwb/radio/uhd_backend_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -83,11 +83,11 @@ enum class MonostaticCirOrigin : uint8_t {
 };
 
 struct MonostaticEchoConfig {
-    double native_rate_hz = uhd::kUhdRequiredRateHz; // 737.28e6 or 491.52e6
+    double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
     double center_freq_hz = 6489.6e6;
     std::string rx_taps_path;
     std::string resource_dir;
-    echo::EchoSchedulerConfig scheduler;
+    support::BurstScheduleConfig scheduler;
     radar::RadarCirConfig radar_cfg;
     size_t rx_window_samples = 65536;
     double cal_delay_native = 0.0;

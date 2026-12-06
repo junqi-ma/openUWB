@@ -255,16 +255,16 @@ size_t run_loopback_case(double native_rate_hz,
 BOOST_AUTO_TEST_CASE(monostatic_echo_737_and_491_delay_and_phase_recovery)
 {
     float ph0 = 0.0f, ph1 = 0.0f;
-    const size_t tap0 = run_loopback_case(uhd::kUhdRequiredRateHz, 0, 0.0f, ph0);
-    const size_t tap1 = run_loopback_case(uhd::kUhdRequiredRateHz, 12, 0.75f, ph1);
+    const size_t tap0 = run_loopback_case(support::kNativeRate737p28MHz, 0, 0.0f, ph0);
+    const size_t tap1 = run_loopback_case(support::kNativeRate737p28MHz, 12, 0.75f, ph1);
     const int expected_shift = static_cast<int>(std::llround(12.0 * 65.0 / 48.0));
     BOOST_CHECK_LE(std::abs(static_cast<int>(tap1 - tap0) - expected_shift), 1);
     BOOST_CHECK_SMALL(ph1 - ph0 - 0.75f, 0.15f);
 
     // CG400 491.52 MS/s (65/32)
     float ph_cg0 = 0.0f, ph_cg1 = 0.0f;
-    const size_t cg_tap0 = run_loopback_case(uhd::kUhdCg400RateHz, 0, 0.0f, ph_cg0);
-    const size_t cg_tap1 = run_loopback_case(uhd::kUhdCg400RateHz, 8, -0.60f, ph_cg1);
+    const size_t cg_tap0 = run_loopback_case(support::kNativeRate491p52MHz, 0, 0.0f, ph_cg0);
+    const size_t cg_tap1 = run_loopback_case(support::kNativeRate491p52MHz, 8, -0.60f, ph_cg1);
     const int cg_shift = static_cast<int>(std::llround(8.0 * 65.0 / 32.0));
     BOOST_CHECK_LE(std::abs(static_cast<int>(cg_tap1 - cg_tap0) - cg_shift), 1);
     BOOST_CHECK_SMALL(ph_cg1 - ph_cg0 + 0.60f, 0.15f);
@@ -281,7 +281,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93648u), 93648u);
 
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -294,7 +294,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * ecfg.native_rate_hz);
     ecfg.scheduler.pri_den = 1;
     ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * ecfg.native_rate_hz);
@@ -332,7 +332,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
 BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -345,10 +345,10 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";
@@ -380,7 +380,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
     tx::TxWaveformBuilder builder(wcfg);
@@ -390,10 +390,10 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.rx_window_samples = tx_wave.size() + ecfg.scheduler.pre_guard_ticks + 4096;
     ecfg.max_pulses = 3;
     ecfg.arm_delay_s = 0.001;
@@ -430,7 +430,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
     tx::TxWaveformBuilder builder(wcfg);
@@ -440,10 +440,10 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.rx_window_samples = tx_wave.size() + ecfg.scheduler.pre_guard_ticks + 4096;
     ecfg.decode_payload = false;
     ecfg.max_pulses = 2;
@@ -465,7 +465,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -477,7 +477,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    const size_t period_native = std::llround(0.002 * uhd::kUhdRequiredRateHz);
+    const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t pre_guard = 1474; // ~2 us
     const size_t capture = tx_wave.size() + 2048;
     const size_t post_guard = 1024;
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pipeline::PipelineConfig pcfg;
     pcfg.source_type = pipeline::StreamSourceType::Replay;
     pcfg.replay_file = tmp_path;
-    pcfg.native_rate = uhd::kUhdRequiredRateHz;
+    pcfg.native_rate = support::kNativeRate737p28MHz;
     pcfg.work_rate = demod::kQm35SampleRate;
     pcfg.period_s = 0.002;
     pcfg.pre_guard_samples = pre_guard;
@@ -583,7 +583,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -596,11 +596,11 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     float ph_base = 0.0f;
-    const size_t base_peak_tap = run_loopback_case(uhd::kUhdRequiredRateHz, 8, 0.0f, ph_base);
+    const size_t base_peak_tap = run_loopback_case(support::kNativeRate737p28MHz, 8, 0.0f, ph_base);
 
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
-    jcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = echo::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;
@@ -609,10 +609,10 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     BOOST_REQUIRE_MESSAGE(jam_ctrl.prepare(err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";
@@ -651,7 +651,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -664,10 +664,10 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";
@@ -698,7 +698,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -710,12 +710,12 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    const size_t period_native = std::llround(0.002 * uhd::kUhdRequiredRateHz);
+    const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t t0_blind = 123456;
     const size_t n_bursts = 6;
     const size_t total_samples = t0_blind + n_bursts * period_native + 32768;
     const double cfo_hz = 4000.0;
-    const double two_pi_df = 2.0 * M_PI * cfo_hz / uhd::kUhdRequiredRateHz;
+    const double two_pi_df = 2.0 * M_PI * cfo_hz / support::kNativeRate737p28MHz;
 
     std::vector<std::complex<int16_t>> stream(
         total_samples, std::complex<int16_t>(0, 0));
@@ -755,7 +755,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     runtime::BistaticRxConfig bcfg;
     bcfg.replay_file = tmp_path;
     bcfg.paced_replay = false;
-    bcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    bcfg.native_rate_hz = support::kNativeRate737p28MHz;
     bcfg.nominal_period_s = 0.002;
     bcfg.decode_payload = true;
     bcfg.lock_require_fcs = true;
@@ -805,7 +805,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -818,10 +818,10 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";
@@ -853,7 +853,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -865,12 +865,12 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    const size_t period_native = std::llround(0.002 * uhd::kUhdRequiredRateHz);
+    const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t t0_blind = 123456;
     const size_t n_bursts = 6;
     const size_t total_samples = t0_blind + n_bursts * period_native + 32768;
     const double cfo_hz = 4000.0;
-    const double two_pi_df = 2.0 * M_PI * cfo_hz / uhd::kUhdRequiredRateHz;
+    const double two_pi_df = 2.0 * M_PI * cfo_hz / support::kNativeRate737p28MHz;
 
     std::vector<std::complex<int16_t>> stream(
         total_samples, std::complex<int16_t>(0, 0));
@@ -910,7 +910,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     runtime::BistaticRxConfig bcfg;
     bcfg.replay_file = tmp_path;
     bcfg.paced_replay = false;
-    bcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    bcfg.native_rate_hz = support::kNativeRate737p28MHz;
     bcfg.nominal_period_s = 0.002;
     bcfg.decode_payload = false;
     bcfg.lock_require_fcs = false;
@@ -952,7 +952,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -965,10 +965,10 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";
@@ -1003,7 +1003,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -1016,10 +1016,10 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
     runtime::MonostaticEchoConfig ecfg;
-    ecfg.native_rate_hz = uhd::kUhdRequiredRateHz;
-    ecfg.scheduler.pri_num = std::llround(0.005 * uhd::kUhdRequiredRateHz);
+    ecfg.native_rate_hz = support::kNativeRate737p28MHz;
+    ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
-    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * uhd::kUhdRequiredRateHz);
+    ecfg.scheduler.pre_guard_ticks = std::llround(2e-6 * support::kNativeRate737p28MHz);
     ecfg.radar_cfg.code_index = 9;
     ecfg.radar_cfg.sync_repetitions = 64;
     ecfg.radar_cfg.sfd_mode = "4z2";

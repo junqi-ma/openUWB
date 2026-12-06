@@ -57,7 +57,7 @@ BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -70,7 +70,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
-    jcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = echo::JamDelayMode::Uniform;
     jcfg.delay_us = 0.0;
     jcfg.delay_random_us = 0.5;
@@ -127,7 +127,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
 {
     tx::TxWaveformConfig wcfg;
-    wcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
@@ -140,7 +140,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
 
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
-    jcfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = echo::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;

@@ -42,7 +42,7 @@
  *
  * Coordinates: absolute 0-based NATIVE samples (737.28 MS/s for X410 without
  * RFNoC).  A demod observation at 998.4 MS/s must be mapped to native before
- * it reaches this core (see uwb_qm35_acquisition_tracker.h).
+ * it reaches this core (see the acq/ front-end).
  *
  * This header keeps the state/outcome enums, the configuration/observation/
  * plan/stats structs and the small accessors and predicates.  The state
@@ -54,7 +54,7 @@
 #pragma once
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/runtime/rx/scheduled_extractor_core.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 
 #include <algorithm>
 #include <cmath>
@@ -137,7 +137,7 @@ inline TargetWindowGeometry target_window_geometry(size_t sync_span,
 struct TargetLockConfig {
     double sample_rate = defaults::kNativeSampleRateHz;
     // Nominal period is only an admission gate; the learned period replaces it.
-    double nominal_period_s = defaults::kQm35PacketIntervalS;
+    double nominal_period_s = defaults::kDefaultPeriodicIntervalS;
 
     // VERIFY needs this many independent identity-valid target packets.
     size_t verify_observations = defaults::kLockObservations;
@@ -351,7 +351,7 @@ public:
     /** Predicted native origin of slot k (independent rounding per k). */
     int64_t predicted(uint64_t k) const
     {
-        return predicted_start_sample(t0_exact_, period_samples_, k);
+        return openuwb::hrp::predicted_slot_sample(t0_exact_, period_samples_, k);
     }
 
     /**
@@ -486,7 +486,7 @@ private:
         if (cfg_.sample_rate <= 0.0)
             cfg_.sample_rate = defaults::kNativeSampleRateHz;
         if (cfg_.nominal_period_s <= 0.0)
-            cfg_.nominal_period_s = defaults::kQm35PacketIntervalS;
+            cfg_.nominal_period_s = defaults::kDefaultPeriodicIntervalS;
         if (cfg_.verify_observations < 2)
             cfg_.verify_observations = 2;
         if (cfg_.period_observations < 2)

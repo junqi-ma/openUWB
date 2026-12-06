@@ -164,7 +164,7 @@ inline constexpr size_t kMaxFrameBytes =
 // at the top of this file.  Only the modulation layer appends it.
 inline constexpr size_t kFrameFcsBytes = 2;
 
-// PHY limit for one PSDU, mirroring openuwb::radar_meta::kMaxPsduBytes
+// PHY limit for one PSDU, mirroring openuwb::hrp::kMaxPsduBytes
 // (uwb_radar_pdu_meta.h).  Duplicated rather than included because this
 // header must stay GNU-Radio-free; qa_uwb_twr_frame.cc static_asserts that
 // the two constants still agree, so the mirror cannot silently rot.

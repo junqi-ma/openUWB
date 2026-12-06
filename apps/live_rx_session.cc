@@ -23,7 +23,7 @@
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/live_acquisition.h>
-#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/dsp/rational_resampler_core.h>
 #include <openuwb/runtime/rx/target_lock_core.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
@@ -313,7 +313,7 @@ struct Workers {
                     if (r.timing.ok) {
                         tag << "start="
                             << (job.window_start +
-                                core::map_obs_sample_to_native(
+                                openuwb::hrp::map_work_sample_to_native(
                                     r.timing.preamble_start_sample,
                                     work_fs, fs, resample_group_delay))
                             << ' ';

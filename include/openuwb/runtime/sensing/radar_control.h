@@ -63,7 +63,7 @@ private:
 
 struct JamPlanConfig {
     bool enable = false;
-    double native_rate_hz = uhd::kUhdRequiredRateHz;
+    double native_rate_hz = support::kNativeRate737p28MHz;
     size_t jam_channel = 1;
     echo::JamDelayMode delay_mode = echo::JamDelayMode::Fixed;
     double delay_us = 0.0;
@@ -101,7 +101,7 @@ private:
     std::vector<int16_t> zero_scratch_;
     echo::MultiTxGeometry geom_;
     echo::JamDelayRng rng_;
-    std::array<echo::TxBurstFragment, echo::kEchoMaxFragmentsPerBurst> multi_frags_{};
+    std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst> multi_frags_{};
     size_t last_dwell_idx_ = static_cast<size_t>(-1);
     double current_offset_hz_ = 0.0;
     int64_t half_span_D_ = 0;
@@ -112,7 +112,7 @@ struct PeakAlignConfig {
     double target_tap = 0.0;
     double gain = 0.25;          // damping factor per pulse
     double max_step_native = 4.0;
-    double native_rate_hz = uhd::kUhdRequiredRateHz;
+    double native_rate_hz = support::kNativeRate737p28MHz;
 };
 
 class UWB_API PeakAlignController : public ICirSink {

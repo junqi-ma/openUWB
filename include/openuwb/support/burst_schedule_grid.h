@@ -4,8 +4,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * EchoTimer device-time scheduling core (Radar Step 10).  Header-only,
- * not a GNU Radio block.
+ * Generic integer-rational burst schedule grid.  Header-only; no hardware,
+ * no I/O, no threads.
  *
  * All schedule geometry lives in integer device sample ticks (one tick =
  * one native sample, e.g. 1/737.28e6 s).  No doubles participate: a PRI
@@ -33,12 +33,12 @@
  * overflow is an explicit failure status, never undefined behaviour.
  * Fragment planning mirrors the scratch-freeze pattern of
  * uwb_radar_cir_estimator.h: all configuration is validated once in
- * prepare_echo_scheduler() and frozen into EchoSchedulerPrepared; the
+ * prepare_burst_schedule() and frozen into BurstSchedulePrepared; the
  * per-burst hot path performs no allocation.
  */
 
-#ifndef INCLUDED_OPENUWB_RADIO_ECHO_SCHEDULER_CORE_H
-#define INCLUDED_OPENUWB_RADIO_ECHO_SCHEDULER_CORE_H
+#ifndef OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H
+#define OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H
 
 #include <openuwb/support/checked_math.h>
 
@@ -48,13 +48,13 @@
 #include <string>
 
 namespace openuwb {
-namespace echo {
+namespace support {
 
 // Hard cap shared by the scheduler core and backends so burst fragment
 // lists can live in fixed-size (allocation-free) arrays.
-inline constexpr size_t kEchoMaxFragmentsPerBurst = 64;
+inline constexpr size_t kBurstMaxFragmentsPerBurst = 64;
 
-enum class EchoScheduleStatus : uint8_t {
+enum class BurstScheduleStatus : uint8_t {
     Ok = 0,                // slot returned, t_tx > now
     ExpiredSkipped = 1,    // slot returned after skipping expired slots
     NotArmed = 2,          // grid has no t0
@@ -66,12 +66,12 @@ enum class EchoScheduleStatus : uint8_t {
 // assignment (time spec + SOB on the first fragment, EOB on the last)
 // belongs to the caller; see uwb_echo_burst_backend.h for the flag
 // contract.
-struct EchoFragmentSpan {
+struct BurstFragmentSpan {
     uint64_t offset = 0;
     uint64_t count = 0;
 };
 
-struct EchoSlot {
+struct ScheduledBurstSlot {
     uint64_t index = 0;
     uint64_t skipped = 0;   // expired slots skipped to reach this slot
     int64_t t_tx_whole = 0; // t_tx = t_tx_whole + t_tx_rem_num / t_tick_den
@@ -80,7 +80,7 @@ struct EchoSlot {
     int64_t t_rx_whole = 0; // t_rx = t_tx - pre_guard_ticks (same fraction)
 };
 
-struct EchoSchedulerConfig {
+struct BurstScheduleConfig {
     // PRI on the device tick grid as an exact rational (defaults to the
     // 5 ms radar PRI: 0.005 * 737.28e6 = 3686400 ticks).
     int64_t pri_num = 3686400;
@@ -94,11 +94,11 @@ struct EchoSchedulerConfig {
     uint64_t max_fragment_size = 65536;
 };
 
-// Frozen identity produced once by prepare_echo_scheduler().  Mirrors the
+// Frozen identity produced once by prepare_burst_schedule().  Mirrors the
 // prepared-identity pattern of the radar cores: validation happens at
 // make/config time, the struct is read-only afterwards, and the per-burst
 // path performs no allocation and no re-validation.
-struct EchoSchedulerPrepared {
+struct BurstSchedulePrepared {
     int64_t pri_num = 0;
     int64_t pri_den = 0;
     int64_t pre_guard_ticks = 0;
@@ -108,8 +108,8 @@ struct EchoSchedulerPrepared {
     uint64_t max_fragment_size = 0;
 };
 
-inline bool prepare_echo_scheduler(const EchoSchedulerConfig& cfg,
-                                   EchoSchedulerPrepared& out,
+inline bool prepare_burst_schedule(const BurstScheduleConfig& cfg,
+                                   BurstSchedulePrepared& out,
                                    std::string* error = nullptr)
 {
     auto fail = [&](const char* what) {
@@ -117,7 +117,7 @@ inline bool prepare_echo_scheduler(const EchoSchedulerConfig& cfg,
             *error = what;
         return false;
     };
-    out = EchoSchedulerPrepared{};
+    out = BurstSchedulePrepared{};
     if (cfg.pri_num <= 0 || cfg.pri_den <= 0)
         return fail("pri_num and pri_den must be > 0");
     // Keep the fractional remainder well inside int64 so remainder
@@ -151,7 +151,7 @@ inline bool prepare_echo_scheduler(const EchoSchedulerConfig& cfg,
 // from t0 is k * num / den ticks, computed as an integer quotient and
 // remainder.  Fails on checked-mul overflow (k * num not representable in
 // int64) — the documented representation limit of the tick grid.
-inline bool echo_slot_offset(uint64_t k,
+inline bool burst_slot_offset(uint64_t k,
                              int64_t num,
                              int64_t den,
                              int64_t& whole,
@@ -171,11 +171,11 @@ inline bool echo_slot_offset(uint64_t k,
 // Stateful device-time tick grid (owned by the scheduler worker thread;
 // never touched from a GNU Radio handler).  `prepared` must outlive the
 // grid — the block stores the prepared config as a member so this holds.
-class EchoGrid
+class BurstScheduleGrid
 {
 public:
-    EchoGrid() = default;
-    explicit EchoGrid(const EchoSchedulerPrepared& prepared)
+    BurstScheduleGrid() = default;
+    explicit BurstScheduleGrid(const BurstSchedulePrepared& prepared)
         : d_p(&prepared)
     {
     }
@@ -206,19 +206,19 @@ public:
     // max_catchup_slots.  On success the grid has already advanced past
     // the returned slot, so repeated calls produce each index exactly
     // once, in order.
-    EchoScheduleStatus next_schedule(int64_t now, EchoSlot& out)
+    BurstScheduleStatus next_schedule(int64_t now, ScheduledBurstSlot& out)
     {
-        out = EchoSlot{};
+        out = ScheduledBurstSlot{};
         if (!d_armed)
-            return EchoScheduleStatus::NotArmed;
+            return BurstScheduleStatus::NotArmed;
 
         // Skip expired slots (t_tx <= now); never catch up.
         uint64_t skipped = 0;
         while (!future(now)) {
             if (skipped >= d_p->max_catchup_slots)
-                return EchoScheduleStatus::SkipLimitExceeded;
+                return BurstScheduleStatus::SkipLimitExceeded;
             if (!advance())
-                return EchoScheduleStatus::GridOverflow;
+                return BurstScheduleStatus::GridOverflow;
             ++skipped;
         }
 
@@ -229,14 +229,14 @@ public:
         out.t_tick_den = d_p->pri_den;
         if (!radar::radar_i64_sub(d_whole, d_p->pre_guard_ticks,
                                   out.t_rx_whole))
-            return EchoScheduleStatus::GridOverflow;
+            return BurstScheduleStatus::GridOverflow;
 
         // Consume the slot so the next call yields index+1.
         if (!advance())
-            return EchoScheduleStatus::GridOverflow;
+            return BurstScheduleStatus::GridOverflow;
 
-        return skipped == 0 ? EchoScheduleStatus::Ok
-                            : EchoScheduleStatus::ExpiredSkipped;
+        return skipped == 0 ? BurstScheduleStatus::Ok
+                            : BurstScheduleStatus::ExpiredSkipped;
     }
 
 private:
@@ -268,7 +268,7 @@ private:
         return true;
     }
 
-    const EchoSchedulerPrepared* d_p = nullptr;
+    const BurstSchedulePrepared* d_p = nullptr;
     uint64_t d_index = 0;
     int64_t d_whole = 0; // t_tx whole ticks for d_index
     int64_t d_rem = 0;   // fractional part, 0 <= d_rem < pri_den
@@ -277,11 +277,11 @@ private:
 
 // Checked fragment planning: split `total` elements into spans of at most
 // `max_fragment_size` elements.  Writes at most max_spans entries; fails
-// when the burst would need more than kEchoMaxFragmentsPerBurst fragments
+// when the burst would need more than support::kBurstMaxFragmentsPerBurst fragments
 // (fixed-size fragment arrays).  Spans are contiguous and cover [0, total).
-inline bool plan_fragments(uint64_t total,
+inline bool plan_burst_fragments(uint64_t total,
                            uint64_t max_fragment_size,
-                           EchoFragmentSpan* spans,
+                           BurstFragmentSpan* spans,
                            size_t max_spans,
                            size_t& span_count)
 {
@@ -292,7 +292,7 @@ inline bool plan_fragments(uint64_t total,
     if (total % max_fragment_size != 0)
         ++n;
     if (n == 0 || n > static_cast<uint64_t>(max_spans) ||
-        n > static_cast<uint64_t>(kEchoMaxFragmentsPerBurst))
+        n > static_cast<uint64_t>(support::kBurstMaxFragmentsPerBurst))
         return false;
     uint64_t off = 0;
     for (uint64_t i = 0; i < n; ++i) {
@@ -307,7 +307,7 @@ inline bool plan_fragments(uint64_t total,
     return true;
 }
 
-} // namespace echo
+} // namespace support
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_RADIO_ECHO_SCHEDULER_CORE_H */
+#endif /* OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H */

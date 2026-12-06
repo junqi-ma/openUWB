@@ -85,13 +85,13 @@
  *
  *   MEASURED (from existing code)
  *     - native sample rate: 737280000 or 491520000
- *       (mirrors uhd::is_allowed_uhd_native_rate(); qa_uwb_twr_config
+ *       (mirrors support::is_supported_uhd_native_rate(); qa_uwb_twr_config
  *       cross-checks the two implementations stay identical)
  *     - work rate 998.4e6, 1016 work samples per symbol
  *       (twr::kTwrWorkSampleRateHz / kTwrWorkSamplesPerSymbol)
  *     - preamble code indices 9..12
- *       (mirrors radar_meta::code_index_supported())
- *     - max PSDU 127 bytes (mirrors radar_meta::kMaxPsduBytes)
+ *       (mirrors hrp::is_valid_hrp_code_index())
+ *     - max PSDU 127 bytes (mirrors hrp::kMaxPsduBytes)
  *
  *   MEASURED-PENDING (see testdata/twr/phy_matrix_*.csv)
  *     - preamble SYNC repetitions, SFD mode, data rate per (native rate,
@@ -246,7 +246,7 @@ inline std::string twr_duration_to_text(const Duration& d)
     return twr_int_to_text(d.nanos()) + "ns";
 }
 
-// Mirrors uhd::is_allowed_uhd_native_rate() (include/openuwb/radio/
+// Mirrors support::is_supported_uhd_native_rate() (include/openuwb/radio/
 // uhd_backend_config.h).  qa_uwb_twr_config cross-checks the two agree on a
 // table of values, so the duplication cannot silently drift.
 inline constexpr double kTwrNativeRateUc200Hz = 737280000.0; // X410/UC200
@@ -271,8 +271,7 @@ inline bool is_allowed_native_rate(double hz)
                kTwrNativeRateToleranceRel);
 }
 
-// Mirrors radar_meta::code_index_supported() (include/openuwb/sensing/
-// radar_meta_core.h).  Cross-checked by qa_uwb_twr_config.
+// Mirrors hrp::is_valid_hrp_code_index().  Cross-checked by qa_uwb_twr_config.
 inline constexpr uint8_t kTwrCodeIndexMin = 9;
 inline constexpr uint8_t kTwrCodeIndexMax = 12;
 inline bool code_index_supported(uint8_t n)
@@ -280,7 +279,7 @@ inline bool code_index_supported(uint8_t n)
     return n >= kTwrCodeIndexMin && n <= kTwrCodeIndexMax;
 }
 
-// Mirrors radar_meta::kMaxPsduBytes.
+// Mirrors hrp::kMaxPsduBytes.
 inline constexpr uint16_t kTwrMaxPsduBytes = 127;
 
 // Phase-1 hard limit (REQ-SCOPE-01 "同端初版一次仅一个在途 exchange").

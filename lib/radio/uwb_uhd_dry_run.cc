@@ -53,7 +53,7 @@
  */
 
 #include <openuwb/radio/echo_multitx.h>
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/radio/uhd_backend_config.h>
 
 #include <cmath>
@@ -158,7 +158,7 @@ int main(int argc, char** argv)
     cfg.clock_source = "internal";
     cfg.time_source = "internal";
 
-    openuwb::echo::EchoSchedulerConfig sched;
+    openuwb::support::BurstScheduleConfig sched;
     uint64_t tx_samples = 140982;
     uint64_t rx_samples = 55591;
     int64_t t0_ticks = 36864000; // 0.05 s arm delay at 737.28 MS/s
@@ -374,9 +374,9 @@ int main(int argc, char** argv)
         }
     }
 
-    openuwb::echo::EchoSchedulerPrepared grid;
+    openuwb::support::BurstSchedulePrepared grid;
     std::string err;
-    if (!openuwb::echo::prepare_echo_scheduler(sched, grid, &err)) {
+    if (!openuwb::support::prepare_burst_schedule(sched, grid, &err)) {
         std::cerr << "dry-run: invalid scheduler config: " << err << "\n";
         return 2;
     }
@@ -395,7 +395,7 @@ int main(int argc, char** argv)
     // aggregate (wire) SC16 bytes, active-waveform placeholder, worst-case
     // fragment count.  The M3 schedule PDU refines the full-window
     // placeholder into per-channel sense/jam intervals; the fragment bound
-    // below already uses the same planner (plan_fragments) as the worker.
+    // below already uses the same planner (plan_burst_fragments) as the worker.
     {
         auto d = [](double v) {
             std::ostringstream s;
@@ -433,21 +433,20 @@ int main(int argc, char** argv)
                   << tx_samples
                   << ") per channel (M3 schedule PDU refines sense/jam "
                      "intervals)\n";
-        openuwb::echo::EchoFragmentSpan spans
-            [openuwb::echo::kEchoMaxFragmentsPerBurst];
+        openuwb::support::BurstFragmentSpan spans
+            [openuwb::support::kBurstMaxFragmentsPerBurst];
         size_t nfr = 0;
-        if (openuwb::echo::plan_fragments(tx_samples,
+        if (openuwb::support::plan_burst_fragments(tx_samples,
                                           grid.max_fragment_size, spans,
-                                          openuwb::echo::
-                                              kEchoMaxFragmentsPerBurst,
+                                          openuwb::support::kBurstMaxFragmentsPerBurst,
                                           nfr)) {
             std::cout << "worst_tx_fragments         = " << nfr
                       << " (max_fragment_size=" << grid.max_fragment_size
                       << ", cap="
-                      << openuwb::echo::kEchoMaxFragmentsPerBurst << ": ok)\n";
+                      << openuwb::support::kBurstMaxFragmentsPerBurst << ": ok)\n";
         } else {
             std::cout << "worst_tx_fragments         = EXCEEDS cap "
-                      << openuwb::echo::kEchoMaxFragmentsPerBurst
+                      << openuwb::support::kBurstMaxFragmentsPerBurst
                       << " (max_fragment_size=" << grid.max_fragment_size
                       << ")\n";
         }

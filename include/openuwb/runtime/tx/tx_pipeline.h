@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Native TX burst pipeline driving ITxBurstBackend over EchoGrid.
+ * Native TX burst pipeline driving ITxBurstBackend over BurstScheduleGrid.
  *
  * Two execution paths:
  *   - static: frame_source == null or is_static() == true.  The legacy
@@ -19,7 +19,7 @@
 #include <openuwb/support/api.h>
 #include <openuwb/radio/tx_burst_backend.h>
 #include <openuwb/support/domain_config.h>
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/runtime/tx/tx_waveform_builder.h>
 
@@ -36,7 +36,7 @@ struct TxPipelineConfig {
     runtime::TxConfig domain_cfg;
     TxWaveformConfig waveform;
     TxBurstConfig burst;
-    echo::EchoSchedulerConfig scheduler;
+    support::BurstScheduleConfig scheduler;
     uint64_t max_pulses = 0;    // 0 = unlimited until duration_s or stop
     double duration_s = 0.0;    // <= 0 = unlimited until max_pulses or stop
     double arm_delay_s = 0.05;

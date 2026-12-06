@@ -126,8 +126,8 @@ void fill_sparse_frame_params(const TxFrameSpec& spec,
 std::string resolve_tx_taps_path(double native_rate_hz,
                                  const std::string& explicit_res_dir)
 {
-    const bool cg400 = uhd::rate_matches_strict(
-        uhd::kUhdCg400RateHz, native_rate_hz, uhd::kUhdDefaultRateTolRel);
+    const bool cg400 = support::rate_matches_strict(
+        support::kNativeRate491p52MHz, native_rate_hz, support::kUhdReadbackRateRelTol);
     const std::string fname = cg400 ? "tx_32_65.f32" : "tx_48_65.f32";
 
     std::vector<std::string> roots;
@@ -183,7 +183,7 @@ TxWaveformBuilder::~TxWaveformBuilder() = default;
 bool TxWaveformBuilder::prepare(std::string& error)
 {
     error.clear();
-    if (!uhd::is_allowed_uhd_native_rate(cfg_.native_rate_hz)) {
+    if (!support::is_supported_uhd_native_rate(cfg_.native_rate_hz)) {
         error = "native_rate_hz must be 737.28 MS/s or 491.52 MS/s";
         return false;
     }
@@ -205,8 +205,8 @@ bool TxWaveformBuilder::prepare(std::string& error)
     if (!load_float_taps(resolved_taps_path_, taps, error))
         return false;
 
-    const bool cg400 = uhd::rate_matches_strict(
-        uhd::kUhdCg400RateHz, cfg_.native_rate_hz, uhd::kUhdDefaultRateTolRel);
+    const bool cg400 = support::rate_matches_strict(
+        support::kNativeRate491p52MHz, cfg_.native_rate_hz, support::kUhdReadbackRateRelTol);
     rs_48_65_.reset();
     rs_32_65_.reset();
     if (cg400) {
@@ -404,7 +404,7 @@ bool TxWaveformBuilder::build_legacy(const mod::HrpModConfig& mod_cfg,
         return fail("TxWaveformBuilder not prepared");
     if (psdu_len > 0 && !psdu)
         return fail("null PSDU");
-    if (psdu_len + (append_fcs ? 2 : 0) > radar_meta::kMaxPsduBytes)
+    if (psdu_len + (append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
         return fail("PSDU (+ optional FCS) exceeds 127 bytes");
 
     psdu_buf_.clear();
@@ -526,7 +526,7 @@ bool TxWaveformBuilder::build_frame(const TxFrameSpec& spec,
         return ok;
     }
 
-    if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > radar_meta::kMaxPsduBytes)
+    if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
         return fail("PSDU (+ optional FCS) exceeds 127 bytes");
 
     if (sparse_synth_) {
@@ -655,7 +655,7 @@ bool TxWaveformBuilder::build_frame_split(const TxFrameSpec& spec,
         return ok;
     }
 
-    if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > radar_meta::kMaxPsduBytes)
+    if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
         return fail("PSDU (+ optional FCS) exceeds 127 bytes");
 
     if (sparse_synth_) {

@@ -63,9 +63,7 @@ inline constexpr double kNativeSampleRateHz = 737280000.0;
 // X410 CG400 FPGA image: radio rate is 491.52 MS/s only (65/32 → 998.4).
 inline constexpr double kCg400NativeSampleRateHz = 491520000.0;
 // QM35 radar slot period used by the auto-scheduled native capture path.
-inline constexpr double kQm35PacketIntervalS = 0.005; // 200 slot/s
-// Host burst cap covering 2048-SYNC RX @737.28 (≈1.55e6 native samples).
-inline constexpr size_t kMaxRadarBurstSamples = 2097152;
+inline constexpr double kDefaultPeriodicIntervalS = 0.005; // 200 slot/s
 // Time-derived window geometry at 737.28 MS/s.  Do NOT copy the 998.4
 // sample counts 9984/189696/4096 without converting by 48/65.
 //   pre  = llround(10e-6  * 737.28e6) = 7373

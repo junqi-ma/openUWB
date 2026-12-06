@@ -32,6 +32,7 @@
  * repetition rows must be fully visible; the training target and the folded
  * coarse CIR use only visible samples.  No sidecar/truth parameter exists.
  */
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/support/timing.h>
 
@@ -677,11 +678,11 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
         // repetition count.  64/128/256 are the geometries validated by the
         // SIC QA (128 is the DW1000 default used by the live receiver).
         if (sps != demod::kQm35SamplesPerSymbol || cfg.fit_reps < 3 ||
-            cfg.sample_rate != radar_meta::kWorkRateHz ||
+            cfg.sample_rate != support::kWorkRate998p4MHz ||
             (cfg.sync_reps != 64 && cfg.sync_reps != 128 &&
              cfg.sync_reps != 256))
             return fail("unsupported Ipatov geometry");
-        if (!radar_meta::code_index_supported(cfg.comm_code))
+        if (!hrp::is_valid_hrp_code_index(cfg.comm_code))
             return fail("unsupported Ipatov code");
         const int8_t* code = demod::GetPreambleCode(cfg.comm_code);
         if (!code) return fail("unsupported Ipatov code");

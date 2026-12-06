@@ -6,7 +6,8 @@
  */
 
 #include <openuwb/runtime/sensing/radar_control.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/sensing/radar_meta.h>
 
 #include <algorithm>
 #include <cmath>
@@ -220,8 +221,8 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
             continue;
         uint64_t cur = seg_lo;
         while (cur < seg_hi) {
-            if (frag_idx >= echo::kEchoMaxFragmentsPerBurst) {
-                error = "multi-TX fragment count exceeded kEchoMaxFragmentsPerBurst";
+            if (frag_idx >= support::kBurstMaxFragmentsPerBurst) {
+                error = "multi-TX fragment count exceeded support::kBurstMaxFragmentsPerBurst";
                 return false;
             }
             const uint64_t cnt = std::min<uint64_t>(max_frag, seg_hi - cur);
@@ -264,7 +265,7 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
     meta_inout.jam_preamble_reps = cfg_.jam_preamble_reps;
     meta_inout.overlap_side = (delay_native < 0) ? 1 : (delay_native > 0 ? 2 : 3);
     // Approximate overlapped SYNC repetitions
-    const double sym_native = 1016.0 * (cfg_.native_rate_hz / radar_meta::kWorkRateHz);
+    const double sym_native = 1016.0 * (cfg_.native_rate_hz / support::kWorkRate998p4MHz);
     const int64_t shift_syms = static_cast<int64_t>(
         std::llround(std::abs(static_cast<double>(delay_native)) / sym_native));
     const int64_t min_reps = static_cast<int64_t>(
@@ -285,7 +286,7 @@ bool PeakAlignController::emit(const cir::CirRecord& rec)
     if (!cfg_.enable || rec.status != cir::CirStatus::Ok)
         return true;
     const double err_work = static_cast<double>(rec.peak_tap) - cfg_.target_tap;
-    const double err_native = err_work * (cfg_.native_rate_hz / radar_meta::kWorkRateHz);
+    const double err_native = err_work * (cfg_.native_rate_hz / support::kWorkRate998p4MHz);
     double step = cfg_.gain * err_native;
     step = std::clamp(step, -cfg_.max_step_native, cfg_.max_step_native);
     const double cur = cal_delay_native_.load(std::memory_order_relaxed);

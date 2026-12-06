@@ -1,68 +1,35 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Pure C++ radar/PDU metadata constants and validation.
+ * Pure C++ radar/PDU metadata constants.
  *
- * Split out of uwb_radar_pdu_meta.h so that core code (e.g.
- * uwb_hrp_mod_core.h, the TWR contract layer and native QA) can use the
- * rates, spans and whitelist key names WITHOUT pulling in <pmt/pmt.h>.
- * The PMT dictionary mapping helpers stay in uwb_radar_pdu_meta.h, which
- * includes this header; no constant is duplicated between the two.
+ * Lives in openuwb_sensing because these are radar-business metadata (JSONL
+ * key names, native capture spans), not general base-layer vocabulary.  The
+ * header stays PMT-free so core code can use the key names and spans without
+ * pulling in GNU Radio.
  */
 
 #pragma once
 
-#include <openuwb/support/checked_math.h>
+#include <openuwb/support/sample_rate.h>
 
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 
 namespace openuwb {
 namespace radar_meta {
 
-inline constexpr double kRateTolRel = 1e-6;
-inline constexpr double kWorkRateHz = 998400000.0;
-inline constexpr double kNativeRateHz = 737280000.0;       // UC200
-inline constexpr double kCg400NativeRateHz = 491520000.0;  // CG400
-inline constexpr uint32_t kResampleInterp = 65;
-inline constexpr uint32_t kUc200NativeDecim = 48;
-inline constexpr uint32_t kCg400NativeDecim = 32;
-
-inline bool rates_close(double a, double b)
-{
-    if (!(a > 0.0) || !(b > 0.0))
-        return false;
-    return std::abs(a - b) <= kRateTolRel * std::max(std::abs(a), std::abs(b));
-}
-
-inline bool is_work_rate(double fs)
-{
-    return rates_close(fs, kWorkRateHz) || rates_close(fs, 998.4e6);
-}
-
-inline bool is_uc200_native_rate(double fs)
-{
-    return rates_close(fs, kNativeRateHz) || rates_close(fs, 737.28e6);
-}
-
-inline bool is_cg400_native_rate(double fs)
-{
-    return rates_close(fs, kCg400NativeRateHz) || rates_close(fs, 491.52e6);
-}
-
-inline bool is_native_rate(double fs)
-{
-    return is_uc200_native_rate(fs) || is_cg400_native_rate(fs);
-}
+inline constexpr size_t kMaxRadarBurstSamples = 2097152; // 1<<21, 2048-SYNC RX
 
 inline uint32_t native_decim(double fs)
 {
-    return is_cg400_native_rate(fs) ? kCg400NativeDecim : kUc200NativeDecim;
+    return support::classify_native_rate(fs) ==
+                   support::NativeRateProfile::Rate491p52M
+               ? 32u
+               : 48u;
 }
 
 // ceil(work_samples * decim / 65).  64-SYNC native spans: 48018 @737.28
@@ -72,36 +39,7 @@ inline int64_t native_span(int64_t work_samples, uint32_t decim)
     if (work_samples <= 0 || decim == 0)
         return 0;
     const int64_t scaled = work_samples * static_cast<int64_t>(decim);
-    return (scaled + static_cast<int64_t>(kResampleInterp) - 1) /
-           static_cast<int64_t>(kResampleInterp);
-}
-
-// Radar TX SYNC lengths.  IEEE BPRF native PreambleDuration is
-// 16/64/1024/4096; 32/128/256/512/2048 are custom profiles built by
-// cropping/tiling a pulse-shaped SYNC field (not 751-sample repeats).
-inline constexpr size_t kRadarSyncRepetitions[] = {
-    1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048
-};
-inline constexpr size_t kMaxRadarBurstSamples = 2097152; // 1<<21, 2048-SYNC RX
-inline constexpr size_t kMaxPsduBytes = 127;
-
-inline bool sync_reps_supported(size_t n)
-{
-    for (size_t v : kRadarSyncRepetitions) {
-        if (n == v)
-            return true;
-    }
-    return false;
-}
-
-inline const char* sync_reps_supported_list()
-{
-    return "1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024 or 2048";
-}
-
-inline bool code_index_supported(size_t n)
-{
-    return n >= 9 && n <= 12;
+    return (scaled + 65 - 1) / 65;
 }
 
 inline constexpr const char* kPulseId = "pulse_id";

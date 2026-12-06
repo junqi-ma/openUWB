@@ -357,10 +357,10 @@ void SicUnifiedScratch::reserve(size_t max_window_samples, size_t max_packet_sam
     }
     work_phr_bits.resize(19);
 
-    if (work_wire_psdu.capacity() < radar_meta::kMaxPsduBytes) {
-        work_wire_psdu.reserve(radar_meta::kMaxPsduBytes);
+    if (work_wire_psdu.capacity() < hrp::kMaxPsduBytes) {
+        work_wire_psdu.reserve(hrp::kMaxPsduBytes);
     }
-    work_wire_psdu.resize(radar_meta::kMaxPsduBytes);
+    work_wire_psdu.resize(hrp::kMaxPsduBytes);
 }
 
 bool SicUnifiedScratch::cache_matches(const SicUnifiedConfig& cfg, const SicUnifiedTemplates& tmpl) const

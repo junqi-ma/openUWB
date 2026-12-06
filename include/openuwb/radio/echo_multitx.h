@@ -26,7 +26,7 @@
 #ifndef INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
 #define INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
 
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 
 #include <array>
 #include <cstddef>

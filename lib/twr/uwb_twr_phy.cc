@@ -262,11 +262,11 @@ bool build_sync_template(const M2aConfig& cfg,
         why = "unknown SFD mode '" + cfg.sfd_mode + "'";
         return false;
     }
-    if (!radar_meta::code_index_supported(cfg.code_index)) {
+    if (!hrp::is_valid_hrp_code_index(cfg.code_index)) {
         why = "code_index is not supported by this build";
         return false;
     }
-    if (!radar_meta::sync_reps_supported(cfg.sync_repetitions)) {
+    if (!hrp::sync_reps_supported(cfg.sync_repetitions)) {
         why = "sync_repetitions is not supported by this build";
         return false;
     }
@@ -366,11 +366,11 @@ bool modulate_with_scratch(const uint8_t* mac_bytes,
         why = "null MAC payload pointer";
         return false;
     }
-    if (!radar_meta::code_index_supported(cfg.code_index)) {
+    if (!hrp::is_valid_hrp_code_index(cfg.code_index)) {
         why = "code_index is not supported by this build";
         return false;
     }
-    if (!radar_meta::sync_reps_supported(cfg.sync_repetitions)) {
+    if (!hrp::sync_reps_supported(cfg.sync_repetitions)) {
         why = "sync_repetitions is not supported by this build";
         return false;
     }
@@ -994,7 +994,7 @@ bool M2aContext::Impl::build(const M2aConfig& c, std::string& why)
 
     // Capacity: every guard, tail and buffer length is counted against the
     // frozen kM2aMaxSamples bound, not just the raw frame (G0 A.1 rule 4).
-    const size_t max_psdu = radar_meta::kMaxPsduBytes;
+    const size_t max_psdu = hrp::kMaxPsduBytes;
     const size_t work_tx_max = m2a_expected_work_samples(max_psdu, c);
     if (work_tx_max == 0 || work_tx_max > kM2aMaxSamples) {
         why = "capacity_exceeded: max work waveform " +

@@ -9,7 +9,7 @@
 
 #include <openuwb/phy/hrp/common/profile.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -139,7 +139,7 @@ bool parse_openuwb_radar_args(int argc,
     out = OpenUwbRadarOptions{};
     error.clear();
 
-    double rate_hz = uhd::kUhdRequiredRateHz;
+    double rate_hz = support::kNativeRate737p28MHz;
     double freq_hz = 6489.6e6;
     std::string device_args = "addr=192.168.10.2";
     uint64_t tx_ch = 0, rx_ch = 1;
@@ -241,14 +241,14 @@ bool parse_openuwb_radar_args(int argc,
         } else if (a == "--code") {
             const char* v = need_val(i, "--code");
             if (!v || !parse_u64(v, code_idx) ||
-                !radar_meta::code_index_supported(code_idx)) {
+                !hrp::is_valid_hrp_code_index(code_idx)) {
                 error = "invalid --code";
                 return false;
             }
         } else if (a == "--sync-reps") {
             const char* v = need_val(i, "--sync-reps");
             if (!v || !parse_u64(v, sync_reps) ||
-                !radar_meta::sync_reps_supported(sync_reps)) {
+                !hrp::sync_reps_supported(sync_reps)) {
                 error = "invalid --sync-reps";
                 return false;
             }
@@ -384,7 +384,7 @@ bool parse_openuwb_radar_args(int argc,
             if (!v || !parse_u64(v, jam_ch)) { error = "invalid --jam-channel"; return false; }
         } else if (a == "--jam-code") {
             const char* v = need_val(i, "--jam-code");
-            if (!v || !parse_u64(v, jam_code) || !radar_meta::code_index_supported(jam_code)) { error = "invalid --jam-code"; return false; }
+            if (!v || !parse_u64(v, jam_code) || !hrp::is_valid_hrp_code_index(jam_code)) { error = "invalid --jam-code"; return false; }
         } else if (a == "--jam-scale") {
             const char* v = need_val(i, "--jam-scale");
             if (!v || !parse_double(v, jam_scale) || jam_scale < 0.0) { error = "invalid --jam-scale"; return false; }
@@ -419,12 +419,12 @@ bool parse_openuwb_radar_args(int argc,
             else { error = "--sic must be on or off"; return false; }
         } else if (a == "--sic-code") {
             const char* v = need_val(i, "--sic-code");
-            if (!v || !parse_u64(v, sic_code) || !radar_meta::code_index_supported(sic_code)) {
+            if (!v || !parse_u64(v, sic_code) || !hrp::is_valid_hrp_code_index(sic_code)) {
                 error = "invalid --sic-code"; return false;
             }
         } else if (a == "--sic-reps") {
             const char* v = need_val(i, "--sic-reps");
-            if (!v || !parse_u64(v, sic_reps) || !radar_meta::sync_reps_supported(sic_reps)) {
+            if (!v || !parse_u64(v, sic_reps) || !hrp::sync_reps_supported(sic_reps)) {
                 error = "invalid --sic-reps"; return false;
             }
         } else if (a == "--sic-sfd") {
@@ -449,7 +449,7 @@ bool parse_openuwb_radar_args(int argc,
         error = "--mode must be monostatic or bistatic";
         return false;
     }
-    if (!uhd::is_allowed_uhd_native_rate(rate_hz)) {
+    if (!support::is_supported_uhd_native_rate(rate_hz)) {
         error = "--native-rate must be 737280000 or 491520000";
         return false;
     }
@@ -520,7 +520,7 @@ bool parse_openuwb_radar_args(int argc,
     const size_t frame_work_samps = mod::packet_samples_998p4(
         sync_reps, sfd_syms > 0 ? sfd_syms : 8, psdu_with_fcs);
     const double frame_native_samps =
-        static_cast<double>(frame_work_samps) * (rate_hz / radar_meta::kWorkRateHz);
+        static_cast<double>(frame_work_samps) * (rate_hz / support::kWorkRate998p4MHz);
     out.echo_cfg.rx_window_samples = runtime::align_rx_window_samples(
         static_cast<size_t>(
             std::ceil(pre_samps + frame_native_samps + two_way_samps +

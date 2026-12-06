@@ -32,12 +32,12 @@ namespace {
 tx::TxPipelineConfig make_base_cfg()
 {
     tx::TxPipelineConfig cfg;
-    cfg.waveform.native_rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 16;
     cfg.waveform.mod_cfg.sfd_mode = "4z2";
     cfg.waveform.psdu = {0x01, 0x02, 0x03, 0x04};
-    cfg.burst.rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.burst.rate_hz = support::kNativeRate737p28MHz;
     cfg.burst.timed_mode = true;
     cfg.burst.max_fragment_size = 32768;
     cfg.burst.channels.push_back(
@@ -91,7 +91,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
     sc.code_seq = {9, 10, 11, 12};
     sc.sync_seq = {16, 64};
     sc.pri_ms_seq = {0.5, 0.5, 0.5, 0.5};
-    sc.native_rate_hz = uhd::kUhdRequiredRateHz;
+    sc.native_rate_hz = support::kNativeRate737p28MHz;
 
     auto cfg = make_base_cfg();
     cfg.max_pulses = 4;
@@ -222,7 +222,7 @@ namespace {
 tx::TxWaveformConfig make_builder_cfg(size_t sync_reps)
 {
     tx::TxWaveformConfig cfg;
-    cfg.native_rate_hz = uhd::kUhdRequiredRateHz;
+    cfg.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.mod_cfg.code_index = 10;
     cfg.mod_cfg.sync_repetitions = sync_reps;
     cfg.mod_cfg.sfd_mode = "4z2";

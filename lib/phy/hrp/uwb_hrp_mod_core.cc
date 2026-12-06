@@ -6,9 +6,10 @@
  * public API and structs, so consumers compile unchanged.
  */
 
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <algorithm>
 #include <array>
@@ -171,7 +172,7 @@ std::vector<float> make_pulse_taps(const PulseSpec& spec)
         return std::vector<float>(kPulse48, kPulse48 + kPulseTaps);
     if (spec.shape == PulseShape::External)
         return {};
-    const double rate = radar_meta::kWorkRateHz;
+    const double rate = support::kWorkRate998p4MHz;
     const double dt = 1.0 / rate;
     const size_t n = pulse_n_taps(spec);
     const size_t center = pulse_center_tap(spec);
@@ -1107,11 +1108,11 @@ bool modulate_one_impl(const uint8_t* psdu,
     out_n = 0;
     if ((!out && !unit_real) || (psdu_len > 0 && !psdu))
         return false;
-    if (psdu_len > radar_meta::kMaxPsduBytes)
+    if (psdu_len > hrp::kMaxPsduBytes)
         return false;
-    if (!radar_meta::code_index_supported(cfg.code_index))
+    if (!hrp::is_valid_hrp_code_index(cfg.code_index))
         return false;
-    if (!radar_meta::sync_reps_supported(cfg.sync_repetitions))
+    if (!hrp::sync_reps_supported(cfg.sync_repetitions))
         return false;
     if (cfg.insert_sts && !sfd_mode_is_4z(cfg.sfd_mode))
         return false;
@@ -1210,11 +1211,11 @@ bool generate_split_pulse_events_impl(const uint8_t* psdu,
     scratch.dynamic_count = 0;
     if (psdu_len > 0 && !psdu)
         return false;
-    if (psdu_len > radar_meta::kMaxPsduBytes)
+    if (psdu_len > hrp::kMaxPsduBytes)
         return false;
-    if (!radar_meta::code_index_supported(cfg.code_index))
+    if (!hrp::is_valid_hrp_code_index(cfg.code_index))
         return false;
-    if (!radar_meta::sync_reps_supported(cfg.sync_repetitions))
+    if (!hrp::sync_reps_supported(cfg.sync_repetitions))
         return false;
     if (cfg.insert_sts && !sfd_mode_is_4z(cfg.sfd_mode))
         return false;

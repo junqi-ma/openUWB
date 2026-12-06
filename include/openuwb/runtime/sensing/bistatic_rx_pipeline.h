@@ -37,7 +37,7 @@ struct BistaticRxConfig {
     // Stream source
     std::string replay_file;
     bool paced_replay = false;
-    double native_rate_hz = uhd::kUhdRequiredRateHz; // 737.28 MS/s required
+    double native_rate_hz = support::kNativeRate737p28MHz; // 737.28 MS/s required
     double center_freq_hz = 6489.6e6;
     std::string rx_taps_path;
     std::string resource_dir;

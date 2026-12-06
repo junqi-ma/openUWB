@@ -47,7 +47,7 @@
 
 // The one layer that appends the FCS (see uwb_twr_phy.cc).
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_types.h>
 
@@ -750,7 +750,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_layout_constants)
     static_assert(kPhyMaxPsduBytes == 127,
                   "UWBR_FK3WS: PHY max PSDU is 127 bytes today; if the PHY "
                   "changed, update this mirror and the golden file together");
-    BOOST_CHECK_EQUAL(openuwb::radar_meta::kMaxPsduBytes, kPhyMaxPsduBytes);
+    BOOST_CHECK_EQUAL(openuwb::hrp::kMaxPsduBytes, kPhyMaxPsduBytes);
 
     // The frozen function codes and timestamp counts.
     BOOST_CHECK_EQUAL(static_cast<int>(FrameType::Poll), 0x00);
@@ -1667,7 +1667,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_length_vs_max_psdu)
     // All three fit the PHY's 127-byte PSDU with room to spare.
     BOOST_CHECK(frame_length_for(FrameType::Final, p) + kFrameFcsBytes <=
                 kPhyMaxPsduBytes);
-    BOOST_CHECK_EQUAL(openuwb::radar_meta::kMaxPsduBytes, kPhyMaxPsduBytes);
+    BOOST_CHECK_EQUAL(openuwb::hrp::kMaxPsduBytes, kPhyMaxPsduBytes);
 
     // A profile that cannot hold Final + FCS refuses to build one up front
     // (REQ-API-01: reject before the radio starts).

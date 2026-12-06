@@ -1,0 +1,81 @@
+/* -*- c++ -*- */
+/*
+ * Copyright (c) 2026 OpenUWB Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Central resource locator for runtime-layer assets (resampler taps,
+ * reference preamble templates, captures).
+ *
+ * Search order is fixed and shared by every engine:
+ *   explicit path / --res-dir
+ *   $UWB_RESOURCE_DIR
+ *   $UWB_TESTDATA_DIR
+ *   compile-time UWB_INSTALL_RESOURCE_DIR
+ *   compile-time UWB_SOURCE_DATA_DIR
+ *   compile-time UWB_TESTDATA_DIR
+ *   ./data, ../data, ... and ./testdata, ../testdata, ...
+ *
+ * File and environment access is allowed here (runtime layer); the baseband
+ * libraries receive the loaded buffers as plain memory.
+ */
+
+#pragma once
+
+#include <openuwb/support/api.h>
+
+#include <fstream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+namespace openuwb {
+namespace runtime {
+
+/// Resolve the first existing file among `relative_candidates` under the
+/// standard search roots.  Returns an empty string when nothing exists.
+UWB_API std::string resolve_resource_file(
+    const std::vector<std::string>& relative_candidates,
+    const std::string& explicit_dir = std::string());
+
+/// TX resampler taps (48/65 for 737.28 MS/s, 32/65 for 491.52 MS/s).
+UWB_API std::string resolve_tx_resampler_taps(
+    double native_rate_hz, const std::string& explicit_dir = std::string());
+
+/// RX resampler taps for the 65/48 (or 65/32) kernel.  `profile` names the
+/// taps file (default "eq16"), falling back to the historical quality files.
+UWB_API std::string resolve_rx_resampler_taps(
+    double native_rate_hz, const std::string& profile = "eq16",
+    const std::string& explicit_dir = std::string());
+
+/// Read a whole binary file into a typed vector.  Rejects empty files and
+/// sizes that are not a multiple of sizeof(T).
+template <typename T>
+bool load_binary_vector(const std::string& path, std::vector<T>& out,
+                        std::string& error)
+{
+    static_assert(std::is_trivially_copyable<T>::value,
+                  "load_binary_vector requires a trivially copyable type");
+    out.clear();
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) {
+        error = "cannot open resource file: " + path;
+        return false;
+    }
+    const auto bytes = f.tellg();
+    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(T) != 0) {
+        error = "invalid resource file size: " + path;
+        return false;
+    }
+    out.resize(static_cast<size_t>(bytes) / sizeof(T));
+    f.seekg(0);
+    if (!f.read(reinterpret_cast<char*>(out.data()), bytes)) {
+        error = "failed reading resource file: " + path;
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+} // namespace runtime
+} // namespace openuwb

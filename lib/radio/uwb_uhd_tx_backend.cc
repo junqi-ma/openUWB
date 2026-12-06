@@ -128,7 +128,7 @@ bool UhdTxBackend::prepare(std::string& error)
 
             impl->dev->set_tx_rate(cfg_.rate_hz, c.channel);
             const double rb_rate = impl->dev->get_tx_rate(c.channel);
-            if (!uhd::rate_matches_strict(cfg_.rate_hz, rb_rate, cfg_.rate_tol_rel)) {
+            if (!support::rate_matches_strict(cfg_.rate_hz, rb_rate, cfg_.rate_tol_rel)) {
                 std::ostringstream os;
                 os << "TX rate mismatch on ch " << c.channel
                    << ": requested=" << cfg_.rate_hz << " actual=" << rb_rate;

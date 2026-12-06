@@ -32,7 +32,7 @@ bool FileTxSinkBackend::prepare(std::string& error)
         error = "output_sc16_path must not be empty";
         return false;
     }
-    if (!uhd::is_allowed_uhd_native_rate(cfg_.rate_hz)) {
+    if (!support::is_supported_uhd_native_rate(cfg_.rate_hz)) {
         error = "rate_hz must be 737.28 MS/s or 491.52 MS/s";
         return false;
     }

@@ -63,7 +63,7 @@ constexpr size_t kUdpScratchBytes = 65536;
 // Static/Dynamic/Stream configs do not carry a native rate.  The 737.28 MS/s
 // 48/65 direction produces more samples than 32/65, so it is a safe upper
 // bound for either supported native rate.
-constexpr double kUpperBoundNativeRateHz = uhd::kUhdRequiredRateHz;
+constexpr double kUpperBoundNativeRateHz = support::kNativeRate737p28MHz;
 constexpr uint32_t kResamplerInterp737 = 48;
 constexpr uint32_t kResamplerInterp491 = 32;
 constexpr uint32_t kResamplerDecim = 65;
@@ -799,11 +799,11 @@ size_t estimate_native_tx_samples(const mod::HrpModConfig& cfg,
         return 0;
 
     uint32_t interp = 0;
-    if (uhd::rate_matches_strict(uhd::kUhdRequiredRateHz, native_rate_hz,
-                                 uhd::kUhdDefaultRateTolRel)) {
+    if (support::rate_matches_strict(support::kNativeRate737p28MHz, native_rate_hz,
+                                 support::kUhdReadbackRateRelTol)) {
         interp = kResamplerInterp737;
-    } else if (uhd::rate_matches_strict(uhd::kUhdCg400RateHz, native_rate_hz,
-                                        uhd::kUhdDefaultRateTolRel)) {
+    } else if (support::rate_matches_strict(support::kNativeRate491p52MHz, native_rate_hz,
+                                        support::kUhdReadbackRateRelTol)) {
         interp = kResamplerInterp491;
     } else {
         return 0;
@@ -1941,7 +1941,7 @@ struct ScheduleFrameSource::Impl {
             return false;
         if (!validate_mod_cfg(cfg.base_mod_cfg, error))
             return false;
-        if (!uhd::is_allowed_uhd_native_rate(cfg.native_rate_hz)) {
+        if (!support::is_supported_uhd_native_rate(cfg.native_rate_hz)) {
             error = "native_rate_hz must be 737.28 MS/s or 491.52 MS/s";
             return false;
         }

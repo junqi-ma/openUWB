@@ -18,9 +18,10 @@
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
 #include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
-#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/runtime/rx/target_lock_core.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/sensing/radar_meta.h>
 
 #include <algorithm>
 #include <chrono>
@@ -87,12 +88,12 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
     error.clear();
 
     // 1. Fail-closed validation
-    if (!uhd::rate_matches_strict(
-            uhd::kUhdRequiredRateHz, cfg_.native_rate_hz, uhd::kUhdDefaultRateTolRel)) {
+    if (!support::rate_matches_strict(
+            support::kNativeRate737p28MHz, cfg_.native_rate_hz, support::kUhdReadbackRateRelTol)) {
         error = "BistaticRxPipeline requires 737.28 MS/s native sample rate";
         return false;
     }
-    if (!radar_meta::code_index_supported(cfg_.radar_cfg.code_index)) {
+    if (!hrp::is_valid_hrp_code_index(cfg_.radar_cfg.code_index)) {
         error = "unsupported radar code_index (expected 9..12)";
         return false;
     }
@@ -479,7 +480,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                 int64_t observed_origin = -1;
                 if (d_res.timing.ok && d_res.timing.preamble_start_sample >= 0) {
                     observed_origin = job.window_start +
-                        core::map_obs_sample_to_native(
+                        openuwb::hrp::map_work_sample_to_native(
                             d_res.timing.preamble_start_sample,
                             demod::kQm35SampleRate,
                             cfg_.native_rate_hz,

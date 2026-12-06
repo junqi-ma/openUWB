@@ -49,6 +49,7 @@
  * Nothing here reads sidecar/truth data and there is no fallback to the
  * fractional-path backend.
  */
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/sic/discrete_cir_sic.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
@@ -107,7 +108,7 @@ constexpr double kPi = 3.14159265358979323846;
 // model carries a CFO in Hz but no rate, and the scratch carries only sps, so
 // this public constant is the only admissible Hz -> rad/sample conversion.
 // A model CFO at or beyond Nyquist is rejected instead of silently aliasing.
-constexpr double kWorkRateHz = radar_meta::kWorkRateHz;
+constexpr double kWorkRateHz = openuwb::support::kWorkRate998p4MHz;
 constexpr double kScaleImagMaxRel = 1e-6;
 constexpr double kTemplateErrorMaxRel = 1e-10;
 // L1D-resident reconstruction tile.  4096 complex samples = 32 KiB, plus the
@@ -1231,8 +1232,8 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     // needs profile.pulse to remodulate.  The Ipatov path uses the private
     // unit-impulse profile and must not reject a non-Legacy caller profile.
     if (profile.insert_sts || profile.ranging || !profile.sfd_mode ||
-        !radar_meta::code_index_supported(profile.code_index) ||
-        !radar_meta::sync_reps_supported(profile.sync_repetitions) ||
+        !hrp::is_valid_hrp_code_index(profile.code_index) ||
+        !hrp::sync_reps_supported(profile.sync_repetitions) ||
         demod::GetSfdSequence(profile.sfd_mode).empty() ||
         (!model.impulse_template &&
          profile.pulse.shape != mod::PulseShape::Legacy))
@@ -1246,7 +1247,7 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
          std::strcmp(profile.sfd_mode, "4z2") != 0))
         return fail("unsupported_profile");
     if (phr_bits.size() != 19 || wire_psdu.size() < 2 ||
-        wire_psdu.size() > radar_meta::kMaxPsduBytes)
+        wire_psdu.size() > hrp::kMaxPsduBytes)
         return fail("invalid_frame_length");
     const size_t crc_len = wire_psdu.size() - 2;
     const uint16_t crc_expected =

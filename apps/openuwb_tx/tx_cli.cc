@@ -9,7 +9,7 @@
 
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
-#include <openuwb/support/radar_meta_core.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -306,7 +306,7 @@ bool parse_openuwb_tx_args(int argc,
     error.clear();
 
     std::string device_args = "addr=192.168.10.2";
-    double rate_hz = uhd::kUhdRequiredRateHz;
+    double rate_hz = support::kNativeRate737p28MHz;
     double freq_hz = 6489.6e6;
     uint64_t channel = 0;
     std::string antenna = "TX/RX0";
@@ -401,14 +401,14 @@ bool parse_openuwb_tx_args(int argc,
         } else if (a == "--code") {
             const char* v = need_val(i, "--code");
             if (!v || !parse_u64(v, code_index) ||
-                !radar_meta::code_index_supported(code_index)) {
+                !hrp::is_valid_hrp_code_index(code_index)) {
                 error = "invalid --code (must be 9..12)";
                 return false;
             }
         } else if (a == "--sync-reps") {
             const char* v = need_val(i, "--sync-reps");
             if (!v || !parse_u64(v, sync_reps) ||
-                !radar_meta::sync_reps_supported(sync_reps)) {
+                !hrp::sync_reps_supported(sync_reps)) {
                 error = "invalid --sync-reps";
                 return false;
             }
@@ -527,7 +527,7 @@ bool parse_openuwb_tx_args(int argc,
         } else if (a == "--code-seq") {
             const char* v = need_val(i, "--code-seq");
             if (!v || !parse_size_list(v, code_seq, error, 9, 12) ||
-                !radar_meta::code_index_supported(code_seq.front())) {
+                !hrp::is_valid_hrp_code_index(code_seq.front())) {
                 if (error.empty())
                     error = "invalid --code-seq";
                 return false;
@@ -539,7 +539,7 @@ bool parse_openuwb_tx_args(int argc,
                 return false;
             }
             for (size_t s : sync_seq) {
-                if (!radar_meta::sync_reps_supported(s)) {
+                if (!hrp::sync_reps_supported(s)) {
                     error = "invalid --sync-seq element";
                     return false;
                 }

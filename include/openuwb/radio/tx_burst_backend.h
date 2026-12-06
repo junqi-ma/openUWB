@@ -25,8 +25,8 @@ namespace tx {
 
 struct TxBurstConfig {
     std::string device_args;
-    double rate_hz = uhd::kUhdRequiredRateHz;
-    double rate_tol_rel = uhd::kUhdDefaultRateTolRel;
+    double rate_hz = support::kNativeRate737p28MHz;
+    double rate_tol_rel = support::kUhdReadbackRateRelTol;
     std::string clock_source = "internal";
     std::string time_source = "internal";
     std::vector<uhd::UhdTxChannelConfig> channels;
@@ -43,7 +43,7 @@ inline bool validate_tx_burst_config(const TxBurstConfig& cfg,
             *error = msg;
         return false;
     };
-    if (!uhd::is_allowed_uhd_native_rate(cfg.rate_hz))
+    if (!support::is_supported_uhd_native_rate(cfg.rate_hz))
         return fail("rate_hz must be 737.28 MS/s or 491.52 MS/s");
     if (!(cfg.rate_tol_rel > 0.0) || !std::isfinite(cfg.rate_tol_rel))
         return fail("rate_tol_rel must be finite and > 0");

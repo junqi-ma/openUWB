@@ -15,7 +15,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/runtime/rx/qm35_acquisition_tracker.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/runtime/rx/target_lock_core.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 
@@ -315,22 +315,12 @@ BOOST_AUTO_TEST_CASE(native_work_coordinate_mapping_round_trips)
     for (int64_t p = 0; p < 200000; p += 977) {
         const int64_t work = static_cast<int64_t>(
             std::llround((static_cast<double>(p) * 65.0 + gd) / 48.0));
-        const int64_t native = openuwb::core::map_obs_sample_to_native(
+        const int64_t native = openuwb::hrp::map_work_sample_to_native(
             work, 998400000.0, kFs, gd);
         BOOST_CHECK_LE(std::abs(native - p), 1);
     }
-    // A 998.4-domain index presented as native is not silently accepted by the
-    // tracker's classifier when a group delay is attached.
-    openuwb::core::Qm35LockObservation obs;
-    obs.detected_start_sample = 123456;
-    obs.has_sample_rate = true;
-    obs.sample_rate = kFs;
-    obs.has_filter_delay = true;
-    obs.resample_filter_delay = gd;
-    int64_t mapped = -1;
-    bool used = false;
-    BOOST_CHECK(!openuwb::core::classify_lock_obs_mapping(obs, kFs, &mapped, &used));
 }
+
 
 // ===========================================================================
 // 8. LockedBounded never escalates to a wide scan

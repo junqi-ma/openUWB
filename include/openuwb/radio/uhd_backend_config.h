@@ -29,8 +29,9 @@
 // Self-containment regression guard (same pattern as qa_uwb_echo_timer):
 // this shared header must pull in its own size_t.
 #include <openuwb/support/checked_math.h>
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/radio/echo_scheduler_core.h>
+#include <openuwb/support/burst_schedule_grid.h>
 
 #include <cmath>
 #include <cstdint>
@@ -152,7 +153,7 @@ inline bool validate_fragment_flags(const echo::BurstFragment* frags,
         return false;
     };
     if (frags == nullptr || count == 0 ||
-        count > echo::kEchoMaxFragmentsPerBurst)
+        count > support::kBurstMaxFragmentsPerBurst)
         return fail("empty or oversized fragment list");
     for (size_t i = 0; i < count; ++i) {
         const unsigned f = frags[i].flags;
@@ -178,47 +179,11 @@ inline bool validate_fragment_flags(const echo::BurstFragment* frags,
 // Strict sample-rate readback policy
 // ---------------------------------------------------------------------------
 
-// The required native rate is 737.28 MS/s exactly (double-representable);
-// a get_*_rate() readback that differs by more than rel_tol is a hard
-// prepare() failure — silent UHD coercion is rejected, never accepted.
-inline constexpr double kUhdRequiredRateHz = 737280000.0;      // UC200 default
-inline constexpr double kUhdCg400RateHz = 491520000.0;         // CG400
-inline constexpr double kUhdDefaultRateTolRel = 1e-9;
-// Per-TX-channel frequency readback tolerance (Hz).  The X410 NCO resolves
-// well below 1 Hz (memory: +491340.0 readback is exact), so this only
-// catches a genuinely wrong channel/solution, not quantization.  It must
-// stay far below the ~2 kHz half-power width of the CIR repetition-average
-// CFO null, which is why it is absolute rather than relative.
+// Strict native-rate read-back: the required rate is 737.28 MS/s (or
+// 491.52 MS/s for CG400) exactly; a difference beyond the tolerance is a
+// hard prepare() failure so silent UHD coercion is never accepted.  The
+// shared vocabulary lives in <openuwb/support/sample_rate.h>.
 inline constexpr double kUhdTxFreqReadbackTolHz = 100.0;
-
-inline bool rate_matches_strict(double requested, double readback,
-                                double rel_tol)
-{
-    if (!(rel_tol > 0.0))
-        return false;
-    // A non-finite readback is never a match.  Without this guard a +Inf
-    // readback compared against a finite `requested` yields
-    //   scale   = +Inf            (max(requested, readback))
-    //   |diff|  = +Inf
-    //   tol*scale = +Inf          ->  +Inf <= +Inf  is TRUE
-    // so a device reporting +Inf (transport error, partially initialised
-    // radio) would be accepted as a matching 737.28/491.52 MS/s and
-    // silently defeat the "any silent UHD rate coercion is a hard prepare
-    // failure" contract in uwb_uhd_burst_backend.h.  -Inf and NaN already
-    // failed by accident (|−Inf−finite| = +Inf vs tol*scale = +Inf only for
-    // +Inf; NaN compares false), but they are rejected explicitly here so the
-    // intent does not depend on IEEE comparison accidents.
-    if (!std::isfinite(requested) || !std::isfinite(readback))
-        return false;
-    const double scale = requested > readback ? requested : readback;
-    return std::fabs(readback - requested) <= rel_tol * scale;
-}
-
-inline bool is_allowed_uhd_native_rate(double hz)
-{
-    return rate_matches_strict(kUhdRequiredRateHz, hz, kUhdDefaultRateTolRel) ||
-           rate_matches_strict(kUhdCg400RateHz, hz, kUhdDefaultRateTolRel);
-}
 
 // ---------------------------------------------------------------------------
 // Device-time tick <-> (full, frac) conversions
@@ -289,8 +254,8 @@ struct UhdBurstBackendConfig {
     // empty = UHD default discovery.
     std::string device_args;
     // Required radio rate for BOTH directions, read back strictly.
-    double sample_rate_hz = kUhdRequiredRateHz;
-    double rate_tolerance_rel = kUhdDefaultRateTolRel;
+    double sample_rate_hz = support::kNativeRate737p28MHz;
+    double rate_tolerance_rel = support::kUhdReadbackRateRelTol;
     // Channels inside the SAME multi_usrp device (SC16 streamers).
     size_t tx_channel = 0;
     size_t rx_channel = 1;
@@ -384,7 +349,7 @@ inline bool validate_uhd_burst_backend_config(
     };
     if (!(cfg.sample_rate_hz > 0.0) || !std::isfinite(cfg.sample_rate_hz))
         return fail("sample_rate_hz must be > 0 and finite");
-    if (!is_allowed_uhd_native_rate(cfg.sample_rate_hz))
+    if (!support::is_supported_uhd_native_rate(cfg.sample_rate_hz))
         return fail("sample_rate_hz must be 737.28e6 or 491.52e6");
     if (!(cfg.rate_tolerance_rel > 0.0) ||
         !(cfg.rate_tolerance_rel < 1e-3) ||
@@ -472,10 +437,10 @@ struct UhdDryRunPlan {
 
 // Build the dry-run plan from a validated config + prepared grid + burst
 // geometry.  Pure integer/derived math on the SAME core the real backend
-// is driven by (echo::plan_fragments), so the printed contract is the
+// is driven by (support::plan_burst_fragments), so the printed contract is the
 // executed contract.  Fails on invalid config/geometry.
 inline bool build_uhd_dry_run_plan(const UhdBurstBackendConfig& cfg,
-                                   const echo::EchoSchedulerPrepared& grid,
+                                   const support::BurstSchedulePrepared& grid,
                                    int64_t t0_ticks,
                                    uint64_t schedule_index,
                                    uint64_t tx_samples,
@@ -496,13 +461,13 @@ inline bool build_uhd_dry_run_plan(const UhdBurstBackendConfig& cfg,
     // planner (fixed fragment arrays — the same limit the live path has).
     if (tx_samples == 0 || rx_samples == 0)
         return fail("tx_samples and rx_samples must be > 0");
-    echo::EchoFragmentSpan spans[echo::kEchoMaxFragmentsPerBurst];
+    support::BurstFragmentSpan spans[support::kBurstMaxFragmentsPerBurst];
     size_t ntx = 0;
     size_t nrx = 0;
-    if (!echo::plan_fragments(tx_samples, grid.max_fragment_size, spans,
-                              echo::kEchoMaxFragmentsPerBurst, ntx) ||
-        !echo::plan_fragments(rx_samples, grid.max_fragment_size, spans,
-                              echo::kEchoMaxFragmentsPerBurst, nrx))
+    if (!support::plan_burst_fragments(tx_samples, grid.max_fragment_size, spans,
+                              support::kBurstMaxFragmentsPerBurst, ntx) ||
+        !support::plan_burst_fragments(rx_samples, grid.max_fragment_size, spans,
+                              support::kBurstMaxFragmentsPerBurst, nrx))
         return fail("burst geometry needs too many fragments");
 
     int64_t rx_ticks = 0;

@@ -28,7 +28,7 @@ class UWB_API FileTxSinkBackend : public ITxBurstBackend {
 public:
     struct Config {
         std::string output_sc16_path;
-        double rate_hz = uhd::kUhdRequiredRateHz;
+        double rate_hz = support::kNativeRate737p28MHz;
         double center_freq_hz = 6489.6e6;
         uint64_t trailing_zeros_samples = 4096;
         bool write_metadata_json = true;

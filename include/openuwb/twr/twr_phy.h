@@ -298,11 +298,11 @@ struct M2aConfig {
             why = "peak_amplitude must be finite and > 0";
             return false;
         }
-        if (!radar_meta::code_index_supported(code_index)) {
+        if (!hrp::is_valid_hrp_code_index(code_index)) {
             why = "code_index is not supported by this build";
             return false;
         }
-        if (!radar_meta::sync_reps_supported(sync_repetitions)) {
+        if (!hrp::sync_reps_supported(sync_repetitions)) {
             why = "sync_repetitions is not supported by this build";
             return false;
         }
@@ -549,7 +549,7 @@ inline size_t m2a_expected_work_samples(size_t psdu_bytes, const M2aConfig& cfg)
     const size_t n_sfd = m2a_sfd_symbols(cfg.sfd_mode);
     if (n_sfd == 0)
         return 0;
-    if (psdu_bytes > radar_meta::kMaxPsduBytes)
+    if (psdu_bytes > hrp::kMaxPsduBytes)
         return 0;
     return mod::packet_samples_998p4(cfg.sync_repetitions, n_sfd, psdu_bytes,
                                      cfg.insert_sts, nullptr);

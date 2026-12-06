@@ -17,7 +17,7 @@
  * slot_succeeded, abandon_slot ...).
  */
 
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 
 #include <algorithm>
 #include <cmath>
@@ -28,20 +28,21 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace hrp {
+namespace rx {
 
-const char* target_lock_state_name(TargetLockState s)
+const char* lock_state_name(LockState s)
 {
     switch (s) {
-    case TargetLockState::Acquire:
+    case LockState::Acquire:
         return "acquire";
-    case TargetLockState::Verify:
+    case LockState::Verify:
         return "verify";
-    case TargetLockState::Locked:
+    case LockState::Locked:
         return "locked";
-    case TargetLockState::Holdover:
+    case LockState::Holdover:
         return "holdover";
-    case TargetLockState::Reacquire:
+    case LockState::Reacquire:
         return "reacquire";
     }
     return "unknown";
@@ -83,9 +84,9 @@ const char* candidate_class_name(CandidateClass c)
     return "unknown";
 }
 
-void TargetLockCore::reset_acquire(bool new_generation)
+void PeriodicLockTracker::reset_acquire(bool new_generation)
 {
-    state_ = TargetLockState::Acquire;
+    state_ = LockState::Acquire;
     if (new_generation)
         ++generation_;
     ++epoch_;
@@ -111,7 +112,7 @@ void TargetLockCore::reset_acquire(bool new_generation)
     }
 }
 
-bool TargetLockCore::identity_matches(const TargetObservation& obs) const
+bool PeriodicLockTracker::identity_matches(const LockObservation& obs) const
 {
     if (!obs.timing_ok || !obs.sfd_ok)
         return false;
@@ -127,15 +128,15 @@ bool TargetLockCore::identity_matches(const TargetObservation& obs) const
     return true;
 }
 
-size_t TargetLockCore::current_guard_growth() const
+size_t PeriodicLockTracker::current_guard_growth() const
 {
-    if (state_ != TargetLockState::Holdover || consecutive_misses_ == 0)
+    if (state_ != LockState::Holdover || consecutive_misses_ == 0)
         return 0;
     const size_t growth = cfg_.holdover_guard_growth * consecutive_misses_;
     return std::min(growth, cfg_.holdover_guard_cap);
 }
 
-TargetSlotPlan TargetLockCore::make_plan(uint64_t k) const
+TargetSlotPlan PeriodicLockTracker::make_plan(uint64_t k) const
 {
     TargetSlotPlan p;
     p.slot_index = k;
@@ -154,7 +155,7 @@ TargetSlotPlan TargetLockCore::make_plan(uint64_t k) const
     return p;
 }
 
-uint64_t TargetLockCore::slot_for(int64_t origin) const
+uint64_t PeriodicLockTracker::slot_for(int64_t origin) const
 {
     if (period_samples_ <= 0.0)
         return 0;
@@ -164,7 +165,7 @@ uint64_t TargetLockCore::slot_for(int64_t origin) const
     return static_cast<uint64_t>(std::llround(k));
 }
 
-uint64_t TargetLockCore::next_future_slot(int64_t abs_cursor) const
+uint64_t PeriodicLockTracker::next_future_slot(int64_t abs_cursor) const
 {
     if (period_samples_ <= 0.0)
         return 0;
@@ -187,7 +188,7 @@ uint64_t TargetLockCore::next_future_slot(int64_t abs_cursor) const
     return k;
 }
 
-void TargetLockCore::commit_plan(const TargetSlotPlan& plan)
+void PeriodicLockTracker::commit_plan(const TargetSlotPlan& plan)
 {
     last_plan_ = plan;
     has_last_plan_ = true;
@@ -197,7 +198,7 @@ void TargetLockCore::commit_plan(const TargetSlotPlan& plan)
     prune_slots();
 }
 
-void TargetLockCore::prune_slots()
+void PeriodicLockTracker::prune_slots()
 {
     // Keep a bounded history behind the scheduling floor; the lock only ever
     // reads records for slots it is still planning or classifying.
@@ -207,7 +208,7 @@ void TargetLockCore::prune_slots()
         slots_.erase(slots_.begin());
 }
 
-void TargetLockCore::note_slot_outcome(uint64_t slot_index,
+void PeriodicLockTracker::note_slot_outcome(uint64_t slot_index,
                                               TargetSlotOutcome outcome)
 {
     SlotRecord& rec = slots_[slot_index];
@@ -239,7 +240,7 @@ void TargetLockCore::note_slot_outcome(uint64_t slot_index,
     }
 }
 
-bool TargetLockCore::push_observation(const TargetObservation& obs)
+bool PeriodicLockTracker::push_observation(const LockObservation& obs)
 {
     std::lock_guard<std::mutex> lock(queue_mutex_);
     if (queue_.size() >= cfg_.feedback_queue_capacity) {
@@ -250,9 +251,9 @@ bool TargetLockCore::push_observation(const TargetObservation& obs)
     return true;
 }
 
-size_t TargetLockCore::drain_observations()
+size_t PeriodicLockTracker::drain_observations()
 {
-    std::deque<TargetObservation> local;
+    std::deque<LockObservation> local;
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
         local.swap(queue_);
@@ -265,7 +266,7 @@ size_t TargetLockCore::drain_observations()
     return applied;
 }
 
-bool TargetLockCore::apply_observation(const TargetObservation& obs)
+bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
 {
     ++stats_.observations;
     // Provenance: only the current generation may move the lock.
@@ -278,8 +279,8 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
     // slot 0.
     uint64_t slot = 0;
     if (obs.slot_index == std::numeric_limits<uint64_t>::max()) {
-        if (state_ == TargetLockState::Acquire ||
-            state_ == TargetLockState::Reacquire || obs.observed_origin < 0)
+        if (state_ == LockState::Acquire ||
+            state_ == LockState::Reacquire || obs.observed_origin < 0)
             slot = 0;
         else
             slot = slot_for(obs.observed_origin);
@@ -290,7 +291,7 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
         // A failed/absent detection is a miss, never a timing update.
         if (scheduled()) {
             ++consecutive_misses_;
-            if (state_ == TargetLockState::Locked &&
+            if (state_ == LockState::Locked &&
                 consecutive_misses_ >= cfg_.holdover_miss_count) {
                 enter_holdover();
             } else if (consecutive_misses_ >= cfg_.reacquire_miss_count) {
@@ -307,7 +308,7 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
         // target, not evidence for a different grid.
         if (scheduled()) {
             ++consecutive_misses_;
-            if (state_ == TargetLockState::Locked &&
+            if (state_ == LockState::Locked &&
                 consecutive_misses_ >= cfg_.holdover_miss_count) {
                 enter_holdover();
             } else if (consecutive_misses_ >= cfg_.reacquire_miss_count) {
@@ -328,8 +329,8 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
     }
 
     const int64_t origin = obs.observed_origin;
-    if (state_ == TargetLockState::Acquire ||
-        state_ == TargetLockState::Reacquire) {
+    if (state_ == LockState::Acquire ||
+        state_ == LockState::Reacquire) {
         // First identity-valid target packet (re)seeds the slot grid.
         enter_verify(origin, slot);
         return true;
@@ -353,7 +354,7 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
     const double pred =
         t0_exact_ + static_cast<double>(slot) * period_samples_;
     const double resid = static_cast<double>(origin) - pred;
-    if (state_ == TargetLockState::Verify) {
+    if (state_ == LockState::Verify) {
         // Reject off-grid observations (such as in-flight acquisition windows
         // from a faster emitter) before they occupy a slot and bias the fit.
         // If Verify was seeded by a bogus offset, consecutive real packets
@@ -369,8 +370,8 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
             return false;
         }
         consecutive_residual_outliers_ = 0;
-    } else if (state_ == TargetLockState::Locked ||
-               state_ == TargetLockState::Holdover) {
+    } else if (state_ == LockState::Locked ||
+               state_ == LockState::Holdover) {
         if (std::abs(resid) > cfg_.residual_limit_samples) {
             ++stats_.residual_outliers;
             ++consecutive_residual_outliers_;
@@ -429,16 +430,16 @@ bool TargetLockCore::apply_observation(const TargetObservation& obs)
         }
     }
 
-    if (state_ == TargetLockState::Verify &&
+    if (state_ == LockState::Verify &&
         verify_count_ >= cfg_.verify_observations) {
         enter_locked();
-    } else if (state_ == TargetLockState::Holdover) {
-        state_ = TargetLockState::Locked;
+    } else if (state_ == LockState::Holdover) {
+        state_ = LockState::Locked;
     }
     return true;
 }
 
-bool TargetLockCore::fit_period_ok(double& out_t0,
+bool PeriodicLockTracker::fit_period_ok(double& out_t0,
                                           double& out_period) const
 {
     const size_t n = learn_.size();
@@ -466,9 +467,9 @@ bool TargetLockCore::fit_period_ok(double& out_t0,
     return std::isfinite(out_period) && std::isfinite(out_t0);
 }
 
-void TargetLockCore::enter_verify(int64_t origin, uint64_t slot)
+void PeriodicLockTracker::enter_verify(int64_t origin, uint64_t slot)
 {
-    state_ = TargetLockState::Verify;
+    state_ = LockState::Verify;
     // Deliberately NOT bumping generation_: VERIFY does not invalidate any
     // plan that was already issued (there were none before the seed), and the
     // acquisition windows that seeded the grid must stay usable so the
@@ -503,10 +504,10 @@ void TargetLockCore::enter_verify(int64_t origin, uint64_t slot)
     ++stats_.fcs_ok;
 }
 
-void TargetLockCore::enter_locked()
+void PeriodicLockTracker::enter_locked()
 {
-    const bool was_tracking = state_ == TargetLockState::Verify;
-    state_ = TargetLockState::Locked;
+    const bool was_tracking = state_ == LockState::Verify;
+    state_ = LockState::Locked;
     consecutive_misses_ = 0;
     consecutive_residual_outliers_ = 0;
     holdover_length_ = 0;
@@ -517,10 +518,10 @@ void TargetLockCore::enter_locked()
     }
 }
 
-void TargetLockCore::enter_holdover()
+void PeriodicLockTracker::enter_holdover()
 {
-    if (state_ != TargetLockState::Holdover) {
-        state_ = TargetLockState::Holdover;
+    if (state_ != LockState::Holdover) {
+        state_ = LockState::Holdover;
         holdover_length_ = 0;
         ++stats_.holdover_entries;
     }
@@ -528,22 +529,22 @@ void TargetLockCore::enter_holdover()
     stats_.holdover_length = std::max(stats_.holdover_length, holdover_length_);
 }
 
-void TargetLockCore::enter_reacquire()
+void PeriodicLockTracker::enter_reacquire()
 {
     ++stats_.reacquire_entries;
     reset_acquire(/*new_generation=*/true);
-    state_ = TargetLockState::Reacquire;
+    state_ = LockState::Reacquire;
 }
 
-void TargetLockCore::note_time_discontinuity()
+void PeriodicLockTracker::note_time_discontinuity()
 {
     ++stats_.discontinuity_events;
     reset_acquire(/*new_generation=*/true);
-    state_ = TargetLockState::Reacquire;
+    state_ = LockState::Reacquire;
 }
 
 CandidateVerdict
-TargetLockCore::classify_candidate(const InterferenceCandidate& c)
+PeriodicLockTracker::classify_candidate(const InterferenceCandidate& c)
 {
     CandidateVerdict v;
     ++stats_.candidates;
@@ -613,9 +614,9 @@ TargetLockCore::classify_candidate(const InterferenceCandidate& c)
     return v;
 }
 
-TargetLockStats TargetLockCore::stats() const
+PeriodicLockStats PeriodicLockTracker::stats() const
 {
-    TargetLockStats s = stats_;
+    PeriodicLockStats s = stats_;
     s.period_samples = period_samples_;
     const double nominal = cfg_.period_samples();
     s.period_ppm = nominal > 0.0
@@ -628,5 +629,6 @@ TargetLockStats TargetLockCore::stats() const
     return s;
 }
 
-} // namespace core
+} // namespace rx
+} // namespace hrp
 } // namespace openuwb

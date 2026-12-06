@@ -7,7 +7,7 @@
  * Live receive session: source -> streaming acquisition -> bounded packet
  * jobs -> existing C++ demod -> console reporter.
  *
- * The lock state machine lives in core::TargetLockCore (GNU Radio
+ * The lock state machine lives in openuwb::hrp::rx::PeriodicLockTracker (GNU Radio
  * independent, scheduler-thread only).  DSP workers never touch the USRP or
  * the lock; they push bounded observations back.
  */
@@ -18,21 +18,21 @@
 
 #include "bpm_ablation_env.h"
 
-#include <openuwb/dsp/autocorr_gate.h>
-#include <openuwb/phy/hrp/rx/demod_grid.h>
+#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/runtime/rx/live_acquisition.h>
+#include <openuwb/phy/hrp/rx/acq/delay_autocorr_acquirer.h>
 #include <openuwb/phy/hrp/common/grid_math.h>
-#include <openuwb/dsp/rational_resampler_core.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/dsp/rational_resampler.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
-#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
+#include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>
@@ -150,7 +150,7 @@ struct PendingSubmit : live::PacketRequest {
 
 struct Workers {
     ConsoleReporter& report;
-    core::TargetLockCore& lock;
+    openuwb::hrp::rx::PeriodicLockTracker& lock;
     live::PacketSlotPool pool;
     // Native <-> work coordinate conversion for lock feedback.  Both the
     // prediction and the observation go through the same function, so a
@@ -161,7 +161,7 @@ struct Workers {
     std::atomic<uint64_t> interference_events{0};
     std::atomic<uint64_t> target_dedup{0};
 
-    Workers(ConsoleReporter& r, core::TargetLockCore& lk, const LiveRxConfig& o,
+    Workers(ConsoleReporter& r, openuwb::hrp::rx::PeriodicLockTracker& lk, const LiveRxConfig& o,
             const std::vector<float>& taps,
             const std::vector<std::complex<float>>& tmpl)
         : report(r), lock(lk), pool(o.capacity, window) {
@@ -226,14 +226,14 @@ struct Workers {
             live::PacketProcessor processor(taps, tmpl, window,
                                             std::move(sic_options));
             // Acquisition / interference profile: unchanged legacy wide acquisition.
-            demod::Qm35825Profile acq;
+            openuwb::hrp::rx::HrpDemodConfig acq;
             live::apply_realtime_demod_fast_defaults(acq);
             acq.code_index = 10; acq.preamble_repetitions = 256;
             acq.cir_repetitions = 246;
             acq.sfd_mode = "4z2";
             acq.cir_soft_chip_mode = o.cir == "full"
-                ? demod::CirSoftChipMode::Full
-                : demod::CirSoftChipMode::Bypass;
+                ? openuwb::hrp::rx::CirSoftChipMode::Full
+                : openuwb::hrp::rx::CirSoftChipMode::Bypass;
             acq.rx_softchip_on_demand = o.ondemand_resolved;
             acq.rx_fused_payload_cmf = o.fused;
             acq.rx_fused_phr_cmf = o.fused;
@@ -267,8 +267,8 @@ struct Workers {
             acq.timing_search_margin = 131072;
             acq.timing_max_backtrack_symbols = 128;
             // Locked profile: same PHY, bounded first-SYNC ROI.
-            demod::Qm35825Profile locked = acq;
-            locked.sync_strategy = demod::SyncStrategy::Locked;
+            openuwb::hrp::rx::HrpDemodConfig locked = acq;
+            locked.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
             locked.locked_roi_samples = o.locked_roi;
             locked.locked_allow_backtrack = false;
             locked.locked_grid_timing = (o.locked_timing == "grid");
@@ -282,7 +282,7 @@ struct Workers {
                     cost.worker = worker;
                     cost.queue_us = elapsed_us(job.ready, compute_start);
                     const bool bounded = job.target_slot && o.sync == "locked";
-                    const demod::Qm35825Profile& p = bounded ? locked : acq;
+                    const openuwb::hrp::rx::HrpDemodConfig& p = bounded ? locked : acq;
                     auto processed = processor.process(job, job.iq.data(),
                         job.count, p, o.cir == "auto");
                     auto& r = processed.decoded;
@@ -304,7 +304,7 @@ struct Workers {
                     cost.cpu_us = thread_cpu_us() - cpu_start;
 
                     // ---- lock feedback ------------------------
-                    const auto obs = live::make_target_observation(
+                    const auto obs = make_lock_observation(
                         job, r, work_fs, fs, resample_group_delay);
                     if (job.feeds_lock)
                         lock.push_observation(obs);
@@ -387,7 +387,7 @@ struct WindowSubmissionTracker {
     uint64_t pending_id = 0;
     size_t pending_guard = 0;
     std::deque<PendingSubmit> pending;
-    core::TargetSlotPlan pending_plan;
+    hrp::rx::TargetSlotPlan pending_plan;
     bool have_pending_plan = false;
     uint64_t pending_slot = 0;
     std::vector<AssocPending> assoc;
@@ -452,9 +452,9 @@ struct WindowSubmissionTracker {
     // budget; one raw block of margin absorbs the block granularity of the
     // read loop.  Returns 0 when no safe region exists.
     int64_t tone_skip_budget(int64_t end, size_t block,
-                             const core::TargetLockCore& lock) const {
+                             const openuwb::hrp::rx::PeriodicLockTracker& lock) const {
         int64_t protect = std::numeric_limits<int64_t>::max();
-        core::TargetSlotPlan plan;
+        hrp::rx::TargetSlotPlan plan;
         if (lock.next_plan(end, plan)) {
             protect = std::min(protect, plan.window_start);
         }
@@ -488,7 +488,7 @@ struct WindowSubmissionTracker {
     void handle_autocorr_seed(int64_t seed, double metric, int64_t valid_begin,
                               size_t cur_pre_guard, size_t window,
                               bool interference_enabled, uint64_t& id,
-                              core::TargetLockCore& lock, ConsoleReporter& report) {
+                              openuwb::hrp::rx::PeriodicLockTracker& lock, ConsoleReporter& report) {
         ++sub_stats.acq_seeds;
         const std::string acq_tag =
             "path=acquire guard=" + std::to_string(cur_pre_guard);
@@ -543,7 +543,7 @@ struct WindowSubmissionTracker {
     void submit_ready_acquire_window(int64_t end, int64_t valid_begin,
                                      size_t window,
                                      const std::vector<std::complex<int16_t>>& ring,
-                                     core::TargetLockCore& lock,
+                                     openuwb::hrp::rx::PeriodicLockTracker& lock,
                                      Workers& workers, ConsoleReporter& report) {
         if (pending_seed < 0 ||
             end < pending_seed - int64_t(pending_guard) + int64_t(window)) {
@@ -571,7 +571,7 @@ struct WindowSubmissionTracker {
     void submit_ready_deferred_candidates(
         int64_t end, int64_t valid_begin,
         const std::vector<std::complex<int16_t>>& ring,
-        core::TargetLockCore& lock, Workers& workers, ConsoleReporter& report) {
+        openuwb::hrp::rx::PeriodicLockTracker& lock, Workers& workers, ConsoleReporter& report) {
         if (pending.empty())
             return;
         std::deque<PendingSubmit> still;
@@ -588,11 +588,11 @@ struct WindowSubmissionTracker {
                 // Now that the target plan for this slot exists, decide
                 // whether this autocorrelation response is the target's own.
                 // Association is confirmed from the slot result.
-                core::InterferenceCandidate c;
+                hrp::rx::InterferenceCandidate c;
                 c.start_sample = ps.seed;
                 c.metric = ps.metric;
                 const auto v = lock.classify_candidate(c);
-                if (v.cls == core::CandidateClass::TargetAssociated) {
+                if (v.cls == hrp::rx::CandidateClass::TargetAssociated) {
                     ++dedup;
                     if (assoc.size() < 256)
                         assoc.push_back({ v.slot_index, ps.seed, ps.metric });
@@ -607,7 +607,7 @@ struct WindowSubmissionTracker {
     void submit_continuous_target_windows(
         int64_t end, int64_t valid_begin,
         const std::vector<std::complex<int16_t>>& ring,
-        uint64_t& id, core::TargetLockCore& lock,
+        uint64_t& id, openuwb::hrp::rx::PeriodicLockTracker& lock,
         Workers& workers, ConsoleReporter& report) {
         if (have_pending_plan &&
             pending_plan.generation != lock.generation()) {
@@ -620,7 +620,7 @@ struct WindowSubmissionTracker {
                 pending_slot = pending_plan.slot_index;
         }
         while (have_pending_plan) {
-            core::TargetSlotPlan plan = lock.plan_for_slot(pending_slot);
+            hrp::rx::TargetSlotPlan plan = lock.plan_for_slot(pending_slot);
             if (plan.window_end > end)
                 break; // still filling
             have_pending_plan = false;
@@ -648,7 +648,7 @@ struct WindowSubmissionTracker {
                                   nullptr, 0, false, nullptr,
                                   format_request_tag(req));
                     lock.note_slot_outcome(plan.slot_index,
-                                           core::TargetSlotOutcome::DroppedQueue);
+                                           hrp::rx::TargetSlotOutcome::DroppedQueue);
                     ++target_dropped;
                     ++sub_stats.dropped_queue;
                 } else {
@@ -666,7 +666,7 @@ struct WindowSubmissionTracker {
     void submit_timed_windows(
         int64_t end, int64_t valid_begin,
         const std::vector<std::complex<int16_t>>& ring,
-        core::TargetLockCore& lock, Workers& workers, ConsoleReporter& report) {
+        openuwb::hrp::rx::PeriodicLockTracker& lock, Workers& workers, ConsoleReporter& report) {
         while (!timed_pending.empty()) {
             const TimedPending tp = timed_pending.front();
             if (tp.window_start + int64_t(tp.count) > end)
@@ -686,7 +686,7 @@ struct WindowSubmissionTracker {
                 ++sub_stats.dropped_queue;
                 if (tp.target_slot) {
                     lock.note_slot_outcome(tp.slot_index,
-                                           core::TargetSlotOutcome::DroppedQueue);
+                                           hrp::rx::TargetSlotOutcome::DroppedQueue);
                     ++target_dropped;
                 }
             } else {
@@ -695,7 +695,7 @@ struct WindowSubmissionTracker {
         }
     }
 
-    void resolve_deferred_associations(core::TargetLockCore& lock,
+    void resolve_deferred_associations(openuwb::hrp::rx::PeriodicLockTracker& lock,
                                        ConsoleReporter& report) {
         if (assoc.empty())
             return;
@@ -720,7 +720,7 @@ struct WindowSubmissionTracker {
         assoc.swap(still);
     }
 
-    void flush_pending_at_eof(core::TargetLockCore& lock, ConsoleReporter& report) {
+    void flush_pending_at_eof(openuwb::hrp::rx::PeriodicLockTracker& lock, ConsoleReporter& report) {
         if (pending_seed >= 0) {
             record_candidate_incomplete(
                 report, pending_id, pending_seed,
@@ -742,7 +742,9 @@ struct WindowSubmissionTracker {
     }
 };
 
-using openuwb::live::Acquisition;
+using openuwb::hrp::rx::DelayAutocorrAcquirer;
+using openuwb::hrp::rx::FoldedPreambleAcquirer;
+using openuwb::hrp::rx::PreambleXcorrConfig;
 
 int run_live_rx(const LiveRxConfig& o)
 {
@@ -768,7 +770,7 @@ int run_live_rx(const LiveRxConfig& o)
     // 127 B is the maximum PSDU, so the capture capacity never depends on the
     // PHR of the packet being decoded.  The 998.4 MS/s work-grid span is mapped
     // to native samples with the same 48/65 ratio the resampler uses.
-    demod::Qm35825Profile geom;
+    openuwb::hrp::rx::HrpDemodConfig geom;
     geom.code_index = 10; geom.preamble_repetitions = 256; geom.sfd_mode = "4z2";
     geom.max_psdu_bytes = 127;
     const size_t work_span = mod::packet_samples_998p4(
@@ -800,7 +802,7 @@ int run_live_rx(const LiveRxConfig& o)
         throw std::runtime_error(
             "locked target window geometry exceeds the job buffer");
 
-    core::TargetLockConfig lock_cfg;
+    openuwb::hrp::rx::PeriodicLockConfig lock_cfg;
     lock_cfg.sample_rate = fs;
     lock_cfg.nominal_period_s = o.period_ms * 1e-3;
     lock_cfg.verify_observations = o.lock_observations;
@@ -821,7 +823,7 @@ int run_live_rx(const LiveRxConfig& o)
     // confirms the target even when the payload cannot be decoded; the grid
     // residual then discriminates target from interference.
     lock_cfg.require_fcs = (o.lock_fcs == "on");
-    lock_cfg.geometry = core::target_window_geometry(
+    lock_cfg.geometry = hrp::rx::target_window_geometry(
         /*sync_span=*/size_t(std::llround(256.0 * 1016.0 * 48.0 / 65.0)),
         /*sfd_span=*/size_t(std::llround(8.0 * 1016.0 * 48.0 / 65.0)),
         /*phr_span=*/size_t(std::llround(21.0 * 512.0 * 2.0 * 48.0 / 65.0)),
@@ -830,8 +832,8 @@ int run_live_rx(const LiveRxConfig& o)
     // The job buffer is allocated once for the widest geometry; a runtime
     // pre-guard update may only move the window inside that budget.
     lock_cfg.window_capacity = window;
-    core::TargetLockCore lock(lock_cfg);
-    core::TargetLockState last_state = lock.state();
+    openuwb::hrp::rx::PeriodicLockTracker lock(lock_cfg);
+    openuwb::hrp::rx::LockState last_state = lock.state();
     // Frontend selection is resolved once, before the source is opened.  The
     // autocorr branch below is the unchanged legacy path; xcorr only replaces
     // the streaming scan, sharing the same seed submission/lock machinery.
@@ -891,7 +893,7 @@ int run_live_rx(const LiveRxConfig& o)
     // window start and the reported plan can never disagree.
     size_t cur_pre_guard = lock.pre_guard();
     const auto sync_pre_guard = [&]() {
-        const size_t want = (lock.state() == core::TargetLockState::Locked)
+        const size_t want = (lock.state() == openuwb::hrp::rx::LockState::Locked)
                                 ? o.locked_pre_guard
                                 : pre_guard;
         if (want == cur_pre_guard)
@@ -903,7 +905,7 @@ int run_live_rx(const LiveRxConfig& o)
                 "(" + std::to_string(window) + ")");
         cur_pre_guard = want;
         std::ostringstream s;
-        s << "PRE_GUARD state=" << core::target_lock_state_name(lock.state())
+        s << "PRE_GUARD state=" << openuwb::hrp::rx::lock_state_name(lock.state())
           << " pre_guard=" << want
           << " window_capacity="
           << (want + lock_cfg.geometry.capture + post_guard);
@@ -915,7 +917,7 @@ int run_live_rx(const LiveRxConfig& o)
         const auto st = lock.stats();
         std::ostringstream s;
         s << std::fixed << std::setprecision(3) << "LOCK state="
-          << core::target_lock_state_name(lock.state())
+          << openuwb::hrp::rx::lock_state_name(lock.state())
           << " why=" << why << " gen=" << lock.generation()
           << " epoch=" << lock.epoch()
           << " period_samples=" << lock.period_samples()
@@ -997,14 +999,14 @@ int run_live_rx(const LiveRxConfig& o)
     // Touch ring pages before UHD starts, rather than faulting them in recv.
     std::vector<std::complex<int16_t>> ring(history_size);
     std::vector<std::complex<int16_t>> incoming(block);
-    Acquisition acq;
+    DelayAutocorrAcquirer acq;
     acq.configure(int64_t(o.acq_span), int64_t(o.acq_step),
                   int64_t(o.acq_persist), o.acq_low, o.acq_peak);
     // Opt-in folded preamble cross-correlation frontend.  Built and configured
     // BEFORE the source opens so the hot scan path never allocates.  In
     // autocorr mode the pointer stays null: no object, no allocation and the
     // legacy path below is bit-for-bit unchanged.
-    std::unique_ptr<PreambleXcorrAcquisition> xcorr_acq;
+    std::unique_ptr<FoldedPreambleAcquirer> xcorr_acq;
     if (xcorr_mode) {
         PreambleXcorrConfig xcfg;
         xcfg.code_index = size_t(lock_cfg.code_index);
@@ -1015,13 +1017,13 @@ int run_live_rx(const LiveRxConfig& o)
         xcfg.hop_symbols = o.acq_xcorr_hop;
         xcfg.par_fast_thr = o.acq_xcorr_par_fast;
         xcfg.par_thr = o.acq_xcorr_par;
-        xcorr_acq = std::make_unique<PreambleXcorrAcquisition>();
+        xcorr_acq = std::make_unique<FoldedPreambleAcquirer>();
         xcorr_acq->configure(xcfg);
     }
     // Locked-state autocorrelation gate.  The policy was resolved during CLI
     // validation (before the source opened); only the -1 lookback default
     // depends on the configured acq_span, so it is resolved here.
-    live::AutocorrGate autocorr_gate;
+    hrp::rx::ScanGate autocorr_gate;
     autocorr_gate.enabled = o.autocorr_suspend;
     const int64_t autocorr_lookback =
         (o.autocorr_resume_lookback == -1)
@@ -1075,7 +1077,7 @@ int run_live_rx(const LiveRxConfig& o)
         while (timed->plan_stats().requested <
                    timed->plan_stats().issued + o.timed_lookahead &&
                timed_cursor < end + int64_t(4 * nominal_period_samples)) {
-            core::TargetSlotPlan plan;
+            hrp::rx::TargetSlotPlan plan;
             if (lock.next_plan(timed_cursor, plan)) {
                 const size_t count = size_t(plan.window_end - plan.window_start);
                 if (timed->queue_window(plan.window_start, count,
@@ -1097,7 +1099,7 @@ int run_live_rx(const LiveRxConfig& o)
                     ++target_slots;
                 } else {
                     lock.note_slot_outcome(plan.slot_index,
-                                           core::TargetSlotOutcome::DroppedQueue);
+                                           hrp::rx::TargetSlotOutcome::DroppedQueue);
                     ++target_dropped;
                 }
                 timed_cursor = plan.window_end;
@@ -1152,7 +1154,7 @@ int run_live_rx(const LiveRxConfig& o)
         bool tone_skipped = false;
         size_t n = 0;
         if (tone_window && decorator && o.mode != "timed" &&
-            lock.state() == core::TargetLockState::Locked &&
+            lock.state() == openuwb::hrp::rx::LockState::Locked &&
             autocorr_gate.suspended && !submissions.has_pending_acquire()) {
             const int64_t budget = submissions.tone_skip_budget(end, block, lock);
             if (budget > 0) {
@@ -1245,7 +1247,7 @@ int run_live_rx(const LiveRxConfig& o)
                         }
                     } else {
                         // Legacy delayed-autocorrelation scan: unchanged.
-                        while (acq.probe+acq.step-1+Acquisition::lag<end) {
+                        while (acq.probe+acq.step-1+DelayAutocorrAcquirer::lag<end) {
                             double metric = 0.0;
                             const auto seed=acq.scan(ring,&metric);
                             if (seed<0) continue;
@@ -1297,9 +1299,9 @@ int run_live_rx(const LiveRxConfig& o)
         // slot results are in.
         submissions.resolve_deferred_associations(lock, report);
         if (lock.state() != last_state) {
-            emit_lock(lock.state() == core::TargetLockState::Locked ? "converged"
-                     : lock.state() == core::TargetLockState::Holdover ? "target_miss"
-                     : lock.state() == core::TargetLockState::Reacquire ? "grid_invalid"
+            emit_lock(lock.state() == openuwb::hrp::rx::LockState::Locked ? "converged"
+                     : lock.state() == openuwb::hrp::rx::LockState::Holdover ? "target_miss"
+                     : lock.state() == openuwb::hrp::rx::LockState::Reacquire ? "grid_invalid"
                      : "seeded");
             // The guard follows the state: LOCKED only needs the bounded ROI,
             // every other state needs the wide acquisition platform.
@@ -1355,7 +1357,7 @@ int run_live_rx(const LiveRxConfig& o)
     {
         const auto ls = lock.stats();
         std::ostringstream s;
-        s << "LOCK_STATS final_state=" << core::target_lock_state_name(lock.state())
+        s << "LOCK_STATS final_state=" << openuwb::hrp::rx::lock_state_name(lock.state())
           << " expected_slots=" << ls.expected_slots
           << " submitted=" << ls.submitted
           << " dropped_queue=" << ls.dropped_queue

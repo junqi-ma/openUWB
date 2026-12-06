@@ -1,7 +1,7 @@
 // Offline paired SIC and bounded, real-clock arrival replay. No GNU Radio block.
 #include <openuwb/sic/fullpacket_sic_core.h>
 #include <openuwb/sic/discrete_cir_sic.h>
-#include <openuwb/runtime/rx/fullpacket_rx_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/support/timing.h>
 #include <boost/property_tree/ptree.hpp>
@@ -114,8 +114,8 @@ void emit(std::ostream& o,const Row&r){
  o<<std::setprecision(12)<<"{\"window_id\":"<<r.id<<",\"source_window\":"<<r.source<<",\"mode\":"<<quote(r.mode)
  <<",\"reconstruction\":"<<quote(r.reconstruction)
  <<",\"sparse_pulse_reconstruct\":"<<(r.sparse_pulse_reconstruct?"true":"false")
- <<",\"rx_pipeline\":"<<quote(experiment::FastRxPipeline::avx2_enabled()?"fast":"portable")
- <<",\"rx_avx2\":"<<(experiment::FastRxPipeline::avx2_enabled()?"true":"false")
+ <<",\"rx_pipeline\":"<<quote(openuwb::hrp::rx::BurstDemodulator::avx2_enabled()?"fast":"portable")
+ <<",\"rx_avx2\":"<<(openuwb::hrp::rx::BurstDemodulator::avx2_enabled()?"true":"false")
  <<",\"n\":"<<r.n<<",\"committed\":"<<(r.committed?"true":"false")<<",\"reason\":"<<quote(r.reason)
  <<",\"model_valid\":"<<(r.valid?"true":"false")<<",\"model_id\":"<<r.model_id<<",\"origin\":"<<r.origin
  <<",\"observed_end\":"<<r.observed<<",\"support\":["<<r.lo<<","<<r.hi<<"],\"rejected\":"<<(r.rejected?"true":"false")
@@ -224,14 +224,14 @@ struct Engine {
  sic::FullPacketScratch full; mod::HrpModConfig modcfg;
  sic::DiscreteCirConfig dcfg; sic::DiscreteCirScratch dscratch; sic::DiscreteCirTemplates dtempl;
  std::vector<C> sync,pre,ssync,out,ihat;
- std::unique_ptr<experiment::FastRxPipeline> comm_rx,sensing_rx;
+ std::unique_ptr<openuwb::hrp::rx::BurstDemodulator> comm_rx,sensing_rx;
  radar::RadarCirConfig rc;radar::RadarCirCoreScratch rs;
  int64_t sense_seed;size_t n;double fsamp=998400000.;bool cached_prefix=false;
  bool discrete=false,old_ready=false;
  Engine(const fs::path& p,bool use_prefix_cache=false,bool use_discrete=false,bool need_old=true,
         double dlambda=1e-6,double dpeak_floor=0.15,int64_t dlag_lo=-8,size_t dtap_count=64,
         size_t dpeak_min_spacing=5,size_t dactive_radius=1,
-        experiment::FastRxPipeline::Options rx_options=experiment::FastRxPipeline::Options(), bool ipatov=false,
+        openuwb::hrp::rx::BurstDemodulator::Options rx_options=openuwb::hrp::rx::BurstDemodulator::Options(), bool ipatov=false,
         bool sparse_pulse=false) {
   boost::property_tree::read_json((p/"public.json").string(),pub);
   if(pub.get<int>("comm_code",10)!=10 || pub.get<int>("sensing_code",9)!=9 || pub.get<int>("sync_reps",64)!=64 || pub.get<std::string>("sfd_mode","4z2")!="4z2" || pub.get<std::string>("pulse_shape","legacy")!="legacy")throw std::runtime_error("unsupported public PHY");
@@ -270,8 +270,8 @@ struct Engine {
    dtempl.train=pre.data();dtempl.train_len=pre.size();
    std::string err;if(!sic::prepare_discrete_cir(dcfg,dtempl,dscratch,&err))throw std::runtime_error(err);
   }
-  comm_rx=std::make_unique<experiment::FastRxPipeline>(n,10,rx_options);
-  sensing_rx=std::make_unique<experiment::FastRxPipeline>(n,9);
+  comm_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(n,10,rx_options);
+  sensing_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(n,9);
   sense_seed=pub.get<int64_t>("sensing_seed");
   modcfg.code_index=10;modcfg.sync_repetitions=64;modcfg.sfd_mode="4z2";modcfg.peak_amplitude=.8f;
   rc.use_predicted_timing=true;
@@ -377,7 +377,7 @@ int main(int argc,char**argv)try {
  std::vector<fs::path>windows;for(auto& d:fs::directory_iterator(a.input/"windows"))if(d.is_directory()&&fs::exists(d.path()/"raw.cf32"))windows.push_back(d.path());std::sort(windows.begin(),windows.end());if(windows.empty())throw std::runtime_error("no input windows");
  const bool discrete=a.reconstruction=="discrete_cir"||a.reconstruction=="ipatov_cir";
  const bool need_old=!discrete || a.mode=="preamble" || a.mode=="both";
- auto init_t0=Clock::now();Engine e(a.input,a.reconstruction=="payload_cached",discrete,need_old,a.lambda,a.peak_floor,a.lag_lo,a.tap_count,a.peak_min_spacing,a.active_radius,experiment::FastRxPipeline::Options(a.rx_fast_sfd,a.rx_fast_cfo,a.rx_seed_refine_tail,a.rx_softchip_on_demand,a.rx_fused_payload_cmf,a.rx_fused_phr_cmf,a.rx_diagnose_fir_segments),a.reconstruction=="ipatov_cir",a.sparse_pulse_reconstruct);double engine_init_us=us(init_t0,Clock::now());std::ofstream log(a.out/"windows.jsonl");std::vector<std::string> modes=a.mode=="both"?std::vector<std::string>{"preamble","full"}:std::vector<std::string>{a.mode};
+ auto init_t0=Clock::now();Engine e(a.input,a.reconstruction=="payload_cached",discrete,need_old,a.lambda,a.peak_floor,a.lag_lo,a.tap_count,a.peak_min_spacing,a.active_radius,openuwb::hrp::rx::BurstDemodulator::Options(a.rx_fast_sfd,a.rx_fast_cfo,a.rx_seed_refine_tail,a.rx_softchip_on_demand,a.rx_fused_payload_cmf,a.rx_fused_phr_cmf,a.rx_diagnose_fir_segments),a.reconstruction=="ipatov_cir",a.sparse_pulse_reconstruct);double engine_init_us=us(init_t0,Clock::now());std::ofstream log(a.out/"windows.jsonl");std::vector<std::string> modes=a.mode=="both"?std::vector<std::string>{"preamble","full"}:std::vector<std::string>{a.mode};
  auto t0=Clock::now();auto first=read_iq(windows.front()/"raw.cf32");for(size_t j=0;j<a.warmup;++j)for(auto&m:modes)e.process(first,0,0,m,t0,t0,false,0,0);
  t0=Clock::now();size_t submitted=0,completed=0,rejected=0,source_late=0;
  if(a.rate==0){size_t count=a.repeat?a.repeat:windows.size();for(size_t j=0;j<count;++j){size_t src=j%windows.size();auto y=read_iq(windows[src]/(a.mode=="clean"?"clean.cf32":"raw.cf32"));
@@ -399,6 +399,6 @@ int main(int argc,char**argv)try {
    if(full){Row r;r.reconstruction=a.reconstruction;r.id=j;r.source=j%pool;r.mode=a.mode;r.n=e.n;r.observed=e.cfg.observed_end_sample;r.required=a.mode=="preamble"?r.observed:e.n;r.reason="queue_full";r.rejected=true;r.submit=r.start=r.finish=r.result=r.first=submit;r.scheduled=scheduled;r.lateness=submit-scheduled;r.ready=us(t0,arrival)+r.required*1e6/e.fsamp;std::lock_guard<std::mutex>lk(output);emit(log,r);++rejected;}else cv.notify_one();
   }{std::lock_guard<std::mutex>lk(mu);done=true;}cv.notify_one();worker.join();if(worker_error)std::rethrow_exception(worker_error);
  }
- log.close();std::ofstream summary(a.out/"runner_summary.json");summary<<"{\"schema\":\"fullpacket-compare/1\",\"reconstruction\":"<<quote(a.reconstruction)<<",\"sparse_pulse_reconstruct\":"<<(a.sparse_pulse_reconstruct?"true":"false")<<",\"engine_init_us\":"<<engine_init_us<<",\"prefix_cache_capacity_bytes\":"<<8*(e.full.prefix_key.capacity()+e.full.prefix_rows.capacity())<<",\"rx_pipeline\":"<<quote(experiment::FastRxPipeline::avx2_enabled()?"fast":"portable")<<",\"rx_avx2\":"<<(experiment::FastRxPipeline::avx2_enabled()?"true":"false")<<",\"rx_options_requested\":{\"fast_sfd\":"<<(a.rx_fast_sfd?"true":"false")<<",\"fast_cfo_rotation\":"<<(a.rx_fast_cfo?"true":"false")<<",\"seed_refine_tail\":"<<(a.rx_seed_refine_tail?"true":"false")<<",\"softchip_on_demand\":"<<(a.rx_softchip_on_demand?"true":"false")<<",\"fused_payload_cmf\":"<<(a.rx_fused_payload_cmf?"true":"false")<<",\"fused_phr_cmf\":"<<(a.rx_fused_phr_cmf?"true":"false")<<",\"diagnose_fir_segments\":"<<(a.rx_diagnose_fir_segments?"true":"false")<<"},\"rx_options\":{\"fast_sfd\":"<<(a.rx_fast_sfd?"true":"false")<<",\"fast_cfo_rotation\":"<<(a.rx_fast_cfo?"true":"false")<<",\"seed_refine_tail\":"<<(a.rx_seed_refine_tail?"true":"false")<<",\"softchip_on_demand\":"<<((a.rx_softchip_on_demand||a.rx_fused_payload_cmf||a.rx_fused_phr_cmf)?"true":"false")<<",\"fused_payload_cmf\":"<<((a.rx_fused_payload_cmf||a.rx_fused_phr_cmf)?"true":"false")<<",\"fused_phr_cmf\":"<<(a.rx_fused_phr_cmf?"true":"false")<<",\"diagnose_fir_segments\":"<<(a.rx_diagnose_fir_segments?"true":"false")<<"},\"submitted\":"<<submitted<<",\"completed\":"<<completed<<",\"rejected\":"<<rejected<<",\"source_late\":"<<source_late<<",\"paced_rate\":"<<a.rate<<",\"full_wait_policy\":\"whole_public_context\",\"queue_capacity\":2,\"input_pool\":"<<(a.rate?std::min<size_t>(16,windows.size()):windows.size())<<",\"first_output\":\"first_clean_us\",\"time_reference\":\"run_steady_clock_epoch\"}\n";
+ log.close();std::ofstream summary(a.out/"runner_summary.json");summary<<"{\"schema\":\"fullpacket-compare/1\",\"reconstruction\":"<<quote(a.reconstruction)<<",\"sparse_pulse_reconstruct\":"<<(a.sparse_pulse_reconstruct?"true":"false")<<",\"engine_init_us\":"<<engine_init_us<<",\"prefix_cache_capacity_bytes\":"<<8*(e.full.prefix_key.capacity()+e.full.prefix_rows.capacity())<<",\"rx_pipeline\":"<<quote(openuwb::hrp::rx::BurstDemodulator::avx2_enabled()?"fast":"portable")<<",\"rx_avx2\":"<<(openuwb::hrp::rx::BurstDemodulator::avx2_enabled()?"true":"false")<<",\"rx_options_requested\":{\"fast_sfd\":"<<(a.rx_fast_sfd?"true":"false")<<",\"fast_cfo_rotation\":"<<(a.rx_fast_cfo?"true":"false")<<",\"seed_refine_tail\":"<<(a.rx_seed_refine_tail?"true":"false")<<",\"softchip_on_demand\":"<<(a.rx_softchip_on_demand?"true":"false")<<",\"fused_payload_cmf\":"<<(a.rx_fused_payload_cmf?"true":"false")<<",\"fused_phr_cmf\":"<<(a.rx_fused_phr_cmf?"true":"false")<<",\"diagnose_fir_segments\":"<<(a.rx_diagnose_fir_segments?"true":"false")<<"},\"rx_options\":{\"fast_sfd\":"<<(a.rx_fast_sfd?"true":"false")<<",\"fast_cfo_rotation\":"<<(a.rx_fast_cfo?"true":"false")<<",\"seed_refine_tail\":"<<(a.rx_seed_refine_tail?"true":"false")<<",\"softchip_on_demand\":"<<((a.rx_softchip_on_demand||a.rx_fused_payload_cmf||a.rx_fused_phr_cmf)?"true":"false")<<",\"fused_payload_cmf\":"<<((a.rx_fused_payload_cmf||a.rx_fused_phr_cmf)?"true":"false")<<",\"fused_phr_cmf\":"<<(a.rx_fused_phr_cmf?"true":"false")<<",\"diagnose_fir_segments\":"<<(a.rx_diagnose_fir_segments?"true":"false")<<"},\"submitted\":"<<submitted<<",\"completed\":"<<completed<<",\"rejected\":"<<rejected<<",\"source_late\":"<<source_late<<",\"paced_rate\":"<<a.rate<<",\"full_wait_policy\":\"whole_public_context\",\"queue_capacity\":2,\"input_pool\":"<<(a.rate?std::min<size_t>(16,windows.size()):windows.size())<<",\"first_output\":\"first_clean_us\",\"time_reference\":\"run_steady_clock_epoch\"}\n";
  std::cout<<"submitted="<<submitted<<" completed="<<completed<<" rejected="<<rejected<<"\n";return 0;
 }catch(const std::exception& ex){std::cerr<<ex.what()<<'\n';return 1;}

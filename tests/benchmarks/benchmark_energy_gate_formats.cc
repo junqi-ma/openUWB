@@ -1,4 +1,4 @@
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
 
 #include <algorithm>
 #include <chrono>
@@ -123,11 +123,11 @@ int main(int argc, char** argv)
     Result result_f;
     Result result_s;
     if (sc16_first) {
-        result_s = run_gate<openuwb::UwbDetectorStateMachineSc16>(sc16, target, chunk);
-        result_f = run_gate<openuwb::UwbDetectorStateMachine>(fc32, target, chunk);
+        result_s = run_gate<openuwb::core::UwbDetectorStateMachineSc16>(sc16, target, chunk);
+        result_f = run_gate<openuwb::core::UwbDetectorStateMachine>(fc32, target, chunk);
     } else {
-        result_f = run_gate<openuwb::UwbDetectorStateMachine>(fc32, target, chunk);
-        result_s = run_gate<openuwb::UwbDetectorStateMachineSc16>(sc16, target, chunk);
+        result_f = run_gate<openuwb::core::UwbDetectorStateMachine>(fc32, target, chunk);
+        result_s = run_gate<openuwb::core::UwbDetectorStateMachineSc16>(sc16, target, chunk);
     }
 
     std::cout << "target_samples=" << target << " chunk_items=" << chunk

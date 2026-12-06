@@ -28,8 +28,8 @@
 
 #include <openuwb/dsp/cir_fir_simd.h>
 #include <openuwb/support/kernel_backend.h>
-#include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
 
@@ -448,7 +448,7 @@ int main(int argc, char** argv)
     std::mt19937 rng(20261116u);
     std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
 
-    constexpr size_t kSym = 1016; // kQm35SamplesPerSymbol
+    constexpr size_t kSym = 1016; // openuwb::hrp::kHrpSamplesPerSymbol
 
     // ---- K1: real-template 4-lag dot, L = 1016 -----------------------------
     {

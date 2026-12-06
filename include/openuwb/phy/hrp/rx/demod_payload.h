@@ -16,7 +16,7 @@ namespace openuwb::demod::core {
 // ---------------------------------------------------------------------------
 
 bool stage_payload_fcs(const std::vector<float>& soft_chips,
-                       const Qm35825Profile& profile,
+                       const openuwb::hrp::rx::HrpDemodConfig& profile,
                        const PhrResult& phr,
                        const NsSfdResult& ns_sfd,
                        size_t chips_per_symbol,
@@ -46,7 +46,7 @@ bool prepare_fused_payload_pn(DemodScratch& scratch,
 // stage fails so the attempted work is not hidden.
 bool stage_payload_fused_cmf(const std::complex<float>* rx,
                              size_t n,
-                             const Qm35825Profile& profile,
+                             const openuwb::hrp::rx::HrpDemodConfig& profile,
                              const TimingResult& timing,
                              const CirResult& cir,
                              const std::vector<float>& prefix_soft_chips,

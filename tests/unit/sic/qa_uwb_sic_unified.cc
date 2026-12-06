@@ -451,10 +451,10 @@ BOOST_AUTO_TEST_CASE(test_unified_ipatov_preamble_uses_unit_impulse_prefix)
     BOOST_REQUIRE_EQUAL(scratch.cached_preamble_samples, prefix_span);
     BOOST_REQUIRE_EQUAL(scratch.cached_preamble_unit_waveform.size(),
                         prefix_span);
-    const int8_t* code = demod::GetPreambleCode(10);
+    const int8_t* code = openuwb::hrp::GetPreambleCode(10);
     BOOST_REQUIRE(code != nullptr);
     for (size_t i = 0; i < kSps; ++i) {
-        const float want = (i % 8 == 0 && i / 8 < demod::kQm35CodeLength)
+        const float want = (i % 8 == 0 && i / 8 < openuwb::hrp::kHrpIpatovLength)
                                ? static_cast<float>(code[i / 8])
                                : 0.f;
         BOOST_REQUIRE_EQUAL(scratch.cached_preamble_unit_waveform[i].imag(), 0.f);

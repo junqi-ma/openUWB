@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <openuwb/sic/fullpacket_sic_core.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/timing.h>
 #include <array>
@@ -130,7 +131,7 @@ FullPacketResult fullpacket_cancel(
     if(profile.insert_sts || profile.ranging || !profile.sfd_mode ||
        !hrp::is_valid_hrp_code_index(profile.code_index) ||
        !hrp::sync_reps_supported(profile.sync_repetitions) ||
-       demod::GetSfdSequence(profile.sfd_mode).empty() ||
+       openuwb::hrp::GetSfdSequence(profile.sfd_mode).empty() ||
        profile.pulse.shape!=mod::PulseShape::Legacy)
         return fail("unsupported_profile");
     // Direct legacy callers keep the frozen code10/64/4z2 contract; unified
@@ -193,7 +194,7 @@ FullPacketResult fullpacket_cancel(
     const bool use_prefix_cache =
         s.prefix_cache_enabled &&
         profile.sync_repetitions == 64 &&
-        demod::GetSfdSequence(profile.sfd_mode).size() == 8;
+        openuwb::hrp::GetSfdSequence(profile.sfd_mode).size() == 8;
     if(use_prefix_cache) {
         if(s.prefix_input_len!=prefix_input || s.prefix_output_len!=prefix_output ||
            s.prefix_key.size()<prefix_input || s.prefix_rows.size()<phases*prefix_output ||

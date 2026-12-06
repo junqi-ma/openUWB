@@ -126,7 +126,7 @@ add_executable(openuwb_radar
     openuwb_radar/radar_cli.cc
     openuwb_radar/radar_session.cc
 )
-target_link_libraries(openuwb_radar openuwb_runtime_sensing openuwb_runtime_tx Threads::Threads)
+target_link_libraries(openuwb_radar openuwb_runtime_sensing Threads::Threads)
 uwb_simd_apply(openuwb_radar)
 target_compile_definitions(openuwb_radar PRIVATE
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""

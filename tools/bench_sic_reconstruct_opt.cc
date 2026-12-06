@@ -43,7 +43,8 @@
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <algorithm>
 #include <array>
@@ -630,10 +631,10 @@ struct SparseRig {
         scratch.ipatov_correlation = true;
         scratch.sparse_pulse_reconstruct = true;
         scratch.impulse_sync.assign(kSps, cf{});
-        const int8_t* code = demod::GetPreambleCode(10);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(10);
         if (!code)
-            die("GetPreambleCode(10) failed");
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c)
+            die("openuwb::hrp::GetPreambleCode(10) failed");
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c)
             scratch.impulse_sync[8 * c] = cf(float(code[c]), 0.f);
         scratch.max_packet_samples = pl.packet_samples + 64;
     }

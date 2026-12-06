@@ -35,7 +35,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/tx_pulse_event.h>
+#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
 
 #include <complex>
 #include <cstddef>
@@ -78,7 +78,7 @@ struct TxSparseSynthProfile {
     double scan_peak_us = 0.0;      // AutoPeak / nominal peak scan
     double prefix_copy_us = 0.0;    // cached prefix SC16 memcpy
     double prefix_refresh_us = 0.0; // snapshot save + overlap recompute
-    double event_gen_us = 0.0;      // filled in by TxWaveformBuilder
+    double event_gen_us = 0.0;      // filled in by openuwb::hrp::tx::WaveformSynthesizer
 };
 
 struct TxSparseSynthStats {
@@ -149,7 +149,7 @@ struct TxSparseSynthFrameParams {
 
     /// Trust the caller's event list.  External/QA callers leave this false
     /// so the full monotonicity and bounds validation still runs; the
-    /// TxWaveformBuilder sets it for events it just generated itself, which
+    /// openuwb::hrp::tx::WaveformSynthesizer sets it for events it just generated itself, which
     /// skips the repeated prefix scan.
     bool events_trusted = false;
 };

@@ -1,8 +1,8 @@
 // Offline DW3000 SC16 windows -> existing 65/48 resampler -> full C++ demod.
 // No UHD device, GNU Radio scheduler, or CFO skip workaround.
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/demod_sfd.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include "../../apps/bpm_ablation_env.h"
 #include <fstream>
@@ -40,13 +40,13 @@ try {
     rs.set_fixed_phase_schedule(true);
     std::ifstream iq(argv[1], std::ios::binary), starts(argv[2]);
     if (!iq || !starts) throw std::runtime_error("Cannot open IQ or starts file");
-    demod::Qm35825Profile p;
+    openuwb::hrp::rx::HrpDemodConfig p;
     p.code_index = 10;
     p.preamble_repetitions = std::stoul(argv[5]);
     p.cir_repetitions = p.preamble_repetitions > p.cir_skip_initial_repetitions
         ? p.preamble_repetitions - p.cir_skip_initial_repetitions : p.preamble_repetitions;
     p.sfd_mode = argv[6];
-    p.cir_soft_chip_mode = demod::CirSoftChipMode::Full;
+    p.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
     p.rx_fast_sfd = true;
     p.rx_fast_cfo_rotation = true;
     p.rx_seed_refine_tail = true;
@@ -69,7 +69,7 @@ try {
         p.rx_sfd_par_only = par == "sfd" || par == "both" || p.rx_par_confirm;
         sfd_probe = strategy == "sfd-probe";
         if (strategy == "locked") {
-            p.sync_strategy = demod::SyncStrategy::Locked;
+            p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
             p.timing_search_margin = 0;
             p.timing_max_backtrack_symbols = 0;
         } else {
@@ -111,11 +111,11 @@ try {
             const double delay = 0.5 * (static_cast<double>(taps.size()) - 1);
             timing.preamble_start_sample = std::llround((65.0 * pre + delay) / 48.0);
             timing.peak_samples.push_back(
-                timing.preamble_start_sample + demod::kQm35SamplesPerSymbol - 1);
-            timing.measured_period = demod::kQm35SamplesPerSymbol;
+                timing.preamble_start_sample + openuwb::hrp::kHrpSamplesPerSymbol - 1);
+            timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
             demod::SfdResult sfd;
             demod::core::stage_sfd(y.data(), made, p, timing,
-                                  demod::GetSfdSequence(p.sfd_mode), tmpl, sfd, scratch);
+                                  openuwb::hrp::GetSfdSequence(p.sfd_mode), tmpl, sfd, scratch);
             std::cout << "{\"id\":" << id++ << ",\"seed\":" << seed
                       << ",\"sfd_ok\":" << sfd.ok
                       << ",\"sfd_start\":" << sfd.sfd_start_sample

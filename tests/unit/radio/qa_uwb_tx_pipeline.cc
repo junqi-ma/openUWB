@@ -10,7 +10,9 @@
 #include <openuwb/radio/fake_tx_backend.h>
 #include <openuwb/radio/file_tx_sink_backend.h>
 #include <openuwb/runtime/tx/tx_pipeline.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
+
+#include <openuwb/runtime/core/resource_locator.h>
 
 #include <cstdio>
 #include <fstream>
@@ -22,16 +24,20 @@ using namespace openuwb;
 BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 {
     for (double rate : {support::kNativeRate737p28MHz, support::kNativeRate491p52MHz}) {
-        tx::TxWaveformConfig wcfg;
+        openuwb::hrp::tx::WaveformSynthConfig wcfg;
         wcfg.native_rate_hz = rate;
         wcfg.mod_cfg.code_index = 10;
         wcfg.mod_cfg.sync_repetitions = 64;
         wcfg.mod_cfg.sfd_mode = "4z2";
         wcfg.psdu = {0x41, 0x88, 0x01, 0xAA, 0xBB};
         wcfg.append_fcs = true;
-
-        tx::TxWaveformBuilder builder(wcfg);
         std::string err;
+        const std::string taps = runtime::resolve_tx_resampler_taps(rate);
+        BOOST_REQUIRE_MESSAGE(!taps.empty(), "missing TX resampler taps");
+        BOOST_REQUIRE_MESSAGE(runtime::load_binary_vector(
+                                  taps, wcfg.resampler_taps, err), err);
+
+        openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
         BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
 
         std::vector<std::complex<int16_t>> sc16;

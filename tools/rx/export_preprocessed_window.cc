@@ -1,6 +1,6 @@
 // Export a known raw window through production tone and resampler cores.
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <complex>
 #include <fstream>

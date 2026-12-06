@@ -5,10 +5,10 @@
 // uwb_demod_timing.cc but are shared by the whole RX pipeline, so they get
 // their own translation unit.  ISA dispatch (AVX2 / AVX-512 / scalar) and the
 // compile-time ISA selection are unchanged bit-for-bit.
-#include <openuwb/phy/hrp/rx/demod_timing.h>
-#include <openuwb/phy/hrp/rx/demod_sync.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <cmath>
@@ -79,7 +79,7 @@ build_sfd_template(const std::vector<std::complex<float>>& template_wf,
                    std::vector<std::complex<float>>& out)
 {
     out.clear();
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     if (sfd_sequence.empty() || template_wf.size() < sym)
         return; // the legacy loop would read past the template: fail closed
     if (sfd_sequence.size() > std::numeric_limits<size_t>::max() / sym)
@@ -356,7 +356,7 @@ void vector_accumulate_complex(std::complex<float>* dst,
         return;
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::accumulate_cf32(dst, src, count);
+        openuwb::dsp::avx512::accumulate_cf32(dst, src, count);
         return;
     }
 #endif
@@ -414,7 +414,7 @@ void vector_sub_complex(std::complex<float>* dst,
         return;
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::sub_cf32(dst, src, count);
+        openuwb::dsp::avx512::sub_cf32(dst, src, count);
         return;
     }
 #endif
@@ -437,7 +437,7 @@ void vector_sub3_complex(std::complex<float>* dst,
         return;
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::sub3_cf32(dst, a, b, count);
+        openuwb::dsp::avx512::sub3_cf32(dst, a, b, count);
         return;
     }
 #endif
@@ -463,7 +463,7 @@ void vector_sub3_energy_complex(std::complex<float>* dst,
         return;
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::sub3_energy_cf32(dst, a, b, count, &e_a,
+        openuwb::dsp::avx512::sub3_energy_cf32(dst, a, b, count, &e_a,
                                                       &e_dst);
         return;
     }
@@ -557,7 +557,7 @@ void vector_scale_complex(std::complex<float>* dst,
         return;
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::scale_cf32(dst, scale, count);
+        openuwb::dsp::avx512::scale_cf32(dst, scale, count);
         return;
     }
 #endif
@@ -584,7 +584,7 @@ void fold_sfd_window(const std::complex<float>* rx_base,
     if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
         // Batched: the whole symbol loop runs inside the wide translation
         // unit, so the fold pays one call instead of one per symbol.
-        openuwb::core::simd::avx512::fold_sfd_window(rx_base, sym, sfd_seq,
+        openuwb::dsp::avx512::fold_periodic_weighted_window(rx_base, sym, sfd_seq,
                                                      sfd_len, fold_len, out);
         return;
     }
@@ -673,7 +673,7 @@ void build_sparse_cir_template(const int8_t* code,
 {
     tmpl.reset();
     tmpl.key = cir_template_key(code, code_len);
-    const std::vector<int8_t> spread = BuildSampledCode(code, code_len);
+    const std::vector<int8_t> spread = openuwb::hrp::BuildSampledCode(code, code_len);
     tmpl.entries.reserve(code_len);
     for (size_t j = 0; j < spread.size(); ++j) {
         if (spread[j] != 0) {

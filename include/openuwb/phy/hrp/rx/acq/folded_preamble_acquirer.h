@@ -57,7 +57,8 @@
 #endif
 
 namespace openuwb {
-namespace live {
+namespace hrp {
+namespace rx {
 
 // ---------------------------------------------------------------------------
 // Configuration.  Defaults are the calibrated ±100 kHz CFO operating point of
@@ -116,14 +117,14 @@ struct PreambleXcorrDiagnostics {
 //
 // The caller owns the power-of-two ring of native-rate SC16 samples and keeps
 // [probe(), probe() + required_window_samples()) valid before each scan(), as
-// with openuwb::live::Acquisition.  `valid_begin` is the oldest valid absolute
+// with openuwb::hrp::rx::DelayAutocorrAcquirer.  `valid_begin` is the oldest valid absolute
 // sample coordinate in the ring; it bounds the leading-edge backtrack.  A gap
 // invalidates all history: call reset(start).
 //
 // scan() returns the absolute seed (>= 0) of a confirmed preamble start, or -1.
 // Inside its own holdoff the frontend neither scans nor commits.
 // ---------------------------------------------------------------------------
-class PreambleXcorrAcquisition {
+class FoldedPreambleAcquirer {
 public:
     static constexpr size_t kSymLen = 750;
     static constexpr double kExactPeriod = 1016.0 * 48.0 / 65.0;
@@ -131,7 +132,7 @@ public:
 
     static bool avx2_available() noexcept;   // compiled AVX2+FMA kernel?
 
-    PreambleXcorrAcquisition();
+    FoldedPreambleAcquirer();
 
     // Fail-closed: throws std::invalid_argument on an invalid configuration.
     void configure(const PreambleXcorrConfig& cfg);
@@ -192,5 +193,6 @@ private:
     bool use_avx_ = false;
 };
 
-} // namespace live
+} // namespace rx
+} // namespace hrp
 } // namespace openuwb

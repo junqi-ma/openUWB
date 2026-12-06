@@ -7,7 +7,7 @@
  * Continuous bistatic radar RX pipeline modeled on openuwb_rx:
  *   ISc16StreamSource (Replay / UHD / optional FixedToneCancel)
  *     -> power-of-two SC16 ring
- *     -> PreambleXcorrAcquisition + TargetLockCore + AutocorrGate
+ *     -> FoldedPreambleAcquirer + openuwb::hrp::rx::PeriodicLockTracker + AutocorrGate
  *     -> PacketSlotPool (N DSP workers: 65/48 resample -> optional SIC
  *        -> demodulate_one -> complex CIR with CFO folding)
  *     -> ordered ICirSink (UCR5 UDP / .ucr4 / .jsonl)
@@ -19,7 +19,7 @@
 #include <openuwb/radio/uhd_backend_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>
@@ -95,7 +95,7 @@ struct BistaticRxStats {
     uint64_t demod_fcs_ok = 0;
     uint64_t demod_fail = 0;
     uint64_t sic_committed = 0;
-    core::TargetLockState final_lock_state = core::TargetLockState::Acquire;
+    openuwb::hrp::rx::LockState final_lock_state = openuwb::hrp::rx::LockState::Acquire;
     uint64_t lock_entries = 0;
     uint64_t holdover_entries = 0;
     uint64_t reacquire_entries = 0;

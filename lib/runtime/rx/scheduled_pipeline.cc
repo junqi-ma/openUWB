@@ -10,11 +10,11 @@
 
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
-#include <openuwb/dsp/detector_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/sliding_energy.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
@@ -175,13 +175,13 @@ std::vector<std::complex<float>> build_normalized_sync_template(
     size_t prefix_n = 0;
     if (!mod::modulate_prefix_waveform(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
-        prefix_n < demod::kQm35SamplesPerSymbol) {
+        prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
             "failed to synthesize SYNC template for UhdSc16Pipeline demod");
     }
     std::vector<std::complex<float>> tmpl(
         prefix.begin(),
-        prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+        prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::core::uwb_l2_normalize(tmpl);
     return tmpl;
 }
@@ -201,13 +201,13 @@ std::vector<std::complex<float>> build_sic_sync_template(
     size_t prefix_n = 0;
     if (!mod::modulate_prefix_waveform(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
-        prefix_n < demod::kQm35SamplesPerSymbol) {
+        prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
             "failed to synthesize SIC SYNC template for UhdSc16Pipeline");
     }
     return std::vector<std::complex<float>>(
         prefix.begin(),
-        prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+        prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
 }
 
 // openuwb::timing::elapsed_ns is the single library-wide implementation now
@@ -1768,7 +1768,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
     radar::RadarCirCoreScratch radar_scratch;
     std::vector<std::complex<float>> radar_sync_tmpl;
 
-    demod::Qm35825Profile demod_prof = cfg_.demod_profile;
+    openuwb::hrp::rx::HrpDemodConfig demod_prof = cfg_.demod_profile;
     demod::core::DemodScratch demod_scratch;
     std::vector<std::complex<float>> demod_tmpl;
     cir::PreparedSyncCode sync_code;
@@ -1877,8 +1877,8 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                     : "4z2";
                 worker_sic_cfg.sfd_mode = worker_sic_sfd.c_str();
                 worker_sic_cfg.sync_reps = sic_reps;
-                worker_sic_cfg.sample_rate = demod::kQm35SampleRate;
-                worker_sic_cfg.samples_per_symbol = demod::kQm35SamplesPerSymbol;
+                worker_sic_cfg.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
+                worker_sic_cfg.samples_per_symbol = openuwb::hrp::kHrpSamplesPerSymbol;
                 worker_sic_cfg.allow_partial_window_clip = true;
                 if (worker_sic_cfg.max_window_samples == 0)
                     worker_sic_cfg.max_window_samples = work_capacity;
@@ -1916,9 +1916,9 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                 demod_prof.cir_post_samples = 30;
             }
             if (cfg_.cir_sink != nullptr) {
-                const int8_t* pcode = demod::GetPreambleCode(demod_prof.code_index);
+                const int8_t* pcode = openuwb::hrp::GetPreambleCode(demod_prof.code_index);
                 if (pcode && cir::prepare_sync_cir_code(
-                                 pcode, demod::kQm35CodeLength, sync_code)) {
+                                 pcode, openuwb::hrp::kHrpIpatovLength, sync_code)) {
                     const size_t want_pre =
                         (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
                             ? cfg_.radar_cfg.cir_pre
@@ -1928,7 +1928,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                             ? cfg_.radar_cfg.cir_post
                             : demod_prof.cir_post_samples;
                     sync_cir_scratch.reserve(
-                        demod::kQm35SamplesPerSymbol, want_pre + want_post);
+                        openuwb::hrp::kHrpSamplesPerSymbol, want_pre + want_post);
                     has_sync_code = true;
                 }
             }
@@ -2182,7 +2182,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
             res.demod_executed = true;
 
             const int64_t pred_start =
-                (demod_prof.sync_strategy == demod::SyncStrategy::Locked)
+                (demod_prof.sync_strategy == openuwb::hrp::rx::SyncStrategy::Locked)
                     ? static_cast<int64_t>(std::llround(
                           static_cast<double>(cfg_.pre_guard_samples) *
                           (cfg_.work_rate / cfg_.native_rate)))
@@ -2210,7 +2210,7 @@ void UhdSc16Pipeline::dsp_consumer_loop(int worker_id)
                 res.cir_samples_per_symbol =
                     (d_res.timing.measured_period > 0.0)
                         ? d_res.timing.measured_period
-                        : static_cast<double>(demod::kQm35SamplesPerSymbol);
+                        : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
                 res.cir_estimator_us = static_cast<uint32_t>(d_res.cir.cir_estimate_us);
 
                 const size_t want_pre =

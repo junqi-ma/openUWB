@@ -9,9 +9,9 @@
 #include <cmath>
 #include "window_diag_state.h"
 #include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 using namespace openuwb;
 template<class T> std::vector<T> load(const std::string& path) {
     std::ifstream f(path,std::ios::binary|std::ios::ate);
@@ -52,14 +52,14 @@ int main(int argc,char**argv) try {
     core::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
     const size_t made = core::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
-    demod::Qm35825Profile p;p.code_index=10;p.preamble_repetitions=256;p.cir_repetitions=246;
-    p.sfd_mode="4z2";p.cir_soft_chip_mode=demod::CirSoftChipMode::Full;
+    openuwb::hrp::rx::HrpDemodConfig p;p.code_index=10;p.preamble_repetitions=256;p.cir_repetitions=246;
+    p.sfd_mode="4z2";p.cir_soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
     p.rx_fast_sfd=true;p.rx_fast_cfo_rotation=true;p.rx_seed_refine_tail=true;
     p.rx_softchip_on_demand=true;p.rx_fused_payload_cmf=true;p.rx_fused_phr_cmf=true;
     p.fused_gate_ppm=demod::core::kIntegerGridCeilingPpm;
-    p.sync_strategy=demod::SyncStrategy::Locked;p.locked_roi_samples=256;
+    p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.locked_roi_samples=256;
     p.locked_allow_backtrack=false;p.timing_search_margin=0;p.timing_max_backtrack_symbols=0;
-    if(mode=="acquire") {p.sync_strategy=demod::SyncStrategy::Acquire;p.timing_search_margin=131072;p.timing_max_backtrack_symbols=128;}
+    if(mode=="acquire") {p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Acquire;p.timing_search_margin=131072;p.timing_max_backtrack_symbols=128;}
     if(mode=="timing020") p.radar_verification_threshold=.20f;
     if(mode=="sfd025") p.sfd_detection_threshold=.25f;
     if(mode=="both") {p.radar_verification_threshold=.20f;p.sfd_detection_threshold=.25f;}
@@ -80,7 +80,7 @@ int main(int argc,char**argv) try {
     // Independent full-preamble inspection: probe every known symbol, including
     // after the production tracker's first miss. Zero threshold is DIAGNOSTIC
     // ONLY and is not used to declare packet success.
-    auto probe=p;probe.sync_strategy=demod::SyncStrategy::Locked;
+    auto probe=p;probe.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;
     probe.locked_inner_symbols=0;probe.locked_roi_samples=8;
     probe.radar_verification_threshold=0;probe.timing_track_radius=8;
     demod::TimingResult timing;demod::core::DemodScratch ps;

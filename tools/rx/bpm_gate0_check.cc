@@ -22,7 +22,7 @@
 // Output: one JSON object on stdout.  Exit 0 when the frame decodes with FCS,
 // 2 on input errors, 1 when the frame does not decode (still prints JSON).
 #include <openuwb/phy/hrp/rx/demod_payload.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/demod_sfd.h>
 
 #include <complex>
@@ -106,7 +106,7 @@ try {
         throw std::runtime_error("only code 9 (bin) and 10 (cf32) templates exist");
     const auto tmpl = load_cf32_vec(tmpl_path);
 
-    demod::Qm35825Profile p = demod::Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::Default();
     p.code_index = code;
     p.preamble_repetitions = preamble;
     p.cir_repetitions = preamble > p.cir_skip_initial_repetitions
@@ -115,7 +115,7 @@ try {
     static std::string sfd_storage;
     sfd_storage = sfd_mode;
     p.sfd_mode = sfd_storage.c_str();
-    p.cir_soft_chip_mode = demod::CirSoftChipMode::Full;
+    p.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
     p.rx_fast_sfd = true;
     p.rx_fast_cfo_rotation = true;
     p.rx_seed_refine_tail = true;

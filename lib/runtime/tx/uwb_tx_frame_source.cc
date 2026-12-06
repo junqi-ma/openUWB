@@ -10,7 +10,7 @@
  *
  * Implementation notes
  * --------------------
- *   - Every source reserves/reuses the caller's TxFrameSpec::psdu storage.
+ *   - Every source reserves/reuses the caller's openuwb::hrp::tx::TxFrameSpec::psdu storage.
  *     After the first next_frame() the steady-state path only resizes within
  *     the already reserved capacity.
  *   - File / stdin / UDP / queue input is sliced into fixed-size frames.
@@ -240,7 +240,7 @@ bool validate_stream_cfg(const StreamFrameSourceConfig& cfg,
 /// configuration-only part of a frame spec.
 void fill_base_spec(const StreamFrameSourceConfig& cfg,
                     uint64_t seq,
-                    TxFrameSpec& out)
+                    openuwb::hrp::tx::TxFrameSpec& out)
 {
     out.seq = seq;
     copy_mod_cfg(out.mod_cfg, cfg.mod_cfg);
@@ -259,7 +259,7 @@ void fill_base_spec(const StreamFrameSourceConfig& cfg,
 /// Emit an all-zero idle PSDU of the configured frame size.
 void emit_idle_frame(const StreamFrameSourceConfig& cfg,
                      uint64_t seq,
-                     TxFrameSpec& out)
+                     openuwb::hrp::tx::TxFrameSpec& out)
 {
     fill_base_spec(cfg, seq, out);
     const size_t total = cfg.psdu_bytes;
@@ -276,7 +276,7 @@ void emit_sliced_frame(const StreamFrameSourceConfig& cfg,
                        const uint8_t* payload,
                        size_t n,
                        bool pad,
-                       TxFrameSpec& out)
+                       openuwb::hrp::tx::TxFrameSpec& out)
 {
     fill_base_spec(cfg, seq, out);
 
@@ -849,7 +849,7 @@ bool StaticFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus StaticFrameSource::next_frame(uint64_t seq,
-                                            TxFrameSpec& out,
+                                            openuwb::hrp::tx::TxFrameSpec& out,
                                             std::string& error)
 {
     error.clear();
@@ -901,7 +901,7 @@ bool DynamicSeqFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus DynamicSeqFrameSource::next_frame(uint64_t seq,
-                                                TxFrameSpec& out,
+                                                openuwb::hrp::tx::TxFrameSpec& out,
                                                 std::string& error)
 {
     error.clear();
@@ -1132,7 +1132,7 @@ struct StreamDataFrameSource::Impl {
         return ChunkState::Data;
     }
 
-    TxFrameStatus end_of_input_policy(uint64_t seq, TxFrameSpec& out)
+    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out)
     {
         switch (cfg.underrun) {
         case TxUnderrunPolicy::Block:
@@ -1216,7 +1216,7 @@ struct StreamDataFrameSource::Impl {
         return true;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -1280,7 +1280,7 @@ bool StreamDataFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus StreamDataFrameSource::next_frame(uint64_t seq,
-                                                TxFrameSpec& out,
+                                                openuwb::hrp::tx::TxFrameSpec& out,
                                                 std::string& error)
 {
     return impl_->next_frame(seq, out, error);
@@ -1472,7 +1472,7 @@ struct PushQueueTxSource::Impl {
         return CollectState::Full;
     }
 
-    TxFrameStatus end_of_input_policy(uint64_t seq, TxFrameSpec& out)
+    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out)
     {
         switch (cfg.underrun) {
         case TxUnderrunPolicy::Block:
@@ -1487,7 +1487,7 @@ struct PushQueueTxSource::Impl {
         return TxFrameStatus::EndOfStream;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -1547,7 +1547,7 @@ size_t PushQueueTxSource::max_native_samples_hint() const
 }
 
 TxFrameStatus PushQueueTxSource::next_frame(uint64_t seq,
-                                            TxFrameSpec& out,
+                                            openuwb::hrp::tx::TxFrameSpec& out,
                                             std::string& error)
 {
     return impl_->next_frame(seq, out, error);
@@ -1677,7 +1677,7 @@ struct ScheduleFrameSource::Impl {
         return static_cast<int64_t>(std::llround(ticks));
     }
 
-    void apply_json(const JsonOverride& o, TxFrameSpec& out)
+    void apply_json(const JsonOverride& o, openuwb::hrp::tx::TxFrameSpec& out)
     {
         if (o.has_code)
             out.mod_cfg.code_index = o.code;
@@ -1705,7 +1705,7 @@ struct ScheduleFrameSource::Impl {
             out.gain_mode = o.gain_mode;
     }
 
-    void apply_rotation(uint64_t step, TxFrameSpec& out)
+    void apply_rotation(uint64_t step, openuwb::hrp::tx::TxFrameSpec& out)
     {
         auto idx = [step](size_t n) { return static_cast<size_t>(step % n); };
 
@@ -2052,7 +2052,7 @@ struct ScheduleFrameSource::Impl {
         return true;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -2117,7 +2117,7 @@ bool ScheduleFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus ScheduleFrameSource::next_frame(uint64_t seq,
-                                              TxFrameSpec& out,
+                                              openuwb::hrp::tx::TxFrameSpec& out,
                                               std::string& error)
 {
     return impl_->next_frame(seq, out, error);
@@ -2177,7 +2177,7 @@ bool CompositeFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus CompositeFrameSource::next_frame(uint64_t seq,
-                                               TxFrameSpec& out,
+                                               openuwb::hrp::tx::TxFrameSpec& out,
                                                std::string& error)
 {
     error.clear();
@@ -2188,7 +2188,7 @@ TxFrameStatus CompositeFrameSource::next_frame(uint64_t seq,
     // Reuse one spec buffer across calls: schedule sources reserve their
     // PSDU storage on the first call, and a stack-local spec would reallocate
     // every frame.
-    static thread_local TxFrameSpec sched;
+    static thread_local openuwb::hrp::tx::TxFrameSpec sched;
     std::string sched_error;
     const TxFrameStatus ss = schedule_->next_frame(seq, sched, sched_error);
     if (ss == TxFrameStatus::Error) {

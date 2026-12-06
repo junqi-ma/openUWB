@@ -72,7 +72,7 @@
 
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/twr/twr_frame.h>
 
 #include <cmath>
@@ -274,7 +274,7 @@ struct M2aConfig {
     // SC16 scale (G0 §7).  Defaults to 32767 / peak_amplitude.
     float sc16_scale = 0.0f;
 
-    double tx_rate_hz() const { return demod::kQm35SampleRate; }
+    double tx_rate_hz() const { return openuwb::hrp::kHrpWorkSampleRateHz; }
     double native_rate_hz() const { return m2a_rate_hz(native_rate); }
 
     // The ONE validity question.  Reports the first problem by name; never
@@ -367,10 +367,10 @@ struct M2aConfig {
     }
 
     // The demod profile this snapshot implies (code/sync/SFD must match TX).
-    demod::Qm35825Profile demod_profile() const
+    openuwb::hrp::rx::HrpDemodConfig demod_profile() const
     {
-        demod::Qm35825Profile p;
-        p.sample_rate = demod::kQm35SampleRate;
+        openuwb::hrp::rx::HrpDemodConfig p;
+        p.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
         p.code_index = code_index;
         p.preamble_repetitions = sync_repetitions;
         p.sfd_mode = sfd_mode.c_str();
@@ -539,7 +539,7 @@ struct M2aResult {
 // SFD symbol count for a mode string; 0 for an unknown mode.
 inline size_t m2a_sfd_symbols(const std::string& sfd_mode)
 {
-    return demod::GetSfdSequence(sfd_mode.c_str()).size();
+    return openuwb::hrp::GetSfdSequence(sfd_mode.c_str()).size();
 }
 
 // Exact work-grid waveform length of one modulated frame (G0 §1.3).

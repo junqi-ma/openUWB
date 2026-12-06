@@ -7,7 +7,7 @@
  * Fixed-frequency CW cancellation core implementation.
  */
 
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 
 #include <algorithm>
 #include <cmath>

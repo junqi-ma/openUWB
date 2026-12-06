@@ -7,7 +7,8 @@
 
 #include "radar_cli.h"
 
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 
@@ -434,7 +435,6 @@ bool parse_openuwb_radar_args(int argc,
             out.dry_run = true;
         } else if (a == "--res-dir") {
             if (const char* v = need_val(i, "--res-dir")) {
-                out.tx_waveform.resource_dir = v;
                 out.echo_cfg.resource_dir = v;
             } else {
                 return false;
@@ -515,7 +515,7 @@ bool parse_openuwb_radar_args(int argc,
     const double pre_samps = pre_guard_us * 1e-6 * rate_hz;
     const double two_way_samps = (2.0 * range_m / kSpeedOfLight) * rate_hz;
     const double tail_samps = tail_guard_us * 1e-6 * rate_hz;
-    const size_t sfd_syms = demod::GetSfdSequence(rc.sfd_mode).size();
+    const size_t sfd_syms = openuwb::hrp::GetSfdSequence(rc.sfd_mode).size();
     const size_t psdu_with_fcs = std::max<size_t>(out.tx_waveform.psdu.size(), 16) + 2;
     const size_t frame_work_samps = mod::packet_samples_998p4(
         sync_reps, sfd_syms > 0 ? sfd_syms : 8, psdu_with_fcs);

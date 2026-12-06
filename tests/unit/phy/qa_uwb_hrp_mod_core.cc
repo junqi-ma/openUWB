@@ -15,7 +15,8 @@
 
 #include <openuwb/support/gr_complex.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_sfd_core.h>
 
 #include <cmath>
@@ -208,7 +209,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_psdu0_length_and_phr)
     BOOST_REQUIRE_EQUAL(n, want);
     // 0-byte packets end on PHR; do not require payload FCS.  SFD must lock.
     auto tmpl = load_template();
-    const auto seq = openuwb::demod::GetSfdSequence("ieee");
+    const auto seq = openuwb::hrp::GetSfdSequence("ieee");
     openuwb::radar::RadarSfdScratch ss;
     BOOST_REQUIRE(openuwb::radar::prepare_sfd_template(
         seq.data(), seq.size(), tmpl.data(), tmpl.size(), ss));
@@ -251,7 +252,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_sts_matches_radar_length_and_sfd)
     BOOST_CHECK_GT(num / (std::sqrt(da * db) + 1e-18), 0.999);
 
     auto tmpl = load_template();
-    const auto seq = openuwb::demod::GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     openuwb::radar::RadarSfdScratch ss;
     BOOST_REQUIRE(openuwb::radar::prepare_sfd_template(
         seq.data(), seq.size(), tmpl.data(), tmpl.size(), ss));
@@ -451,7 +452,7 @@ BOOST_AUTO_TEST_CASE(prefix_pulse_list_span_is_sync_plus_sfd)
     // cancellation, and claiming it would make the declared support longer
     // than the window the caller is cancelling in.
     const size_t expected_span =
-        64 * demod::kQm35SamplesPerSymbol + 8 * demod::kQm35SamplesPerSymbol;
+        64 * openuwb::hrp::kHrpSamplesPerSymbol + 8 * openuwb::hrp::kHrpSamplesPerSymbol;
 
     mod::PulseList prefix;
     BOOST_REQUIRE_MESSAGE(

@@ -22,7 +22,7 @@
  * downstream DSP competition.
  */
 
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 
 #include <algorithm>
 #include <chrono>

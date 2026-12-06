@@ -53,7 +53,7 @@
 #include <openuwb/sic/discrete_cir_sic.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
-#include <openuwb/dsp/sparse_pulse_kernels.h>
+#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
 
 #include <algorithm>
 #include <array>
@@ -1234,7 +1234,7 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     if (profile.insert_sts || profile.ranging || !profile.sfd_mode ||
         !hrp::is_valid_hrp_code_index(profile.code_index) ||
         !hrp::sync_reps_supported(profile.sync_repetitions) ||
-        demod::GetSfdSequence(profile.sfd_mode).empty() ||
+        openuwb::hrp::GetSfdSequence(profile.sfd_mode).empty() ||
         (!model.impulse_template &&
          profile.pulse.shape != mod::PulseShape::Legacy))
         return fail("unsupported_profile");

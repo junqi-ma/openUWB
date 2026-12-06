@@ -42,8 +42,8 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <array>
 #include <complex>

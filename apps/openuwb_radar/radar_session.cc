@@ -10,7 +10,8 @@
 #include <openuwb/radio/fake_burst_backend.h>
 #include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
+#include <openuwb/runtime/core/resource_locator.h>
 #ifdef UWB_HAVE_UHD
 #include <openuwb/radio/uhd_burst_backend.h>
 #endif
@@ -165,7 +166,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                   << " demod_ok=" << bstats.demod_ok
                   << " fcs_ok=" << bstats.demod_fcs_ok
                   << " demod_fail=" << bstats.demod_fail
-                  << " lock_state=" << core::target_lock_state_name(bstats.final_lock_state)
+                  << " lock_state=" << openuwb::hrp::rx::lock_state_name(bstats.final_lock_state)
                   << " lock_entries=" << bstats.lock_entries
                   << " period_ppm=" << bstats.learned_period_ppm
                   << " dropped=" << bstats.dropped_admission
@@ -174,7 +175,19 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         return (bstats.windows_completed > 0 && bstats.cir_ok == 0) ? 4 : 0;
     }
 
-    tx::TxWaveformBuilder wf_builder(opts.tx_waveform);
+        hrp::tx::WaveformSynthConfig wf_cfg = opts.tx_waveform;
+    if (wf_cfg.resampler_taps.empty()) {
+        const std::string taps_path = runtime::resolve_tx_resampler_taps(
+            wf_cfg.native_rate_hz, opts.echo_cfg.resource_dir);
+        if (taps_path.empty() ||
+            !runtime::load_binary_vector(taps_path, wf_cfg.resampler_taps, err)) {
+            std::cerr << "openuwb_radar waveform taps error: "
+                      << (err.empty() ? "cannot locate TX resampler taps" : err)
+                      << "\n";
+            return 3;
+        }
+    }
+    hrp::tx::WaveformSynthesizer wf_builder(wf_cfg);
     if (!wf_builder.prepare(err)) {
         std::cerr << "openuwb_radar waveform prepare error: " << err << "\n";
         return 3;
@@ -188,13 +201,12 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
 
     std::unique_ptr<runtime::JamPlanController> jam_ctrl;
     if (opts.jam_plan.enable) {
-        tx::TxWaveformConfig jwf = opts.tx_waveform;
-        jwf.input_file.clear();
+        openuwb::hrp::tx::WaveformSynthConfig jwf = wf_cfg;
         jwf.mod_cfg.code_index = opts.jam_code;
         std::vector<std::complex<int16_t>> jam_wave;
         if (opts.jam_scale == 0.0) {
             jwf.sc16_scale = 0.0f;
-            tx::TxWaveformBuilder jbuilder(jwf);
+            openuwb::hrp::tx::WaveformSynthesizer jbuilder(jwf);
             if (!jbuilder.prepare(err)) {
                 std::cerr << "openuwb_radar jammer prepare error: " << err << "\n";
                 return 3;
@@ -208,7 +220,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         } else if (tx_qstats.scale_used > 0.0f) {
             jwf.sc16_scale =
                 tx_qstats.scale_used * static_cast<float>(opts.jam_scale);
-            tx::TxWaveformBuilder jbuilder(jwf);
+            openuwb::hrp::tx::WaveformSynthesizer jbuilder(jwf);
             if (!jbuilder.prepare(err)) {
                 std::cerr << "openuwb_radar jammer prepare error: " << err << "\n";
                 return 3;
@@ -219,7 +231,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
             }
         } else {
             jwf.sc16_scale = 0.0f;
-            tx::TxWaveformBuilder jbuilder(jwf);
+            openuwb::hrp::tx::WaveformSynthesizer jbuilder(jwf);
             if (!jbuilder.prepare(err)) {
                 std::cerr << "openuwb_radar jammer prepare error: " << err << "\n";
                 return 3;
@@ -233,7 +245,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                 jam_qstats.scale_used > 0.0f) {
                 jwf.sc16_scale =
                     jam_qstats.scale_used * static_cast<float>(opts.jam_scale);
-                tx::TxWaveformBuilder jbuilder_scaled(jwf);
+                openuwb::hrp::tx::WaveformSynthesizer jbuilder_scaled(jwf);
                 if (!jbuilder_scaled.prepare(err) ||
                     !jbuilder_scaled.build_default(jam_wave, nullptr, &err)) {
                     std::cerr << "openuwb_radar jammer build error: " << err << "\n";

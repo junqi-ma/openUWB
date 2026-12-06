@@ -9,7 +9,7 @@
 
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/sensing/radar_cir_estimator.h>
 
@@ -22,8 +22,8 @@ using namespace openuwb;
 BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
 {
     const size_t code_idx = 9;
-    const int8_t* hrp_code = demod::GetPreambleCode(code_idx);
-    const size_t hrp_code_len = demod::kQm35CodeLength;
+    const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(code_idx);
+    const size_t hrp_code_len = openuwb::hrp::kHrpIpatovLength;
 
     mod::HrpModConfig mod_cfg;
     mod_cfg.code_index = code_idx;
@@ -73,7 +73,7 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
         hrp_code, hrp_code_len, pre, post, radar_scratch));
     radar::RadarCirEstimate radar_est;
     BOOST_REQUIRE(radar::estimate_radar_cir(
-        rx.data(), rx.size(), 0, demod::kQm35SamplesPerSymbol,
+        rx.data(), rx.size(), 0, openuwb::hrp::kHrpSamplesPerSymbol,
         pre, post, 10, 54, 64, radar_est, radar_scratch));
     BOOST_CHECK(radar_est.status == radar::CirStatus::Ok);
     BOOST_CHECK_EQUAL(sync_out.peak_tap, radar_est.peak_tap);
@@ -131,17 +131,17 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
     for (size_t i = 0; i < tx_n; ++i)
         rx[lead + i] = tx[i];
 
-    demod::Qm35825Profile prof;
+    openuwb::hrp::rx::HrpDemodConfig prof;
     prof.code_index = 10;
     prof.preamble_repetitions = 64;
     prof.cir_repetitions = 54;
     prof.sfd_mode = "4z2";
-    prof.cir_soft_chip_mode = demod::CirSoftChipMode::Full;
+    prof.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
 
     demod::core::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
-        tx.begin(), tx.begin() + demod::kQm35SamplesPerSymbol);
+        tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
     const auto res = demod::core::demodulate_one(
         rx.data(), rx.size(), prof, 42, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
@@ -184,13 +184,13 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     for (size_t i = 0; i < tx_n; ++i)
         rx[lead + i] = tx[i] * rot;
 
-    demod::Qm35825Profile prof = demod::Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.code_index = 9;
     prof.preamble_repetitions = 64;
     prof.cir_repetitions = 54;
     prof.sfd_mode = "4z2";
     prof.rx_cfo_locked_zero = true;
-    prof.sync_strategy = demod::SyncStrategy::Locked;
+    prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.rx_timing_sparse = true;
     prof.rx_softchip_on_demand = true;
     prof.rx_fused_phr_cmf = true;
@@ -199,7 +199,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     demod::core::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
-        tx.begin(), tx.begin() + demod::kQm35SamplesPerSymbol);
+        tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
     const auto res = demod::core::demodulate_one(
         rx.data(), rx.size(), prof, 99, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
@@ -214,7 +214,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
 
     // Non-zero CFO folding in estimate_sync_cir() + raw amplitude consistency
     const double cfo_hz = 5000.0;
-    const double fs = demod::kQm35SampleRate;
+    const double fs = openuwb::hrp::kHrpWorkSampleRateHz;
     constexpr double kTwoPi = 6.283185307179586476925286766559;
     std::vector<std::complex<float>> rx_cfo(rx.size(), {0.0f, 0.0f});
     for (size_t i = 0; i < rx.size(); ++i) {
@@ -223,9 +223,9 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
             static_cast<float>(std::cos(ph)), static_cast<float>(std::sin(ph)));
     }
 
-    const int8_t* hrp_code = demod::GetPreambleCode(9);
+    const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(9);
     cir::PreparedSyncCode code;
-    BOOST_REQUIRE(cir::prepare_sync_cir_code(hrp_code, demod::kQm35CodeLength, code));
+    BOOST_REQUIRE(cir::prepare_sync_cir_code(hrp_code, openuwb::hrp::kHrpIpatovLength, code));
     cir::SyncCirScratch sc_scratch;
     sc_scratch.reserve(code.sampled_code.size(), 116);
 

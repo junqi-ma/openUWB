@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <boost/test/unit_test.hpp>
-#include <openuwb/runtime/rx/fullpacket_rx_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <algorithm>
 #include <cmath>
@@ -48,7 +48,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_decodes_complete_wire_psdu)
     // demod/mod golden QA owns the sample-level algorithm equivalence tests.
     for (const auto spec : {std::pair<size_t, size_t>{32, 10}, {127, 9}}) {
         Packet packet(spec.first, spec.second);
-        experiment::FastRxPipeline receiver(packet.iq.size(), spec.second);
+        openuwb::hrp::rx::BurstDemodulator receiver(packet.iq.size(), spec.second);
         const auto result = receiver.run(packet.iq.data(), packet.iq.size(),
                                          7, Packet::seed, packet.sync);
         BOOST_REQUIRE_EQUAL(int(result.status), int(demod::DemodStatus::Success));
@@ -61,7 +61,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_decodes_complete_wire_psdu)
 BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_rejects_invalid_bounds_and_recovers)
 {
     Packet packet(32, 10);
-    experiment::FastRxPipeline receiver(packet.iq.size(), 10);
+    openuwb::hrp::rx::BurstDemodulator receiver(packet.iq.size(), 10);
     const auto null_input = receiver.run(nullptr, packet.iq.size(),
                                          1, Packet::seed, packet.sync);
     BOOST_CHECK_EQUAL(int(null_input.status), int(demod::DemodStatus::InvalidInput));
@@ -83,9 +83,9 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
     for (const auto& spec : { std::pair<size_t, size_t>{ 32, 10 },
                               std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
-        experiment::FastRxPipeline legacy(packet.iq.size(), spec.second);
-        experiment::FastRxPipeline::Options options(true, true, true, true);
-        experiment::FastRxPipeline fast(packet.iq.size(), spec.second, options);
+        openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), spec.second);
+        openuwb::hrp::rx::BurstDemodulator::Options options(true, true, true, true);
+        openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), spec.second, options);
         const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                                   11, Packet::seed, packet.sync);
         const auto b = fast.run(packet.iq.data(), packet.iq.size(),
@@ -117,9 +117,9 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
         std::min(packet.iq.size(), corrupt_lo + 40 * 1016);
     for (size_t i = corrupt_lo; i < corrupt_hi; ++i)
         packet.iq[i] = cf(0.0f, 0.0f);
-    experiment::FastRxPipeline legacy(packet.iq.size(), 9);
-    experiment::FastRxPipeline::Options options(true, true, true, true);
-    experiment::FastRxPipeline fast(packet.iq.size(), 9, options);
+    openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), 9);
+    openuwb::hrp::rx::BurstDemodulator::Options options(true, true, true, true);
+    openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), 9, options);
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                               21, Packet::seed, packet.sync);
     const auto b = fast.run(packet.iq.data(), packet.iq.size(),
@@ -142,7 +142,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     std::vector<cf> iq(n, cf(0.0f, 0.0f));
     std::copy(packet.iq.begin(), packet.iq.end(), iq.begin());
 
-    auto profile = demod::Qm35825Profile::Default();
+    auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
     profile.code_index = 10;
     profile.timing_search_margin = 256;
     profile.timing_coarse_stride = 1;

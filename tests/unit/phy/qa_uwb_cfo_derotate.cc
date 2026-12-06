@@ -33,8 +33,9 @@
 #define BOOST_TEST_MODULE qa_uwb_cfo_derotate
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
 #include <volk/volk.h>
 

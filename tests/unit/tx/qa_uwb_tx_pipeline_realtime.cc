@@ -10,11 +10,12 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
+#include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/radio/fake_tx_backend.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/runtime/tx/tx_pipeline.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <algorithm>
 #include <atomic>
@@ -57,7 +58,7 @@ public:
     size_t max_native_samples_hint() const override { return 200000; }
     bool prepare(std::string&) override { prepared_ = true; return true; }
     tx::TxFrameStatus next_frame(uint64_t seq,
-                                 tx::TxFrameSpec& out,
+                                 openuwb::hrp::tx::TxFrameSpec& out,
                                  std::string&) override
     {
         if (seq == 0 || seq == 2) {
@@ -219,22 +220,27 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
 
 namespace {
 
-tx::TxWaveformConfig make_builder_cfg(size_t sync_reps)
+openuwb::hrp::tx::WaveformSynthConfig make_builder_cfg(size_t sync_reps)
 {
-    tx::TxWaveformConfig cfg;
+    openuwb::hrp::tx::WaveformSynthConfig cfg;
     cfg.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.mod_cfg.code_index = 10;
     cfg.mod_cfg.sync_repetitions = sync_reps;
     cfg.mod_cfg.sfd_mode = "4z2";
     cfg.psdu = {0x11, 0x22, 0x33, 0x44, 0x55};
+    std::string err;
+    const std::string taps =
+        runtime::resolve_tx_resampler_taps(cfg.native_rate_hz);
+    if (!taps.empty())
+        runtime::load_binary_vector(taps, cfg.resampler_taps, err);
     return cfg;
 }
 
-tx::TxFrameSpec make_fixed_nominal_spec(const mod::HrpModConfig& mod_cfg,
+openuwb::hrp::tx::TxFrameSpec make_fixed_nominal_spec(const mod::HrpModConfig& mod_cfg,
                                         const std::vector<uint8_t>& psdu,
                                         mod::PulseShape shape)
 {
-    tx::TxFrameSpec spec;
+    openuwb::hrp::tx::TxFrameSpec spec;
     spec.mod_cfg = mod_cfg;
     spec.mod_cfg.pulse.shape = shape;
     spec.psdu = psdu;
@@ -246,7 +252,7 @@ tx::TxFrameSpec make_fixed_nominal_spec(const mod::HrpModConfig& mod_cfg,
 }
 
 /// prefix_ref->sc16[0 .. prefix_samples) ++ tail_sc16
-std::vector<std::complex<int16_t>> concat_split(const tx::TxSplitWaveform& w)
+std::vector<std::complex<int16_t>> concat_split(const openuwb::hrp::tx::TxSplitWaveform& w)
 {
     std::vector<std::complex<int16_t>> out;
     if (w.prefix_ref) {
@@ -502,7 +508,7 @@ public:
     size_t max_native_samples_hint() const override { return 1200000; }
     bool prepare(std::string&) override { return true; }
 
-    tx::TxFrameStatus next_frame(uint64_t seq, tx::TxFrameSpec& out,
+    tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                                  std::string&) override
     {
         if (seq >= frames_)
@@ -541,21 +547,21 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
                                       mod::PulseShape::Gaussian};
     for (mod::PulseShape shape : shapes) {
         auto cfg = make_builder_cfg(16);
-        tx::TxWaveformBuilder full(cfg);
-        tx::TxWaveformBuilder split(cfg);
+        openuwb::hrp::tx::WaveformSynthesizer full(cfg);
+        openuwb::hrp::tx::WaveformSynthesizer split(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(full.prepare(err), err);
         BOOST_REQUIRE_MESSAGE(split.prepare(err), err);
         BOOST_REQUIRE(full.sparse_synth_enabled());
         BOOST_REQUIRE(split.sparse_synth_enabled());
 
-        const tx::TxFrameSpec spec =
+        const openuwb::hrp::tx::TxFrameSpec spec =
             make_fixed_nominal_spec(cfg.mod_cfg, cfg.psdu, shape);
 
         // Warm-up on both builders (FixedNominal reference + prefix seeding).
         std::vector<std::complex<int16_t>> warm;
-        tx::TxSplitWaveform warm_split;
-        tx::TxFrameBuildStats warm_stats;
+        openuwb::hrp::tx::TxSplitWaveform warm_split;
+        openuwb::hrp::tx::TxFrameBuildStats warm_stats;
         BOOST_REQUIRE_MESSAGE(full.build_frame(spec, warm, &warm_stats, &err),
                               err);
         BOOST_REQUIRE_MESSAGE(
@@ -564,9 +570,9 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
         const dsp::TxPrefixSnapshot* first_prefix = warm_split.prefix_ref.get();
 
         std::vector<std::complex<int16_t>> ref;
-        tx::TxSplitWaveform out;
-        tx::TxFrameBuildStats fstats;
-        tx::TxFrameBuildStats sstats;
+        openuwb::hrp::tx::TxSplitWaveform out;
+        openuwb::hrp::tx::TxFrameBuildStats fstats;
+        openuwb::hrp::tx::TxFrameBuildStats sstats;
         BOOST_REQUIRE_MESSAGE(full.build_frame(spec, ref, &fstats, &err), err);
         BOOST_REQUIRE_MESSAGE(split.build_frame_split(spec, out, &sstats, &err),
                               err);
@@ -583,8 +589,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
         BOOST_CHECK(cat == ref);
 
         // Identical frame again: reused snapshot, stable pointer, same bytes.
-        tx::TxSplitWaveform out2;
-        tx::TxFrameBuildStats sstats2;
+        openuwb::hrp::tx::TxSplitWaveform out2;
+        openuwb::hrp::tx::TxFrameBuildStats sstats2;
         BOOST_REQUIRE_MESSAGE(
             split.build_frame_split(spec, out2, &sstats2, &err), err);
         BOOST_CHECK(sstats2.synth.prefix_hit);
@@ -602,15 +608,15 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
                                       mod::PulseShape::Gaussian};
     for (mod::PulseShape shape : shapes) {
         auto cfg = make_builder_cfg(16);
-        const tx::TxFrameSpec spec =
+        const openuwb::hrp::tx::TxFrameSpec spec =
             make_fixed_nominal_spec(cfg.mod_cfg, cfg.psdu, shape);
 
         std::vector<std::complex<int16_t>> simd_out;
         {
-            tx::TxWaveformBuilder b(cfg);
+            openuwb::hrp::tx::WaveformSynthesizer b(cfg);
             std::string err;
             BOOST_REQUIRE_MESSAGE(b.prepare(err), err);
-            tx::TxSplitWaveform out;
+            openuwb::hrp::tx::TxSplitWaveform out;
             BOOST_REQUIRE_MESSAGE(b.build_frame_split(spec, out, nullptr, &err),
                                   err);
             BOOST_REQUIRE(out.prefix_ref);
@@ -621,10 +627,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
         std::vector<std::complex<int16_t>> scalar_out;
         {
             ScopedTxSparseScalar guard;
-            tx::TxWaveformBuilder b(cfg);
+            openuwb::hrp::tx::WaveformSynthesizer b(cfg);
             std::string err;
             BOOST_REQUIRE_MESSAGE(b.prepare(err), err);
-            tx::TxSplitWaveform out;
+            openuwb::hrp::tx::TxSplitWaveform out;
             BOOST_REQUIRE_MESSAGE(b.build_frame_split(spec, out, nullptr, &err),
                                   err);
             BOOST_REQUIRE(out.prefix_ref);
@@ -683,11 +689,11 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
     // The reference split build exposes the exact prefix/tail boundary.
     auto ref_cfg = make_builder_cfg(kSync);
     ref_cfg.psdu = psdu;
-    tx::TxWaveformBuilder ref_builder(ref_cfg);
+    openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
-    const tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
+    const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
         ref_cfg.mod_cfg, psdu, mod::PulseShape::Legacy);
-    tx::TxSplitWaveform ref_split;
+    openuwb::hrp::tx::TxSplitWaveform ref_split;
     BOOST_REQUIRE_MESSAGE(
         ref_builder.build_frame_split(ref_spec, ref_split, nullptr, &err), err);
     BOOST_REQUIRE(ref_split.prefix_ref);
@@ -761,9 +767,9 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     auto ref_cfg = make_builder_cfg(kSync);
     ref_cfg.mod_cfg.code_index = 10;
     ref_cfg.psdu = psdu;
-    tx::TxWaveformBuilder ref_builder(ref_cfg);
+    openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
-    const tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
+    const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
         ref_cfg.mod_cfg, psdu, mod::PulseShape::Legacy);
 
     std::vector<std::complex<int16_t>> ref_full;
@@ -809,7 +815,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        tx::TxFrameStatus next_frame(uint64_t, tx::TxFrameSpec&,
+        tx::TxFrameStatus next_frame(uint64_t, openuwb::hrp::tx::TxFrameSpec&,
                                      std::string& error) override
         {
             error = "injected source error";
@@ -890,7 +896,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        tx::TxFrameStatus next_frame(uint64_t seq, tx::TxFrameSpec& out,
+        tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                                      std::string&) override
         {
             if (seq >= 2)

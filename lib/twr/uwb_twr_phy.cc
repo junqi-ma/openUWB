@@ -1,4 +1,4 @@
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 /* -*- c++ -*- */
 /*
  * Copyright 2026
@@ -62,7 +62,7 @@
 #include <openuwb/twr/twr_phy.h>
 
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
 #include <cmath>
@@ -282,7 +282,7 @@ bool build_sync_template(const M2aConfig& cfg,
     mod::HrpModConfig mc = cfg.hrp_config();
     const size_t n_out = mod::packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, 0, cfg.insert_sts, &mc.pulse);
-    if (n_out < demod::kQm35SamplesPerSymbol) {
+    if (n_out < openuwb::hrp::kHrpSamplesPerSymbol) {
         why = "template waveform shorter than one SYNC symbol";
         return false;
     }
@@ -296,12 +296,12 @@ bool build_sync_template(const M2aConfig& cfg,
     std::vector<std::complex<float>> wf(n_out);
     size_t got = 0;
     if (!mod::modulate_one(nullptr, 0, mc, scratch, wf.data(), wf.size(), got) ||
-        got < demod::kQm35SamplesPerSymbol) {
+        got < openuwb::hrp::kHrpSamplesPerSymbol) {
         why = "modulate_one refused the template preamble";
         return false;
     }
     tmpl.assign(wf.begin(),
-                wf.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+                wf.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     return true;
 }
 
@@ -453,7 +453,7 @@ bool demod_with_resources(const std::complex<float>* work,
         return false;
     }
 
-    demod::Qm35825Profile profile = cfg.demod_profile();
+    openuwb::hrp::rx::HrpDemodConfig profile = cfg.demod_profile();
     const size_t margin = profile.timing_search_margin;
 
     // Candidate seed positions within the input.  The buffer

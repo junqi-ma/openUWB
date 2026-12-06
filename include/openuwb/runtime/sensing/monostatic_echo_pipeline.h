@@ -13,9 +13,10 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
@@ -190,7 +191,7 @@ private:
     std::unique_ptr<core::RationalResampler65_32Core> rs_65_32_;
     std::vector<std::complex<float>> work_;
 
-    demod::Qm35825Profile demod_profile_;
+    openuwb::hrp::rx::HrpDemodConfig demod_profile_;
     std::vector<std::complex<float>> demod_tmpl_;
     demod::core::DemodScratch demod_scratch_;
     cir::PreparedSyncCode sync_code_;

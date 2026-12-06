@@ -14,9 +14,10 @@
 #pragma once
 
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/sensing/radar_timing_core.h>
 
 #include <algorithm>
@@ -102,22 +103,22 @@ inline bool prepare_radar_cir_code(const int8_t* hrp_code,
 
     if (!hrp_code || code_len == 0)
         return false;
-    if (demod::kQm35SpreadingFactor > 0 &&
-        code_len > std::numeric_limits<size_t>::max() / demod::kQm35SpreadingFactor)
+    if (openuwb::hrp::kHrpSpreadingFactor > 0 &&
+        code_len > std::numeric_limits<size_t>::max() / openuwb::hrp::kHrpSpreadingFactor)
         return false;
     if (detail::cir_add_overflow(max_pre, max_post))
         return false;
 
     const std::vector<int8_t> spread =
-        demod::BuildSampledCode(hrp_code, code_len);
+        openuwb::hrp::BuildSampledCode(hrp_code, code_len);
     if (spread.empty())
         return false;
-    if (demod::kQm35SamplesPerChip > 0 &&
+    if (openuwb::hrp::kHrpSamplesPerChip > 0 &&
         spread.size() >
-            std::numeric_limits<size_t>::max() / demod::kQm35SamplesPerChip)
+            std::numeric_limits<size_t>::max() / openuwb::hrp::kHrpSamplesPerChip)
         return false;
 
-    const size_t sampled_len = spread.size() * demod::kQm35SamplesPerChip;
+    const size_t sampled_len = spread.size() * openuwb::hrp::kHrpSamplesPerChip;
     const size_t max_taps = max_pre + max_post;
     size_t max_wlen = 0;
     if (max_taps == 0) {
@@ -139,7 +140,7 @@ inline bool prepare_radar_cir_code(const int8_t* hrp_code,
             scratch.code_energy = 0.f;
             return false;
         }
-        scratch.sampled_code[j * demod::kQm35SamplesPerChip] =
+        scratch.sampled_code[j * openuwb::hrp::kHrpSamplesPerChip] =
             std::complex<float>(v, 0.f);
     }
 

@@ -6,7 +6,7 @@
  *
  * Out-of-line implementation of the folded-preamble cross-correlation
  * acquisition frontend (declarations in
- * include/openuwb/runtime/rx/preamble_xcorr_acquisition.h).
+ * include/openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h).
  *
  * The translation unit contains the four heavy pieces the public header keeps
  * out: the exact-period coherent fold with ring-wrap handling, the zero-multiply
@@ -16,9 +16,10 @@
  * symbol.  All scratch storage lives in the object and is sized in configure().
  */
 
-#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
+#include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <algorithm>
 #include <array>
@@ -32,10 +33,11 @@
 #endif
 
 namespace openuwb {
-namespace live {
+namespace hrp {
+namespace rx {
 namespace {
 
-constexpr size_t kN = PreambleXcorrAcquisition::kSymLen;      // 750
+constexpr size_t kN = FoldedPreambleAcquirer::kSymLen;      // 750
 constexpr size_t kN2 = 2 * kN;                                // 1500
 constexpr size_t kProbeGroups = 4;                            // G_probe
 constexpr double kProbeParThr = 3.5;                          // backtrack gate
@@ -47,7 +49,7 @@ constexpr size_t kBgGuard = 4;                                // skip peak_tau +
 // group grid never drifts from the sample grid.
 inline int64_t sym_span(double symbols)
 {
-    return static_cast<int64_t>(std::llround(symbols * PreambleXcorrAcquisition::kExactPeriod));
+    return static_cast<int64_t>(std::llround(symbols * FoldedPreambleAcquirer::kExactPeriod));
 }
 
 // ---------------------------------------------------------------------------
@@ -497,12 +499,12 @@ double code_identity(const float* fre, const float* fim,
 // ---------------------------------------------------------------------------
 // Construction / configuration
 // ---------------------------------------------------------------------------
-PreambleXcorrAcquisition::PreambleXcorrAcquisition()
+FoldedPreambleAcquirer::FoldedPreambleAcquirer()
 {
     configure(PreambleXcorrConfig{});
 }
 
-bool PreambleXcorrAcquisition::avx2_available() noexcept
+bool FoldedPreambleAcquirer::avx2_available() noexcept
 {
 #if UWB_PREAMBLE_XCORR_HAVE_AVX2
     return true;
@@ -511,7 +513,7 @@ bool PreambleXcorrAcquisition::avx2_available() noexcept
 #endif
 }
 
-void PreambleXcorrAcquisition::configure(const PreambleXcorrConfig& cfg)
+void FoldedPreambleAcquirer::configure(const PreambleXcorrConfig& cfg)
 {
     if (cfg.code_index < 9 || cfg.code_index > 12) {
         throw std::invalid_argument(
@@ -567,12 +569,12 @@ void PreambleXcorrAcquisition::configure(const PreambleXcorrConfig& cfg)
     // three are only touched by the Stage-2 relative code gate.
     target_code_ = cfg_.code_index - 9;
     for (size_t ci = 0; ci < kNumCodes; ++ci) {
-        const int8_t* code = demod::GetPreambleCode(9 + ci);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(9 + ci);
         size_t& np = n_pos_[ci];
         size_t& nn = n_neg_[ci];
         np = 0;
         nn = 0;
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             const int8_t chip = code[c];
             if (chip == 0) continue;
             if (np + nn >= kMaxTaps) {
@@ -613,7 +615,7 @@ void PreambleXcorrAcquisition::configure(const PreambleXcorrConfig& cfg)
     reset(0);
 }
 
-void PreambleXcorrAcquisition::reset(int64_t start_sample)
+void FoldedPreambleAcquirer::reset(int64_t start_sample)
 {
     stats_ = PreambleXcorrStats{};
     probe_ = start_sample;
@@ -626,7 +628,7 @@ void PreambleXcorrAcquisition::reset(int64_t start_sample)
     std::fill(scratch_power_.begin(), scratch_power_.end(), 0.0f);
 }
 
-int64_t PreambleXcorrAcquisition::required_window_samples() const noexcept
+int64_t FoldedPreambleAcquirer::required_window_samples() const noexcept
 {
     return required_samples_;
 }
@@ -635,7 +637,7 @@ int64_t PreambleXcorrAcquisition::required_window_samples() const noexcept
 // Leading-edge probe: fold K_coh x G_probe symbols at cand_pos, compare the
 // peak_tau triple against 32 spread non-peak lags.
 // ---------------------------------------------------------------------------
-double PreambleXcorrAcquisition::probe_par(const std::complex<int16_t>* ring,
+double FoldedPreambleAcquirer::probe_par(const std::complex<int16_t>* ring,
                                            size_t ring_size, size_t mask,
                                            int64_t cand_pos, int64_t peak_tau,
                                            bool use_avx)
@@ -694,7 +696,7 @@ double PreambleXcorrAcquisition::probe_par(const std::complex<int16_t>* ring,
 // template.  Cost is one 750-lag sparse correlation per code and only runs on
 // Stage-2 confirmations; scratch_power_ is preallocated in configure().
 // ---------------------------------------------------------------------------
-void PreambleXcorrAcquisition::code_group_pars(double* out_par, bool use_avx)
+void FoldedPreambleAcquirer::code_group_pars(double* out_par, bool use_avx)
 {
     for (size_t c = 0; c < kNumCodes; ++c) {
         std::fill(scratch_power_.begin(), scratch_power_.end(), 0.0f);
@@ -713,7 +715,7 @@ void PreambleXcorrAcquisition::code_group_pars(double* out_par, bool use_avx)
 // Streaming scan: Stage 1 (G_fast groups) -> Stage 2 (remaining groups) ->
 // code-identity gate -> leading-edge backtrack -> holdoff.
 // ---------------------------------------------------------------------------
-int64_t PreambleXcorrAcquisition::scan(
+int64_t FoldedPreambleAcquirer::scan(
     const std::vector<std::complex<int16_t>>& ring, int64_t valid_begin,
     double* out_metric)
 {
@@ -840,7 +842,7 @@ int64_t PreambleXcorrAcquisition::scan(
 // QA / diagnostics: complete G_full evaluation of one window, no state change
 // beyond the scratch accumulators.
 // ---------------------------------------------------------------------------
-bool PreambleXcorrAcquisition::evaluate_window(
+bool FoldedPreambleAcquirer::evaluate_window(
     const std::vector<std::complex<int16_t>>& ring, int64_t valid_begin,
     int64_t win_start, bool force_scalar, PreambleXcorrDiagnostics* out)
 {
@@ -900,5 +902,6 @@ bool PreambleXcorrAcquisition::evaluate_window(
     return true;
 }
 
-} // namespace live
+} // namespace rx
+} // namespace hrp
 } // namespace openuwb

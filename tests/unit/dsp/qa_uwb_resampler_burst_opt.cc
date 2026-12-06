@@ -53,7 +53,7 @@
 #define BOOST_TEST_MODULE qa_uwb_resampler_burst_opt
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 
 #include <algorithm>

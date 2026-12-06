@@ -17,10 +17,9 @@ target_compile_definitions(openuwb_runtime_core PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 
-if(UWB_ENABLE_TX OR UWB_ENABLE_RADAR)
+if(UWB_ENABLE_TX)
     add_library(openuwb_runtime_tx ${UWB_LIBRARY_TYPE}
         tx/uwb_tx_frame_source.cc
-        tx/uwb_tx_waveform_builder.cc
         tx/uwb_tx_pipeline.cc)
     target_link_libraries(openuwb_runtime_tx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_dsp)
@@ -33,9 +32,7 @@ if(UWB_ENABLE_RUNTIME)
         rx/uwb_fixed_tone_cancel_source.cc
         rx/scheduled_pipeline.cc
         rx/uwb_cir_sink.cc
-        rx/uwb_live_packet_processor.cc
-        rx/uwb_preamble_xcorr_acquisition.cc
-        rx/uwb_target_lock_core.cc)
+        rx/uwb_live_packet_processor.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
     target_link_libraries(openuwb_runtime_rx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_sic openuwb_sensing)

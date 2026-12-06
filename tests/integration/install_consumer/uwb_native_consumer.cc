@@ -20,13 +20,13 @@
  * Exit 0 only when every check passes.
  */
 
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/radio/sc16_stream_source.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <cmath>
@@ -155,7 +155,7 @@ int main()
 
     // ---- target-lock core entry ------------------------------------------
     {
-        core::TargetLockConfig lc;
+        openuwb::hrp::rx::PeriodicLockConfig lc;
         lc.sample_rate = 737.28e6;
         lc.nominal_period_s = 5.0e-3;
         lc.verify_observations = 3;
@@ -163,9 +163,9 @@ int main()
         lc.reacquire_miss_count = 8;
         lc.code_index = 10;
         lc.preamble_repetitions = 256;
-        core::TargetLockCore lock(lc);
-        check(lock.state() == core::TargetLockState::Acquire,
-              "TargetLockCore starts in Acquire");
+        openuwb::hrp::rx::PeriodicLockTracker lock(lc);
+        check(lock.state() == openuwb::hrp::rx::LockState::Acquire,
+              "openuwb::hrp::rx::PeriodicLockTracker starts in Acquire");
     }
 
     // The packet entry is now compiled into uwb_core; this checks both the
@@ -176,7 +176,7 @@ int main()
         demod::core::DemodScratch scratch;
         const std::vector<std::complex<float>> input(64), tmpl(1016);
         const auto decoded = demod::core::demodulate_one(input.data(), input.size(),
-            demod::Qm35825Profile::Default(), 1, 0, 0, tmpl, scratch);
+            openuwb::hrp::rx::HrpDemodConfig::Default(), 1, 0, 0, tmpl, scratch);
         check(decoded.status == demod::DemodStatus::TimingFailed,
               "installed compiled packet API links and rejects short input");
     }

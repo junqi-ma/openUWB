@@ -7,19 +7,19 @@
 
 #include <openuwb/runtime/sensing/bistatic_rx_pipeline.h>
 
-#include <openuwb/dsp/autocorr_gate.h>
-#include <openuwb/dsp/detector_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include <openuwb/dsp/sliding_energy.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
-#include <openuwb/phy/hrp/rx/demod_grid.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
-#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
+#include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/common/grid_math.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/sensing/radar_meta.h>
 
@@ -130,7 +130,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         (cfg_.radar_cfg.sfd_mode && *cfg_.radar_cfg.sfd_mode)
             ? cfg_.radar_cfg.sfd_mode
             : "4z2";
-    const size_t sfd_syms = demod::GetSfdSequence(sfd_str.c_str()).size();
+    const size_t sfd_syms = openuwb::hrp::GetSfdSequence(sfd_str.c_str()).size();
     const size_t n_sfd = sfd_syms > 0 ? sfd_syms : 8;
     const size_t want_pre =
         (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
@@ -144,7 +144,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         ? mod::packet_samples_998p4(
               cfg_.radar_cfg.sync_repetitions, n_sfd,
               std::max<size_t>(16, cfg_.max_psdu_bytes))
-        : ((cfg_.radar_cfg.sync_repetitions + n_sfd + 2) * demod::kQm35SamplesPerSymbol +
+        : ((cfg_.radar_cfg.sync_repetitions + n_sfd + 2) * openuwb::hrp::kHrpSamplesPerSymbol +
            want_post + 2048);
     const size_t resampler_delay_native =
         static_cast<size_t>(std::ceil(filter_delay_65x / 65.0));
@@ -177,10 +177,10 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         history_size <<= 1;
     }
 
-    // 3. Frontend acquisition + TargetLockCore + AutocorrGate
-    live::PreambleXcorrAcquisition xcorr;
+    // 3. Frontend acquisition + openuwb::hrp::rx::PeriodicLockTracker + AutocorrGate
+    hrp::rx::FoldedPreambleAcquirer xcorr;
     {
-        live::PreambleXcorrConfig xcfg;
+        hrp::rx::PreambleXcorrConfig xcfg;
         xcfg.code_index = cfg_.radar_cfg.code_index;
         xcfg.preamble_reps = cfg_.radar_cfg.sync_repetitions;
         if (xcfg.preamble_reps >= 256) {
@@ -204,7 +204,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         xcorr.configure(xcfg);
     }
 
-    core::TargetLockConfig lock_cfg;
+    openuwb::hrp::rx::PeriodicLockConfig lock_cfg;
     lock_cfg.sample_rate = cfg_.native_rate_hz;
     lock_cfg.nominal_period_s = cfg_.nominal_period_s;
     lock_cfg.verify_observations = std::max<size_t>(2, cfg_.lock_verify_observations);
@@ -220,9 +220,9 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
     lock_cfg.geometry.pre_guard = acquire_pre_guard;
     lock_cfg.geometry.capture = capture_native;
     lock_cfg.geometry.post_guard = post_guard;
-    core::TargetLockCore lock(lock_cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(lock_cfg);
 
-    live::AutocorrGate autocorr_gate;
+    hrp::rx::ScanGate autocorr_gate;
     autocorr_gate.enabled = true;
     const int64_t autocorr_lookback =
         xcorr.required_window_samples() + static_cast<int64_t>(acquire_window);
@@ -240,13 +240,13 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         size_t prefix_n = 0;
         if (!mod::modulate_prefix_waveform(
                 mod_cfg, mod_scratch, prefix.data(), prefix.size(), prefix_n) ||
-            prefix_n < demod::kQm35SamplesPerSymbol) {
+            prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
             error = "failed to synthesize SYNC template for BistaticRxPipeline";
             return false;
         }
         demod_tmpl.assign(
             prefix.begin(),
-            prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+            prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
         openuwb::core::uwb_l2_normalize(demod_tmpl);
     }
 
@@ -254,9 +254,9 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         cfg_.decode_payload && (want_pre != 8 || want_post != 30);
     cir::PreparedSyncCode sync_code;
     if (need_external_cir) {
-        const int8_t* hrp_code = demod::GetPreambleCode(cfg_.radar_cfg.code_index);
+        const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(cfg_.radar_cfg.code_index);
         if (!hrp_code || !cir::prepare_sync_cir_code(
-                             hrp_code, demod::kQm35CodeLength, sync_code)) {
+                             hrp_code, openuwb::hrp::kHrpIpatovLength, sync_code)) {
             error = "prepare_sync_cir_code failed in BistaticRxPipeline";
             return false;
         }
@@ -283,13 +283,13 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         size_t sic_prefix_n = 0;
         if (!mod::modulate_prefix_waveform(
                 sic_mod, mod_scratch, sic_prefix.data(), sic_prefix.size(), sic_prefix_n) ||
-            sic_prefix_n < demod::kQm35SamplesPerSymbol) {
+            sic_prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
             error = "failed to synthesize SIC template for BistaticRxPipeline";
             return false;
         }
         sic_sync_tmpl.assign(
             sic_prefix.begin(),
-            sic_prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+            sic_prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
         const size_t sic_reps = std::max<size_t>(1, cfg_.sic_sync_reps);
         sic_preamble_tmpl.reserve(sic_reps * sic_sync_tmpl.size());
         for (size_t r = 0; r < sic_reps; ++r) {
@@ -305,8 +305,8 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         base_sic_cfg.comm_code = cfg_.sic_code_index;
         base_sic_cfg.sync_reps = sic_reps;
         base_sic_cfg.sfd_mode = sic_sfd_storage.c_str();
-        base_sic_cfg.sample_rate = demod::kQm35SampleRate;
-        base_sic_cfg.samples_per_symbol = demod::kQm35SamplesPerSymbol;
+        base_sic_cfg.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
+        base_sic_cfg.samples_per_symbol = openuwb::hrp::kHrpSamplesPerSymbol;
         base_sic_cfg.fit_skip_reps = (sic_reps >= 64) ? 16 : 1;
         base_sic_cfg.fit_reps = std::min<size_t>(sic_reps, base_sic_cfg.fit_skip_reps + 64);
         base_sic_cfg.allow_partial_window_clip = true;
@@ -326,7 +326,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         }
     }
 
-    demod::Qm35825Profile acq_prof = demod::Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig acq_prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     live::apply_realtime_demod_fast_defaults(acq_prof);
     acq_prof.code_index = cfg_.radar_cfg.code_index;
     acq_prof.preamble_repetitions = cfg_.radar_cfg.sync_repetitions;
@@ -337,15 +337,15 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
     acq_prof.cir_skip_initial_repetitions = cfg_.radar_cfg.cir_skip_initial;
     acq_prof.cir_repetitions = cfg_.radar_cfg.cir_repetitions;
     acq_prof.rx_cfo_locked_zero = false;
-    acq_prof.sync_strategy = demod::SyncStrategy::Acquire;
+    acq_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     acq_prof.rx_stop_after_sfd = false;
     acq_prof.rx_stop_after_cir = !cfg_.decode_payload;
     acq_prof.timing_search_margin = 131072;
     acq_prof.timing_max_backtrack_symbols =
         std::max<size_t>(128, cfg_.radar_cfg.sync_repetitions);
 
-    demod::Qm35825Profile locked_prof = acq_prof;
-    locked_prof.sync_strategy = demod::SyncStrategy::Locked;
+    openuwb::hrp::rx::HrpDemodConfig locked_prof = acq_prof;
+    locked_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     locked_prof.locked_roi_samples = locked_roi_work;
     locked_prof.locked_allow_backtrack = false;
     locked_prof.timing_search_margin = 0;
@@ -462,7 +462,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
             cir::SyncCirScratch sync_cir_scratch;
             if (need_external_cir) {
                 sync_cir_scratch.reserve(
-                    demod::kQm35SamplesPerSymbol, std::max<size_t>(1, want_pre + want_post));
+                    openuwb::hrp::kHrpSamplesPerSymbol, std::max<size_t>(1, want_pre + want_post));
             }
 
             loop.run([&](const live::PacketJob& job) {
@@ -470,7 +470,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                     job, job.iq.data(), job.count,
                     job.target_slot ? locked_prof : acq_prof,
                     /*auto_cir=*/false);
-                const demod::Qm35825Profile& prof =
+                const openuwb::hrp::rx::HrpDemodConfig& prof =
                     job.target_slot ? locked_prof : acq_prof;
                 const demod::DemodResult& d_res = processed.decoded;
                 const bool sic_exec = processed.sic_executed;
@@ -482,13 +482,13 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                     observed_origin = job.window_start +
                         openuwb::hrp::map_work_sample_to_native(
                             d_res.timing.preamble_start_sample,
-                            demod::kQm35SampleRate,
+                            openuwb::hrp::kHrpWorkSampleRateHz,
                             cfg_.native_rate_hz,
                             filter_delay_65x);
                 }
 
                 if (job.feeds_lock) {
-                    core::TargetObservation obs;
+                    openuwb::hrp::rx::LockObservation obs;
                     obs.packet_id = job.id;
                     obs.schedule_generation = job.generation;
                     obs.slot_index = job.slot_index;
@@ -532,7 +532,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                 rec.cfo_hz = d_res.cfo.ok ? d_res.cfo.cfo_hz : 0.0;
                 rec.samples_per_symbol = (d_res.timing.measured_period > 0.0)
                     ? d_res.timing.measured_period
-                    : static_cast<double>(demod::kQm35SamplesPerSymbol);
+                    : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
                 rec.center_freq_hz = cfg_.center_freq_hz;
                 rec.rx_time_ticks = (observed_origin >= 0) ? observed_origin : job.window_start;
                 rec.sfd_metric = d_res.sfd.metric;
@@ -571,7 +571,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                     req.pre = want_pre;
                     req.post = want_post;
                     req.cfo_hz = rec.cfo_hz;
-                    req.sample_rate_hz = demod::kQm35SampleRate;
+                    req.sample_rate_hz = openuwb::hrp::kHrpWorkSampleRateHz;
 
                     const auto t_cir0 = std::chrono::steady_clock::now();
                     cir::SyncCirOutput sc_out;
@@ -671,7 +671,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
     uint64_t min_next_slot = 0;
 
     auto sync_pre_guard = [&]() {
-        const size_t want = (lock.state() == core::TargetLockState::Locked)
+        const size_t want = (lock.state() == openuwb::hrp::rx::LockState::Locked)
             ? locked_pre_guard
             : acquire_pre_guard;
         if (want != cur_pre_guard && lock.set_pre_guard(want)) {
@@ -714,8 +714,8 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         lock.drain_observations();
         if (lock.generation() != tracked_gen) {
             tracked_gen = lock.generation();
-            min_next_slot = (lock.state() == core::TargetLockState::Verify) ? 1 : 0;
-        } else if (lock.state() == core::TargetLockState::Verify && min_next_slot == 0) {
+            min_next_slot = (lock.state() == openuwb::hrp::rx::LockState::Verify) ? 1 : 0;
+        } else if (lock.state() == openuwb::hrp::rx::LockState::Verify && min_next_slot == 0) {
             min_next_slot = 1;
         }
         sync_pre_guard();
@@ -828,8 +828,8 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         lock.drain_observations();
         if (lock.generation() != tracked_gen) {
             tracked_gen = lock.generation();
-            min_next_slot = (lock.state() == core::TargetLockState::Verify) ? 1 : 0;
-        } else if (lock.state() == core::TargetLockState::Verify && min_next_slot == 0) {
+            min_next_slot = (lock.state() == openuwb::hrp::rx::LockState::Verify) ? 1 : 0;
+        } else if (lock.state() == openuwb::hrp::rx::LockState::Verify && min_next_slot == 0) {
             min_next_slot = 1;
         }
         sync_pre_guard();
@@ -837,7 +837,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         // Target path: cut scheduled windows from learned (t0, period) grid
         while (lock.scheduled() &&
                (cfg_.max_pulses == 0 || stats_out.windows_submitted < cfg_.max_pulses)) {
-            core::TargetSlotPlan plan = lock.plan_for_slot(min_next_slot);
+            hrp::rx::TargetSlotPlan plan = lock.plan_for_slot(min_next_slot);
             if (plan.window_end > end)
                 break;
 
@@ -869,7 +869,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
                     wait_drain_for_lock_step();
                 }
             } else {
-                lock.note_slot_outcome(plan.slot_index, core::TargetSlotOutcome::DroppedQueue);
+                lock.note_slot_outcome(plan.slot_index, hrp::rx::TargetSlotOutcome::DroppedQueue);
                 min_next_slot = plan.slot_index + 1;
                 break;
             }
@@ -895,7 +895,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
         (cfg_.max_pulses == 0 || stats_out.windows_submitted < cfg_.max_pulses)) {
         const int64_t min_preamble_native =
             static_cast<int64_t>(std::ceil(
-                static_cast<double>(cfg_.radar_cfg.sync_repetitions * demod::kQm35SamplesPerSymbol) *
+                static_cast<double>(cfg_.radar_cfg.sync_repetitions * openuwb::hrp::kHrpSamplesPerSymbol) *
                 48.0 / 65.0)) +
             static_cast<int64_t>(resampler_delay_native) + 512;
 
@@ -921,7 +921,7 @@ bool BistaticRxPipeline::run(BistaticRxStats& stats_out,
 
         if (lock.scheduled() &&
             (cfg_.max_pulses == 0 || stats_out.windows_submitted < cfg_.max_pulses)) {
-            core::TargetSlotPlan plan = lock.plan_for_slot(min_next_slot);
+            hrp::rx::TargetSlotPlan plan = lock.plan_for_slot(min_next_slot);
             if (plan.window_start >= valid_begin &&
                 end - plan.window_start >= static_cast<int64_t>(plan.pre_guard) + min_preamble_native) {
                 const size_t avail = static_cast<size_t>(

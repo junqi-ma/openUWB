@@ -11,7 +11,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
 #include <atomic>

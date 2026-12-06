@@ -8,7 +8,7 @@
  * SFD-anchored first-SYNC refine radius.  Header-only and GNU-Radio-runtime
  * independent, mirroring uwb_demod_core.h.
  *
- * Every helper is opt-in through Qm35825Profile.  With the experimental flags
+ * Every helper is opt-in through openuwb::hrp::rx::HrpDemodConfig.  With the experimental flags
  * disabled the callers keep the legacy algorithms unchanged.
  *
  * Threading: the cache lives in DemodScratch, which is per worker.  Nothing
@@ -17,11 +17,12 @@
 
 #pragma once
 
-#include <openuwb/dsp/detector_core.h> // openuwb::core::uwb_l2_normalize
-#include <openuwb/dsp/demod_sic_avx512.h> // phase-2 wide kernels
+#include <openuwb/dsp/sliding_energy.h> // openuwb::core::uwb_l2_normalize
+#include <openuwb/dsp/simd_kernels_avx512.h> // phase-2 wide kernels
 #include <openuwb/support/api.h>              // UWB_API
 #include <openuwb/support/kernel_backend.h>   // per-group backend policy
-#include <openuwb/phy/hrp/common/profile.h>      // kQm35SamplesPerSymbol
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>      // openuwb::hrp::kHrpSamplesPerSymbol
 #include <openuwb/support/simd_config.h>      // UWB_SIMD_HAVE_AVX2
 
 #include <volk/volk.h>
@@ -747,8 +748,8 @@ sfd_template_key(const std::vector<std::complex<float>>& template_wf,
 // ---------------------------------------------------------------------------
 // Build the normalized SFD waveform: kron(sfd_sequence, template_wf), then
 // L2-normalize.  This reproduces the legacy stage_sfd construction exactly,
-// including its per-symbol length of kQm35SamplesPerSymbol samples (the legacy
-// loop reads template_wf[0..kQm35SamplesPerSymbol), not template_wf.size()).
+// including its per-symbol length of openuwb::hrp::kHrpSamplesPerSymbol samples (the legacy
+// loop reads template_wf[0..openuwb::hrp::kHrpSamplesPerSymbol), not template_wf.size()).
 //
 // May allocate (a cache miss only).  On invalid input the output is cleared so
 // callers can fail closed; the cache key must only be committed when the

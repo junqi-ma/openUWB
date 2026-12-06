@@ -20,7 +20,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/tx_pulse_event.h>
+#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
 
 #include <complex>
 #include <cstddef>

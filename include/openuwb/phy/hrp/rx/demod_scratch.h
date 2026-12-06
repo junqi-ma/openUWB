@@ -2,7 +2,8 @@
 #pragma once
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/demod_fec.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
 #include <openuwb/phy/hrp/rx/rx_sync_opt.h>
 #include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
@@ -44,7 +45,7 @@ struct DemodScratch {
 
     // Diagnostic-only replay of the legacy soft-chip FIR, segmented at the
     // decoded SFD/PHR/payload boundaries.  Never part of a formal timing run
-    // and NOT part of the public Qm35825Profile production configuration:
+    // and NOT part of the public openuwb::hrp::rx::HrpDemodConfig production configuration:
     // only the experiment wrappers set this on their private scratch.
     bool diagnose_fir_segments = false;
 
@@ -132,13 +133,13 @@ struct DemodScratch {
             const bool mode_changed = (sfd_mode != cur);
             if (code_changed) {
                 code_index = new_code_index;
-                const int8_t* pc = GetPreambleCode(code_index);
-                pcode.assign(pc, pc + kQm35CodeLength);
-                sampled_pcode = BuildSampledCode(pcode.data(), pcode.size());
+                const int8_t* pc = openuwb::hrp::GetPreambleCode(code_index);
+                pcode.assign(pc, pc + openuwb::hrp::kHrpIpatovLength);
+                sampled_pcode = openuwb::hrp::BuildSampledCode(pcode.data(), pcode.size());
             }
             if (mode_changed) {
                 sfd_mode = cur;
-                sfd_seq = openuwb::demod::GetSfdSequence(new_sfd_mode);
+                sfd_seq = openuwb::hrp::GetSfdSequence(new_sfd_mode);
             }
             if (code_changed || mode_changed || ns_sfd_sparse.empty()) {
                 ns_sfd_sparse.clear();
@@ -310,14 +311,14 @@ struct DemodScratch {
         cfo_mag_buf.reserve(512);
         cir_avg_tail.reserve(2048);
         cir_phase_rot.reserve(2048);
-        sfd_template.reserve(8 * kQm35SamplesPerSymbol);
-        sfd_folded.reserve(4 * kQm35SamplesPerSymbol);
+        sfd_template.reserve(8 * openuwb::hrp::kHrpSamplesPerSymbol);
+        sfd_folded.reserve(4 * openuwb::hrp::kHrpSamplesPerSymbol);
         sfd_grid_sym_corr.reserve(8 * 544);
         sfd_grid_sym_pwr.reserve(8 * 544);
         sfd_grid_sym_valid.reserve(8 * 544);
-        cached_seq.pcode.reserve(kQm35CodeLength);
+        cached_seq.pcode.reserve(openuwb::hrp::kHrpIpatovLength);
         cached_seq.sfd_seq.reserve(64);
-        cached_seq.sampled_pcode.reserve(2 * kQm35ChipsPerSymbol);
+        cached_seq.sampled_pcode.reserve(2 * openuwb::hrp::kHrpChipsPerSymbol);
         fused.pn.reserve(8 * 2048);
         fused.metrics.complex_value.reserve(
             rxfusion::kCandidateCount * 2048);

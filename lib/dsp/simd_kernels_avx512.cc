@@ -16,15 +16,14 @@
  * could then die on SIGILL before the runtime capability check.
  */
 
-#include <openuwb/dsp/demod_sic_avx512.h>
+#include <openuwb/dsp/simd_kernels_avx512.h>
 
 #include <cstring>
 
 #include <immintrin.h>
 
 namespace openuwb {
-namespace core {
-namespace simd {
+namespace dsp {
 namespace avx512 {
 
 namespace {
@@ -316,7 +315,7 @@ UWB_DS_AVX512_TARGET void scale_cf32(gr_complex* dst, float scale,
         d[i] *= scale;
 }
 
-UWB_DS_AVX512_TARGET void fold_sfd_window(const gr_complex* rx_base,
+UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const gr_complex* rx_base,
                                           size_t sym, const int8_t* sfd_seq,
                                           size_t sfd_len, size_t fold_len,
                                           gr_complex* out)
@@ -391,6 +390,5 @@ UWB_DS_AVX512_TARGET void fold_sfd_window(const gr_complex* rx_base,
 }
 
 } // namespace avx512
-} // namespace simd
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

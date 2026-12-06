@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/support/checked_math.h>
 
 #include <algorithm>

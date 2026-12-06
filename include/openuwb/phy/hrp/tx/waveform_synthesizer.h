@@ -17,12 +17,12 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/sc16_quantize.h>
-#include <openuwb/dsp/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/radio/uhd_backend_config.h>
-#include <openuwb/runtime/tx/tx_frame_source.h>
+#include <openuwb/support/sample_rate.h>
+#include <openuwb/phy/hrp/tx/tx_frame_spec.h>
 
 #include <complex>
 #include <cstddef>
@@ -32,17 +32,16 @@
 #include <vector>
 
 namespace openuwb {
+namespace hrp {
 namespace tx {
 
-struct TxWaveformConfig {
+struct WaveformSynthConfig {
     mod::HrpModConfig mod_cfg;
     double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
-    std::string resource_dir;
-    std::string tx_taps_path;   // explicit override; empty = auto-resolve
+    std::vector<float> resampler_taps; // required: loaded by the caller
     float sc16_scale = 0.0f;    // <=0 = auto-scale to 32767 * 0.99 / peak
     std::vector<uint8_t> psdu;
     bool append_fcs = true;
-    std::string input_file;     // optional pre-built .sc16 or .cf32 waveform
 
     /// Enable the sparse per-frame synthesizer for build_frame().  When
     /// false, or when the pulse is longer than TxSparseSynth::supports_pulse,
@@ -72,13 +71,13 @@ struct TxSplitWaveform {
     size_t total_samples = 0;
 };
 
-class UWB_API TxWaveformBuilder {
+class UWB_API WaveformSynthesizer {
 public:
-    explicit TxWaveformBuilder(const TxWaveformConfig& cfg);
-    ~TxWaveformBuilder();
+    explicit WaveformSynthesizer(const WaveformSynthConfig& cfg);
+    ~WaveformSynthesizer();
 
-    TxWaveformBuilder(const TxWaveformBuilder&) = delete;
-    TxWaveformBuilder& operator=(const TxWaveformBuilder&) = delete;
+    WaveformSynthesizer(const WaveformSynthesizer&) = delete;
+    WaveformSynthesizer& operator=(const WaveformSynthesizer&) = delete;
 
     bool prepare(std::string& error);
 
@@ -90,7 +89,7 @@ public:
                     dsp::Sc16QuantizeStats* stats = nullptr,
                     std::string* error = nullptr);
 
-    /// Build using cfg_.psdu (or load cfg_.input_file when specified).
+    /// Build using cfg_.psdu.
     bool build_default(std::vector<std::complex<int16_t>>& out_sc16,
                        dsp::Sc16QuantizeStats* stats = nullptr,
                        std::string* error = nullptr);
@@ -113,9 +112,7 @@ public:
                            TxFrameBuildStats* stats = nullptr,
                            std::string* error = nullptr);
 
-    const TxWaveformConfig& config() const { return cfg_; }
-    const std::string& resolved_taps_path() const { return resolved_taps_path_; }
-
+    const WaveformSynthConfig& config() const { return cfg_; }
     /// Spare capacity the pipeline should reserve for out_sc16.
     size_t max_native_samples_hint() const { return max_native_samples_hint_; }
 
@@ -136,9 +133,8 @@ private:
                       dsp::Sc16QuantizeStats* quant_stats,
                       std::string* error);
 
-    TxWaveformConfig cfg_;
+    WaveformSynthConfig cfg_;
     bool prepared_ = false;
-    std::string resolved_taps_path_;
     mod::HrpModScratch mod_scratch_;
     std::unique_ptr<core::RationalResampler48_65Core> rs_48_65_;
     std::unique_ptr<core::RationalResampler32_65Core> rs_32_65_;
@@ -150,9 +146,6 @@ private:
     size_t max_native_samples_hint_ = 0;
 };
 
-/// Resolve the default TX resampler tap file path for `native_rate_hz`.
-UWB_API std::string resolve_tx_taps_path(double native_rate_hz,
-                                         const std::string& explicit_res_dir = {});
-
 } // namespace tx
+} // namespace hrp
 } // namespace openuwb

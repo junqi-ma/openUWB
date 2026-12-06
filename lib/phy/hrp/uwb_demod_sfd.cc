@@ -9,11 +9,11 @@
 //       path,
 //   S3  zero-allocation discrete grid (flat scratch slices) and a
 //       batch-derived sliding window energy.
-#include <openuwb/phy/hrp/rx/demod_sfd.h>
-#include <openuwb/phy/hrp/rx/demod_grid.h>
-#include <openuwb/phy/hrp/rx/demod_sync.h>
-#include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>
@@ -106,7 +106,7 @@ struct SfdFilterPrep {
 // caches the normalized template in scratch across packets; the legacy path
 // keeps constructing it in scratch.corr exactly as before.  Returns false on
 // the same inputs the original inline block rejected.
-bool prepare_sfd_filter(const Qm35825Profile& profile, size_t sym,
+bool prepare_sfd_filter(const openuwb::hrp::rx::HrpDemodConfig& profile, size_t sym,
                         const std::vector<std::complex<float>>& template_wf,
                         const std::vector<int8_t>& sfd_sequence,
                         DemodScratch& scratch, SfdFilterPrep& out)
@@ -185,7 +185,7 @@ bool prepare_sfd_filter(const Qm35825Profile& profile, size_t sym,
 
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
@@ -197,7 +197,7 @@ bool stage_sfd(const std::complex<float>* rx,
     if (sfd_sequence.empty() || timing.peak_samples.empty() ||
         template_wf.empty())
         return false;
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
 
     SfdFilterPrep prep;
     if (!prepare_sfd_filter(profile, sym, template_wf, sfd_sequence, scratch,
@@ -736,7 +736,7 @@ bool stage_sfd(const std::complex<float>* rx,
         // lies earlier than expected, between timing.preamble_start_sample and
         // expected - 37 * period.  Only reached on a discrete-grid miss.
         if (!sfd_passed &&
-            profile.sync_strategy != SyncStrategy::Locked &&
+            profile.sync_strategy != openuwb::hrp::rx::SyncStrategy::Locked &&
             profile.preamble_repetitions > static_cast<size_t>(kGridHalf + 1)) {
             const int64_t k_lo =
                 -static_cast<int64_t>(profile.preamble_repetitions) + 1;
@@ -766,7 +766,7 @@ bool stage_sfd(const std::complex<float>* rx,
 
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,

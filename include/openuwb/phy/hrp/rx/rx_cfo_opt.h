@@ -50,7 +50,8 @@
 #pragma once
 
 #include <openuwb/phy/hrp/rx/demod_result.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/rx_matched_filter.h> // legacy sparse CIR API
 #include <volk/volk.h>
 
@@ -200,7 +201,7 @@ inline std::pair<size_t, size_t> compute_sfd_search_range(
     const TimingResult& timing,
     size_t preamble_repetitions,
     size_t sfd_len,
-    size_t sym = kQm35SamplesPerSymbol,
+    size_t sym = openuwb::hrp::kHrpSamplesPerSymbol,
     bool include_grid = false)
 {
     const double period = timing.measured_period > 0.0

@@ -29,7 +29,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 // Minimal source contract only: including the whole pipeline header here
 // would force every tone-cancel consumer to pull in the SIC / radar / demod
 // consumer headers.

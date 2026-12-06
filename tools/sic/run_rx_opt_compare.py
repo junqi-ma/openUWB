@@ -246,10 +246,10 @@ def main() -> int:
         "sources": {str(path.relative_to(ROOT)): sha256(path)
                     for path in [
                         ROOT / "tests/benchmarks/benchmark_fullpacket_compare.cc",
-                        ROOT / "include/openuwb/runtime/rx/fullpacket_rx_pipeline.h",
+                        ROOT / "include/openuwb/phy/hrp/rx/demodulator.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_core.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
-                        ROOT / "include/openuwb/phy/hrp/common/profile.h",
+                        ROOT / "include/openuwb/phy/hrp/rx/demod_config.h",
                         ROOT / "include/openuwb/phy/hrp/rx/rx_sync_opt.h",
                         ROOT / "include/openuwb/phy/hrp/rx/rx_cfo_opt.h",
                         ROOT / "include/openuwb/phy/hrp/rx/rx_softchip_opt.h",

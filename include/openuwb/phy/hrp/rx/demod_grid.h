@@ -3,7 +3,8 @@
 #include <cmath>
 #include <algorithm>
 #include <openuwb/phy/hrp/rx/demod_result.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 namespace openuwb::demod::core {
 
@@ -41,7 +42,7 @@ inline constexpr size_t kNsSfdParMinBackground = 8;
 // 256-peak period estimator quantises samples_per_chip in ~2 ppm steps, so a
 // gate at the physical ceiling would admit a clock whose *measured* offset is
 // 3-6 ppm away from zero without any real evidence that the clock is good.
-// Callers can widen or tighten it per run through Qm35825Profile::fused_gate_ppm
+// Callers can widen or tighten it per run through openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm
 // without a rebuild.
 //
 // Measured on hardware: a 27 ppm clock drifts 4.2 samples across the payload

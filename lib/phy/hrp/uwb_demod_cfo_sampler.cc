@@ -18,8 +18,8 @@
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
 // DemodScratch and are only rebuilt when their content key changes.
-#include <openuwb/phy/hrp/rx/demod_cfo.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 
 #include <algorithm>
 #include <cmath>
@@ -97,12 +97,12 @@ inline size_t max_code_sample_offset(const rxopt::SparseCirTemplate& code)
     return max_off;
 }
 
-// One SYNC symbol is kQm35SamplesPerSymbol (1016) complex samples.  Callers in
+// One SYNC symbol is openuwb::hrp::kHrpSamplesPerSymbol (1016) complex samples.  Callers in
 // this tree pass exactly that one-symbol waveform, but a doubled buffer (the
 // template bank form) still describes one symbol, so clamp instead of failing.
 inline size_t symbol_length(const std::vector<std::complex<float>>& template_wf)
 {
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     const size_t len = template_wf.size();
     return len > sym ? sym : len;
 }
@@ -112,7 +112,7 @@ inline size_t symbol_length(const std::vector<std::complex<float>>& template_wf)
 size_t sample_sync_symbols_simd(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     int64_t origin_sample,
     size_t symbol_begin,
@@ -142,8 +142,8 @@ size_t sample_sync_symbols_simd(
 
     // --- Template caches (never allocate once warm) -------------------------
     // Full-symbol sparse/shaped templates are only meaningful for the
-    // 2 * kQm35ChipsPerSymbol (1016) HRP waveform.
-    const bool full_symbol = (L == 2 * kQm35ChipsPerSymbol);
+    // 2 * openuwb::hrp::kHrpChipsPerSymbol (1016) HRP waveform.
+    const bool full_symbol = (L == 2 * openuwb::hrp::kHrpChipsPerSymbol);
     const rxopt::SparseCirTemplate* sparse =
         detail::prepare_sparse_sync_template(profile, L, scratch);
 

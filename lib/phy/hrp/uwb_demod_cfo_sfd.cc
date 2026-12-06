@@ -5,10 +5,10 @@
 // rx_phase_sfo.h); this translation unit hosts the CFO fit, the derotation
 // kernels' batch entry points, the SFD refinement stage and the phase/SFO
 // helpers.
-#include <openuwb/phy/hrp/rx/demod_cfo.h>
-#include <openuwb/phy/hrp/rx/demod_sfd.h>
-#include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
-#include <openuwb/phy/hrp/rx/rx_phase_sfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
 #include <array>
 #include <cmath>
@@ -20,7 +20,7 @@ namespace openuwb::demod::core {
 
 bool fit_cfo(const std::complex<float>* rx,
              size_t n,
-             const Qm35825Profile& profile,
+             const openuwb::hrp::rx::HrpDemodConfig& profile,
              const TimingResult& timing,
              CfoResult& out,
              DemodScratch& scratch)
@@ -90,10 +90,10 @@ bool fit_cfo(const std::complex<float>* rx,
         };
         double mean_dt = 0.0;
         std::complex<double> adj_sum = collect_adj(
-            1.5 * static_cast<double>(kQm35SamplesPerSymbol), mean_dt);
+            1.5 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol), mean_dt);
         if (std::norm(adj_sum) > 1e-24) {
             unwrap_slope_rad_per_sample =
-                std::arg(adj_sum) / static_cast<double>(kQm35SamplesPerSymbol);
+                std::arg(adj_sum) / static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
         } else {
             // A dense 4-SYMBOL-group train (the fold path's shadow CFO grid,
             // or the legacy 64-anchor train) has adjacent 4P pairs: the 20P
@@ -103,9 +103,9 @@ bool fit_cfo(const std::complex<float>* rx,
                 min_gap = std::min(
                     min_gap, static_cast<double>(ps[skip + k] -
                                                  ps[skip + k - 1]));
-            if (min_gap <= 4.5 * static_cast<double>(kQm35SamplesPerSymbol)) {
+            if (min_gap <= 4.5 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol)) {
                 adj_sum = collect_adj(
-                    20.0 * static_cast<double>(kQm35SamplesPerSymbol),
+                    20.0 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol),
                     mean_dt);
                 if (std::norm(adj_sum) > 1e-24 && mean_dt > 0.0)
                     unwrap_slope_rad_per_sample =
@@ -128,7 +128,7 @@ bool fit_cfo(const std::complex<float>* rx,
             std::array<int, 512> group_pos{};
             if (nfit <= raw_phase.size()) {
                 const double group_samples =
-                    4.0 * static_cast<double>(kQm35SamplesPerSymbol);
+                    4.0 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
                 for (size_t k = 0; k < nfit; ++k) {
                     const double ph =
                         static_cast<double>(scratch.metric[k]);
@@ -241,7 +241,7 @@ bool fit_cfo(const std::complex<float>* rx,
 
 void derotate_cfo_range(const std::complex<float>* rx,
                         size_t n,
-                        const Qm35825Profile& profile,
+                        const openuwb::hrp::rx::HrpDemodConfig& profile,
                         double cfo_hz,
                         size_t lo,
                         size_t hi,
@@ -277,7 +277,7 @@ void derotate_cfo_range(const std::complex<float>* rx,
 
 bool stage_cfo(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                CfoResult& out,
                DemodScratch& scratch)

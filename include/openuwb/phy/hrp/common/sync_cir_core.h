@@ -12,7 +12,8 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <complex>
 #include <cstddef>
@@ -48,7 +49,7 @@ struct SyncCirBuffers {
 
 struct SyncCirRequest {
     int64_t cir_axis_origin = -1;
-    double samples_per_symbol = static_cast<double>(demod::kQm35SamplesPerSymbol);
+    double samples_per_symbol = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     size_t total_repetitions = 64;
     size_t skip_initial = 10;
     size_t max_repetitions = 54;
@@ -57,7 +58,7 @@ struct SyncCirRequest {
     bool single_repetition = false;
     size_t repetition_index = 0;
     double cfo_hz = 0.0;
-    double sample_rate_hz = demod::kQm35SampleRate;
+    double sample_rate_hz = openuwb::hrp::kHrpWorkSampleRateHz;
 };
 
 struct UWB_API SyncCirScratch {

@@ -15,10 +15,10 @@
  */
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/runtime/core/scheduled_dump_io.h>
 #include <openuwb/dsp/tone_canceller.h>
-#include <openuwb/dsp/window_crop_core.h>
+#include <openuwb/dsp/window_crop.h>
 #include <openuwb/support/timing.h>
 
 #include <algorithm>

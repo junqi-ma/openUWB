@@ -8,10 +8,10 @@
 //                                             leading-edge localization
 //   Step 3: refine_anchors_robust()        -- <=16 K=2 super-anchors + 2-pass
 //                                             outlier-rejected linear fit
-#include <openuwb/phy/hrp/rx/demod_timing.h>
-#include <openuwb/phy/hrp/rx/demod_sync.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>
@@ -81,7 +81,7 @@ struct CirDetectResult {
 };
 
 PreparedTimingFilter prepare_timing_filter(
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     DemodScratch& scratch)
 {
@@ -90,7 +90,7 @@ PreparedTimingFilter prepare_timing_filter(
         detail::prepare_sparse_sync_template(profile, L, scratch);
     const rxopt::SparseCirTemplate* step1_sparse = sparse_tmpl;
     const rxopt::ShapedSparseTemplate* shaped_tmpl = nullptr;
-    if (profile.rx_timing_shaped_sparse && L == 2 * kQm35ChipsPerSymbol) {
+    if (profile.rx_timing_shaped_sparse && L == 2 * openuwb::hrp::kHrpChipsPerSymbol) {
         if (!step1_sparse) {
             if (scratch.cached_seq.code_index != profile.code_index ||
                 scratch.cached_seq.pcode.empty())
@@ -134,7 +134,7 @@ PreparedTimingFilter prepare_timing_filter(
 
 TimingRoi resolve_timing_roi(size_t n,
                              size_t L,
-                             const Qm35825Profile& profile,
+                             const openuwb::hrp::rx::HrpDemodConfig& profile,
                              int64_t seed_start,
                              TimingResult& out)
 {
@@ -145,7 +145,7 @@ TimingRoi resolve_timing_roi(size_t n,
     if (max_start < 0)
         return roi;
 
-    if (profile.sync_strategy == SyncStrategy::Locked) {
+    if (profile.sync_strategy == openuwb::hrp::rx::SyncStrategy::Locked) {
         roi.is_locked = true;
         out.bounded_attempts = 1;
         const int64_t r = std::max<int64_t>(
@@ -208,7 +208,7 @@ ParStats evaluate_cir_par(const float* acc,
         }
     }
 
-    const bool cyclic = (bg_scan_len == kQm35SamplesPerSymbol);
+    const bool cyclic = (bg_scan_len == openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t p_int = static_cast<int64_t>(bg_scan_len);
     const int64_t peak_i = static_cast<int64_t>(best_idx);
     double bg_sum = 0.0;
@@ -267,7 +267,7 @@ void accumulate_group_range(const std::complex<float>* rx,
                             float* acc,
                             DemodScratch& scratch)
 {
-    constexpr size_t P = kQm35SamplesPerSymbol;
+    constexpr size_t P = openuwb::hrp::kHrpSamplesPerSymbol;
     const size_t buf_len = bg_scan_len + L;
     if (k_g == 2)
         scratch.fold_buf.resize(buf_len);
@@ -364,7 +364,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
     res.core_base = seg.core_base;
     res.narrow = seg.narrow;
 
-    constexpr int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    constexpr int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_tail_need =
         static_cast<int64_t>(seg.bg_scan_len + L);
     if (seg.phys_base < 0 ||
@@ -534,7 +534,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
             float* alt = scratch.timing_cir_acc_alt.data();
             accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
                                    ord2.data(), len2, alt, scratch);
-            const bool cyclic = (bg_len == kQm35SamplesPerSymbol);
+            const bool cyclic = (bg_len == openuwb::hrp::kHrpSamplesPerSymbol);
             align_and_merge_blocks(acc, alt, bg_len, cyclic);
             st = evaluate_cir_par(acc, done0 + len2, bg_len, seg.legal_offset,
                                   seg.scan_len);
@@ -582,7 +582,7 @@ int64_t sfo_adjust_local_pos(const std::complex<float>* rx,
                              int64_t max_radius,
                              float min_avg_metric)
 {
-    constexpr int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    constexpr int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_start =
         static_cast<int64_t>(n) - static_cast<int64_t>(L);
     const size_t avg_cnt = std::min<size_t>(4, std::max<size_t>(1, n_rep / 8));
@@ -625,7 +625,7 @@ int64_t localize_leading_edge_boxcar(const std::complex<float>* rx,
     if (det.narrow)
         return det.seg_lo + static_cast<int64_t>(det.tau_star);
 
-    constexpr int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    constexpr int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_start =
         static_cast<int64_t>(n) - static_cast<int64_t>(L);
 
@@ -893,11 +893,11 @@ bool refine_anchors_robust(const std::complex<float>* rx,
                            const TimingRoi& roi,
                            const CirDetectResult& det,
                            int64_t start_cand,
-                           const Qm35825Profile& profile,
+                           const openuwb::hrp::rx::HrpDemodConfig& profile,
                            TimingResult& out,
                            DemodScratch& scratch)
 {
-    constexpr double kNomPeriod = static_cast<double>(kQm35SamplesPerSymbol);
+    constexpr double kNomPeriod = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_start =
         static_cast<int64_t>(n) - static_cast<int64_t>(L);
 
@@ -1136,7 +1136,7 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     const size_t phase_cnt = std::min<size_t>(n_kept, 8);
     for (size_t i = 0; i < phase_cnt; ++i) {
         const int64_t s0 = kept[i].sym_end - static_cast<int64_t>(L) + 1;
-        const int64_t s1 = s0 + static_cast<int64_t>(kQm35SamplesPerSymbol);
+        const int64_t s1 = s0 + static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
         if (s0 >= 0 && s1 <= max_start) {
             const auto d0 = pf.step1_filter.dot(rx + s0);
             const auto d1 = pf.step1_filter.dot(rx + s1);
@@ -1163,7 +1163,7 @@ bool refine_anchors_robust(const std::complex<float>* rx,
 
 bool stage_timing(const std::complex<float>* rx,
                   size_t n,
-                  const Qm35825Profile& profile,
+                  const openuwb::hrp::rx::HrpDemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start,
                   TimingResult& out,
@@ -1183,7 +1183,7 @@ bool stage_timing(const std::complex<float>* rx,
         return false;
 
     const auto t_step1_begin = std::chrono::steady_clock::now();
-    constexpr int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    constexpr int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_start =
         static_cast<int64_t>(n) - static_cast<int64_t>(L);
     const int64_t span = roi.hi - roi.lo;

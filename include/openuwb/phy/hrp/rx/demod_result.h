@@ -17,7 +17,8 @@
 #pragma once
 
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <complex>
 #include <cstddef>
@@ -78,7 +79,7 @@ struct TimingResult {
     uint32_t seed_refine_fallbacks = 0;
     // Locked strategy diagnostics.  `bounded_legacy_scans` counts any
     // escalation to the stride coarse scan / whole-SYNC grid probe / long
-    // backtrack; it MUST stay 0 under SyncStrategy::Locked, and a
+    // backtrack; it MUST stay 0 under openuwb::hrp::rx::SyncStrategy::Locked, and a
     // nonzero value is a contract violation, not a tuning result.
     uint32_t bounded_attempts = 0;
     uint32_t bounded_success = 0;
@@ -297,7 +298,7 @@ struct DemodResult {
     int64_t window_start_sample = -1;
     size_t input_sample_count = 0;
     // Synchronization strategy actually used for this packet.
-    SyncStrategy sync_strategy = SyncStrategy::Acquire;
+    openuwb::hrp::rx::SyncStrategy sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
 
     // per-stage outputs
     TimingResult timing;
@@ -346,7 +347,7 @@ struct DemodResult {
     // the full legacy stream once; that retry's wall time is recorded in the
     // existing `stage_softchip_fallback_us` bucket (also not a child of CIR).
     // Integer chip-grid admission refused this packet (see
-    // Qm35825Profile::fused_gate_ppm). The packet uses the full-stream soft-chip
+    // openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm). The packet uses the full-stream soft-chip
     // path with the requested CIR mode on the fractional grid.
     uint32_t stage_grid_rejects = 0;
     uint32_t stage_fused_attempts = 0;   // kernels actually run

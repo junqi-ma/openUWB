@@ -13,7 +13,7 @@ namespace openuwb::demod::core {
 // ---------------------------------------------------------------------------
 bool stage_timing(const std::complex<float>* rx,
                   size_t n,
-                  const Qm35825Profile& profile,
+                  const openuwb::hrp::rx::HrpDemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start, // absolute predicted start, or -1
                   TimingResult& out,

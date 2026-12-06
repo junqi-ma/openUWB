@@ -24,8 +24,8 @@
  */
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/dsp/detector_core.h>
-#include <openuwb/dsp/preamble_verifier_sc16.h>
+#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
+#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <volk/volk.h>
@@ -45,7 +45,7 @@
 #include <vector>
 
 namespace defaults = openuwb::defaults;
-using openuwb::UwbDetectorStateMachineSc16;
+using openuwb::core::UwbDetectorStateMachineSc16;
 using openuwb::core::UwbPreambleVerifierSc16;
 using openuwb::pipeline::PipelineConfig;
 using openuwb::pipeline::StreamReadMeta;
@@ -471,7 +471,7 @@ int main(int argc, char* argv[])
     verifier.configure(tmpl, vcfg);
     verifier.reserve_coarse(
         opt.pre_trigger + 32 * 100 + tmpl.size() +
-        tmpl.size() * (openuwb::core::kUwbSyncSymbols + openuwb::core::kUwbSfdSymbols + 4));
+        tmpl.size() * (openuwb::hrp::kHrpSyncSymbols + openuwb::hrp::kHrpSfdSymbols + 4));
 
     std::vector<RegionStat> regions;
     std::vector<Packet> packets;

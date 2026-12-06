@@ -31,7 +31,6 @@
 namespace {
 
 namespace mod = openuwb::mod;
-namespace demod = openuwb::demod;
 
 struct PulseChoice {
     const char* name = "legacy";
@@ -276,10 +275,10 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
 
                             const size_t sts_samples =
                                 sts ? mod::kStsChipsBprf *
-                                          demod::kQm35SamplesPerChip
+                                          openuwb::hrp::kHrpSamplesPerChip
                                     : 0;
                             const size_t phr_offset =
-                                (sync + 8) * demod::kQm35SamplesPerSymbol +
+                                (sync + 8) * openuwb::hrp::kHrpSamplesPerSymbol +
                                 sts_samples;
                             size_t counted_prefix = 0;
 

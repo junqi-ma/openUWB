@@ -503,7 +503,7 @@ bool prepare_sic_unified(
             scratch.cached_preamble_unit_waveform.clear();
     }
 
-    const auto sfd_seq = demod::GetSfdSequence(cfg.sfd_mode ? cfg.sfd_mode : "4z2");
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(cfg.sfd_mode ? cfg.sfd_mode : "4z2");
     scratch.cached_sfd_len = std::min(sfd_seq.size(), scratch.cached_sfd_signs.size());
     for (size_t i = 0; i < scratch.cached_sfd_len; ++i) {
         scratch.cached_sfd_signs[i] = sfd_seq[i];
@@ -1555,7 +1555,7 @@ bool sic_process_unified(
     size_t s_known_len = templates.preamble_len;
     const std::vector<std::complex<float>>& sync_vec = scratch.cached_sync_vec;
 
-    auto demod_prof = demod::Qm35825Profile::Default();
+    auto demod_prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     demod_prof.code_index = cfg.comm_code;
     demod_prof.preamble_repetitions = cfg.sync_reps;
     if (cfg.sync_reps > demod_prof.cir_skip_initial_repetitions)

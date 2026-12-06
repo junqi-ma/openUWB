@@ -3,13 +3,13 @@
 
 // Implementations for the RX soft-chip, PHR, payload and fused-CMF stages.
 // The headers keep only declarations; see include/openuwb/phy/hrp/rx/.
-#include <openuwb/phy/hrp/rx/demod_softchips.h>
-#include <openuwb/phy/hrp/rx/demod_phr.h>
-#include <openuwb/phy/hrp/rx/demod_payload.h>
-#include <openuwb/phy/hrp/rx/demod_execution.h>
-#include <openuwb/phy/hrp/rx/rx_fused_cmf.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_softchip_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
+#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
+#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 
 #include <algorithm>
 #include <array>
@@ -97,28 +97,28 @@ size_t payload_chips_needed(uint32_t psdu_len)
     return kPhrSymbols * kPhrChipsPerSymbol + nsym * kPayloadChipsPerSymbol;
 }
 
-size_t legacy_chip_budget(const Qm35825Profile& profile)
+size_t legacy_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile)
 {
     const size_t n_shr =
-        (profile.preamble_repetitions + kSfdSymbols) * kQm35ChipsPerSymbol;
-    const size_t n_phr_head = kLegacyPhrHeadSymbols * kQm35ChipsPerSymbol;
+        (profile.preamble_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t extra_bytes =
         (profile.max_psdu_bytes > 12) ? (profile.max_psdu_bytes - 12) : 0;
     const size_t n_extra = static_cast<size_t>(
         std::ceil(static_cast<double>(extra_bytes) *
                   kLegacyExtraChipsPerByte));
-    const size_t n_guard = kLegacyGuardSymbols * kQm35ChipsPerSymbol;
+    const size_t n_guard = kLegacyGuardSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     size_t n_chips = n_shr + n_phr_head + n_extra + n_guard;
     n_chips = static_cast<size_t>(
         std::ceil(static_cast<double>(n_chips) * kLegacyBudgetFactor));
     return n_chips;
 }
 
-size_t initial_chip_budget(const Qm35825Profile& profile)
+size_t initial_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile)
 {
     const size_t n_preamble =
-        (profile.preamble_repetitions + kSfdSymbols) * kQm35ChipsPerSymbol;
-    const size_t n_phr_head = kLegacyPhrHeadSymbols * kQm35ChipsPerSymbol;
+        (profile.preamble_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     size_t budget = static_cast<size_t>(
         std::ceil(static_cast<double>(n_preamble + n_phr_head) *
                   kLegacyBudgetFactor));
@@ -126,18 +126,18 @@ size_t initial_chip_budget(const Qm35825Profile& profile)
     return std::min(budget, cap);
 }
 
-size_t fused_phr_prefix_budget(const Qm35825Profile& profile)
+size_t fused_phr_prefix_budget(const openuwb::hrp::rx::HrpDemodConfig& profile)
 {
     const size_t expected =
-        profile.preamble_repetitions * kQm35ChipsPerSymbol;
+        profile.preamble_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t ns_sfd_positive_shift = 8;
-    const size_t sfd_len = kSfdSymbols * kQm35ChipsPerSymbol;
+    const size_t sfd_len = kSfdSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     size_t budget = expected + ns_sfd_positive_shift + sfd_len + 2;
     const size_t cap = legacy_chip_budget(profile);
     return std::min(budget, cap);
 }
 
-size_t final_chip_budget(const Qm35825Profile& profile,
+size_t final_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile,
                          int64_t sfd_end_chip,
                          uint32_t psdu_length)
 {
@@ -163,7 +163,7 @@ size_t final_chip_budget(const Qm35825Profile& profile,
 
 namespace openuwb::demod::core {
 std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     int64_t frame_start,
     double measured_period,
     const SampleRange& sfd_range)
@@ -179,7 +179,7 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
         : 0;
     const double period = (measured_period > 0.0)
         ? measured_period
-        : static_cast<double>(kQm35SamplesPerSymbol);
+        : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t cir_lo = (rep_count > 0)
         ? frame_start + static_cast<int64_t>(std::llround(
                             static_cast<double>(first_rep) * period)) -
@@ -212,7 +212,7 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
         const int64_t sfd_end_chip_est =
             static_cast<int64_t>(profile.preamble_repetitions +
                                  rxopt::kSfdSymbols) *
-                static_cast<int64_t>(kQm35ChipsPerSymbol) + 8;
+                static_cast<int64_t>(openuwb::hrp::kHrpChipsPerSymbol) + 8;
         const int64_t phr_start_est = sfd_end_chip_est + 1;
         const int64_t phr_len =
             static_cast<int64_t>(tap_count) +
@@ -231,7 +231,7 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
 
 SampleRange compute_predicted_single_pass_range(
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const TimingResult& initial_timing,
     const SampleRange& sfd1_range)
 {
@@ -239,7 +239,7 @@ SampleRange compute_predicted_single_pass_range(
         return SampleRange{};
     if (profile.rx_stop_after_sfd || profile.rx_stop_after_cir) {
         const int64_t slack =
-            static_cast<int64_t>(4 * kQm35SamplesPerSymbol + 64 + 128);
+            static_cast<int64_t>(4 * openuwb::hrp::kHrpSamplesPerSymbol + 64 + 128);
         return clamp_sample_range(
             static_cast<int64_t>(sfd1_range.lo) - slack,
             static_cast<int64_t>(sfd1_range.hi) + slack, n);
@@ -253,13 +253,13 @@ SampleRange compute_predicted_single_pass_range(
         profile, initial_timing.preamble_start_sample,
         initial_timing.measured_period, sfd1_range);
     const int64_t slack =
-        static_cast<int64_t>(4 * kQm35SamplesPerSymbol + 64 + 128);
+        static_cast<int64_t>(4 * openuwb::hrp::kHrpSamplesPerSymbol + 64 + 128);
     return clamp_sample_range(u_lo - slack, u_hi + slack, n);
 }
 
 SampleRange compute_cir_only_rotation_range(
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const TimingResult& cfo_timing,
     const SampleRange& final_sfd_range)
 {
@@ -274,7 +274,7 @@ SampleRange compute_cir_only_rotation_range(
 
 SampleRange compute_anchored_prefix_range(
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     bool integer_grid_ok,
     const TimingResult& cfo_timing,
     const SampleRange& final_sfd_range)
@@ -304,7 +304,7 @@ SampleRange compute_anchored_prefix_range(
 
 SampleRange compute_ondemand_extension_rotation_range(
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const TimingResult& timing,
     size_t cir_tap_count,
     size_t final_budget,
@@ -325,14 +325,14 @@ SampleRange compute_ondemand_extension_rotation_range(
 }
 
 PacketExecutionPlan plan_packet_execution(
-    const Qm35825Profile& profile, const TimingResult& timing)
+    const openuwb::hrp::rx::HrpDemodConfig& profile, const TimingResult& timing)
 {
     PacketExecutionPlan plan;
     plan.effective_profile = profile;
     const bool cfg_supports_on_demand =
         profile.cir_rake_top_k == 0 &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Rake &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Bypass;
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass;
     if (!cfg_supports_on_demand) {
         plan.effective_profile.rx_softchip_on_demand = false;
         plan.effective_profile.rx_fused_payload_cmf = false;
@@ -343,7 +343,7 @@ PacketExecutionPlan plan_packet_execution(
         plan.effective_profile.rx_fused_payload_cmf ||
         plan.effective_profile.rx_fused_phr_cmf) {
         const double spc_hat = (timing.measured_period > 0.0)
-            ? timing.measured_period / static_cast<double>(kQm35ChipsPerSymbol)
+            ? timing.measured_period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol)
             : 0.0;
         const bool int_ok =
             integer_chip_grid(spc_hat, profile.fused_gate_ppm * 1e-6);
@@ -379,7 +379,7 @@ PacketExecutionPlan plan_packet_execution(
 namespace openuwb::demod::core {
 bool estimate_cir(const std::complex<float>* rx,
                   size_t n,
-                  const Qm35825Profile& profile,
+                  const openuwb::hrp::rx::HrpDemodConfig& profile,
                   const TimingResult& timing,
                   const std::vector<int8_t>& preamble_code,
                   CirResult& out,
@@ -406,7 +406,7 @@ bool estimate_cir(const std::complex<float>* rx,
         preamble_code.data(), preamble_code.size(), scratch.cir_template);
     if (scratch.cir_template.code_energy <= 0.0f)
         return false;
-    const size_t code_len = 2 * kQm35ChipsPerSymbol; // 1016
+    const size_t code_len = 2 * openuwb::hrp::kHrpChipsPerSymbol; // 1016
 
     // ---- Coherently average the aligned SYNC windows. ----
     const size_t available = std::min(
@@ -440,10 +440,10 @@ bool estimate_cir(const std::complex<float>* rx,
     const size_t tail_n = profile.rx_stop_after_cir
         ? 0
         : std::min<size_t>(32, tail_reps);
-    const size_t tail_span = 2 * (kQm35ChipsPerSymbol - 1) + tap_count;
+    const size_t tail_span = 2 * (openuwb::hrp::kHrpChipsPerSymbol - 1) + tap_count;
     const size_t tail_k0 = tail_reps - tail_n;
     const int64_t tail_stride =
-        static_cast<int64_t>(2 * kQm35ChipsPerSymbol);
+        static_cast<int64_t>(2 * openuwb::hrp::kHrpChipsPerSymbol);
     // The tail can ride on the main SYNC loop only when every one of its
     // repetitions is inside the averaged range, lands exactly on the integer
     // grid, and keeps the full wlen window in bounds.  Otherwise the
@@ -649,7 +649,7 @@ bool estimate_cir(const std::complex<float>* rx,
 
 bool stage_softchips_from_cir(const std::complex<float>* rx,
                               size_t n,
-                              const Qm35825Profile& profile,
+                              const openuwb::hrp::rx::HrpDemodConfig& profile,
                               const TimingResult& timing,
                               CirResult& out,
                               DemodScratch& scratch,
@@ -678,7 +678,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     auto t_fir0 = std::chrono::steady_clock::now();
 
     // ---- Soft-chip matched filter on the chip grid. ----
-    const double spc = period / static_cast<double>(kQm35ChipsPerSymbol);
+    const double spc = period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol);
     size_t n_chips = rxopt::legacy_chip_budget(profile);
     if (on_demand) {
         if (max_chips < 2)
@@ -770,10 +770,10 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     alignas(32) uint8_t rake_indices[64];
     alignas(32) std::complex<float> rake_weights[64];
     const bool bypass_filter =
-        profile.cir_soft_chip_mode == CirSoftChipMode::Bypass;
+        profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass;
     const bool use_rake =
-        profile.cir_soft_chip_mode == CirSoftChipMode::Rake ||
-        (profile.cir_soft_chip_mode == CirSoftChipMode::Auto &&
+        profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Rake ||
+        (profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Auto &&
          profile.cir_rake_top_k > 0);
     const size_t rake_k = use_rake
         ? std::min(profile.cir_rake_top_k, tap_count)
@@ -805,7 +805,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // Keep its -8-chip search halo, not a filtered copy of every SYNC.
     const bool skip_sync_fir = on_demand && !extending &&
         profile.rx_fused_phr_cmf && profile.rx_fused_payload_cmf && spc_i == 2;
-    const size_t sync_end = profile.preamble_repetitions * kQm35ChipsPerSymbol;
+    const size_t sync_end = profile.preamble_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
     // Phase alignment reads the last min(32, preamble) SYNCs.  The plain
     // integer path can restore that gain from estimate_cir's tail average;
     // under SFO the tail average is smeared by the fractional drift, so the
@@ -814,7 +814,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     const size_t phase_sync_chips =
         (profile.preamble_repetitions -
          std::min<size_t>(32, profile.preamble_repetitions)) *
-        kQm35ChipsPerSymbol;
+        openuwb::hrp::kHrpChipsPerSymbol;
     const size_t fir_first =
         skip_sync_fir
             ? (sfo_active
@@ -979,8 +979,8 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // ---- Phase-align against the last min(32, preamble) SYNCs' spread code. ----
     const size_t phase_reps = std::min<size_t>(32, profile.preamble_repetitions);
     const size_t phase_first =
-        (profile.preamble_repetitions - phase_reps) * kQm35ChipsPerSymbol;
-    const size_t phase_len = phase_reps * kQm35ChipsPerSymbol;
+        (profile.preamble_repetitions - phase_reps) * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t phase_len = phase_reps * openuwb::hrp::kHrpChipsPerSymbol;
     if (phase_first + phase_len > num_chips)
         return false; // chip stream shorter than the configured preamble
     // spread[] is real ±1/0, so conj(spread)*corr = spread*corr.  Avoid % by
@@ -1021,7 +1021,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
         for (size_t i = 0; i < phase_len; ++i) {
             gain += static_cast<float>(spread[s]) *
                     fir_out[phase_first + i];
-            if (++s == kQm35ChipsPerSymbol)
+            if (++s == openuwb::hrp::kHrpChipsPerSymbol)
                 s = 0;
         }
         const float ang = std::arg(gain);
@@ -1088,7 +1088,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
 
 bool stage_cir_softchips(const std::complex<float>* rx,
                          size_t n,
-                         const Qm35825Profile& profile,
+                         const openuwb::hrp::rx::HrpDemodConfig& profile,
                          const TimingResult& timing,
                          const std::vector<int8_t>& preamble_code,
                          CirResult& out,
@@ -1108,7 +1108,7 @@ bool stage_cir_softchips(const std::complex<float>* rx,
 
 namespace openuwb::demod::core {
 bool stage_ns_sfd(const std::vector<float>& soft_chips,
-                  const Qm35825Profile& profile,
+                  const openuwb::hrp::rx::HrpDemodConfig& profile,
                   const std::vector<int8_t>& sfd_sequence,
                   size_t chips_per_symbol,
                   NsSfdResult& out,
@@ -1394,7 +1394,7 @@ bool decode_phr_decisions_soft(const std::vector<float>& llr0,
 }
 
 bool stage_phr(const std::vector<float>& soft_chips,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const NsSfdResult& ns_sfd,
                size_t chips_per_symbol,
                PhrResult& out,
@@ -1444,7 +1444,7 @@ bool prepare_fused_phr_pn(DemodScratch& scratch, size_t code_index)
 
 bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          size_t n,
-                         const Qm35825Profile& profile,
+                         const openuwb::hrp::rx::HrpDemodConfig& profile,
                          const TimingResult& timing,
                          const CirResult& cir,
                          const std::vector<float>& prefix_soft_chips,
@@ -1700,7 +1700,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
 
 namespace openuwb::demod::core {
 bool stage_payload_fcs(const std::vector<float>& soft_chips,
-                       const Qm35825Profile& profile,
+                       const openuwb::hrp::rx::HrpDemodConfig& profile,
                        const PhrResult& phr,
                        const NsSfdResult& ns_sfd,
                        size_t chips_per_symbol,
@@ -1880,7 +1880,7 @@ bool prepare_fused_payload_pn(DemodScratch& scratch,
 
 bool stage_payload_fused_cmf(const std::complex<float>* rx,
                              size_t n,
-                             const Qm35825Profile& profile,
+                             const openuwb::hrp::rx::HrpDemodConfig& profile,
                              const TimingResult& timing,
                              const CirResult& cir,
                              const std::vector<float>& prefix_soft_chips,

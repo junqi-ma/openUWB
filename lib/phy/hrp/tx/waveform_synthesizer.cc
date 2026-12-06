@@ -5,49 +5,19 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <sstream>
 
 namespace openuwb {
+namespace hrp {
 namespace tx {
 
 namespace {
-
-bool file_exists(const std::string& p)
-{
-    std::ifstream f(p, std::ios::binary);
-    return static_cast<bool>(f);
-}
-
-bool load_float_taps(const std::string& path,
-                     std::vector<float>& out,
-                     std::string& error)
-{
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) {
-        error = "cannot open TX resampler taps file: " + path;
-        return false;
-    }
-    const auto bytes = f.tellg();
-    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(float) != 0) {
-        error = "invalid float32 taps file size: " + path;
-        return false;
-    }
-    out.resize(static_cast<size_t>(bytes) / sizeof(float));
-    f.seekg(0);
-    if (!f.read(reinterpret_cast<char*>(out.data()), bytes)) {
-        error = "failed reading TX resampler taps file: " + path;
-        return false;
-    }
-    return true;
-}
 
 template <typename Resampler>
 bool run_resampler(Resampler& rs,
@@ -67,13 +37,6 @@ bool run_resampler(Resampler& rs,
     }
     out.resize(produced);
     return produced > 0;
-}
-
-bool ends_with(const std::string& s, const char* suffix)
-{
-    const size_t slen = s.size();
-    const size_t tlen = std::char_traits<char>::length(suffix);
-    return slen >= tlen && s.compare(slen - tlen, tlen, suffix) == 0;
 }
 
 /// Stable FNV-1a token for the SYNC+SFD+STS prefix configuration.  Shared by
@@ -123,64 +86,14 @@ void fill_sparse_frame_params(const TxFrameSpec& spec,
 
 } // namespace
 
-std::string resolve_tx_taps_path(double native_rate_hz,
-                                 const std::string& explicit_res_dir)
-{
-    const bool cg400 = support::rate_matches_strict(
-        support::kNativeRate491p52MHz, native_rate_hz, support::kUhdReadbackRateRelTol);
-    const std::string fname = cg400 ? "tx_32_65.f32" : "tx_48_65.f32";
-
-    std::vector<std::string> roots;
-    if (!explicit_res_dir.empty())
-        roots.push_back(explicit_res_dir);
-    if (const char* env_res = std::getenv("UWB_RESOURCE_DIR")) {
-        if (*env_res)
-            roots.push_back(env_res);
-    }
-    if (const char* env_td = std::getenv("UWB_TESTDATA_DIR")) {
-        if (*env_td)
-            roots.push_back(env_td);
-    }
-#ifdef UWB_INSTALL_RESOURCE_DIR
-    roots.push_back(UWB_INSTALL_RESOURCE_DIR);
-#endif
-#ifdef UWB_SOURCE_DATA_DIR
-    roots.push_back(UWB_SOURCE_DATA_DIR);
-#endif
-#ifdef UWB_TESTDATA_DIR
-    roots.push_back(UWB_TESTDATA_DIR);
-#endif
-    roots.push_back("data");
-    roots.push_back("../data");
-    roots.push_back("../../data");
-    roots.push_back("../../../data");
-    roots.push_back("testdata");
-    roots.push_back("../testdata");
-    roots.push_back("../../testdata");
-    roots.push_back("../../../testdata");
-
-    for (const auto& r : roots) {
-        const std::string cand1 = r + "/resampler_tx/" + fname;
-        if (file_exists(cand1))
-            return cand1;
-        const std::string cand2 = r + "/twr/m2a/taps/" + fname;
-        if (file_exists(cand2))
-            return cand2;
-        const std::string cand3 = r + "/" + fname;
-        if (file_exists(cand3))
-            return cand3;
-    }
-    return {};
-}
-
-TxWaveformBuilder::TxWaveformBuilder(const TxWaveformConfig& cfg)
+WaveformSynthesizer::WaveformSynthesizer(const WaveformSynthConfig& cfg)
     : cfg_(cfg)
 {
 }
 
-TxWaveformBuilder::~TxWaveformBuilder() = default;
+WaveformSynthesizer::~WaveformSynthesizer() = default;
 
-bool TxWaveformBuilder::prepare(std::string& error)
+bool WaveformSynthesizer::prepare(std::string& error)
 {
     error.clear();
     if (!support::is_supported_uhd_native_rate(cfg_.native_rate_hz)) {
@@ -188,22 +101,11 @@ bool TxWaveformBuilder::prepare(std::string& error)
         return false;
     }
 
-    if (!cfg_.input_file.empty()) {
-        prepared_ = true;
-        return true;
-    }
-
-    resolved_taps_path_ = cfg_.tx_taps_path.empty()
-        ? resolve_tx_taps_path(cfg_.native_rate_hz, cfg_.resource_dir)
-        : cfg_.tx_taps_path;
-    if (resolved_taps_path_.empty()) {
-        error = "cannot locate TX resampler taps file (tx_48_65.f32 / tx_32_65.f32)";
+    if (cfg_.resampler_taps.empty()) {
+        error = "WaveformSynthesizer requires resampler_taps (load them via runtime::ResourceLocator)";
         return false;
     }
-
-    std::vector<float> taps;
-    if (!load_float_taps(resolved_taps_path_, taps, error))
-        return false;
+    const std::vector<float>& taps = cfg_.resampler_taps;
 
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, cfg_.native_rate_hz, support::kUhdReadbackRateRelTol);
@@ -224,8 +126,7 @@ bool TxWaveformBuilder::prepare(std::string& error)
         size_t work = 0;
         size_t n_sfd = 8;
         const int8_t* sfd = nullptr;
-        if (cfg_.input_file.empty() &&
-            mod::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd, n_sfd)) {
+        if (mod::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd, n_sfd)) {
             const size_t wire =
                 cfg_.psdu.size() + (cfg_.append_fcs ? 2 : 0);
             work = mod::packet_samples_998p4(
@@ -270,7 +171,7 @@ bool TxWaveformBuilder::prepare(std::string& error)
     return true;
 }
 
-bool TxWaveformBuilder::build_once(const uint8_t* psdu,
+bool WaveformSynthesizer::build_once(const uint8_t* psdu,
                                    size_t psdu_len,
                                    std::vector<std::complex<int16_t>>& out_sc16,
                                    dsp::Sc16QuantizeStats* stats,
@@ -282,7 +183,7 @@ bool TxWaveformBuilder::build_once(const uint8_t* psdu,
         return false;
     };
     if (!prepared_)
-        return fail("TxWaveformBuilder not prepared");
+        return fail("WaveformSynthesizer not prepared");
 
     psdu_buf_.clear();
     if (psdu && psdu_len > 0) {
@@ -331,7 +232,7 @@ bool TxWaveformBuilder::build_once(const uint8_t* psdu,
     return true;
 }
 
-bool TxWaveformBuilder::build_default(std::vector<std::complex<int16_t>>& out_sc16,
+bool WaveformSynthesizer::build_default(std::vector<std::complex<int16_t>>& out_sc16,
                                       dsp::Sc16QuantizeStats* stats,
                                       std::string* error)
 {
@@ -341,40 +242,7 @@ bool TxWaveformBuilder::build_default(std::vector<std::complex<int16_t>>& out_sc
         return false;
     };
     if (!prepared_)
-        return fail("TxWaveformBuilder not prepared");
-
-    if (!cfg_.input_file.empty()) {
-        std::ifstream f(cfg_.input_file, std::ios::binary | std::ios::ate);
-        if (!f)
-            return fail("cannot open TX input_file: " + cfg_.input_file);
-        const auto bytes = f.tellg();
-        if (bytes <= 0)
-            return fail("empty TX input_file: " + cfg_.input_file);
-        f.seekg(0);
-
-        if (ends_with(cfg_.input_file, ".cf32")) {
-            if (static_cast<size_t>(bytes) % sizeof(std::complex<float>) != 0)
-                return fail("invalid .cf32 file size");
-            const size_t n = static_cast<size_t>(bytes) / sizeof(std::complex<float>);
-            native_cf32_.resize(n);
-            if (!f.read(reinterpret_cast<char*>(native_cf32_.data()), bytes))
-                return fail("failed reading .cf32 file");
-            out_sc16.resize(n);
-            if (!dsp::quantize_cf32_to_sc16(
-                    native_cf32_.data(), n, cfg_.sc16_scale, out_sc16.data(), stats)) {
-                return fail("SC16 quantization failed on .cf32 file");
-            }
-            return true;
-        }
-
-        if (static_cast<size_t>(bytes) % sizeof(std::complex<int16_t>) != 0)
-            return fail("invalid .sc16 file size");
-        const size_t n = static_cast<size_t>(bytes) / sizeof(std::complex<int16_t>);
-        out_sc16.resize(n);
-        if (!f.read(reinterpret_cast<char*>(out_sc16.data()), bytes))
-            return fail("failed reading .sc16 file");
-        return true;
-    }
+        return fail("WaveformSynthesizer not prepared");
 
     return build_once(
         cfg_.psdu.empty() ? nullptr : cfg_.psdu.data(),
@@ -382,7 +250,7 @@ bool TxWaveformBuilder::build_default(std::vector<std::complex<int16_t>>& out_sc
         out_sc16, stats, error);
 }
 
-bool TxWaveformBuilder::build_legacy(const mod::HrpModConfig& mod_cfg,
+bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
                                      const uint8_t* psdu,
                                      size_t psdu_len,
                                      bool append_fcs,
@@ -401,7 +269,7 @@ bool TxWaveformBuilder::build_legacy(const mod::HrpModConfig& mod_cfg,
         return false;
     };
     if (!prepared_)
-        return fail("TxWaveformBuilder not prepared");
+        return fail("WaveformSynthesizer not prepared");
     if (psdu_len > 0 && !psdu)
         return fail("null PSDU");
     if (psdu_len + (append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
@@ -491,7 +359,7 @@ bool TxWaveformBuilder::build_legacy(const mod::HrpModConfig& mod_cfg,
     return true;
 }
 
-bool TxWaveformBuilder::build_frame(const TxFrameSpec& spec,
+bool WaveformSynthesizer::build_frame(const TxFrameSpec& spec,
                                     std::vector<std::complex<int16_t>>& out_sc16,
                                     TxFrameBuildStats* stats,
                                     std::string* error)
@@ -515,16 +383,7 @@ bool TxWaveformBuilder::build_frame(const TxFrameSpec& spec,
     if (stats)
         *stats = TxFrameBuildStats{};
     if (!prepared_)
-        return fail("TxWaveformBuilder not prepared");
-
-    if (!cfg_.input_file.empty()) {
-        if (stats)
-            stats->fallback_legacy = true;
-        const bool ok = build_default(out_sc16, nullptr, error);
-        if (ok)
-            stamp_build();
-        return ok;
-    }
+        return fail("WaveformSynthesizer not prepared");
 
     if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
         return fail("PSDU (+ optional FCS) exceeds 127 bytes");
@@ -612,7 +471,7 @@ bool TxWaveformBuilder::build_frame(const TxFrameSpec& spec,
     return legacy_ok;
 }
 
-bool TxWaveformBuilder::build_frame_split(const TxFrameSpec& spec,
+bool WaveformSynthesizer::build_frame_split(const TxFrameSpec& spec,
                                           TxSplitWaveform& out,
                                           TxFrameBuildStats* stats,
                                           std::string* error)
@@ -642,18 +501,7 @@ bool TxWaveformBuilder::build_frame_split(const TxFrameSpec& spec,
     out.prefix_ref.reset();
     out.total_samples = 0;
     if (!prepared_)
-        return fail("TxWaveformBuilder not prepared");
-
-    if (!cfg_.input_file.empty()) {
-        if (stats)
-            stats->fallback_legacy = true;
-        const bool ok = build_default(out.tail_sc16, nullptr, error);
-        out.prefix_ref.reset();
-        out.total_samples = out.tail_sc16.size();
-        if (ok)
-            stamp_build();
-        return ok;
-    }
+        return fail("WaveformSynthesizer not prepared");
 
     if (spec.psdu.size() + (spec.append_fcs ? 2 : 0) > hrp::kMaxPsduBytes)
         return fail("PSDU (+ optional FCS) exceeds 127 bytes");
@@ -754,4 +602,5 @@ bool TxWaveformBuilder::build_frame_split(const TxFrameSpec& spec,
 }
 
 } // namespace tx
+} // namespace hrp
 } // namespace openuwb

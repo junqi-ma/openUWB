@@ -7,14 +7,15 @@
  * QA for header-only radar SFD narrow-window search (998.4 MS/s).
  *
  * Synthetic construction uses testdata/reference_preamble.bin (code-9 SYNC)
- * and demod::GetSfdSequence("4z2"). Canonical MATLAB golden in
+ * and openuwb::hrp::GetSfdSequence("4z2"). Canonical MATLAB golden in
  * testdata/uwb_radar/ is required (generator=export_uwb_radar_golden.m).
  */
 
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/gr_complex.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_sfd_core.h>
 
 #include <algorithm>
@@ -32,9 +33,9 @@
 
 namespace {
 
-using openuwb::demod::GetSfdSequence;
-using openuwb::demod::kQm35SamplesPerSymbol;
-using openuwb::demod::Qm35825Profile;
+using openuwb::hrp::GetSfdSequence;
+using openuwb::hrp::kHrpSamplesPerSymbol;
+using openuwb::hrp::rx::HrpDemodConfig;
 using openuwb::radar::prepare_sfd_template;
 using openuwb::radar::RadarSfdResult;
 using openuwb::radar::RadarSfdScratch;
@@ -45,7 +46,7 @@ using openuwb::radar::SfdStatus;
 #define UWB_TESTDATA_DIR "../../../testdata"
 #endif
 
-constexpr float kSfdThreshold = Qm35825Profile{}.sfd_detection_threshold;
+constexpr float kSfdThreshold = openuwb::hrp::rx::HrpDemodConfig{}.sfd_detection_threshold;
 constexpr int64_t kMargin = 64;
 constexpr int64_t kPre = 256;
 constexpr int64_t kTail = 256;
@@ -95,7 +96,7 @@ std::vector<gr_complex> load_sync_template()
     const std::string path = testdata_path("reference_preamble.bin");
     BOOST_REQUIRE_MESSAGE(load_cf32(path, tmpl),
                           "cannot load reference_preamble.bin from " + path);
-    BOOST_REQUIRE_EQUAL(tmpl.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(tmpl.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     return tmpl;
 }
 
@@ -144,7 +145,7 @@ SynthFrame make_frame(const std::vector<gr_complex>& sfd_wf,
     SynthFrame f;
     f.sfd_len = sfd_wf.size();
     f.sfd_start = kPre + static_cast<int64_t>(n_sync_before) *
-                              static_cast<int64_t>(kQm35SamplesPerSymbol) +
+                              static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol) +
                   delay;
     f.rx.assign(static_cast<size_t>(f.sfd_start) + f.sfd_len +
                     static_cast<size_t>(kTail),
@@ -259,7 +260,7 @@ void assert_exhaustive_offsets(const std::vector<gr_complex>& rx,
 BOOST_AUTO_TEST_CASE(test_radar_sfd_noiseless_hit)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     BOOST_REQUIRE_EQUAL(seq.size(), size_t(8));
     const auto sfd_wf = kron_sfd(seq, sync);
 
@@ -287,7 +288,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_noiseless_hit)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_predicted_offset_inside_margin)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -309,7 +310,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_predicted_offset_inside_margin)
     // does (±1..±4 symbol offsets).
     RadarSfdResult miss;
     const int64_t far = frame.sfd_start +
-                        static_cast<int64_t>(kQm35SamplesPerSymbol);
+                        static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     BOOST_CHECK(!search_sfd(frame.rx.data(), frame.rx.size(), far, kMargin,
                             kSfdThreshold, miss, scratch));
     BOOST_CHECK(miss.status == SfdStatus::SfdFailed);
@@ -320,7 +321,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_predicted_offset_inside_margin)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_window_edges)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -348,7 +349,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_window_edges)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_truncated_window)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
     const size_t sfd_len = scratch.sfd_template.size();
@@ -377,7 +378,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_truncated_window)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_invalid_input)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
     std::vector<gr_complex> rx(1024, gr_complex(0.0f, 0.0f));
@@ -433,13 +434,13 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_invalid_input)
     BOOST_CHECK(out.status == SfdStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.sfd_start_sample, int64_t(-1));
 
-    std::vector<gr_complex> zeros(kQm35SamplesPerSymbol,
+    std::vector<gr_complex> zeros(openuwb::hrp::kHrpSamplesPerSymbol,
                                   gr_complex(0.0f, 0.0f));
     RadarSfdScratch zero_scratch;
     BOOST_CHECK(!prepare_seq(seq, zeros, zero_scratch));
     BOOST_CHECK(zero_scratch.sfd_template.empty());
 
-    std::vector<gr_complex> nan_sync(kQm35SamplesPerSymbol,
+    std::vector<gr_complex> nan_sync(openuwb::hrp::kHrpSamplesPerSymbol,
                                      gr_complex(std::numeric_limits<float>::quiet_NaN(),
                                                 0.0f));
     RadarSfdScratch nan_scratch;
@@ -450,7 +451,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_invalid_input)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_delay_phase_amplitude)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -473,7 +474,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_delay_phase_amplitude)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_awgn_detects)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -504,7 +505,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_awgn_detects)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_pure_noise_false_alarm_zero)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
 
@@ -530,7 +531,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_pure_noise_false_alarm_zero)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_exhaustive_synthetic_offsets)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -548,7 +549,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_exhaustive_synthetic_offsets)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_destroyed_must_not_return_predicted)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -606,8 +607,8 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_destroyed_must_not_return_predicted)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_wrong_sfd_mode)
 {
     const auto sync = load_sync_template();
-    const auto seq_4z2 = GetSfdSequence("4z2");
-    const auto seq_ieee = GetSfdSequence("ieee");
+    const auto seq_4z2 = openuwb::hrp::GetSfdSequence("4z2");
+    const auto seq_ieee = openuwb::hrp::GetSfdSequence("ieee");
     BOOST_REQUIRE(!seq_ieee.empty());
     const auto wf_4z2 = kron_sfd(seq_4z2, sync);
 
@@ -630,7 +631,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_wrong_sfd_mode)
 BOOST_AUTO_TEST_CASE(test_radar_sfd_hot_path_no_growth)
 {
     const auto sync = load_sync_template();
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
@@ -689,13 +690,13 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_canonical_matlab_golden)
     std::vector<gr_complex> rx, tx;
     BOOST_REQUIRE(load_cf32(rx_path, rx));
     BOOST_REQUIRE(load_cf32(tx_path, tx));
-    BOOST_REQUIRE_GE(tx.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_GE(tx.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     std::vector<gr_complex> sync(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
-                                         kQm35SamplesPerSymbol));
+                                         openuwb::hrp::kHrpSamplesPerSymbol));
 
-    const auto seq = GetSfdSequence("4z2");
+    const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
 

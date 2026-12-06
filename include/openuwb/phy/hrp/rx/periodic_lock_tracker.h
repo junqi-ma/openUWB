@@ -34,7 +34,7 @@
  *
  * Threading contract:
  *   - Only the scheduler (RX) thread mutates lock state.
- *   - DSP workers push TargetObservation records into a bounded queue with
+ *   - DSP workers push LockObservation records into a bounded queue with
  *     push_observation(); they never read or write the lock itself.
  *   - Out-of-order completion is expected.  Duplicate, stale-generation and
  *     already-applied slots are ignored, so worker completion order is never
@@ -67,12 +67,13 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace hrp {
+namespace rx {
 
 // ---------------------------------------------------------------------------
 // State machine
 // ---------------------------------------------------------------------------
-enum class TargetLockState : int {
+enum class LockState : int {
     Acquire = 0,
     Verify = 1,
     Locked = 2,
@@ -80,7 +81,7 @@ enum class TargetLockState : int {
     Reacquire = 4
 };
 
-const char* target_lock_state_name(TargetLockState s);
+const char* lock_state_name(LockState s);
 
 // ---------------------------------------------------------------------------
 // Window geometry
@@ -93,7 +94,7 @@ const char* target_lock_state_name(TargetLockState s);
  * derived from the PHY (256 SYNC + SFD + PHR + max PSDU + pulse/halo), never
  * from the PHR of the packet being decoded.
  */
-struct TargetWindowGeometry {
+struct LockWindowGeometry {
     size_t pre_guard = 0;
     size_t capture = 0;
     size_t post_guard = 0;
@@ -116,7 +117,7 @@ struct TargetWindowGeometry {
  * mod::packet_samples_998p4 for the 998.4 MS/s work grid) and pass them here so
  * this core stays rate- and PHY-independent and unit-testable.
  */
-inline TargetWindowGeometry target_window_geometry(size_t sync_span,
+inline LockWindowGeometry target_window_geometry(size_t sync_span,
                                                    size_t sfd_span,
                                                    size_t phr_span,
                                                    size_t payload_span,
@@ -124,7 +125,7 @@ inline TargetWindowGeometry target_window_geometry(size_t sync_span,
                                                    size_t pre_guard,
                                                    size_t post_guard)
 {
-    TargetWindowGeometry g;
+    LockWindowGeometry g;
     g.pre_guard = pre_guard;
     g.capture = sync_span + sfd_span + phr_span + payload_span + pulse_halo;
     g.post_guard = post_guard;
@@ -134,7 +135,7 @@ inline TargetWindowGeometry target_window_geometry(size_t sync_span,
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
-struct TargetLockConfig {
+struct PeriodicLockConfig {
     double sample_rate = defaults::kNativeSampleRateHz;
     // Nominal period is only an admission gate; the learned period replaces it.
     double nominal_period_s = defaults::kDefaultPeriodicIntervalS;
@@ -187,7 +188,7 @@ struct TargetLockConfig {
     std::string sfd_mode = "4z2";
     bool require_fcs = true;
 
-    TargetWindowGeometry geometry;
+    LockWindowGeometry geometry;
 
     double period_samples() const
     {
@@ -198,7 +199,7 @@ struct TargetLockConfig {
 // ---------------------------------------------------------------------------
 // Observations and plans
 // ---------------------------------------------------------------------------
-struct TargetObservation {
+struct LockObservation {
     uint64_t packet_id = 0;
     uint64_t schedule_generation = 0;
     uint64_t slot_index = 0;
@@ -269,7 +270,7 @@ struct CandidateVerdict {
 // ---------------------------------------------------------------------------
 // Statistics (§10)
 // ---------------------------------------------------------------------------
-struct TargetLockStats {
+struct PeriodicLockStats {
     uint64_t expected_slots = 0;
     uint64_t submitted = 0;
     uint64_t dropped_queue = 0;
@@ -308,33 +309,33 @@ struct TargetLockStats {
 // ---------------------------------------------------------------------------
 // Core
 // ---------------------------------------------------------------------------
-class TargetLockCore {
+class PeriodicLockTracker {
 public:
-    explicit TargetLockCore(const TargetLockConfig& cfg = TargetLockConfig())
+    explicit PeriodicLockTracker(const PeriodicLockConfig& cfg = PeriodicLockConfig())
         : cfg_(cfg)
     {
         sanitize_config();
         reset_acquire(/*new_generation=*/true);
     }
 
-    void configure(const TargetLockConfig& cfg)
+    void configure(const PeriodicLockConfig& cfg)
     {
         cfg_ = cfg;
         sanitize_config();
         reset_acquire(/*new_generation=*/true);
     }
 
-    const TargetLockConfig& config() const { return cfg_; }
+    const PeriodicLockConfig& config() const { return cfg_; }
 
-    TargetLockState state() const { return state_; }
+    LockState state() const { return state_; }
     uint64_t generation() const { return generation_; }
     uint64_t epoch() const { return epoch_; }
-    bool locked() const { return state_ == TargetLockState::Locked; }
+    bool locked() const { return state_ == LockState::Locked; }
     bool tracking() const
     {
-        return state_ == TargetLockState::Verify ||
-               state_ == TargetLockState::Locked ||
-               state_ == TargetLockState::Holdover;
+        return state_ == LockState::Verify ||
+               state_ == LockState::Locked ||
+               state_ == LockState::Holdover;
     }
     /** True when the scheduler should cut predicted windows. */
     bool scheduled() const { return tracking(); }
@@ -346,7 +347,7 @@ public:
                                       : cfg_.nominal_period_s;
     }
     int64_t last_valid_origin() const { return last_valid_origin_; }
-    TargetLockStats stats() const;
+    PeriodicLockStats stats() const;
 
     /** Predicted native origin of slot k (independent rounding per k). */
     int64_t predicted(uint64_t k) const
@@ -427,7 +428,7 @@ public:
      * Worker-thread safe: enqueue one observation.  Returns false when the
      * bounded queue is full (counted, never silently dropped).
      */
-    bool push_observation(const TargetObservation& obs);
+    bool push_observation(const LockObservation& obs);
 
     /**
      * Scheduler thread: apply every queued observation in arrival order.
@@ -515,12 +516,12 @@ private:
     TargetSlotPlan make_plan(uint64_t k) const;
     size_t current_guard_growth() const;
 
-    bool identity_matches(const TargetObservation& obs) const;
-    bool apply_observation(const TargetObservation& obs);
+    bool identity_matches(const LockObservation& obs) const;
+    bool apply_observation(const LockObservation& obs);
     bool fit_period_ok(double& out_t0, double& out_period) const;
 
-    TargetLockConfig cfg_{};
-    TargetLockState state_ = TargetLockState::Acquire;
+    PeriodicLockConfig cfg_{};
+    LockState state_ = LockState::Acquire;
     uint64_t generation_ = 0;
     uint64_t epoch_ = 0;
 
@@ -548,10 +549,11 @@ private:
     bool has_last_plan_ = false;
 
     mutable std::mutex queue_mutex_;
-    std::deque<TargetObservation> queue_;
+    std::deque<LockObservation> queue_;
 
-    TargetLockStats stats_{};
+    PeriodicLockStats stats_{};
 };
 
-} // namespace core
+} // namespace rx
+} // namespace hrp
 } // namespace openuwb

@@ -31,7 +31,7 @@
 #include <thread>
 #include <vector>
 
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
 
@@ -166,7 +166,7 @@ struct ConsoleReporter {
                  << " fit=" << r->cfo.peaks_used << " fcs=" << r->payload.fcs_pass
                  << " crc=" << crc_ok(r->payload.bytes) << " latency_ms=" << latency_ms;
         if (r) s << " full_retry=" << full_retry;
-        if (r) s << " sync_strategy=" << demod::sync_strategy_name(r->sync_strategy)
+        if (r) s << " sync_strategy=" << openuwb::hrp::rx::sync_strategy_name(r->sync_strategy)
                  << " roi=" << r->timing.bounded_roi_samples
                  << " bounded_ok=" << r->timing.bounded_success
                  << " bounded_fail=" << r->timing.bounded_failures

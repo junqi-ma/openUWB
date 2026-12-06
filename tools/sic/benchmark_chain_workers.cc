@@ -2,7 +2,7 @@
 // emulated here; use benchmark_sc16_pipeline_steady for those measurements.
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/phy/hrp/rx/demod_core.h>
 #include <algorithm>
 #include <atomic>
@@ -90,7 +90,7 @@ struct Worker {
     sic::SicUnifiedScratch sic_scratch;
     radar::RadarCirConfig radar_cfg;
     radar::RadarCirCoreScratch radar_scratch;
-    demod::Qm35825Profile profile=demod::Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig profile=openuwb::hrp::rx::HrpDemodConfig::Default();
     demod::core::DemodScratch demod_scratch;
     std::vector<cf> target_sync,interferer_sync,preamble,work,out,ihat;
     size_t expected;

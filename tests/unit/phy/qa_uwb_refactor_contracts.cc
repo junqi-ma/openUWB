@@ -3,9 +3,9 @@
 #include <boost/test/unit_test.hpp>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/rx/demod_execution.h>
-#include <openuwb/phy/hrp/rx/demod_finalize.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
 #include <condition_variable>
@@ -44,31 +44,31 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
 
 BOOST_AUTO_TEST_CASE(one_grid_admission_controls_effective_path)
 {
-    demod::Qm35825Profile profile;
-    profile.cir_soft_chip_mode = demod::CirSoftChipMode::Full;
+    openuwb::hrp::rx::HrpDemodConfig profile;
+    profile.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
     profile.rx_fused_payload_cmf = true;
     profile.rx_fused_phr_cmf = true;
     profile.rx_softchip_on_demand = true;
     demod::TimingResult timing;
-    timing.measured_period = demod::kQm35SamplesPerSymbol;
+    timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
     auto plan = demod::core::plan_packet_execution(profile, timing);
     BOOST_CHECK(plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == demod::CirSoftChipMode::Full);
+    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
     BOOST_CHECK(plan.effective_profile.rx_fused_payload_cmf);
     timing.measured_period *= (1.0 - 27e-6);
     plan = demod::core::plan_packet_execution(profile, timing);
     BOOST_CHECK(!plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == demod::CirSoftChipMode::Full);
+    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
     BOOST_CHECK(!plan.effective_profile.rx_fused_payload_cmf);
     BOOST_CHECK(!plan.effective_profile.rx_fused_phr_cmf);
     BOOST_CHECK(!plan.effective_profile.rx_softchip_on_demand);
-    BOOST_CHECK(profile.cir_soft_chip_mode == demod::CirSoftChipMode::Full);
+    BOOST_CHECK(profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
     profile.rx_fused_payload_cmf = false;
     profile.rx_fused_phr_cmf = false;
     profile.rx_softchip_on_demand = false;
     plan = demod::core::plan_packet_execution(profile, timing);
     BOOST_CHECK(plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == demod::CirSoftChipMode::Full);
+    BOOST_CHECK(plan.effective_profile.cir_soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
 }
 
 template<class Resampler> void independent_windows()
@@ -105,7 +105,7 @@ BOOST_AUTO_TEST_CASE(shared_resampling_preserves_reset_scaling_and_tail)
 
 BOOST_AUTO_TEST_CASE(live_retry_policy_and_observation_provenance)
 {
-    demod::Qm35825Profile profile;
+    openuwb::hrp::rx::HrpDemodConfig profile;
     demod::DemodResult decoded;
     decoded.timing.ok = decoded.sfd.ok = true;
     decoded.status = demod::DemodStatus::PayloadFailed;
@@ -117,7 +117,7 @@ BOOST_AUTO_TEST_CASE(live_retry_policy_and_observation_provenance)
     request.id = 7; request.slot_index = 19; request.generation = 3;
     request.window_start = 10000; request.seed = 10048; request.target_slot = true;
     decoded.timing.preamble_start_sample = 65;
-    const auto obs = live::make_target_observation(request, decoded, 998.4e6, 737.28e6, 0);
+    const auto obs = live::make_lock_observation(request, decoded, 998.4e6, 737.28e6, 0);
     BOOST_CHECK_EQUAL(obs.observed_origin, 10048);
     BOOST_CHECK_EQUAL(obs.residual, 0);
     BOOST_CHECK_EQUAL(obs.schedule_generation, 3u);
@@ -126,7 +126,7 @@ BOOST_AUTO_TEST_CASE(live_retry_policy_and_observation_provenance)
     BOOST_CHECK(obs.from_target_window);
     BOOST_CHECK(!obs.fcs_pass);
     decoded.timing.ok = false;
-    const auto failed = live::make_target_observation(request, decoded, 998.4e6, 737.28e6, 0);
+    const auto failed = live::make_lock_observation(request, decoded, 998.4e6, 737.28e6, 0);
     BOOST_CHECK(!failed.timing_ok);
     BOOST_CHECK_EQUAL(failed.observed_origin, -1);
 }
@@ -255,10 +255,10 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
 
     // SFD window range: narrow vs wide rescue, boundary clamping and out-of-window.
     demod::TimingResult timing;
-    timing.measured_period = demod::kQm35SamplesPerSymbol;
+    timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
     timing.preamble_start_sample = 40000;
     const size_t n = 608000;
-    const size_t sfd_len = 8 * demod::kQm35SamplesPerSymbol;
+    const size_t sfd_len = 8 * openuwb::hrp::kHrpSamplesPerSymbol;
     const SampleRange narrow_sfd = compute_sfd_window_range(
         n, timing, 256, sfd_len, /*include_wide_grid=*/false);
     const SampleRange wide_sfd = compute_sfd_window_range(
@@ -270,7 +270,7 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
     BOOST_CHECK(compute_sfd_window_range(100000, timing, 256, sfd_len, false).empty());
 
     // Predicted single-pass range vs anchored prefix range under SFD origin shift.
-    demod::Qm35825Profile profile;
+    openuwb::hrp::rx::HrpDemodConfig profile;
     profile.code_index = 10;
     profile.preamble_repetitions = 256;
     profile.cir_repetitions = 246;
@@ -289,7 +289,7 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
 
     demod::TimingResult anchored_timing = timing;
     anchored_timing.preamble_start_sample +=
-        static_cast<int64_t>(demod::kQm35SamplesPerSymbol) + 17;
+        static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol) + 17;
     const SampleRange final_sfd = compute_sfd_window_range(
         n, anchored_timing, 256, sfd_len, false);
     const SampleRange anchored_int = compute_anchored_prefix_range(
@@ -347,7 +347,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     std::vector<std::complex<float>> iq(kSeed + count + 2048, std::complex<float>(0.0f, 0.0f));
     std::copy(wave.begin(), wave.end(), iq.begin() + kSeed);
 
-    auto base_profile = demod::Qm35825Profile::Default();
+    auto base_profile = openuwb::hrp::rx::HrpDemodConfig::Default();
     base_profile.code_index = 10;
     base_profile.timing_search_margin = 256;
     base_profile.timing_coarse_stride = 1;
@@ -401,7 +401,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
 
     // 3. Full-stream fallback publication when RAKE rejects on-demand prefix.
     auto fallback_profile = fused_profile;
-    fallback_profile.cir_soft_chip_mode = demod::CirSoftChipMode::Rake;
+    fallback_profile.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Rake;
     fallback_profile.cir_rake_top_k = 4;
     const auto fb_res = demod::core::demodulate_one(
         iq.data(), iq.size(), fallback_profile, 104, kSeed, 0, sync, scratch);

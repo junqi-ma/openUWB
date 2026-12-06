@@ -12,7 +12,8 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/runtime/rx/cir_sink.h>
@@ -382,7 +383,7 @@ struct PipelineConfig {
     // DSP configs
     openuwb::sic::SicUnifiedConfig sic_cfg;
     openuwb::core::RadarCirConfig radar_cfg;
-    openuwb::demod::Qm35825Profile demod_profile;
+    openuwb::hrp::rx::HrpDemodConfig demod_profile;
     openuwb::runtime::ICirSink* cir_sink = nullptr;
     openuwb::cir::CirSourceMode cir_source_mode =
         openuwb::cir::CirSourceMode::BistaticSensing;

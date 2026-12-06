@@ -30,27 +30,10 @@
 #include <stdexcept>
 #include <string>
 
-namespace openuwb::live {
+namespace openuwb::hrp::rx {
 
-// CLI values of --autocorr-when-locked.
-enum class AutocorrWhenLocked { Scan, Suspend, Auto };
-
-// Parse exactly "scan", "suspend" or "auto"; anything else is a configuration
-// error and throws std::invalid_argument (fail-closed, no silent default).
-inline AutocorrWhenLocked parse_autocorr_when_locked(const std::string& value)
-{
-    if (value == "scan") {
-        return AutocorrWhenLocked::Scan;
-    }
-    if (value == "suspend") {
-        return AutocorrWhenLocked::Suspend;
-    }
-    if (value == "auto") {
-        return AutocorrWhenLocked::Auto;
-    }
-    throw std::invalid_argument("invalid --autocorr-when-locked value: '" + value +
-                                "' (expected scan|suspend|auto)");
-}
+// Resolved values of the --autocorr-when-locked CLI option.
+enum class ScanWhenLockedMode { AlwaysScan, SuspendWhenTracked, Auto };
 
 // Resolve a mode into "suspend while tracked?".
 //
@@ -59,14 +42,14 @@ inline AutocorrWhenLocked parse_autocorr_when_locked(const std::string& value)
 //   Suspend + interference  -> throw: suspending the scan would silently
 //                              disable interference monitoring
 //   Suspend + no interference -> true
-inline bool resolve_autocorr_suspend(AutocorrWhenLocked mode, bool interference)
+inline bool resolve_scan_suspend(ScanWhenLockedMode mode, bool interference)
 {
     switch (mode) {
-    case AutocorrWhenLocked::Scan:
+    case ScanWhenLockedMode::AlwaysScan:
         return false;
-    case AutocorrWhenLocked::Auto:
+    case ScanWhenLockedMode::Auto:
         return !interference;
-    case AutocorrWhenLocked::Suspend:
+    case ScanWhenLockedMode::SuspendWhenTracked:
         if (interference) {
             throw std::invalid_argument(
                 "--autocorr-when-locked suspend requires --interference off");
@@ -76,8 +59,8 @@ inline bool resolve_autocorr_suspend(AutocorrWhenLocked mode, bool interference)
     throw std::invalid_argument("unhandled --autocorr-when-locked value");
 }
 
-struct AutocorrGate {
-    // Resolved suspend mode (see resolve_autocorr_suspend()).
+struct ScanGate {
+    // Resolved suspend mode (see resolve_scan_suspend()).
     bool enabled = false;
     // True between entering the tracked state and the next !scheduled block.
     bool suspended = false;
@@ -150,4 +133,4 @@ struct AutocorrGate {
     }
 };
 
-} // namespace openuwb::live
+} // namespace openuwb::hrp::rx

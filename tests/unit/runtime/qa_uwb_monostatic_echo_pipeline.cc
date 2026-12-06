@@ -13,7 +13,7 @@
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
 #include <openuwb/runtime/sensing/radar_control.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 
 #include <cmath>
@@ -192,14 +192,14 @@ size_t run_loopback_case(double native_rate_hz,
                          float phase_rad,
                          float& out_phase)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = native_rate_hz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -280,14 +280,14 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93644u), 93648u);
     BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93648u), 93648u);
 
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -331,14 +331,14 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
 
 BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xAA, 0xBB, 0xCC, 0xDD};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -379,11 +379,11 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 
 BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -429,11 +429,11 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 
 BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -464,14 +464,14 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 
 BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -518,7 +518,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.source_type = pipeline::StreamSourceType::Replay;
     pcfg.replay_file = tmp_path;
     pcfg.native_rate = support::kNativeRate737p28MHz;
-    pcfg.work_rate = demod::kQm35SampleRate;
+    pcfg.work_rate = openuwb::hrp::kHrpWorkSampleRateHz;
     pcfg.period_s = 0.002;
     pcfg.pre_guard_samples = pre_guard;
     pcfg.capture_samples = capture;
@@ -533,13 +533,13 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.radar_cfg.cir_post = 100;
     pcfg.radar_cfg.cir_skip_initial = 10;
     pcfg.radar_cfg.cir_repetitions = 54;
-    pcfg.demod_profile = demod::Qm35825Profile::Default();
+    pcfg.demod_profile = openuwb::hrp::rx::HrpDemodConfig::Default();
     pcfg.demod_profile.code_index = 9;
     pcfg.demod_profile.preamble_repetitions = 64;
     pcfg.demod_profile.sfd_mode = "4z2";
     pcfg.demod_profile.cir_pre_samples = 8;
     pcfg.demod_profile.cir_post_samples = 30;
-    pcfg.demod_profile.sync_strategy = demod::SyncStrategy::Acquire;
+    pcfg.demod_profile.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     pcfg.demod_profile.rx_timing_sparse = true;
     pcfg.demod_profile.rx_softchip_on_demand = true;
     pcfg.demod_profile.rx_fused_phr_cmf = true;
@@ -582,14 +582,14 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 
 BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -650,14 +650,14 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 
 BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -697,14 +697,14 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -779,7 +779,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_GE(stats.acq_seeds, 1u);
     BOOST_CHECK_GE(stats.lock_entries, 1u);
-    BOOST_CHECK(stats.final_lock_state == core::TargetLockState::Locked);
+    BOOST_CHECK(stats.final_lock_state == openuwb::hrp::rx::LockState::Locked);
     BOOST_CHECK_EQUAL(stats.windows_completed, 6u);
     BOOST_CHECK_EQUAL(stats.cir_ok, 6u);
     BOOST_CHECK_EQUAL(stats.demod_fcs_ok, 6u);
@@ -804,14 +804,14 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 
 BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -852,14 +852,14 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -930,7 +930,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_GE(stats.acq_seeds, 1u);
     BOOST_CHECK_GE(stats.lock_entries, 1u);
-    BOOST_CHECK(stats.final_lock_state == core::TargetLockState::Locked);
+    BOOST_CHECK(stats.final_lock_state == openuwb::hrp::rx::LockState::Locked);
     BOOST_CHECK_EQUAL(stats.windows_completed, 6u);
     BOOST_CHECK_EQUAL(stats.cir_ok, 6u);
     BOOST_CHECK_EQUAL(stats.demod_ok, 6u);
@@ -951,14 +951,14 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
@@ -1002,14 +1002,14 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
 
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;

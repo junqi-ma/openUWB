@@ -7,10 +7,10 @@
 
 #include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/phy/hrp/rx/demod_grid.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/sensing/radar_meta.h>
@@ -142,16 +142,16 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     size_t prefix_n = 0;
     if (!mod::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
                                        prefix.size(), prefix_n) ||
-        prefix_n < demod::kQm35SamplesPerSymbol) {
+        prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
             "failed to synthesize SYNC template for RadarBurstProcessor");
     }
     demod_tmpl_.assign(
         prefix.begin(),
-        prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+        prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::core::uwb_l2_normalize(demod_tmpl_);
 
-    demod_profile_ = demod::Qm35825Profile::Default();
+    demod_profile_ = openuwb::hrp::rx::HrpDemodConfig::Default();
     live::apply_realtime_demod_fast_defaults(demod_profile_);
     demod_profile_.code_index = radar_cfg_.code_index;
     demod_profile_.preamble_repetitions = radar_cfg_.sync_repetitions;
@@ -182,20 +182,20 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     demod_profile_.cir_skip_initial_repetitions = radar_cfg_.cir_skip_initial;
     demod_profile_.cir_repetitions = radar_cfg_.cir_repetitions;
     demod_profile_.rx_cfo_locked_zero = true;
-    demod_profile_.sync_strategy = demod::SyncStrategy::Locked;
+    demod_profile_.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     demod_profile_.locked_roi_samples = std::clamp<size_t>(
         std::max<size_t>(256, radar_cfg_.cir_post + 128), 64, 480);
 
     demod_scratch_.reserve(work_.size());
 
     if (!reuse_demod_cir_) {
-        const int8_t* hrp_code = demod::GetPreambleCode(radar_cfg_.code_index);
+        const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(radar_cfg_.code_index);
         if (!hrp_code || !cir::prepare_sync_cir_code(
-                             hrp_code, demod::kQm35CodeLength, sync_code_)) {
+                             hrp_code, openuwb::hrp::kHrpIpatovLength, sync_code_)) {
             throw std::runtime_error("prepare_sync_cir_code failed in RadarBurstProcessor");
         }
         sync_cir_scratch_.reserve(
-            demod::kQm35SamplesPerSymbol,
+            openuwb::hrp::kHrpSamplesPerSymbol,
             std::max<size_t>(1, radar_cfg_.cir_pre + radar_cfg_.cir_post));
     }
 
@@ -209,12 +209,12 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         size_t sic_prefix_n = 0;
         if (!mod::modulate_prefix_waveform(
                 sic_mod, mod_scratch, sic_prefix.data(), sic_prefix.size(), sic_prefix_n) ||
-            sic_prefix_n < demod::kQm35SamplesPerSymbol) {
+            sic_prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
             throw std::runtime_error("failed to synthesize SIC template for RadarBurstProcessor");
         }
         sic_sync_tmpl_.assign(
             sic_prefix.begin(),
-            sic_prefix.begin() + static_cast<std::ptrdiff_t>(demod::kQm35SamplesPerSymbol));
+            sic_prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
         const size_t sic_reps = std::max<size_t>(1, cfg.sic_sync_reps);
         sic_preamble_tmpl_.reserve(sic_reps * sic_sync_tmpl_.size());
         for (size_t r = 0; r < sic_reps; ++r) {
@@ -232,8 +232,8 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         sic_cfg_.comm_code = cfg.sic_code_index;
         sic_cfg_.sync_reps = sic_reps;
         sic_cfg_.sfd_mode = sic_sfd_storage_.c_str();
-        sic_cfg_.sample_rate = demod::kQm35SampleRate;
-        sic_cfg_.samples_per_symbol = demod::kQm35SamplesPerSymbol;
+        sic_cfg_.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
+        sic_cfg_.samples_per_symbol = openuwb::hrp::kHrpSamplesPerSymbol;
         sic_cfg_.fit_skip_reps = (sic_reps >= 64) ? 16 : 1;
         sic_cfg_.fit_reps = std::min<size_t>(sic_reps, sic_cfg_.fit_skip_reps + 64);
         sic_cfg_.allow_partial_window_clip = true;
@@ -345,7 +345,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
     rec.cir_axis_origin = tx_origin_work;
     rec.detected_sync_origin = d_res.timing.preamble_start_sample;
     rec.cfo_hz = 0.0;
-    rec.samples_per_symbol = static_cast<double>(demod::kQm35SamplesPerSymbol);
+    rec.samples_per_symbol = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     rec.center_freq_hz = meta.center_freq_hz;
     rec.freq_offset_hz = meta.freq_offset_hz;
     rec.rx_time_ticks = meta.rx_time_ticks;
@@ -368,7 +368,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
             rec.cir_axis_origin = d_res.cir.cir_axis_origin;
             rec.samples_per_symbol = (d_res.timing.measured_period > 0.0)
                 ? d_res.timing.measured_period
-                : static_cast<double>(demod::kQm35SamplesPerSymbol);
+                : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
             rec.peak_tap = d_res.cir.peak_tap;
             rec.peak_abs = (d_res.cir.peak_tap < d_res.cir.cir_raw_taps.size())
                 ? std::abs(d_res.cir.cir_raw_taps[d_res.cir.peak_tap])
@@ -398,12 +398,12 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
             req.cir_axis_origin = d_res.timing.preamble_start_sample;
             req.samples_per_symbol = (d_res.timing.measured_period > 0.0)
                 ? d_res.timing.measured_period
-                : static_cast<double>(demod::kQm35SamplesPerSymbol);
+                : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
             rec.cir_axis_origin = req.cir_axis_origin;
             rec.samples_per_symbol = req.samples_per_symbol;
         } else {
             req.cir_axis_origin = tx_origin_work;
-            req.samples_per_symbol = static_cast<double>(demod::kQm35SamplesPerSymbol);
+            req.samples_per_symbol = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
         }
         req.total_repetitions = radar_cfg_.sync_repetitions;
         req.skip_initial = radar_cfg_.cir_skip_initial;
@@ -411,7 +411,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
         req.pre = radar_cfg_.cir_pre;
         req.post = radar_cfg_.cir_post;
         req.cfo_hz = 0.0;
-        req.sample_rate_hz = demod::kQm35SampleRate;
+        req.sample_rate_hz = openuwb::hrp::kHrpWorkSampleRateHz;
 
         cir::SyncCirOutput sc_out;
         if (cir::estimate_sync_cir(

@@ -616,7 +616,7 @@ inline bool sfd_mode_from_string(const std::string& s, SfdMode& out)
     }
     return false;
 }
-// SYMBOL count of each SFD (the sequence lengths in demod::GetSfdSequence).
+// SYMBOL count of each SFD (the sequence lengths in openuwb::hrp::GetSfdSequence).
 inline uint16_t sfd_mode_symbols(SfdMode v)
 {
     switch (v) {

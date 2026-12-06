@@ -14,7 +14,8 @@
 #define BOOST_TEST_MODULE qa_uwb_autocorr_gate
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/autocorr_gate.h>
+#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include "../../../apps/live_rx_config.h"
 
 #include <cstdint>
 #include <stdexcept>
@@ -22,34 +23,34 @@
 
 namespace {
 
-using openuwb::live::AutocorrGate;
-using openuwb::live::AutocorrWhenLocked;
-using openuwb::live::parse_autocorr_when_locked;
-using openuwb::live::resolve_autocorr_suspend;
+using openuwb::hrp::rx::ScanGate;
+using openuwb::hrp::rx::ScanWhenLockedMode;
+using openuwb::live::parse_scan_when_locked;
+using openuwb::hrp::rx::resolve_scan_suspend;
 
-AutocorrGate make_gate(bool enabled)
+ScanGate make_gate(bool enabled)
 {
-    AutocorrGate gate;
+    ScanGate gate;
     gate.enabled = enabled;
     return gate;
 }
 
 // A resume must always restart the probe: scan implies reset.
-void check_resume_action(const AutocorrGate::Action& action, int64_t reset_at)
+void check_resume_action(const ScanGate::Action& action, int64_t reset_at)
 {
     BOOST_CHECK(action.scan);
     BOOST_CHECK(action.reset);
     BOOST_CHECK_EQUAL(action.reset_at, reset_at);
 }
 
-void check_plain_scan(const AutocorrGate::Action& action, int64_t end)
+void check_plain_scan(const ScanGate::Action& action, int64_t end)
 {
     BOOST_CHECK(action.scan);
     BOOST_CHECK(!action.reset);
     BOOST_CHECK_EQUAL(action.reset_at, end);
 }
 
-void check_suspended_action(const AutocorrGate::Action& action, int64_t end)
+void check_suspended_action(const ScanGate::Action& action, int64_t end)
 {
     BOOST_CHECK(!action.scan);
     BOOST_CHECK(!action.reset);
@@ -60,7 +61,7 @@ void check_suspended_action(const AutocorrGate::Action& action, int64_t end)
 //    scheduled/unscheduled blocks and different block sizes.
 BOOST_AUTO_TEST_CASE(disabled_gate_always_scans)
 {
-    AutocorrGate gate = make_gate(false);
+    ScanGate gate = make_gate(false);
 
     struct Step {
         bool scheduled;
@@ -91,7 +92,7 @@ BOOST_AUTO_TEST_CASE(disabled_gate_always_scans)
 //     moves (the gate must not treat ordinary Acquire blocks as a resume).
 BOOST_AUTO_TEST_CASE(enabled_untracked_never_counts)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     for (int i = 0; i < 50; ++i) {
         const auto action =
             gate.update(false, 1000 + 64 * i, 0, 642000, 64);
@@ -108,7 +109,7 @@ BOOST_AUTO_TEST_CASE(enabled_untracked_never_counts)
 //     samples; the app wraps update() in `if (n)`, this pins the contract.
 BOOST_AUTO_TEST_CASE(zero_length_block)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     check_suspended_action(gate.update(true, 1000, 0, 0, 0), 1000);
     BOOST_CHECK_EQUAL(gate.suspend_events, uint64_t{ 1 });
     BOOST_CHECK_EQUAL(gate.suspended_samples, uint64_t{ 0 });
@@ -121,7 +122,7 @@ BOOST_AUTO_TEST_CASE(zero_length_block)
 //    first tracked block only and accumulates suspended samples.
 BOOST_AUTO_TEST_CASE(tracking_suspends_once)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
 
     // Acquire: still scanning.
     auto action = gate.update(false, 1000, 0, 0, 128);
@@ -157,7 +158,7 @@ BOOST_AUTO_TEST_CASE(tracking_suspends_once)
 // 3a. Reacquire after tracking: reset_at is truncated by valid_begin.
 BOOST_AUTO_TEST_CASE(resume_truncated_by_valid_begin)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
 
     gate.update(false, 1000, 0, 0, 64);
     gate.update(true, 5000, 0, 0, 100);
@@ -181,7 +182,7 @@ BOOST_AUTO_TEST_CASE(resume_truncated_by_valid_begin)
 // 3b. lookback wins when it is newer than valid_begin.
 BOOST_AUTO_TEST_CASE(resume_uses_lookback_window)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     gate.update(true, 5000, 0, 0, 100);
 
     // end - lookback = 7000 - 2000 = 5000 > valid_begin = 100.
@@ -195,14 +196,14 @@ BOOST_AUTO_TEST_CASE(resume_uses_lookback_window)
 BOOST_AUTO_TEST_CASE(resume_zero_and_negative_lookback)
 {
     {
-        AutocorrGate gate = make_gate(true);
+        ScanGate gate = make_gate(true);
         gate.update(true, 5000, 0, 0, 100);
         const auto action = gate.update(false, 7000, 100, 0, 40);
         check_resume_action(action, 7000);
         BOOST_CHECK_EQUAL(gate.resume_backlog_samples, uint64_t{ 0 });
     }
     {
-        AutocorrGate gate = make_gate(true);
+        ScanGate gate = make_gate(true);
         gate.update(true, 5000, 0, 0, 100);
         const auto action = gate.update(false, 7000, 100, -1234, 40);
         check_resume_action(action, 7000);
@@ -215,7 +216,7 @@ BOOST_AUTO_TEST_CASE(resume_zero_and_negative_lookback)
 //     must not make Acquisition::scan cast a negative probe to size_t.
 BOOST_AUTO_TEST_CASE(resume_clamped_by_ring_start)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     gate.update(true, 500, 0, 0, 100);
 
     // raw end - lookback = 1000 - 4000 = -3000 and valid_begin = -500; both
@@ -229,7 +230,7 @@ BOOST_AUTO_TEST_CASE(resume_clamped_by_ring_start)
 //     0 instead of producing a negative probe.
 BOOST_AUTO_TEST_CASE(resume_lookback_beyond_end)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     gate.update(true, 500, 0, 0, 100);
     const auto action = gate.update(false, 1000, 0, 4000, 20);
     check_resume_action(action, 0);
@@ -240,7 +241,7 @@ BOOST_AUTO_TEST_CASE(resume_lookback_beyond_end)
 //    including an immediate re-lock on the block after a resume.
 BOOST_AUTO_TEST_CASE(multiple_lock_cycles)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
 
     // Cycle 1: Acquire, Verify, Locked, Reacquire.
     check_plain_scan(gate.update(false, 1000, 0, 0, 10), 1000);
@@ -268,36 +269,36 @@ BOOST_AUTO_TEST_CASE(multiple_lock_cycles)
     BOOST_CHECK(!gate.suspended);
 }
 
-// 5a. parse_autocorr_when_locked accepts exactly the three values and rejects
+// 5a. parse_scan_when_locked accepts exactly the three values and rejects
 //     everything else, including case/whitespace variants.
 BOOST_AUTO_TEST_CASE(parse_accepts_only_documented_values)
 {
-    BOOST_CHECK(parse_autocorr_when_locked("scan") == AutocorrWhenLocked::Scan);
-    BOOST_CHECK(parse_autocorr_when_locked("suspend") == AutocorrWhenLocked::Suspend);
-    BOOST_CHECK(parse_autocorr_when_locked("auto") == AutocorrWhenLocked::Auto);
+    BOOST_CHECK(parse_scan_when_locked("scan") == ScanWhenLockedMode::AlwaysScan);
+    BOOST_CHECK(parse_scan_when_locked("suspend") == ScanWhenLockedMode::SuspendWhenTracked);
+    BOOST_CHECK(parse_scan_when_locked("auto") == ScanWhenLockedMode::Auto);
 
     const std::string bad[] = { "on", "off", "", "SUSPEND", "Scan", "scan ",
                                 " suspend", "auto\n", "1" };
     for (const auto& value : bad) {
-        BOOST_CHECK_THROW(parse_autocorr_when_locked(value), std::invalid_argument);
+        BOOST_CHECK_THROW(parse_scan_when_locked(value), std::invalid_argument);
     }
 }
 
-// 5b. resolve_autocorr_suspend contract, including the fail-closed
+// 5b. resolve_scan_suspend contract, including the fail-closed
 //     Suspend+interference combination.
 BOOST_AUTO_TEST_CASE(resolve_suspend_contract)
 {
     // Scan never suspends.
-    BOOST_CHECK(!resolve_autocorr_suspend(AutocorrWhenLocked::Scan, false));
-    BOOST_CHECK(!resolve_autocorr_suspend(AutocorrWhenLocked::Scan, true));
+    BOOST_CHECK(!resolve_scan_suspend(ScanWhenLockedMode::AlwaysScan, false));
+    BOOST_CHECK(!resolve_scan_suspend(ScanWhenLockedMode::AlwaysScan, true));
 
     // Auto follows the interference flag.
-    BOOST_CHECK(!resolve_autocorr_suspend(AutocorrWhenLocked::Auto, true));
-    BOOST_CHECK(resolve_autocorr_suspend(AutocorrWhenLocked::Auto, false));
+    BOOST_CHECK(!resolve_scan_suspend(ScanWhenLockedMode::Auto, true));
+    BOOST_CHECK(resolve_scan_suspend(ScanWhenLockedMode::Auto, false));
 
     // Suspend requires interference off.
-    BOOST_CHECK(resolve_autocorr_suspend(AutocorrWhenLocked::Suspend, false));
-    BOOST_CHECK_THROW(resolve_autocorr_suspend(AutocorrWhenLocked::Suspend, true),
+    BOOST_CHECK(resolve_scan_suspend(ScanWhenLockedMode::SuspendWhenTracked, false));
+    BOOST_CHECK_THROW(resolve_scan_suspend(ScanWhenLockedMode::SuspendWhenTracked, true),
                       std::invalid_argument);
 }
 
@@ -305,7 +306,7 @@ BOOST_AUTO_TEST_CASE(resolve_suspend_contract)
 //     a suspended block never resets.
 BOOST_AUTO_TEST_CASE(action_invariants)
 {
-    AutocorrGate gate = make_gate(true);
+    ScanGate gate = make_gate(true);
     gate.update(false, 1000, 0, 0, 10);
     gate.update(true, 2000, 0, 0, 20);
     const auto resume = gate.update(false, 3000, 0, 500, 10);
@@ -314,7 +315,7 @@ BOOST_AUTO_TEST_CASE(action_invariants)
     BOOST_CHECK_EQUAL(resume.reset_at, 2500);
 
     // Every disabled-gate action is reset-free.
-    AutocorrGate off = make_gate(false);
+    ScanGate off = make_gate(false);
     for (int i = 0; i < 4; ++i) {
         const auto action = off.update(i % 2 == 0, 1000 + i, 900, 500, 16);
         BOOST_CHECK(action.scan);
@@ -322,7 +323,7 @@ BOOST_AUTO_TEST_CASE(action_invariants)
     }
 
     // A suspended block never resets.
-    AutocorrGate on = make_gate(true);
+    ScanGate on = make_gate(true);
     const auto suspended = on.update(true, 4000, 0, 500, 32);
     BOOST_CHECK(!suspended.scan);
     BOOST_CHECK(!suspended.reset);

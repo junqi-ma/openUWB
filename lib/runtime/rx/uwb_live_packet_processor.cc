@@ -71,7 +71,7 @@ PacketProcessor::PacketProcessor(const std::vector<float>& taps,
 
 PacketProcessingResult PacketProcessor::process(
     const PacketRequest& request, const std::complex<int16_t>* iq, size_t count,
-    const demod::Qm35825Profile& profile, bool auto_cir) {
+    const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
     PacketProcessingResult out;
     const size_t made = core::resample_sc16_window(rs_, iq, count,
                                                    1.f/32768, work_);
@@ -141,7 +141,7 @@ PacketProcessingResult PacketProcessor::process(
     out.demod_end = std::chrono::steady_clock::now();
     if (out.retried) {
         auto full = profile;
-        full.cir_soft_chip_mode = demod::CirSoftChipMode::Full;
+        full.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
         out.decoded = demod::core::demodulate_one(demod_in, made, full,
             request.id, request.predicted_rel_work, 0, template_, scratch_);
     }

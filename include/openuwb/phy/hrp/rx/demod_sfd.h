@@ -22,7 +22,7 @@ namespace openuwb::demod::core {
 // exactly as before.
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
@@ -35,7 +35,7 @@ bool stage_sfd(const std::complex<float>* rx,
 // where the pre-refactor implementation called it.
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,

@@ -9,7 +9,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/tone_canceller.h>
 
 #include <cmath>

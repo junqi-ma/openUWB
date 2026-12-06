@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * QA for the unified sparse-pulse kernels
- * (include/openuwb/dsp/sparse_pulse_kernels.h + cfo_rotator.h).
+ * (include/openuwb/phy/hrp/tx/sparse_pulse_kernels.h + cfo_rotator.h).
  *
  * Reference strategy:
  *   - real-tile / complex zero-CFO kernels are compared bit-for-bit against
@@ -20,7 +20,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/dsp/cfo_rotator.h>
-#include <openuwb/dsp/sparse_pulse_kernels.h>
+#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
 
 #include <algorithm>
 #include <cmath>

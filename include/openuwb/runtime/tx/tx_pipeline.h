@@ -21,7 +21,7 @@
 #include <openuwb/support/domain_config.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <atomic>
 #include <cstdint>
@@ -34,7 +34,7 @@ namespace tx {
 
 struct TxPipelineConfig {
     runtime::TxConfig domain_cfg;
-    TxWaveformConfig waveform;
+    openuwb::hrp::tx::WaveformSynthConfig waveform;
     TxBurstConfig burst;
     support::BurstScheduleConfig scheduler;
     uint64_t max_pulses = 0;    // 0 = unlimited until duration_s or stop
@@ -45,6 +45,13 @@ struct TxPipelineConfig {
 
     /// Real-time frame source.  Null keeps the legacy single-frame loop
     /// (build_default()).  A static source also stays on the legacy path.
+    /// Resource root passed to runtime::resolve_tx_resampler_taps().
+    std::string resource_dir;
+    /// Optional pre-built .sc16/.cf32 waveform file (legacy static path).
+    std::string waveform_file;
+    /// Preloaded TX resampler taps; empty = load via ResourceLocator.
+    std::vector<float> resampler_taps;
+
     std::shared_ptr<ITxFrameSource> frame_source;
     /// Preallocated slot ring depth (2..32).  0 selects the default 6.
     size_t slot_depth = 6;

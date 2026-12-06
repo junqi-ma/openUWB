@@ -27,8 +27,9 @@
 #pragma once
 
 #include <openuwb/phy/hrp/common/hrp_codec.h>
-#include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/dsp/tx_pulse_event.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <complex>
@@ -54,7 +55,7 @@ inline constexpr size_t kStsActiveChipsBprf = 64 * 512; // 1 segment
 inline constexpr size_t kStsChipsBprf =
     kStsGapChips + kStsActiveChipsBprf + kStsGapChips; // 33792
 inline constexpr size_t kStsSamplesBprf =
-    kStsChipsBprf * demod::kQm35SamplesPerChip; // 67584
+    kStsChipsBprf * openuwb::hrp::kHrpSamplesPerChip; // 67584
 inline constexpr size_t kStsSpreadingBprf = 8;
 inline constexpr size_t kStsDrbgBits = 128;
 inline constexpr size_t kStsDrbgBlocksBprf =

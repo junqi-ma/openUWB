@@ -13,10 +13,11 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/support/gr_complex.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +27,7 @@
 
 namespace {
 
-using openuwb::demod::Qm35825Profile;
+using openuwb::hrp::rx::HrpDemodConfig;
 using openuwb::demod::core::demodulate_one;
 using openuwb::hrp_mod_test::golden_dir;
 using openuwb::hrp_mod_test::load_cf32;
@@ -78,7 +79,7 @@ void run_external_live_template_demod(const std::string& rel_path,
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "4z2";
     openuwb::demod::core::DemodScratch dscratch;
     dscratch.reserve(iq.size());
@@ -124,7 +125,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "4z2";
     openuwb::demod::core::DemodScratch dscratch;
     dscratch.reserve(iq.size());
@@ -197,7 +198,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_one_fcs)
     std::vector<gr_complex> iq(t0 + n + 4096, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
 
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "ieee";
     openuwb::demod::core::DemodScratch dscratch;
     dscratch.reserve(iq.size());
@@ -230,7 +231,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "4z2";
     openuwb::demod::core::DemodScratch dscratch;
     dscratch.reserve(iq.size());
@@ -259,7 +260,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     size_t n = 0;
     BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "ieee";
     prof.code_index = 10;
     std::vector<gr_complex> tmpl;

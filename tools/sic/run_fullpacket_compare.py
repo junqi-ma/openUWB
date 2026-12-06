@@ -101,7 +101,7 @@ def provenance(binary, build, env, rx_pipeline, reconstruction):
         pass
     sources = [ROOT / p for p in (
         "tests/benchmarks/benchmark_fullpacket_compare.cc",
-        "include/openuwb/runtime/rx/fullpacket_rx_pipeline.h",
+        "include/openuwb/phy/hrp/rx/demodulator.h",
         "include/openuwb/sic/fullpacket_sic_core.h",
         "lib/sic/uwb_fullpacket_sic_core.cc",
         "lib/sic/uwb_preamble_sic_core.cc",

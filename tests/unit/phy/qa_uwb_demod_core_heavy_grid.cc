@@ -10,7 +10,7 @@ struct HeavyGridFixture {
     std::vector<gr_complex> sync;
     std::vector<int8_t> sfd_seq;
     std::vector<gr_complex> sfd_wf;
-    size_t sym = kQm35SamplesPerSymbol;
+    size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     size_t reps = 256;
     int64_t pre = 8192;
     int64_t true_start = 8192;
@@ -21,8 +21,8 @@ struct HeavyGridFixture {
     HeavyGridFixture()
     {
         BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), sync));
-        BOOST_REQUIRE_EQUAL(sync.size(), kQm35SamplesPerSymbol);
-        sfd_seq = GetSfdSequence("4z2");
+        BOOST_REQUIRE_EQUAL(sync.size(), openuwb::hrp::kHrpSamplesPerSymbol);
+        sfd_seq = openuwb::hrp::GetSfdSequence("4z2");
         sfd_wf.resize(sfd_seq.size() * sym);
         for (size_t i = 0; i < sfd_seq.size(); ++i)
             for (size_t k = 0; k < sym; ++k)
@@ -51,7 +51,7 @@ struct HeavyGridFixture {
 void run_snr_sweep(double snr, bool check_shifted_backtrack)
 {
     const HeavyGridFixture fix;
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.preamble_repetitions = fix.reps;
     prof.sfd_mode = "4z2";
 
@@ -134,7 +134,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
 void run_noise_sweep(bool fast_sfd)
 {
     const HeavyGridFixture fix;
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.preamble_repetitions = fix.reps;
     prof.sfd_mode = "4z2";
     prof.rx_fast_sfd = fast_sfd;

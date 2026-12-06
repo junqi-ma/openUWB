@@ -40,7 +40,8 @@
 
 #pragma once
 
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/rx_sync_opt.h>
 
 #include <algorithm>
@@ -144,7 +145,7 @@ size_t payload_chips_needed(uint32_t psdu_len);
 // point result is part of the current behaviour (e.g. 159154.8 for a 16-byte
 // budget becomes 159155).
 // ---------------------------------------------------------------------------
-size_t legacy_chip_budget(const Qm35825Profile& profile);
+size_t legacy_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile);
 
 // ---------------------------------------------------------------------------
 // Prefix budget: enough chips for
@@ -160,7 +161,7 @@ size_t legacy_chip_budget(const Qm35825Profile& profile);
 // covers the required 32512 + 4064 + 21*512 = 47328 chips with 12413 spare.
 // The formula is >= the required chip index for every preamble_repetitions.
 // ---------------------------------------------------------------------------
-size_t initial_chip_budget(const Qm35825Profile& profile);
+size_t initial_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile);
 
 // ---------------------------------------------------------------------------
 // PHR-fusion prefix budget.  The fused PHR kernel consumes raw CFO-compensated
@@ -177,7 +178,7 @@ size_t initial_chip_budget(const Qm35825Profile& profile);
 // PHR-fusion option is on.
 // Default profile: 32512 + 8 + 4064 + 2 = 36586 chips.
 // ---------------------------------------------------------------------------
-size_t fused_phr_prefix_budget(const Qm35825Profile& profile);
+size_t fused_phr_prefix_budget(const openuwb::hrp::rx::HrpDemodConfig& profile);
 
 // ---------------------------------------------------------------------------
 // Total chips needed once the PHR has been decoded:
@@ -198,7 +199,7 @@ size_t fused_phr_prefix_budget(const Qm35825Profile& profile);
 // than the 59741-chip prefix, so the extension is a no-op).
 // Default profile, 127-byte PHR: 36576 + 88064 + 64 = 124704 chips.
 // ---------------------------------------------------------------------------
-size_t final_chip_budget(const Qm35825Profile& profile,
+size_t final_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile,
                          int64_t sfd_end_chip,
                          uint32_t psdu_length);
 

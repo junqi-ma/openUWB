@@ -14,9 +14,9 @@
 #define BOOST_TEST_MODULE qa_uwb_target_lock_core
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/phy/hrp/common/grid_math.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 
 #include <cmath>
@@ -27,14 +27,14 @@
 
 namespace {
 
-using openuwb::core::CandidateClass;
-using openuwb::core::InterferenceCandidate;
-using openuwb::core::TargetLockConfig;
-using openuwb::core::TargetLockCore;
-using openuwb::core::TargetLockState;
-using openuwb::core::TargetObservation;
-using openuwb::core::TargetSlotOutcome;
-using openuwb::core::TargetSlotPlan;
+using openuwb::hrp::rx::CandidateClass;
+using openuwb::hrp::rx::InterferenceCandidate;
+using openuwb::hrp::rx::PeriodicLockConfig;
+using openuwb::hrp::rx::PeriodicLockTracker;
+using openuwb::hrp::rx::LockState;
+using openuwb::hrp::rx::LockObservation;
+using openuwb::hrp::rx::TargetSlotOutcome;
+using openuwb::hrp::rx::TargetSlotPlan;
 
 constexpr double kFs = 737280000.0;
 constexpr double kNominalPeriodS = 5.0e-3;
@@ -42,9 +42,9 @@ constexpr double kNominalPeriodS = 5.0e-3;
 constexpr double kTruePeriodS = 4.999864e-3;
 constexpr double kTruePeriodSamples = kTruePeriodS * kFs;
 
-TargetLockConfig make_config()
+openuwb::hrp::rx::PeriodicLockConfig make_config()
 {
-    TargetLockConfig cfg;
+    openuwb::hrp::rx::PeriodicLockConfig cfg;
     cfg.sample_rate = kFs;
     cfg.nominal_period_s = kNominalPeriodS;
     cfg.verify_observations = 3;
@@ -60,7 +60,7 @@ TargetLockConfig make_config()
     cfg.preamble_repetitions = 256;
     cfg.sfd_mode = "4z2";
     cfg.require_fcs = true;
-    cfg.geometry = openuwb::core::target_window_geometry(
+    cfg.geometry = openuwb::hrp::rx::target_window_geometry(
         260096, 8128, 21504, 154624, 1024, 36864, 8192);
     // Job buffer for the widest geometry plus the holdover cap.  The QA spans
     // are the raw work-grid numbers, so this is larger than the live app's
@@ -76,9 +76,9 @@ int64_t true_origin(uint64_t k, int64_t t0 = 1000000)
                      static_cast<double>(k) * kTruePeriodSamples));
 }
 
-TargetObservation good_obs(TargetLockCore& lock, uint64_t slot, int64_t origin)
+openuwb::hrp::rx::LockObservation good_obs(openuwb::hrp::rx::PeriodicLockTracker& lock, uint64_t slot, int64_t origin)
 {
-    TargetObservation o;
+    openuwb::hrp::rx::LockObservation o;
     o.packet_id = slot + 1;
     o.schedule_generation = lock.generation();
     o.slot_index = slot;
@@ -98,7 +98,7 @@ TargetObservation good_obs(TargetLockCore& lock, uint64_t slot, int64_t origin)
     return o;
 }
 
-void feed(TargetLockCore& lock, const TargetObservation& o)
+void feed(openuwb::hrp::rx::PeriodicLockTracker& lock, const openuwb::hrp::rx::LockObservation& o)
 {
     BOOST_REQUIRE(lock.push_observation(o));
     lock.drain_observations();
@@ -147,16 +147,16 @@ BOOST_AUTO_TEST_CASE(non_integer_period_learns_and_does_not_drift)
 {
     auto cfg = make_config();
     cfg.period_observations = 32;
-    TargetLockCore lock(cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Acquire));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Acquire));
     BOOST_REQUIRE(!lock.scheduled());
 
     for (uint64_t k = 0; k < 32; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
 
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Locked));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
     // The learned period must match the true non-integer period.
     BOOST_CHECK_SMALL(lock.period_samples() - kTruePeriodSamples, 0.05);
     // And the nominal 5 ms must be visibly rejected.
@@ -195,14 +195,14 @@ BOOST_AUTO_TEST_CASE(non_integer_period_learns_and_does_not_drift)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(missing_slot_does_not_restart_the_period)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 12; ++k) {
         if (k == 4 || k == 5)
             continue; // two consecutive missing packets = one missed slot pair
         feed(lock, good_obs(lock, k, true_origin(k)));
     }
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Locked));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
     BOOST_CHECK_SMALL(lock.period_samples() - kTruePeriodSamples, 1.0);
     BOOST_CHECK_EQUAL(lock.stats().reacquire_entries, 0u);
     BOOST_CHECK_LE(std::abs(lock.predicted(12) - true_origin(12)), 1);
@@ -213,8 +213,8 @@ BOOST_AUTO_TEST_CASE(missing_slot_does_not_restart_the_period)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(out_of_order_feedback_is_order_independent)
 {
-    TargetLockCore ordered(make_config());
-    TargetLockCore reversed(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker ordered(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker reversed(make_config());
     const uint64_t n = 12;
     for (uint64_t k = 0; k < n; ++k)
         feed(ordered, good_obs(ordered, k, true_origin(k)));
@@ -242,7 +242,7 @@ BOOST_AUTO_TEST_CASE(out_of_order_feedback_is_order_independent)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(stale_generation_is_rejected)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const double period = lock.period_samples();
@@ -263,7 +263,7 @@ BOOST_AUTO_TEST_CASE(stale_generation_is_rejected)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(identity_mismatch_never_moves_the_lock)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const double period = lock.period_samples();
@@ -291,7 +291,7 @@ BOOST_AUTO_TEST_CASE(identity_mismatch_never_moves_the_lock)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(timing_failure_is_a_miss)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const int64_t t0 = std::llround(lock.t0_exact());
@@ -334,11 +334,11 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     const auto tmpl = make_real_template(L);
     const auto rx = make_preamble_window(tmpl, start, reps, n);
 
-    openuwb::demod::Qm35825Profile p;
+    openuwb::hrp::rx::HrpDemodConfig p;
     p.code_index = 10;
     p.preamble_repetitions = reps;
     p.sfd_mode = "4z2";
-    p.sync_strategy = openuwb::demod::SyncStrategy::Locked;
+    p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     p.locked_roi_samples = 256;
     p.locked_allow_backtrack = false;
 
@@ -372,7 +372,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     // which proves the bounded path is genuinely more restrictive rather than
     // broken.
     auto legacy = p;
-    legacy.sync_strategy = openuwb::demod::SyncStrategy::Acquire;
+    legacy.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     legacy.timing_search_margin = 40960;
     legacy.timing_max_backtrack_symbols = 40;
     openuwb::demod::TimingResult acq;
@@ -387,7 +387,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(holdover_widens_guards_and_keeps_phase)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 8; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const int64_t t0 = std::llround(lock.t0_exact());
@@ -404,7 +404,7 @@ BOOST_AUTO_TEST_CASE(holdover_widens_guards_and_keeps_phase)
         feed(lock, o);
     }
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Holdover));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Holdover));
     // The phase/period prediction is untouched by failures.
     BOOST_CHECK_EQUAL(std::llround(lock.t0_exact()), t0);
     BOOST_CHECK_EQUAL(lock.period_samples(), period);
@@ -424,7 +424,7 @@ BOOST_AUTO_TEST_CASE(holdover_widens_guards_and_keeps_phase)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(sustained_failures_reacquire)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 8; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const uint64_t gen = lock.generation();
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(sustained_failures_reacquire)
         feed(lock, o);
     }
     BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
-                      static_cast<int>(TargetLockState::Reacquire));
+                      static_cast<int>(openuwb::hrp::rx::LockState::Reacquire));
     BOOST_CHECK_GT(lock.generation(), gen);
     BOOST_CHECK_EQUAL(lock.stats().reacquire_entries, 1u);
     BOOST_CHECK(!lock.scheduled());
@@ -449,13 +449,13 @@ BOOST_AUTO_TEST_CASE(sustained_failures_reacquire)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(residual_outliers_reacquire)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 8; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     for (uint64_t k = 8; k < 8 + 3; ++k)
         feed(lock, good_obs(lock, k, true_origin(k) + 20000)); // way off grid
     BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
-                      static_cast<int>(TargetLockState::Reacquire));
+                      static_cast<int>(openuwb::hrp::rx::LockState::Reacquire));
     BOOST_CHECK_GT(lock.stats().residual_outliers, 0u);
 }
 
@@ -464,13 +464,13 @@ BOOST_AUTO_TEST_CASE(residual_outliers_reacquire)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(discontinuity_invalidates_the_grid)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 8; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     const uint64_t gen = lock.generation();
     lock.note_time_discontinuity();
     BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
-                      static_cast<int>(TargetLockState::Reacquire));
+                      static_cast<int>(openuwb::hrp::rx::LockState::Reacquire));
     BOOST_CHECK_GT(lock.generation(), gen);
     BOOST_CHECK_EQUAL(lock.stats().discontinuity_events, 1u);
     BOOST_CHECK(!lock.scheduled());
@@ -481,7 +481,7 @@ BOOST_AUTO_TEST_CASE(discontinuity_invalidates_the_grid)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(candidate_classification)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     // Before the lock nothing can be called the target's own response.
     InterferenceCandidate c0;
     c0.start_sample = true_origin(0);
@@ -538,7 +538,7 @@ BOOST_AUTO_TEST_CASE(feedback_queue_is_bounded)
 {
     auto cfg = make_config();
     cfg.feedback_queue_capacity = 4;
-    TargetLockCore lock(cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
     for (int i = 0; i < 4; ++i)
         BOOST_CHECK(lock.push_observation(good_obs(lock, 0, true_origin(0))));
     BOOST_CHECK(!lock.push_observation(good_obs(lock, 0, true_origin(0))));
@@ -551,7 +551,7 @@ BOOST_AUTO_TEST_CASE(feedback_queue_is_bounded)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(slot_accounting)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
 
@@ -585,7 +585,7 @@ BOOST_AUTO_TEST_CASE(slot_accounting)
 BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_keeps_plan_and_window_consistent)
 {
     auto cfg = make_config();
-    TargetLockCore lock(cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
     const size_t wide = lock.pre_guard();
     BOOST_CHECK_EQUAL(wide, 36864u);
     BOOST_CHECK_EQUAL(lock.window_capacity(), 600000u);
@@ -594,7 +594,7 @@ BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_keeps_plan_and_window_consistent)
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Locked));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
 
     const size_t narrow = 8192;
     BOOST_REQUIRE(lock.set_pre_guard(narrow));
@@ -651,7 +651,7 @@ BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_keeps_plan_and_window_consistent)
         feed(lock, miss);
     }
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Holdover));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Holdover));
     TargetSlotPlan held;
     BOOST_REQUIRE(lock.next_plan(true_origin(9) - 100000, held));
     BOOST_CHECK(held.widened);
@@ -669,7 +669,7 @@ BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_keeps_plan_and_window_consistent)
 BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_fails_closed)
 {
     auto cfg = make_config();
-    TargetLockCore lock(cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
     const size_t wide = lock.pre_guard();
     const size_t capture = cfg.geometry.capture;
     const size_t post = cfg.geometry.post_guard;
@@ -690,14 +690,14 @@ BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_fails_closed)
     // A core without a declared job buffer refuses every update.
     auto unbounded = make_config();
     unbounded.window_capacity = 0;
-    TargetLockCore raw(unbounded);
+    openuwb::hrp::rx::PeriodicLockTracker raw(unbounded);
     BOOST_CHECK(!raw.set_pre_guard(8192));
     BOOST_CHECK_EQUAL(raw.pre_guard(), 36864u);
 
     // A geometry without a capture span is not a window at all.
     auto broken = make_config();
     broken.geometry.capture = 0;
-    TargetLockCore invalid(broken);
+    openuwb::hrp::rx::PeriodicLockTracker invalid(broken);
     BOOST_CHECK(!invalid.set_pre_guard(8192));
 }
 
@@ -707,7 +707,7 @@ BOOST_AUTO_TEST_CASE(runtime_pre_guard_update_fails_closed)
 BOOST_AUTO_TEST_CASE(association_window_is_not_narrowed_by_guard_shrink)
 {
     auto cfg = make_config();
-    TargetLockCore lock(cfg);
+    openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
     for (uint64_t k = 0; k < 6; ++k)
         feed(lock, good_obs(lock, k, true_origin(k)));
     BOOST_REQUIRE(lock.set_pre_guard(8192));
@@ -742,14 +742,14 @@ BOOST_AUTO_TEST_CASE(association_window_is_not_narrowed_by_guard_shrink)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(verify_rejects_off_grid_acquire_observation)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     // Seed slot 0 from acquisition.
     auto seed = good_obs(lock, 0, true_origin(0));
     seed.slot_index = std::numeric_limits<uint64_t>::max();
     seed.from_target_window = false;
     feed(lock, seed);
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Verify));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Verify));
 
     // In-flight 1 ms TX packet at +3 ms (0.6 * 5 ms) rounds to slot 1 via
     // slot_for(), but is 2 ms off the 5 ms prediction.  VERIFY must reject it
@@ -761,14 +761,14 @@ BOOST_AUTO_TEST_CASE(verify_rejects_off_grid_acquire_observation)
     rogue.from_target_window = false;
     feed(lock, rogue);
     BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
-                      static_cast<int>(TargetLockState::Verify));
+                      static_cast<int>(openuwb::hrp::rx::LockState::Verify));
     BOOST_CHECK_GT(lock.stats().residual_outliers, 0u);
 
     // Real target slot 1 and slot 2 complete VERIFY -> LOCKED cleanly.
     feed(lock, good_obs(lock, 1, true_origin(1)));
     feed(lock, good_obs(lock, 2, true_origin(2)));
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Locked));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
     BOOST_CHECK_LE(std::abs(std::llround(lock.t0_exact()) - true_origin(0)), 1);
     BOOST_CHECK_LE(std::abs(lock.predicted(3) - true_origin(3)), 1);
     BOOST_CHECK_EQUAL(lock.stats().duplicate_observations, 0u);
@@ -780,14 +780,14 @@ BOOST_AUTO_TEST_CASE(verify_rejects_off_grid_acquire_observation)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(verify_poisoned_seed_recovers_via_reacquire)
 {
-    TargetLockCore lock(make_config());
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
     // Seed Verify with a false-SFD offset (+19400 samples > residual_limit_samples).
     auto poisoned = good_obs(lock, 0, true_origin(0) + 19400);
     poisoned.slot_index = std::numeric_limits<uint64_t>::max();
     poisoned.from_target_window = false;
     feed(lock, poisoned);
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Verify));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Verify));
 
     // Three consecutive real periodic packets look like outliers against the
     // poisoned seed and must force REACQUIRE instead of deadlocking in VERIFY.
@@ -798,7 +798,7 @@ BOOST_AUTO_TEST_CASE(verify_poisoned_seed_recovers_via_reacquire)
         feed(lock, obs);
     }
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Reacquire));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Reacquire));
     BOOST_CHECK_EQUAL(lock.stats().reacquire_entries, 1u);
     BOOST_CHECK_EQUAL(lock.stats().residual_outliers, 3u);
 
@@ -810,7 +810,7 @@ BOOST_AUTO_TEST_CASE(verify_poisoned_seed_recovers_via_reacquire)
         feed(lock, obs);
     }
     BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
-                        static_cast<int>(TargetLockState::Locked));
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
     // After re-seeding at true_origin(4) (slot 0 of the new generation),
     // true_origin(10) corresponds to slot 6.
     BOOST_CHECK_LE(std::abs(lock.predicted(6) - true_origin(10)), 2);

@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Unified sparse-pulse kernels (openuwb_dsp).  See
- * include/openuwb/dsp/sparse_pulse_kernels.h for the contract.
+ * include/openuwb/phy/hrp/tx/sparse_pulse_kernels.h for the contract.
  *
  * Numeric contract: every SIMD kernel performs exactly the same element-wise
  * IEEE operations as the scalar reference, in the same ascending-event order,
@@ -16,7 +16,7 @@
  * undefined-reference free.
  */
 
-#include <openuwb/dsp/sparse_pulse_kernels.h>
+#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
 #include <openuwb/support/simd_config.h>

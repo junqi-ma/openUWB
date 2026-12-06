@@ -19,7 +19,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/rx/live_packet_processor.h>
 #include <openuwb/sic/sic_unified.h>
@@ -119,7 +120,7 @@ struct WavePacket {
 
 size_t sfd_symbols(const char* sfd)
 {
-    const auto seq = demod::GetSfdSequence(sfd);
+    const auto seq = openuwb::hrp::GetSfdSequence(sfd);
     BOOST_REQUIRE(!seq.empty());
     return seq.size();
 }
@@ -176,9 +177,9 @@ std::vector<sc16> to_native_sc16(const std::vector<cf>& work)
     return native;
 }
 
-demod::Qm35825Profile target_profile()
+openuwb::hrp::rx::HrpDemodConfig target_profile()
 {
-    demod::Qm35825Profile p;
+    openuwb::hrp::rx::HrpDemodConfig p;
     p.code_index = 9;
     p.preamble_repetitions = 64;
     p.sfd_mode = "4z2";

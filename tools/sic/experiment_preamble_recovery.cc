@@ -3,7 +3,7 @@
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -47,7 +47,7 @@ struct Observation {
 };
 
 Observation observe(const std::vector<cf>& y, const Packet& target, int64_t predicted=q) {
-    auto profile = demod::Qm35825Profile::Default();
+    auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
     profile.code_index = target.cfg.code_index;
     profile.preamble_repetitions = target.cfg.sync_repetitions;
     profile.cir_repetitions=target.cfg.sync_repetitions-profile.cir_skip_initial_repetitions;

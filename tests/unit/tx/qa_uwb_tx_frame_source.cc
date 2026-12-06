@@ -144,7 +144,7 @@ size_t expected_length(size_t work, uint32_t interp)
 }
 
 void check_capacity_reuse(tx::ITxFrameSource& src,
-                          tx::TxFrameSpec& out,
+                          openuwb::hrp::tx::TxFrameSpec& out,
                           uint64_t seq0)
 {
     std::string err;
@@ -169,7 +169,7 @@ struct StubSource : public tx::ITxFrameSource {
     bool prepare(std::string&) override { return true; }
 
     tx::TxFrameStatus next_frame(uint64_t seq,
-                                 tx::TxFrameSpec& out,
+                                 openuwb::hrp::tx::TxFrameSpec& out,
                                  std::string&) override
     {
         if (status != tx::TxFrameStatus::Ready)
@@ -254,7 +254,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_static)
         tx::estimate_native_tx_samples(cfg.mod_cfg, cfg.psdu.size(),
                                        cfg.append_fcs, 737280000.0));
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     tx::TxFrameStatus st = src.next_frame(7, out, err);
     BOOST_REQUIRE_MESSAGE(st == tx::TxFrameStatus::Ready, err);
     BOOST_CHECK_EQUAL(out.seq, 7u);
@@ -290,7 +290,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_dynamic_seq)
                    tx::estimate_native_tx_samples(cfg.mod_cfg, 4, true,
                                                   737280000.0));
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     tx::TxFrameStatus st = src.next_frame(0x11223344ull, out, err);
     BOOST_REQUIRE_MESSAGE(st == tx::TxFrameStatus::Ready, err);
     BOOST_REQUIRE_EQUAL(out.psdu.size(), 4u);
@@ -348,7 +348,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_exact_and_short_tail)
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         tx::TxFrameStatus st = src.next_frame(0, out, err);
         BOOST_REQUIRE_MESSAGE(st == tx::TxFrameStatus::Ready, err);
         BOOST_CHECK(out.psdu == make_bytes(8, 0));
@@ -372,7 +372,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_exact_and_short_tail)
         tx::StreamDataFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
         BOOST_CHECK(out.psdu == make_bytes(8, 0));
         BOOST_REQUIRE(src.next_frame(1, out, err) == tx::TxFrameStatus::Ready);
@@ -394,7 +394,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_exact_and_short_tail)
         tx::StreamDataFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
         BOOST_REQUIRE(src.next_frame(1, out, err) == tx::TxFrameStatus::Ready);
         BOOST_REQUIRE_EQUAL(out.psdu.size(), 5u);
@@ -421,7 +421,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_header)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     tx::TxFrameStatus st = src.next_frame(0x01020304ull, out, err);
     BOOST_REQUIRE_MESSAGE(st == tx::TxFrameStatus::Ready, err);
     BOOST_REQUIRE_EQUAL(out.psdu.size(), 10u);
@@ -467,7 +467,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
         tx::PushQueueTxSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_CHECK(src.next_frame(0, out, err) ==
                     tx::TxFrameStatus::SkipSlot);
         BOOST_REQUIRE_MESSAGE(src.push_bytes(four.data(), four.size(), err),
@@ -483,7 +483,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
         tx::PushQueueTxSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_CHECK(src.next_frame(0, out, err) ==
                     tx::TxFrameStatus::EndOfStream);
     }
@@ -494,7 +494,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
         tx::PushQueueTxSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_REQUIRE(src.next_frame(0, out, err) ==
                       tx::TxFrameStatus::Ready);
         BOOST_REQUIRE_EQUAL(out.psdu.size(), 4u);
@@ -529,7 +529,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_backpressure)
     BOOST_REQUIRE(src.push_bytes(b.data(), b.size(), err));
     BOOST_CHECK(!src.push_bytes(c.data(), c.size(), err)); // full
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
     BOOST_CHECK(out.psdu == a);
 
@@ -560,7 +560,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_block_and_close)
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
     // A blocked consumer wakes up when push_bytes() supplies a frame.
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     std::string thread_err;
     std::atomic<int> result{-1};
     std::thread consumer([&] {
@@ -602,7 +602,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_stop_wakes_consumer)
 
     std::atomic<int> result{-1};
     std::thread consumer([&] {
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         std::string e;
         result.store(static_cast<int>(src.next_frame(0, out, e)));
     });
@@ -635,7 +635,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_udp)
         tx::StreamDataFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_CHECK(src.next_frame(0, out, err) ==
                     tx::TxFrameStatus::SkipSlot);
         src.request_stop();
@@ -649,7 +649,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_stream_udp)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     const std::vector<uint8_t> data = make_bytes(8, 0x10);
     udp_send(port, data.data(), data.size());
 
@@ -678,7 +678,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_control_udp)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
     BOOST_CHECK_EQUAL(out.mod_cfg.code_index, 9u);
     BOOST_CHECK_EQUAL(out.mod_cfg.sync_repetitions, 64u);
@@ -725,7 +725,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_rotation)
                    tx::estimate_native_tx_samples(cfg.base_mod_cfg, 16, true,
                                                   737280000.0));
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     size_t cap = 0;
     for (uint64_t i = 0; i < 4; ++i) {
         const auto st = src.next_frame(i, out, err);
@@ -762,7 +762,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_psdu_bytes_seq)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
     BOOST_REQUIRE_EQUAL(out.psdu.size(), 8u);
     for (size_t i = 0; i < 8; ++i)
@@ -800,7 +800,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_jsonl)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     // Frame 0: only code=10 is overridden.
     BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
     BOOST_CHECK_EQUAL(out.mod_cfg.code_index, 10u);
@@ -860,7 +860,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_jsonl_loop)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     const unsigned want_code[4] = {10, 11, 10, 11};
     const size_t want_sync[4] = {64, 16, 64, 16};
     for (uint64_t i = 0; i < 4; ++i) {
@@ -910,7 +910,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite)
     BOOST_CHECK_GE(src.max_native_samples_hint(),
                    payload->max_native_samples_hint());
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready);
     BOOST_CHECK(out.psdu ==
                 std::vector<uint8_t>({0xDE, 0xAD, 0xBE, 0xEF}));
@@ -940,7 +940,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite_schedule_eof_and_skip)
         tx::CompositeFrameSource src(payload, schedule);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_REQUIRE(src.next_frame(0, out, err) ==
                       tx::TxFrameStatus::Ready);
         BOOST_CHECK(out.psdu == payload->psdu);
@@ -954,7 +954,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite_schedule_eof_and_skip)
         tx::CompositeFrameSource src(payload, schedule);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_CHECK(src.next_frame(0, out, err) ==
                     tx::TxFrameStatus::SkipSlot);
     }
@@ -967,7 +967,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite_schedule_eof_and_skip)
         tx::CompositeFrameSource src(done, schedule);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
-        tx::TxFrameSpec out;
+        openuwb::hrp::tx::TxFrameSpec out;
         BOOST_CHECK(src.next_frame(0, out, err) ==
                     tx::TxFrameStatus::EndOfStream);
     }
@@ -979,7 +979,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite_schedule_eof_and_skip)
 
 BOOST_AUTO_TEST_CASE(tx_frame_source_capacity_reuse)
 {
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     std::string err;
 
     tx::StaticFrameSourceConfig scfg;
@@ -1036,7 +1036,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_preserves_base_gain_and_cfo)
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
-    tx::TxFrameSpec out;
+    openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE_MESSAGE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready,
                           err);
     BOOST_CHECK(out.gain_mode == dsp::TxGainMode::ExplicitScale);

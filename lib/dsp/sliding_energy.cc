@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementations of the standalone UWB detection core
- * (declarations in include/openuwb/dsp/detector_core.h):
+ * (declarations in include/openuwb/phy/hrp/rx/acq/energy_preamble_detector.h):
  *
  *   - the sliding-window power / energy and normalized-correlation helpers,
  *   - the candidate-range energy gates (full-rate and decimated),
@@ -20,7 +20,7 @@
  * runtime).
  */
 
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/sliding_energy.h>
 
 #include <algorithm>
 #include <cmath>

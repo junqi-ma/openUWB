@@ -6,7 +6,7 @@
 // Scope
 // ---------------------------------------------------------------------------
 // Exercises the Phase 0 locked interface in
-//   include/openuwb/phy/hrp/rx/demod_cfo.h
+//   include/openuwb/phy/hrp/rx/detail/stage_cfo.h
 //       estimate_cfo_from_symbols_ml()
 //       estimate_cfo_ml()
 //       sample_sync_symbols_simd()
@@ -51,9 +51,10 @@
 //
 // ---------------------------------------------------------------------------
 
-#include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/phy/hrp/rx/demod_cfo.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
 #include <boost/test/unit_test.hpp>
@@ -82,10 +83,10 @@ namespace mod = openuwb::mod;
 
 using cf = std::complex<float>;
 
-using openuwb::demod::GetPreambleCode;
-using openuwb::demod::kQm35CodeLength;
-using openuwb::demod::kQm35SamplesPerSymbol;
-using openuwb::demod::Qm35825Profile;
+using openuwb::hrp::GetPreambleCode;
+using openuwb::hrp::kHrpIpatovLength;
+using openuwb::hrp::kHrpSamplesPerSymbol;
+using openuwb::hrp::rx::HrpDemodConfig;
 
 constexpr double kSampleRate = 998.4e6;
 constexpr double kCarrierHz = 6489.6e6;
@@ -100,16 +101,16 @@ constexpr size_t kRefitPreamble = 232; // Stage 3: [24, 256) after the transient
 // L2-normalised real SYNC waveform (energy 1, like reference_preamble.bin).
 std::vector<float> make_sync_waveform(size_t code_index = 9)
 {
-    const int8_t* code = GetPreambleCode(code_index);
+    const int8_t* code = openuwb::hrp::GetPreambleCode(code_index);
     const std::vector<float> pulse = mod::make_pulse_taps(mod::PulseSpec{});
     BOOST_REQUIRE_EQUAL(pulse.size(), size_t(48));
 
-    std::vector<float> wf(kQm35SamplesPerSymbol, 0.0f);
-    for (size_t c = 0; c < kQm35CodeLength; ++c) {
+    std::vector<float> wf(openuwb::hrp::kHrpSamplesPerSymbol, 0.0f);
+    for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
         const int s = code[c];
         if (s == 0)
             continue;
-        const size_t off = 8 * c; // 4 chips * 2 samples, see BuildSampledCode
+        const size_t off = 8 * c; // 4 chips * 2 samples, see openuwb::hrp::BuildSampledCode
         for (size_t k = 0; k < pulse.size() && off + k < wf.size(); ++k)
             wf[off + k] += static_cast<float>(s) * pulse[k];
     }
@@ -135,7 +136,7 @@ std::vector<cf> to_complex(const std::vector<float>& wf)
 // Co-sourced crystal: the estimator assumes period = nominal / (1 + f/fc).
 double coupled_period(double cfo_hz)
 {
-    return static_cast<double>(kQm35SamplesPerSymbol) /
+    return static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol) /
            (1.0 + cfo_hz / kCarrierHz);
 }
 
@@ -166,7 +167,7 @@ std::vector<cf> synth_burst(const std::vector<float>& wf,
                          static_cast<size_t>(std::ceil(period * static_cast<double>(filled))) +
                          1024;
     std::vector<cf> rx(total, cf(0.0f, 0.0f));
-    const double rate = static_cast<double>(kQm35SamplesPerSymbol) / period;
+    const double rate = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol) / period;
     const double w = 2.0 * M_PI * cfo_hz / kSampleRate;
 
     for (size_t n = static_cast<size_t>(origin); n < total; ++n) {
@@ -245,9 +246,9 @@ std::vector<cf> apply_multipath(const std::vector<cf>& rx,
     return out;
 }
 
-Qm35825Profile make_profile(size_t reps)
+openuwb::hrp::rx::HrpDemodConfig make_profile(size_t reps)
 {
-    Qm35825Profile prof = Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.code_index = 9;
     prof.preamble_repetitions = reps;
     prof.rx_sfo_from_cfo = true; // coupled CFO/SFO is the default physical model
@@ -264,7 +265,7 @@ core::CfoMlConfig make_cfg(size_t symbol_begin,
     cfg.symbol_begin = symbol_begin;
     cfg.symbol_end = symbol_end;
     cfg.origin_sample = origin;
-    cfg.nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
+    cfg.nominal_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     cfg.sfo_from_cfo = sfo_from_cfo;
     cfg.carrier_freq_hz = kCarrierHz;
     cfg.sample_rate_hz = kSampleRate;
@@ -296,7 +297,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_wide_frequency_sweep_no_cycle_slip)
 {
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    Qm35825Profile prof = make_profile(kLongPreamble);
+    openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kLongPreamble);
 
     constexpr int64_t kOrigin = 512; // deliberately not a symbol multiple
     const double sweep[] = { 0.0,    1000.0,  -1000.0, 50000.0,  -50000.0, 175000.0,
@@ -367,7 +368,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_low_snr_awgn_crlb_and_zero_slips)
     const double period = coupled_period(kCfo);
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    Qm35825Profile prof = make_profile(kRefitPreamble);
+    openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
 
     constexpr int64_t kOrigin = 512;
     constexpr size_t kRuns = 20;
@@ -384,7 +385,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_low_snr_awgn_crlb_and_zero_slips)
             std::vector<cf> rx = synth_burst(wf, kRefitPreamble, kOrigin, period, kCfo);
             add_awgn(rx,
                      static_cast<size_t>(kOrigin),
-                     kRefitPreamble * kQm35SamplesPerSymbol,
+                     kRefitPreamble * openuwb::hrp::kHrpSamplesPerSymbol,
                      cases[c].snr_db,
                      static_cast<uint32_t>(9001 + 31 * c + run));
             scratch.reserve(rx.size());
@@ -433,7 +434,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_burst_jammer_robustness)
     const double period = coupled_period(kCfo);
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    Qm35825Profile prof = make_profile(kRefitPreamble);
+    openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
 
     constexpr int64_t kOrigin = 512;
     constexpr size_t kBursts = 30;
@@ -530,15 +531,15 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
 
     // ---- 4a: exact integer grid (no SFO) --------------------------------
     {
-        Qm35825Profile prof = make_profile(kRefitPreamble);
+        openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
         prof.rx_sfo_from_cfo = false;
-        const double period = static_cast<double>(kQm35SamplesPerSymbol);
+        const double period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
         double max_err = 0.0;
         for (size_t run = 0; run < kRuns; ++run) {
             std::vector<cf> clean = synth_burst(wf, kRefitPreamble, kOrigin, period, kCfo);
             add_awgn(clean,
                      static_cast<size_t>(kOrigin),
-                     kRefitPreamble * kQm35SamplesPerSymbol,
+                     kRefitPreamble * openuwb::hrp::kHrpSamplesPerSymbol,
                      -4.0,
                      static_cast<uint32_t>(5001 + run));
             const std::vector<cf> rx = apply_multipath(clean, channel);
@@ -569,14 +570,14 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
 
     // ---- 4b: coupled SFO, production default, bounded only --------------
     {
-        Qm35825Profile prof = make_profile(kRefitPreamble); // rx_sfo_from_cfo = true
+        openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble); // rx_sfo_from_cfo = true
         const double period = coupled_period(kCfo);
         double max_err = 0.0;
         for (size_t run = 0; run < kRuns; ++run) {
             std::vector<cf> clean = synth_burst(wf, kRefitPreamble, kOrigin, period, kCfo);
             add_awgn(clean,
                      static_cast<size_t>(kOrigin),
-                     kRefitPreamble * kQm35SamplesPerSymbol,
+                     kRefitPreamble * openuwb::hrp::kHrpSamplesPerSymbol,
                      -4.0,
                      static_cast<uint32_t>(6001 + run));
             const std::vector<cf> rx = apply_multipath(clean, channel);
@@ -629,7 +630,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
 
     // --- Coupled -----------------------------------------------------------
     {
-        Qm35825Profile prof = make_profile(kLongPreamble);
+        openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kLongPreamble);
         constexpr int64_t kOrigin = 512;
         const double coupled[] = { 175000.0, -324500.0 };
         for (const double cfo : coupled) {
@@ -662,12 +663,12 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
 
     // --- Decoupled ---------------------------------------------------------
     {
-        Qm35825Profile prof = make_profile(kRefitPreamble);
+        openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
         prof.rx_sfo_from_cfo = false;
         constexpr int64_t kOrigin = 512;
         constexpr double kCfo = 30000.0;
         constexpr double kSfoPpm = 200.0; // symbol-period relative deviation
-        const double period = static_cast<double>(kQm35SamplesPerSymbol) *
+        const double period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol) *
                               (1.0 + kSfoPpm * 1e-6);
         const std::vector<cf> rx = synth_burst(wf, kRefitPreamble, kOrigin, period, kCfo);
         scratch.reserve(rx.size());
@@ -719,7 +720,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
         // claims the fractional path.
         if (bad.used_coherence_fallback) {
             BOOST_CHECK_SMALL(bad.effective_period -
-                                  static_cast<double>(kQm35SamplesPerSymbol),
+                                  static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol),
                               1e-9);
             BOOST_CHECK(!bad.used_fractional_grid);
         }
@@ -745,13 +746,13 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
 {
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    Qm35825Profile prof = make_profile(64);
+    openuwb::hrp::rx::HrpDemodConfig prof = make_profile(64);
 
     // ---- (a) 4-lag batch vs four single lags ------------------------------
     {
-        const int8_t* code = GetPreambleCode(prof.code_index);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.code_index);
         rxopt::SparseCirTemplate sparse;
-        rxopt::ensure_sparse_cir_template(code, kQm35CodeLength, sparse);
+        rxopt::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
         BOOST_REQUIRE_GT(sparse.code_energy, 0.0f);
 
         rxopt::ShapedSparseTemplate shaped;
@@ -765,9 +766,9 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
         // Deterministic complex probe signal with a pulse-like envelope.
         std::mt19937 rng(0x5eed1234u);
         std::normal_distribution<float> gauss(0.0f, 0.5f);
-        std::vector<cf> probe(kQm35SamplesPerSymbol + 64, cf(0.0f, 0.0f));
+        std::vector<cf> probe(openuwb::hrp::kHrpSamplesPerSymbol + 64, cf(0.0f, 0.0f));
         for (size_t i = 0; i < probe.size(); ++i) {
-            const float env = (i < kQm35SamplesPerSymbol) ? 1.0f : 0.0f;
+            const float env = (i < openuwb::hrp::kHrpSamplesPerSymbol) ? 1.0f : 0.0f;
             probe[i] = cf(env * gauss(rng), env * gauss(rng));
         }
 
@@ -805,9 +806,9 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
     const std::vector<cf> rx = synth_burst(wf, 64, kOrigin, period, kCfo);
 
     {
-        const int8_t* code = GetPreambleCode(prof.code_index);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.code_index);
         rxopt::SparseCirTemplate sparse;
-        rxopt::ensure_sparse_cir_template(code, kQm35CodeLength, sparse);
+        rxopt::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
         rxopt::ShapedSparseTemplate shaped;
         BOOST_REQUIRE(rxopt::ensure_shaped_sparse_template(tmpl.data(),
                                                            tmpl.size(),
@@ -836,7 +837,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
             const int64_t pos = kOrigin +
                                 static_cast<int64_t>(std::llround(
                                     static_cast<double>(k) * period));
-            BOOST_REQUIRE_LE(pos + static_cast<int64_t>(kQm35SamplesPerSymbol),
+            BOOST_REQUIRE_LE(pos + static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
                              static_cast<int64_t>(rx.size()));
             const cf z_shaped = mf_shaped.dot(rx.data() + pos);
             const cf z_real = mf_real.dot(rx.data() + pos);
@@ -853,7 +854,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
 
     // ---- (c) fractional-grid sampler + symbol-domain estimator -----------
     {
-        Qm35825Profile samp_prof = make_profile(64);
+        openuwb::hrp::rx::HrpDemodConfig samp_prof = make_profile(64);
         constexpr double kSampCfo = 120000.0; // forces the 4-lag/Catmull-Rom path
         const double samp_period = coupled_period(kSampCfo);
         const std::vector<cf> samp_rx = synth_burst(wf, 64, kOrigin, samp_period, kSampCfo);

@@ -677,20 +677,20 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
         // from the public code, so it is independent of the configured SYNC
         // repetition count.  64/128/256 are the geometries validated by the
         // SIC QA (128 is the DW1000 default used by the live receiver).
-        if (sps != demod::kQm35SamplesPerSymbol || cfg.fit_reps < 3 ||
+        if (sps != openuwb::hrp::kHrpSamplesPerSymbol || cfg.fit_reps < 3 ||
             cfg.sample_rate != support::kWorkRate998p4MHz ||
             (cfg.sync_reps != 64 && cfg.sync_reps != 128 &&
              cfg.sync_reps != 256))
             return fail("unsupported Ipatov geometry");
         if (!hrp::is_valid_hrp_code_index(cfg.comm_code))
             return fail("unsupported Ipatov code");
-        const int8_t* code = demod::GetPreambleCode(cfg.comm_code);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(cfg.comm_code);
         if (!code) return fail("unsupported Ipatov code");
         scratch.impulse_sync.assign(sps, cf{});
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c)
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c)
             scratch.impulse_sync[8*c] = cf(float(code[c]), 0.f);
         demod::rxopt::build_sparse_cir_template(
-            code, demod::kQm35CodeLength, scratch.cir_sparse_tmpl);
+            code, openuwb::hrp::kHrpIpatovLength, scratch.cir_sparse_tmpl);
         scratch.cir_avg_cf.assign(sps + max_taps, cf{});
         scratch.cir_corr_vals.assign(max_taps, cf{});
         scratch.impulse_profile = mod::HrpModConfig{};
@@ -708,7 +708,7 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
         scratch.sparse_pulse_reconstruct = cfg.sparse_pulse_reconstruct;
         if (cfg.sparse_pulse_reconstruct) {
             const size_t max_events =
-                max_packet / demod::kQm35SamplesPerChip + 2;
+                max_packet / openuwb::hrp::kHrpSamplesPerChip + 2;
             if (scratch.modulator.pulse_events.capacity() < max_events ||
                 scratch.modulator.prefix.events.capacity() < max_events)
                 return fail("sparse_pulse_event_capacity");
@@ -1212,7 +1212,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
         int64_t p_min = std::numeric_limits<int64_t>::max();
         int64_t p_max = std::numeric_limits<int64_t>::min();
         if (use_periodic) {
-            for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+            for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
                 const float s = scratch.impulse_sync[8 * c].real();
                 if (s != 0.f) {
                     const int64_t p = int64_t(8 * c) + cfg.lag_lo;
@@ -1231,7 +1231,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
             alignas(64) std::array<cd, 1016> z_per{};
             alignas(64) std::array<cd, 1016> head_spill{};
             alignas(64) std::array<cd, 1016> tail_spill{};
-            for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+            for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
                 const double sign = scratch.impulse_sync[8 * c].real();
                 if (sign == 0.0) continue;
                 const int64_t pos = int64_t(8 * c) + cfg.lag_lo;
@@ -1264,7 +1264,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
         } else {
             std::fill(scratch.z.begin(), scratch.z.begin() + rows, cd{});
             for (size_t k = 0; k < cfg.fit_reps; ++k) {
-                for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+                for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
                     const double sign = scratch.impulse_sync[8 * c].real();
                     if (sign == 0) continue;
                     const int64_t pos = int64_t(k * sps + 8 * c) + cfg.lag_lo;

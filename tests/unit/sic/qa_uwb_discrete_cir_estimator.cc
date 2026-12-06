@@ -667,7 +667,7 @@ BOOST_AUTO_TEST_CASE(ipatov_cir_response_and_impulse_reconstruction)
     BOOST_CHECK_EQUAL(m.tap_count, 128u);
     BOOST_CHECK_EQUAL(dt.projection_us, 0.0);
     BOOST_CHECK_EQUAL(dt.solve_us, 0.0);
-    const int8_t* code = demod::GetPreambleCode(10);
+    const int8_t* code = openuwb::hrp::GetPreambleCode(10);
     double energy = 0;
     for (size_t c=0;c<127;++c) energy += code[c]*code[c];
     for (size_t d=0;d<m.tap_count;++d) {
@@ -1110,12 +1110,12 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_zero_cfo_bypass)
         ++ref_valid;
     }
     BOOST_REQUIRE_GT(ref_valid, 0u);
-    const int8_t* code = demod::GetPreambleCode(cfg.comm_code);
+    const int8_t* code = openuwb::hrp::GetPreambleCode(cfg.comm_code);
     double code_energy = 0;
-    for (size_t c = 0; c < demod::kQm35CodeLength; ++c) code_energy += code[c] * code[c];
+    for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) code_energy += code[c] * code[c];
     for (size_t d = 0; d < taps; ++d) {
         cd acc{};
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             if (code[c] != 0) acc += double(code[c]) * ref_avg[d + 8 * c];
         }
         const cd ref_tap = acc / (code_energy * ref_valid);
@@ -1169,12 +1169,12 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_negative_cfo)
         ++ref_valid;
     }
     BOOST_REQUIRE_GT(ref_valid, 0u);
-    const int8_t* code = demod::GetPreambleCode(cfg.comm_code);
+    const int8_t* code = openuwb::hrp::GetPreambleCode(cfg.comm_code);
     double code_energy = 0;
-    for (size_t c = 0; c < demod::kQm35CodeLength; ++c) code_energy += code[c] * code[c];
+    for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) code_energy += code[c] * code[c];
     for (size_t d = 0; d < taps; ++d) {
         cd acc{};
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             if (code[c] != 0) acc += double(code[c]) * ref_avg[d + 8 * c];
         }
         const cd ref_tap = acc / (code_energy * ref_valid);

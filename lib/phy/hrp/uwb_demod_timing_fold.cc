@@ -5,10 +5,10 @@
 // changed and tested without rebuilding the Stage-1 orchestration unit.
 // Every buffer used on the hot path is caller-owned (DemodScratch) so a warm
 // packet performs no heap allocation.
-#include <openuwb/phy/hrp/rx/demod_timing.h>
-#include <openuwb/phy/hrp/rx/demod_sync.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>
@@ -28,7 +28,7 @@ FoldPhaseProbe probe_fold_phase(const std::complex<float>* rx,
                                 int64_t centre,
                                 size_t repetitions)
 {
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     if (repetitions < 32)
         return {};
     const int64_t lo = centre + static_cast<int64_t>((repetitions / 4) * sym);
@@ -74,7 +74,7 @@ FoldAcquireResult fold_acquire(const std::complex<float>* rx,
                                std::vector<float>* lag_metrics_buf)
 {
     FoldAcquireResult res;
-    const int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t Li = static_cast<int64_t>(L);
     const bool have_sparse = sparse_tmpl && sparse_tmpl->code_energy > 0.0f;
     const bool have_shaped = shaped_tmpl && shaped_tmpl->valid;
@@ -200,7 +200,7 @@ FoldAcquireResult fold_probe_acquire(
     const rxopt::ShapedSparseTemplate* shaped_tmpl)
 {
     FoldAcquireResult res;
-    const int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t Li = static_cast<int64_t>(L);
     const bool have_sparse = sparse_tmpl && sparse_tmpl->code_energy > 0.0f;
     const bool have_shaped = shaped_tmpl && shaped_tmpl->valid;
@@ -264,7 +264,7 @@ FoldLeadingEdge disambiguate_fold_leading_edge(
     res.start = fold.start;
     if (!rx || fold.start < 0 || L == 0)
         return res;
-    const int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_j = radius / P + 2;
     // One pass over the candidate grid: the same metrics are needed twice
     // (once for the strongest slot, once for the first crossing of the
@@ -332,7 +332,7 @@ bool fold_anchor_fit(const std::complex<float>* rx,
     peak_samples.clear();
     peak_metrics.clear();
     peak_corr.clear();
-    const int64_t P = static_cast<int64_t>(kQm35SamplesPerSymbol);
+    const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t Li = static_cast<int64_t>(L);
     const int64_t refine = kFoldAnchorRefine;
     const size_t sup_len = L + 2 * static_cast<size_t>(refine);

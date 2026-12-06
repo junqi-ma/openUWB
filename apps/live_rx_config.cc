@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include <openuwb/dsp/autocorr_gate.h>
+#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 
 namespace openuwb {
 namespace live {
@@ -269,8 +269,8 @@ void validate_live_rx_config(LiveRxConfig& o)
     if (o.autocorr_resume_lookback < -1)
         throw std::runtime_error("--autocorr-resume-lookback must be >= -1 "
                                  "(-1 = acq_span + window)");
-    o.autocorr_suspend = live::resolve_autocorr_suspend(
-        live::parse_autocorr_when_locked(o.autocorr_when_locked),
+    o.autocorr_suspend = hrp::rx::resolve_scan_suspend(
+        parse_scan_when_locked(o.autocorr_when_locked),
         o.interference);
     // Locked silent-region tone policy.  `window` only makes sense when the
     // frontend scan is suspended (otherwise it would scan a range that was

@@ -31,9 +31,9 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/rational_resampler_core.h>
-#include <openuwb/dsp/tx_pulse_event.h>
-#include <openuwb/dsp/tx_sparse_synth.h>
+#include <openuwb/dsp/rational_resampler.h>
+#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
+#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
 
 #include <algorithm>
 #include <cmath>

@@ -59,7 +59,8 @@ set(UWB_QA_PCH_PUBLIC_HEADERS
     <boost/test/unit_test.hpp>
     <vector> <complex> <algorithm> <functional> <memory> <string>
     <cstdint> <cstddef> <new> <stdexcept>
-    <openuwb/phy/hrp/common/profile.h>)
+    <openuwb/phy/hrp/common/frame_params.h>
+    <openuwb/phy/hrp/rx/demod_config.h>)
 
 if(UWB_ENABLE_PCH)
     # The two PCH prototype targets need at least one source file
@@ -111,14 +112,17 @@ set(UWB_QA_LINK_OVERRIDES
     qa_uwb_defaults.cc=openuwb_phy_hrp
     # dsp/: the AVX-512 SIC kernel QA includes the PHY matched-filter headers.
     qa_uwb_demod_sic_avx512.cc=openuwb_phy_hrp
+    # dsp/: sparse pulse kernels now live in the PHY TX baseband.
+    qa_uwb_sparse_pulse_kernels.cc=openuwb_dsp+openuwb_phy_hrp
     # phy/: the pure HRP modulator QA also exercises the header-only radar SFD core.
     qa_uwb_hrp_mod_core.cc=openuwb_phy_hrp+openuwb_sensing
     # phy/: shared complex CIR QA
     qa_uwb_sync_cir_core.cc=openuwb_phy_hrp+openuwb_sensing
     # radio/: pure TX pipeline QA
-    qa_uwb_tx_pipeline.cc=openuwb_runtime_tx
+    qa_uwb_tx_pipeline.cc=openuwb_runtime_tx+openuwb_runtime_core
     # phy/: full-TX sparse pulse events
     qa_uwb_tx_pulse_events.cc=openuwb_phy_hrp
+    qa_uwb_tx_sparse_synth.cc=openuwb_phy_hrp
     # tx/: frame sources, real-time pipeline and CLI
     qa_uwb_tx_frame_source.cc=openuwb_runtime_tx
     qa_uwb_tx_pipeline_realtime.cc=openuwb_runtime_tx
@@ -141,8 +145,8 @@ set(UWB_QA_LINK_OVERRIDES
     qa_uwb_scheduled_dump_io.cc=openuwb_runtime_core
     qa_uwb_timed_rx_plan.cc=openuwb_runtime_core
     # runtime/: monostatic echo pipeline also links runtime_tx for TxWaveformBuilder
-    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime_sensing+openuwb_runtime_tx
-    qa_uwb_radar_control.cc=openuwb_runtime_sensing+openuwb_runtime_tx
+    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime_sensing
+    qa_uwb_radar_control.cc=openuwb_runtime_sensing
 )
 
 # Map a QA source path to its minimal library set.
@@ -625,7 +629,7 @@ if(UWB_ENABLE_BENCHMARKS)
 add_executable(benchmark_energy_gate_formats
     ${UWB_BENCH_DIR}/benchmark_energy_gate_formats.cc)
 target_link_libraries(benchmark_energy_gate_formats
-    openuwb_dsp
+    openuwb_phy_hrp
 )
 
 # M2-A closeout: the A13 allocation/latency observation tool (G0 A.4).

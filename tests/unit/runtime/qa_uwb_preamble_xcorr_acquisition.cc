@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * QA for the folded-preamble cross-correlation acquisition frontend
- * (openuwb/runtime/rx/preamble_xcorr_acquisition.h).
+ * (openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h).
  *
  * Acceptance items from
  * docs/OpenCode执行方案_Acquire前端折叠前导码互相关设计与验收_2026-11-24.md §4/§6
@@ -41,7 +41,7 @@
 #define BOOST_TEST_MODULE qa_uwb_preamble_xcorr_acquisition
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/rx/preamble_xcorr_acquisition.h>
+#include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 
 #include <algorithm>
 #include <array>
@@ -58,10 +58,10 @@ namespace {
 
 using cf = std::complex<float>;
 using sc16 = std::complex<int16_t>;
-using openuwb::live::PreambleXcorrAcquisition;
-using openuwb::live::PreambleXcorrConfig;
-using openuwb::live::PreambleXcorrDiagnostics;
-using openuwb::live::PreambleXcorrStats;
+using openuwb::hrp::rx::FoldedPreambleAcquirer;
+using openuwb::hrp::rx::PreambleXcorrConfig;
+using openuwb::hrp::rx::PreambleXcorrDiagnostics;
+using openuwb::hrp::rx::PreambleXcorrStats;
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kFs = 737280000.0;                 // native X410 rate
@@ -288,7 +288,7 @@ struct WindowDiag {
     double code_par_ratio = 0.0;
 };
 
-WindowDiag window_diag(PreambleXcorrAcquisition& acq,
+WindowDiag window_diag(FoldedPreambleAcquirer& acq,
                        const std::vector<sc16>& ring, int64_t win_start)
 {
     PreambleXcorrDiagnostics diag;
@@ -307,7 +307,7 @@ struct ScanOutcome {
     PreambleXcorrStats stats{};
 };
 
-ScanOutcome stream_scan(PreambleXcorrAcquisition& acq,
+ScanOutcome stream_scan(FoldedPreambleAcquirer& acq,
                         const std::vector<sc16>& data, size_t ring_size,
                         size_t block = kBlock)
 {
@@ -373,7 +373,7 @@ BOOST_AUTO_TEST_CASE(test_noise_and_tones_no_false_alarm)
 
     const float sigma = 1000.0f; // per component, 1 sigma
     for (const Scenario& sc : cases) {
-        PreambleXcorrAcquisition acq;
+        FoldedPreambleAcquirer acq;
         acq.reset(0);
         const int64_t req = acq.required_window_samples();
 
@@ -456,7 +456,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_sensitivity)
                 mix_cfo(rx, cfo);
                 const std::vector<sc16> data = quantize(rx, gain);
 
-                PreambleXcorrAcquisition acq;
+                FoldedPreambleAcquirer acq;
                 acq.reset(0);
                 const ScanOutcome out = stream_scan(acq, data, kRingSignal);
 
@@ -520,7 +520,7 @@ BOOST_AUTO_TEST_CASE(test_front_edge_alignment)
                             2000u + static_cast<uint32_t>(tr));
             const std::vector<sc16> data = quantize(rx, gain);
 
-            PreambleXcorrAcquisition acq;
+            FoldedPreambleAcquirer acq;
             acq.reset(0);
             const ScanOutcome out = stream_scan(acq, data, kRingSignal);
             BOOST_REQUIRE_MESSAGE(out.seeds.size() == 1,
@@ -586,7 +586,7 @@ BOOST_AUTO_TEST_CASE(test_wrong_code_rejected)
         mix_cfo(rx, 60000.0);
         const std::vector<sc16> data = quantize(rx, gain);
 
-        PreambleXcorrAcquisition acq; // default code_index = 10
+        FoldedPreambleAcquirer acq; // default code_index = 10
         acq.reset(0);
         const ScanOutcome wrong = stream_scan(acq, data, kRingSignal);
 
@@ -625,7 +625,7 @@ BOOST_AUTO_TEST_CASE(test_wrong_code_rejected)
         if (snr == -8.0) {
             PreambleXcorrConfig cfg9;
             cfg9.code_index = 9;
-            PreambleXcorrAcquisition acq9;
+            FoldedPreambleAcquirer acq9;
             acq9.configure(cfg9);
             acq9.reset(0);
             const ScanOutcome match = stream_scan(acq9, data, kRingSignal);
@@ -641,7 +641,7 @@ BOOST_AUTO_TEST_CASE(test_wrong_code_rejected)
     BOOST_REQUIRE(!data_0db.empty());
     PreambleXcorrConfig cfg9;
     cfg9.code_index = 9;
-    PreambleXcorrAcquisition acq9;
+    FoldedPreambleAcquirer acq9;
     acq9.configure(cfg9);
     acq9.reset(0);
     const ScanOutcome match = stream_scan(acq9, data_0db, kRingSignal);
@@ -679,7 +679,7 @@ BOOST_AUTO_TEST_CASE(test_ring_wrap_holdoff_reset)
         for (int64_t i = 0; i < end; ++i)
             ring[static_cast<size_t>(i) & mask] = data[static_cast<size_t>(i)];
 
-        PreambleXcorrAcquisition acq;
+        FoldedPreambleAcquirer acq;
         acq.reset(kWrapProbe);
         const int64_t valid_begin = end - static_cast<int64_t>(kRingWrap);
         double metric = 0.0;
@@ -702,7 +702,7 @@ BOOST_AUTO_TEST_CASE(test_ring_wrap_holdoff_reset)
         add_awgn_inband(rx, lead_a, pre.size(), -6.0, 12u);
         const std::vector<sc16> data = quantize(rx, gain);
 
-        PreambleXcorrAcquisition acq;
+        FoldedPreambleAcquirer acq;
         acq.reset(0);
         const ScanOutcome out = stream_scan(acq, data, kRingSignal);
         BOOST_REQUIRE_MESSAGE(out.seeds.size() == 1,
@@ -762,7 +762,7 @@ BOOST_AUTO_TEST_CASE(test_avx2_scalar_consistency)
     const int64_t valid_begin = 0;
     const int64_t win = 40000; // inside the preamble, full history available
 
-    PreambleXcorrAcquisition acq;
+    FoldedPreambleAcquirer acq;
     PreambleXcorrDiagnostics fast;
     PreambleXcorrDiagnostics slow;
     BOOST_REQUIRE(acq.evaluate_window(ring, valid_begin, win, false, &fast));
@@ -778,7 +778,7 @@ BOOST_AUTO_TEST_CASE(test_avx2_scalar_consistency)
                                                << " code_rho=" << fast.code_rho
                                                << " tau=" << fast.peak_tau
                                                << " avx2="
-                                               << PreambleXcorrAcquisition::avx2_available());
+                                               << FoldedPreambleAcquirer::avx2_available());
     BOOST_TEST(fast.peak_tau == slow.peak_tau);
     BOOST_TEST(rel_err(fast.par, slow.par) < 1e-5);
     BOOST_TEST(rel_err(fast.peak_power, slow.peak_power) < 1e-5);
@@ -791,7 +791,7 @@ BOOST_AUTO_TEST_CASE(test_avx2_scalar_consistency)
     BOOST_TEST(fast.code_rho > 0.5);
     BOOST_TEST(slow.code_rho > 0.5);
 
-    if (!PreambleXcorrAcquisition::avx2_available()) {
+    if (!FoldedPreambleAcquirer::avx2_available()) {
         BOOST_TEST_MESSAGE(
             "AVX2 kernel not compiled in (scalar-debug): scalar self-check only");
         PreambleXcorrDiagnostics again;

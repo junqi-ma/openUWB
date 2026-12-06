@@ -10,10 +10,16 @@
 # UWB_ENABLE_RX=ON (the default and every delivery preset) builds the complete
 # archive exactly as before.
 set(_uwb_phy_hrp_sources
-    uwb_hrp_mod_core.cc
-    uwb_sync_cir_core.cc)
+    common/sync_cir_core.cc
+    tx/hrp_mod_core.cc
+    tx/tx_sparse_synth.cc
+    tx/waveform_synthesizer.cc
+    tx/sparse_pulse_kernels.cc)
 if(UWB_ENABLE_RX)
     list(APPEND _uwb_phy_hrp_sources
+        rx/energy_preamble_detector.cc
+        rx/periodic_lock_tracker.cc
+        rx/folded_preamble_acquirer.cc
         uwb_demod_pipeline.cc
         uwb_demod_simd_utils.cc
         uwb_demod_timing.cc

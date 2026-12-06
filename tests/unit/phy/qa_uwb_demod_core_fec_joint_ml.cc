@@ -31,7 +31,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
     };
 
     for (double cfo_hz : { 50000.0, -50000.0, 150000.0 }) {
-        const double w = 2.0 * M_PI * cfo_hz / kQm35SampleRate;
+        const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
         for (const auto& iv : intervals) {
             std::vector<gr_complex> dst_block(n, sentinel);
             std::vector<gr_complex> dst_recurrence(n, sentinel);
@@ -99,7 +99,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
     // Verify that rxopt::correlate_cir_sparse matches dense correlation
     // across all HRP codes (9, 10, 11, 12).
     const size_t tap_count = 38;
-    const size_t code_len = 2 * kQm35ChipsPerSymbol; // 1016
+    const size_t code_len = 2 * openuwb::hrp::kHrpChipsPerSymbol; // 1016
     const size_t wlen = code_len + tap_count - 1;
 
     std::vector<gr_complex> corr(wlen);
@@ -109,8 +109,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
     }
 
     for (size_t code_idx : { 9, 10, 11, 12 }) {
-        const int8_t* pc = GetPreambleCode(code_idx);
-        const auto spread = BuildSampledCode(pc, kQm35CodeLength);
+        const int8_t* pc = openuwb::hrp::GetPreambleCode(code_idx);
+        const auto spread = openuwb::hrp::BuildSampledCode(pc, openuwb::hrp::kHrpIpatovLength);
 
         // Dense reference implementation
         std::vector<gr_complex> dense_work(code_len, gr_complex(0.0f, 0.0f));
@@ -130,7 +130,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
 
         // Sparse implementation
         rxopt::SparseCirTemplate sparse_tmpl;
-        rxopt::build_sparse_cir_template(pc, kQm35CodeLength, sparse_tmpl);
+        rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, sparse_tmpl);
         BOOST_CHECK_EQUAL(sparse_tmpl.code_energy, dense_energy);
         BOOST_CHECK_GT(sparse_tmpl.entries.size(), 0u);
         BOOST_CHECK_LE(sparse_tmpl.entries.size(),
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
 
     for (double cfo_hz : { 0.0, 25000.0, -25000.0 }) {
         std::vector<gr_complex> rx(iq.size());
-        const double w = 2.0 * M_PI * cfo_hz / kQm35SampleRate;
+        const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
         for (size_t i = 0; i < iq.size(); ++i) {
             const double phase = w * static_cast<double>(i);
             const float c = static_cast<float>(std::cos(phase));
@@ -168,7 +168,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
             rx[i] = iq[i] * gr_complex(c, s);
         }
 
-        auto prof = Qm35825Profile::Default();
+        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
         prof.sfd_mode = "ieee";
         prof.rx_fast_sfd = true;
         prof.rx_fast_cfo_rotation = true;
@@ -199,14 +199,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
 
     const double cfo_hz = 30000.0;
     std::vector<gr_complex> rx(iq.size());
-    const double w = 2.0 * M_PI * cfo_hz / kQm35SampleRate;
+    const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
     for (size_t i = 0; i < iq.size(); ++i) {
         const double phase = w * static_cast<double>(i);
         rx[i] = iq[i] * gr_complex(static_cast<float>(std::cos(phase)),
                                    static_cast<float>(std::sin(phase)));
     }
 
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "ieee";
     prof.rx_fast_cfo_rotation = false; // test recurrence path
     prof.rx_fast_sfd = true;
@@ -237,7 +237,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
         rx[i] = gr_complex(0.0f, 0.0f);
     }
 
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "ieee";
     prof.rx_fast_sfd = true;
     prof.rx_fast_cfo_rotation = true;
@@ -300,7 +300,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
 
     // Legacy payload backend.
     {
-        auto prof = Qm35825Profile::Default();
+        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
         prof.sfd_mode = "ieee";
         prof.rx_fast_sfd = true;
         prof.rx_fused_payload_cmf = false;
@@ -317,7 +317,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
 
     // Fused CMF payload backend (the live default).
     {
-        auto prof = Qm35825Profile::Default();
+        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
         prof.sfd_mode = "ieee";
         prof.rx_fast_sfd = true;
         prof.rx_fast_cfo_rotation = true;
@@ -381,7 +381,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 {
-    const size_t sym = kQm35SamplesPerSymbol; // 1016
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol; // 1016
     std::vector<gr_complex> tmpl = load_reference_template();
     BOOST_REQUIRE_EQUAL(tmpl.size(), sym);
 
@@ -392,7 +392,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
     // Test with IEEE SFD and SFD 4z2
     const char* modes[] = { "ieee", "4z2" };
     for (const char* mode : modes) {
-        const std::vector<int8_t> sfd_seq = openuwb::demod::GetSfdSequence(mode);
+        const std::vector<int8_t> sfd_seq = openuwb::hrp::GetSfdSequence(mode);
         const size_t len = sfd_seq.size();
         BOOST_REQUIRE_GT(len, 0);
 
@@ -455,17 +455,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cached_sequence_invalidation)
     scratch.cached_seq.update(9, "4z2");
     BOOST_CHECK_EQUAL(scratch.cached_seq.code_index, 9);
     BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_mode, "4z2");
-    BOOST_CHECK_EQUAL(scratch.cached_seq.pcode.size(), kQm35CodeLength);
-    const int8_t* pc9 = GetPreambleCode(9);
-    for (size_t i = 0; i < kQm35CodeLength; ++i) {
+    BOOST_CHECK_EQUAL(scratch.cached_seq.pcode.size(), openuwb::hrp::kHrpIpatovLength);
+    const int8_t* pc9 = openuwb::hrp::GetPreambleCode(9);
+    for (size_t i = 0; i < openuwb::hrp::kHrpIpatovLength; ++i) {
         BOOST_CHECK_EQUAL(scratch.cached_seq.pcode[i], pc9[i]);
     }
-    const std::vector<int8_t> expected_sampled9 = BuildSampledCode(pc9, kQm35CodeLength);
+    const std::vector<int8_t> expected_sampled9 = openuwb::hrp::BuildSampledCode(pc9, openuwb::hrp::kHrpIpatovLength);
     BOOST_CHECK_EQUAL(scratch.cached_seq.sampled_pcode.size(), expected_sampled9.size());
     for (size_t i = 0; i < expected_sampled9.size(); ++i) {
         BOOST_CHECK_EQUAL(scratch.cached_seq.sampled_pcode[i], expected_sampled9[i]);
     }
-    const std::vector<int8_t> expected_sfd4z2 = openuwb::demod::GetSfdSequence("4z2");
+    const std::vector<int8_t> expected_sfd4z2 = openuwb::hrp::GetSfdSequence("4z2");
     BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_seq.size(), expected_sfd4z2.size());
     for (size_t i = 0; i < expected_sfd4z2.size(); ++i) {
         BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_seq[i], expected_sfd4z2[i]);
@@ -479,16 +479,16 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cached_sequence_invalidation)
     // Update with code 10 (code change, SFD mode unchanged)
     scratch.cached_seq.update(10, "4z2");
     BOOST_CHECK_EQUAL(scratch.cached_seq.code_index, 10);
-    const int8_t* pc10 = GetPreambleCode(10);
+    const int8_t* pc10 = openuwb::hrp::GetPreambleCode(10);
     BOOST_CHECK_EQUAL(scratch.cached_seq.pcode[0], pc10[0]);
     const std::vector<int8_t> expected_sampled10 =
-        BuildSampledCode(pc10, kQm35CodeLength);
+        openuwb::hrp::BuildSampledCode(pc10, openuwb::hrp::kHrpIpatovLength);
     BOOST_CHECK_EQUAL(scratch.cached_seq.sampled_pcode[0], expected_sampled10[0]);
 
     // Update with "ieee" (SFD mode change, code unchanged)
     scratch.cached_seq.update(10, "ieee");
     BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_mode, "ieee");
-    const std::vector<int8_t> expected_ieee = openuwb::demod::GetSfdSequence("ieee");
+    const std::vector<int8_t> expected_ieee = openuwb::hrp::GetSfdSequence("ieee");
     BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_seq.size(), expected_ieee.size());
     for (size_t i = 0; i < expected_ieee.size(); ++i) {
         BOOST_CHECK_EQUAL(scratch.cached_seq.sfd_seq[i], expected_ieee[i]);
@@ -537,8 +537,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_vector_accumulate_scale)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
 {
-    const size_t sym = kQm35SamplesPerSymbol; // 1016
-    const auto sfd_seq = openuwb::demod::GetSfdSequence("4z2");
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol; // 1016
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence("4z2");
     const size_t len = sfd_seq.size(); // 8
 
     std::vector<gr_complex> tmpl(sym);
@@ -588,15 +588,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 {
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.code_index = 10;
     prof.sfd_mode = "4z2";
 
-    const auto sfd_seq = openuwb::demod::GetSfdSequence(prof.sfd_mode);
-    const size_t total_chips = 80 * kQm35ChipsPerSymbol;
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.sfd_mode);
+    const size_t total_chips = 80 * openuwb::hrp::kHrpChipsPerSymbol;
 
     std::vector<float> soft_chips(total_chips, 0.0f);
-    const int64_t target_start = 64 * kQm35ChipsPerSymbol + 2;
+    const int64_t target_start = 64 * openuwb::hrp::kHrpChipsPerSymbol + 2;
 
     core::DemodScratch scratch;
     scratch.cached_seq.update(prof.code_index, prof.sfd_mode);
@@ -612,7 +612,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 
     NsSfdResult res;
     BOOST_REQUIRE(
-        core::stage_ns_sfd(soft_chips, prof, sfd_seq, kQm35ChipsPerSymbol, res, scratch));
+        core::stage_ns_sfd(soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, res, scratch));
     BOOST_CHECK(res.ok);
     BOOST_CHECK_EQUAL(res.sfd_start_chip, target_start);
     BOOST_CHECK_EQUAL(res.polarity, 1);
@@ -621,13 +621,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
 {
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.code_index = 10;
     prof.sfd_mode = "4z2";
 
-    const auto sfd_seq = openuwb::demod::GetSfdSequence(prof.sfd_mode);
-    const size_t total_chips = 80 * kQm35ChipsPerSymbol;
-    const int64_t target_start = 64 * kQm35ChipsPerSymbol - 3;
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.sfd_mode);
+    const size_t total_chips = 80 * openuwb::hrp::kHrpChipsPerSymbol;
+    const int64_t target_start = 64 * openuwb::hrp::kHrpChipsPerSymbol - 3;
 
     core::DemodScratch scratch;
     scratch.cached_seq.update(prof.code_index, prof.sfd_mode);
@@ -651,7 +651,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
 
     NsSfdResult low_res;
     BOOST_REQUIRE(core::stage_ns_sfd(
-        low_snr_chips, prof, sfd_seq, kQm35ChipsPerSymbol, low_res, scratch));
+        low_snr_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, low_res, scratch));
     BOOST_CHECK(low_res.ok);
     BOOST_CHECK_EQUAL(low_res.sfd_start_chip, target_start);
     BOOST_CHECK_EQUAL(low_res.polarity, -1);
@@ -662,7 +662,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
     std::vector<float> zeros(total_chips, 0.0f);
     NsSfdResult zero_res;
     BOOST_CHECK(!core::stage_ns_sfd(
-        zeros, prof, sfd_seq, kQm35ChipsPerSymbol, zero_res, scratch));
+        zeros, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, zero_res, scratch));
 
     // 3. Pure white noise must be overwhelmingly rejected by the PAR gate.
     size_t false_alarms = 0;
@@ -673,7 +673,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
             v = noise(rng);
         NsSfdResult nres;
         if (core::stage_ns_sfd(
-                pure_noise, prof, sfd_seq, kQm35ChipsPerSymbol, nres, scratch))
+                pure_noise, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, nres, scratch))
             ++false_alarms;
     }
     BOOST_CHECK_LE(false_alarms, size_t(5));
@@ -690,7 +690,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // executes tail reuse.
     core::DemodScratch scratch_reuse;
     scratch_reuse.reserve(iq.size());
-    auto prof_reuse = Qm35825Profile::Default();
+    auto prof_reuse = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof_reuse.sfd_mode = "ieee";
     prof_reuse.rx_seed_refine_tail = true;
     auto res_reuse = core::demodulate_one(
@@ -702,7 +702,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // execute full stage_timing.
     core::DemodScratch scratch_legacy;
     scratch_legacy.reserve(iq.size());
-    auto prof_legacy = Qm35825Profile::Default();
+    auto prof_legacy = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof_legacy.sfd_mode = "ieee";
     prof_legacy.rx_seed_refine_tail = false;
     auto res_legacy = core::demodulate_one(
@@ -727,7 +727,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // Setting timing_track_radius = 12 (not 8) causes can_reuse == false.
     core::DemodScratch scratch_fb;
     scratch_fb.reserve(iq.size());
-    auto prof_fb = Qm35825Profile::Default();
+    auto prof_fb = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof_fb.sfd_mode = "ieee";
     prof_fb.rx_seed_refine_tail = true;
     prof_fb.timing_track_radius = 12; // Incompatible with radius 8 reuse condition
@@ -750,7 +750,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", golden));
     const auto tmpl = load_reference_template();
     constexpr size_t start = 9984;
-    constexpr size_t sym = kQm35SamplesPerSymbol;
+    constexpr size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     constexpr size_t original_reps = 64;
     const size_t sfd = start + original_reps * sym;
     BOOST_REQUIRE_GT(golden.size(), sfd);
@@ -767,7 +767,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
             base.insert(base.end(), golden.begin() + sfd - reps * sym, golden.end());
         }
         for (double hz : { 0.0, -25000.0, 25000.0, -175000.0, 175000.0 }) {
-            const double rate = 1.0 + hz / Qm35825Profile::Default().carrier_freq_hz;
+            const double rate = 1.0 + hz / openuwb::hrp::rx::HrpDemodConfig::Default().carrier_freq_hz;
             std::vector<gr_complex> rx(base.size(), gr_complex(0.0f, 0.0f));
             for (size_t k = 0; k < base.size(); ++k) {
                 const double x = static_cast<double>(k) * rate;
@@ -780,14 +780,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                 } else if (i0 < base.size()) {
                     s = base[i0];
                 }
-                const double phase = 2.0 * M_PI * hz * k / kQm35SampleRate;
+                const double phase = 2.0 * M_PI * hz * k / openuwb::hrp::kHrpWorkSampleRateHz;
                 rx[k] = s * gr_complex(std::cos(phase), std::sin(phase));
             }
             // Exercise both explicit tail re-tracking and the peak-reuse path.
             for (bool reuse : { false, true }) {
                 BOOST_TEST_CONTEXT("reps=" << reps << " hz=" << hz << " reuse=" << reuse)
                 {
-                    auto p = Qm35825Profile::Default();
+                    auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
                     p.preamble_repetitions = reps;
                     p.cir_repetitions = reps - p.cir_skip_initial_repetitions;
                     p.sfd_mode = "ieee";

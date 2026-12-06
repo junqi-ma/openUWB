@@ -4,7 +4,7 @@
 #include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/support/linear_fit.h>
 #include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/dsp/detector_core.h>
+#include <openuwb/dsp/sliding_energy.h>
 
 #include <cstring>
 
@@ -60,9 +60,9 @@ inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input
 }
 
 inline const rxopt::SparseCirTemplate* prepare_sparse_sync_template(
-    const Qm35825Profile& profile, size_t length, DemodScratch& scratch)
+    const openuwb::hrp::rx::HrpDemodConfig& profile, size_t length, DemodScratch& scratch)
 {
-    if (!profile.rx_timing_sparse || length != 2 * kQm35ChipsPerSymbol)
+    if (!profile.rx_timing_sparse || length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
         return nullptr;
     if (scratch.cached_seq.code_index != profile.code_index ||
         scratch.cached_seq.pcode.empty())
@@ -190,7 +190,7 @@ inline constexpr int64_t kFoldAnchorRefine = 8;
 //
 // Consequence for Stage-2 fit_cfo(): 16 anchors over 64 groups are 16/20 SYMBOLS
 // apart, so the sparse-anchor phase train is only unambiguous for
-// |CFO| < fs / (2 * 16.8 * kQm35SamplesPerSymbol) ~= 29.3 kHz (the 20-symbol
+// |CFO| < fs / (2 * 16.8 * openuwb::hrp::kHrpSamplesPerSymbol) ~= 29.3 kHz (the 20-symbol
 // fallback bounds the interval, not the phase wrap).  Fold packets that leave
 // `fold_phase_per_symbol` at zero therefore need a correct CFO hint -- fit_cfo()
 // already prefers that hint as the unwrap slope -- for larger offsets.  For

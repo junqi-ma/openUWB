@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Run-time selection of the BPM-BPSK algorithm ablation levels (M0..M4).
 //
-// The switches live in Qm35825Profile so the same binary can produce every
+// The switches live in openuwb::hrp::rx::HrpDemodConfig so the same binary can produce every
 // ablation point without recompiling:
 //
 //   M0  previous fused baseline (4 candidates, split LLR, truncated)
@@ -16,7 +16,8 @@
 // off); UWB_BPM_LEVEL=0 still restores the previous M0 behaviour for A/B.
 #pragma once
 
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <cstdlib>
 
@@ -53,7 +54,7 @@ inline bool env_flag(const char* name, bool dflt)
 // selected M0 is the 2d8f49b fused behaviour rather than the app's own default.
 // The default production profile must respect the app's --fused/--ondemand
 // flags, so the forcing only applies when UWB_BPM_LEVEL was set explicitly.
-inline void apply_bpm_ablation(demod::Qm35825Profile& p, bool fused_baseline)
+inline void apply_bpm_ablation(openuwb::hrp::rx::HrpDemodConfig& p, bool fused_baseline)
 {
     const bool level_explicit = bpm_ablation_level_explicit();
     const int level = bpm_ablation_level();

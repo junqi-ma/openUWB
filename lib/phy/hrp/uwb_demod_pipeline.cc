@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/phy/hrp/rx/softchip_fir_diag.h>
-#include <openuwb/phy/hrp/rx/demod_execution.h>
-#include <openuwb/phy/hrp/rx/demod_finalize.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
 namespace openuwb::demod::core {
 namespace {
 
@@ -72,7 +72,7 @@ SampleRange align_rotation_range(const SampleRange& range, size_t n)
 RotationStepResult rotate_window_range(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     double cfo_hz,
     const SampleRange& range,
     uint32_t kernel_flag,
@@ -93,7 +93,7 @@ RotationStepResult rotate_window_range(
 uint64_t ensure_derotated_range(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     double cfo_hz,
     int64_t req_lo,
     int64_t req_hi,
@@ -149,7 +149,7 @@ uint64_t ensure_derotated_range(
 bool search_sfd_with_wide_rescue(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<int8_t>& sfd_seq,
     const std::vector<std::complex<float>>& template_wf,
     size_t sfd_len,
@@ -180,7 +180,7 @@ bool search_sfd_with_wide_rescue(
 bool estimate_stage_cfo_ml(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     int64_t origin_sample,
     size_t symbol_begin,
@@ -200,7 +200,7 @@ bool estimate_stage_cfo_ml(
     cfg.symbol_begin = symbol_begin;
     cfg.symbol_end = symbol_end;
     cfg.origin_sample = origin_sample;
-    cfg.nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
+    cfg.nominal_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     cfg.period_hint = peak_ref.measured_period;
     cfg.cfo_hint_hz = cfo_hint_hz;
     cfg.has_cfo_hint = has_cfo_hint;
@@ -233,7 +233,7 @@ bool estimate_stage_cfo_ml(
 bool run_initial_cfo_and_bootstrap_sfd(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     StageClock& clock,
     DemodScratch& scratch,
@@ -257,7 +257,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
         res.cfo.cfo_hz = 0.0;
         res.cfo.residual_phase = 0.0;
         res.cfo.peaks_used = res.timing.detected_peaks;
-        res.timing.measured_period = static_cast<double>(kQm35SamplesPerSymbol);
+        res.timing.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     } else {
         const size_t n_rep = profile.preamble_repetitions;
         const size_t margin = (n_rep >= 16) ? std::min<size_t>(32, n_rep / 8) : 0;
@@ -286,7 +286,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
             profile.carrier_freq_hz > 0.0 &&
             std::isfinite(profile.carrier_freq_hz) &&
             std::isfinite(res.cfo.cfo_hz)) {
-            const double nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
+            const double nominal_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
             const double denom = 1.0 + res.cfo.cfo_hz / profile.carrier_freq_hz;
             if (denom > 0.0 && std::isfinite(denom)) {
                 res.timing.measured_period = nominal_period / denom;
@@ -295,7 +295,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
     }
     scratch.cached_seq.update(profile.code_index, profile.sfd_mode);
     const std::vector<int8_t>& sfd_seq = scratch.cached_seq.sfd_seq;
-    sync_state.sfd_len = sfd_seq.size() * kQm35SamplesPerSymbol;
+    sync_state.sfd_len = sfd_seq.size() * openuwb::hrp::kHrpSamplesPerSymbol;
     const SampleRange sfd1_range = compute_sfd_window_range(
         n, res.timing, profile.preamble_repetitions, sync_state.sfd_len);
     // Stage-2 CFO, kept so the single-pass rotation mode can restore it after
@@ -429,7 +429,7 @@ void build_sfd_anchored_timing(
 bool refit_tail_cfo_and_rotate_anchored_prefix(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     bool integer_grid_ok,
     const SfdAnchorConfig& cfg,
@@ -483,7 +483,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
                                    avail_skip);
     const double p_ref = (cfg.period_hint > 0.0)
         ? cfg.period_hint
-        : static_cast<double>(kQm35SamplesPerSymbol);
+        : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t origin = cfg.bootstrap_sfd_start -
         static_cast<int64_t>(std::llround(
             static_cast<double>(n_rep) * p_ref));
@@ -580,7 +580,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
 bool anchor_and_verify_final_sfd(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     bool integer_grid_ok,
     SyncBootstrapState& sync_state,
@@ -645,7 +645,7 @@ bool anchor_and_verify_final_sfd(
     if (!rotation_reused && res.cfo.ok) {
         const double drift_rad = std::abs(
             2.0 * M_PI * (res.cfo.cfo_hz - sync_state.stage2_cfo.cfo_hz) *
-            (8.0 * static_cast<double>(kQm35SamplesPerSymbol)) /
+            (8.0 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol)) /
             profile.sample_rate);
         tiny_refit_delta = drift_rad < 0.05;
     }
@@ -676,7 +676,7 @@ bool anchor_and_verify_final_sfd(
         const double denom = 1.0 + res.cfo.cfo_hz / profile.carrier_freq_hz;
         if (denom > 0.0 && std::isfinite(denom)) {
             res.timing.measured_period =
-                static_cast<double>(kQm35SamplesPerSymbol) / denom;
+                static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol) / denom;
         }
     }
     res.timing.preamble_start_sample =
@@ -705,7 +705,7 @@ bool anchor_and_verify_final_sfd(
 // lap/add_elapsed parents and only runs when the explicit diagnostic
 // profile flag is set; formal timing runs leave it off.
 void maybe_diagnose_fir(
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     size_t n,
     DemodScratch& scratch,
     DemodResult& res)
@@ -760,8 +760,8 @@ struct FullSoftchipDecodeOutputs {
 
 bool run_full_softchip_decode_stages(
     size_t n,
-    const Qm35825Profile& cir_profile,
-    const Qm35825Profile& decode_profile,
+    const openuwb::hrp::rx::HrpDemodConfig& cir_profile,
+    const openuwb::hrp::rx::HrpDemodConfig& decode_profile,
     const TimingResult& timing,
     const std::vector<int8_t>& pcode,
     const std::vector<int8_t>& nsfd_seq,
@@ -797,7 +797,7 @@ bool run_full_softchip_decode_stages(
     }
 
     if (!stage_ns_sfd(scratch.soft_chips, decode_profile, nsfd_seq,
-                      kQm35ChipsPerSymbol, out.ns_sfd, scratch)) {
+                      openuwb::hrp::kHrpChipsPerSymbol, out.ns_sfd, scratch)) {
         lap_if(res.stage_ns_sfd_us);
         status_out = DemodStatus::SfdFailed;
         return false;
@@ -805,7 +805,7 @@ bool run_full_softchip_decode_stages(
     lap_if(res.stage_ns_sfd_us);
 
     if (!stage_phr(scratch.soft_chips, decode_profile, out.ns_sfd,
-                   kQm35ChipsPerSymbol, out.phr, scratch)) {
+                   openuwb::hrp::kHrpChipsPerSymbol, out.phr, scratch)) {
         lap_if(res.stage_phr_us);
         status_out = DemodStatus::PhrFailed;
         return false;
@@ -813,7 +813,7 @@ bool run_full_softchip_decode_stages(
     lap_if(res.stage_phr_us);
 
     if (!stage_payload_fcs(scratch.soft_chips, decode_profile, out.phr,
-                           out.ns_sfd, kQm35ChipsPerSymbol, out.payload,
+                           out.ns_sfd, openuwb::hrp::kHrpChipsPerSymbol, out.payload,
                            scratch, payload_sub)) {
         lap_if(res.stage_payload_us);
         status_out = DemodStatus::PayloadFailed;
@@ -829,8 +829,8 @@ bool run_full_softchip_decode_stages(
 
 void run_primary_full_stream_decode(
     size_t n,
-    const Qm35825Profile& profile,
-    const Qm35825Profile& eff,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& eff,
     StageClock& clock,
     PayloadSubTimers& payload_sub,
     DemodScratch& scratch,
@@ -851,7 +851,7 @@ void run_primary_full_stream_decode(
 uint64_t rotate_uncovered_tail_range(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const SampleRange& pay_range,
     DerotatedSpan& derotated_span,
     DemodScratch& scratch,
@@ -885,8 +885,8 @@ struct PrefixPhrAttempt {
 
 bool run_prefix_cir_ns_sfd_and_phr(
     size_t n,
-    const Qm35825Profile& profile,
-    const Qm35825Profile& eff,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& eff,
     bool integer_grid_ok,
     StageClock& clock,
     DemodScratch& scratch,
@@ -899,8 +899,8 @@ bool run_prefix_cir_ns_sfd_and_phr(
     const bool phr_fusion_cfg_supported =
         profile.rx_fused_payload_cmf &&
         profile.cir_rake_top_k == 0 &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Rake &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Bypass;
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass;
     const size_t prefix_budget =
         phr_fusion_requested ? rxopt::fused_phr_prefix_budget(profile)
                              : rxopt::initial_chip_budget(profile);
@@ -911,7 +911,7 @@ bool run_prefix_cir_ns_sfd_and_phr(
     out.prefix_chips = res.cir.soft_chip_count;
     if (ok) {
         ok = stage_ns_sfd(scratch.soft_chips, profile, nsfd_seq,
-                          kQm35ChipsPerSymbol, res.ns_sfd, scratch);
+                          openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, scratch);
         clock.lap(res.stage_ns_sfd_us, res.stage_total_us);
     }
     out.phr_fused_used = false;
@@ -961,7 +961,7 @@ bool run_prefix_cir_ns_sfd_and_phr(
             }
         } else {
             ok = stage_phr(scratch.soft_chips, profile, res.ns_sfd,
-                           kQm35ChipsPerSymbol, res.phr, scratch);
+                           openuwb::hrp::kHrpChipsPerSymbol, res.phr, scratch);
             clock.lap(res.stage_phr_us, res.stage_total_us);
         }
     }
@@ -983,7 +983,7 @@ enum class FusedPayloadOutcome {
 FusedPayloadOutcome try_fused_payload_decode(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     bool integer_grid_ok,
     bool phr_fused_used,
     DerotatedSpan& derotated_span,
@@ -1002,8 +1002,8 @@ FusedPayloadOutcome try_fused_payload_decode(
                               rxfusion::kSamplesPerChip,
                               profile.fused_gate_ppm * 1e-6)) &&
         profile.cir_rake_top_k == 0 &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Rake &&
-        profile.cir_soft_chip_mode != CirSoftChipMode::Bypass &&
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
+        profile.cir_soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass &&
         scratch.softchip.prepared;
     if (!fused_supported)
         return FusedPayloadOutcome::NotRun;
@@ -1067,8 +1067,8 @@ FusedPayloadOutcome try_fused_payload_decode(
 bool try_ondemand_extension_and_payload_decode(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
-    const Qm35825Profile& eff,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& eff,
     size_t prefix_chips,
     DerotatedSpan& derotated_span,
     StageClock& clock,
@@ -1114,7 +1114,7 @@ bool try_ondemand_extension_and_payload_decode(
 
     const bool ok = stage_payload_fcs(
         scratch.soft_chips, profile, res.phr, res.ns_sfd,
-        kQm35ChipsPerSymbol, res.payload, scratch, &payload_sub);
+        openuwb::hrp::kHrpChipsPerSymbol, res.payload, scratch, &payload_sub);
     clock.lap(res.stage_payload_us, res.stage_total_us);
     if (!ok || !res.payload.fcs_pass)
         return false;
@@ -1127,8 +1127,8 @@ bool try_ondemand_extension_and_payload_decode(
 void run_on_demand_with_full_stream_fallback(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
-    const Qm35825Profile& eff,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& eff,
     bool integer_grid_ok,
     DerotatedSpan& derotated_span,
     StageClock& clock,
@@ -1171,7 +1171,7 @@ void run_on_demand_with_full_stream_fallback(
 
 DemodResult demodulate_one(const std::complex<float>* rx,
                                   size_t n,
-                                  const Qm35825Profile& profile,
+                                  const openuwb::hrp::rx::HrpDemodConfig& profile,
                                   uint64_t packet_id,
                                   int64_t predicted_start,
                                   int64_t window_start,

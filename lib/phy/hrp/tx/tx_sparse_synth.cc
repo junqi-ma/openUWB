@@ -6,7 +6,7 @@
  *
  * Sparse TX waveform synthesizer (openuwb_dsp).
  *
- * Implements include/openuwb/dsp/tx_sparse_synth.h exactly.
+ * Implements include/openuwb/phy/hrp/tx/tx_sparse_synth.h exactly.
  *
  * Math (see the frozen header and
  * docs/独立发射机每帧实时生成与稀疏多相合成架构方案_2026-12-05.md §3.3):
@@ -44,10 +44,10 @@
  * invalidate a prefix that a send thread is still transmitting.
  */
 
-#include <openuwb/dsp/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
-#include <openuwb/dsp/sparse_pulse_kernels.h>
+#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
 #include <openuwb/support/simd.h>
 
 #include <algorithm>
@@ -180,7 +180,7 @@ struct TxSparseSynth::Impl {
 
     // -----------------------------------------------------------------
     // Immutable prefix snapshot pool.  Owned by a shared_ptr so an in-flight
-    // snapshot can safely outlive TxSparseSynth / TxWaveformBuilder without
+    // snapshot can safely outlive TxSparseSynth / openuwb::hrp::tx::WaveformSynthesizer without
     // dangling `this` in the deleter.
     // -----------------------------------------------------------------
     struct SnapshotPool {

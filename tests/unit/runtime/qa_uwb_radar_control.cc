@@ -10,7 +10,7 @@
 #include <openuwb/radio/fake_burst_backend.h>
 #include <openuwb/runtime/sensing/monostatic_echo_pipeline.h>
 #include <openuwb/runtime/sensing/radar_control.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <cmath>
 #include <complex>
@@ -56,12 +56,12 @@ BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 
 BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> sense_wave, jam_wave;
@@ -126,12 +126,12 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 
 BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
 {
-    tx::TxWaveformConfig wcfg;
+    openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
     wcfg.mod_cfg.sfd_mode = "4z2";
-    tx::TxWaveformBuilder builder(wcfg);
+    openuwb::hrp::tx::WaveformSynthesizer builder(wcfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> sense_wave, jam_wave;

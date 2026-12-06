@@ -52,7 +52,7 @@
 
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/simd.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
 #include <cmath>

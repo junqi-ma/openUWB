@@ -17,7 +17,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/fixed_tone_cancel_core.h>
+#include <openuwb/dsp/fixed_tone_canceller.h>
 
 #include <algorithm>
 #include <cfenv>

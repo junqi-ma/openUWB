@@ -6,7 +6,7 @@
  *
  * TX frame sources (openuwb_tx_runtime).
  *
- * A TxFrameSpec is one fully described frame: PHY configuration, PSDU bytes,
+ * A openuwb::hrp::tx::TxFrameSpec is one fully described frame: PHY configuration, PSDU bytes,
  * gain mode, optional digital CFO and per-frame scheduling overrides.  An
  * ITxFrameSource is a pull model that fills the next spec; it owns its input
  * (file, stdin, UDP, push queue, JSONL schedule) and never touches the radio
@@ -25,7 +25,8 @@
  */
 #pragma once
 
-#include <openuwb/dsp/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/tx_frame_spec.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/support/api.h>
 
@@ -52,22 +53,6 @@ enum class TxUnderrunPolicy : uint8_t {
     Stop = 3,  // gracefully stop the pipeline
 };
 
-struct TxFrameSpec {
-    uint64_t seq = 0;
-    mod::HrpModConfig mod_cfg;
-    std::vector<uint8_t> psdu; // 0..125 bytes (FCS appended by the builder)
-    bool append_fcs = true;
-
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
-    float amplitude_scale = 1.0f;
-    float sc16_scale = 0.0f;
-    float nominal_peak = 0.0f;
-
-    double digital_cfo_hz = 0.0;         // <= 0 / 0 = off
-    int64_t pri_ticks_override = 0;      // <= 0 keeps the global PRI
-    double center_freq_hz_override = 0.0; // <= 0 keeps the current frequency
-};
-
 class UWB_API ITxFrameSource {
 public:
     virtual ~ITxFrameSource() = default;
@@ -84,7 +69,7 @@ public:
     virtual bool prepare(std::string& error) = 0;
 
     virtual TxFrameStatus next_frame(uint64_t seq,
-                                     TxFrameSpec& out,
+                                     openuwb::hrp::tx::TxFrameSpec& out,
                                      std::string& error) = 0;
 
     virtual void request_stop() {}
@@ -118,7 +103,7 @@ public:
     size_t max_native_samples_hint() const override { return hint_; }
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
 
 private:
@@ -147,7 +132,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
 
 private:
@@ -193,7 +178,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -215,7 +200,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -278,7 +263,7 @@ public:
     size_t max_native_samples_hint() const override { return hint_; }
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -304,7 +289,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             TxFrameSpec& out,
+                             openuwb::hrp::tx::TxFrameSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;

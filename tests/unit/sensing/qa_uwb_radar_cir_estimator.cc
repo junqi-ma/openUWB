@@ -15,7 +15,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/gr_complex.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_cir_estimator.h>
 
 #include <algorithm>
@@ -31,9 +32,9 @@
 
 namespace {
 
-using openuwb::demod::GetPreambleCode;
-using openuwb::demod::kQm35CodeLength;
-using openuwb::demod::kQm35SamplesPerSymbol;
+using openuwb::hrp::GetPreambleCode;
+using openuwb::hrp::kHrpIpatovLength;
+using openuwb::hrp::kHrpSamplesPerSymbol;
 using openuwb::radar::CirStatus;
 using openuwb::radar::estimate_radar_cir;
 using openuwb::radar::estimate_radar_cir_repetition;
@@ -186,7 +187,7 @@ bool prepare_code9(RadarCirScratch& scratch,
                    size_t max_pre = kRadarPre,
                    size_t max_post = kRadarPost)
 {
-    return prepare_radar_cir_code(GetPreambleCode(9), kQm35CodeLength, max_pre,
+    return prepare_radar_cir_code(openuwb::hrp::GetPreambleCode(9), openuwb::hrp::kHrpIpatovLength, max_pre,
                                   max_post, scratch);
 }
 
@@ -201,7 +202,7 @@ bool run_cir(const std::vector<gr_complex>& rx,
              RadarCirScratch& scratch)
 {
     return estimate_radar_cir(rx.data(), rx.size(), origin,
-                              kQm35SamplesPerSymbol, pre, post, skip, max_rep,
+                              openuwb::hrp::kHrpSamplesPerSymbol, pre, post, skip, max_rep,
                               n_sync, out, scratch);
 }
 
@@ -320,33 +321,33 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_prepare_code9)
 {
     RadarCirScratch scratch;
     BOOST_REQUIRE(prepare_code9(scratch));
-    BOOST_REQUIRE_EQUAL(scratch.sampled_code.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(scratch.sampled_code.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     BOOST_CHECK_CLOSE(scratch.code_energy, 64.f, 1e-4);
     BOOST_REQUIRE_EQUAL(scratch.raw_taps.size(), kRadarTaps);
     BOOST_REQUIRE_EQUAL(scratch.norm_taps.size(), kRadarTaps);
     BOOST_REQUIRE_EQUAL(scratch.avg.size(),
-                        kQm35SamplesPerSymbol + kRadarTaps - 1);
+                        openuwb::hrp::kHrpSamplesPerSymbol + kRadarTaps - 1);
 
-    BOOST_REQUIRE(!prepare_radar_cir_code(nullptr, kQm35CodeLength, kRadarPre,
+    BOOST_REQUIRE(!prepare_radar_cir_code(nullptr, openuwb::hrp::kHrpIpatovLength, kRadarPre,
                                           kRadarPost, scratch));
     BOOST_CHECK(scratch.sampled_code.empty());
-    BOOST_REQUIRE(!prepare_radar_cir_code(GetPreambleCode(9), 0, kRadarPre,
+    BOOST_REQUIRE(!prepare_radar_cir_code(openuwb::hrp::GetPreambleCode(9), 0, kRadarPre,
                                           kRadarPost, scratch));
-    std::vector<int8_t> zeros(kQm35CodeLength, 0);
+    std::vector<int8_t> zeros(openuwb::hrp::kHrpIpatovLength, 0);
     BOOST_REQUIRE(!prepare_radar_cir_code(zeros.data(), zeros.size(), kRadarPre,
                                           kRadarPost, scratch));
     BOOST_CHECK(scratch.sampled_code.empty());
     BOOST_CHECK_EQUAL(scratch.code_energy, 0.f);
 
     BOOST_REQUIRE(!prepare_radar_cir_code(
-        GetPreambleCode(9), kQm35CodeLength,
+        openuwb::hrp::GetPreambleCode(9), openuwb::hrp::kHrpIpatovLength,
         std::numeric_limits<size_t>::max(), 1, scratch));
 }
 
 BOOST_AUTO_TEST_CASE(test_radar_cir_clean_16_100)
 {
     const auto meta = load_canonical_meta();
-    BOOST_REQUIRE_EQUAL(meta.sps, kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(meta.sps, openuwb::hrp::kHrpSamplesPerSymbol);
     BOOST_REQUIRE_EQUAL(meta.n_sync, kNSync);
     BOOST_REQUIRE_EQUAL(meta.skip, kSkip);
     BOOST_REQUIRE_EQUAL(meta.pre, kRadarPre);
@@ -416,7 +417,7 @@ BOOST_AUTO_TEST_CASE(test_individual_repetitions_mean_matches_average)
     for (size_t rep = kSkip; rep < kSkip + kMaxRep; ++rep) {
         RadarCirEstimate one;
         BOOST_REQUIRE(estimate_radar_cir_repetition(
-            rx.data(), rx.size(), meta.origin_clean, kQm35SamplesPerSymbol,
+            rx.data(), rx.size(), meta.origin_clean, openuwb::hrp::kHrpSamplesPerSymbol,
             kRadarPre, kRadarPost, rep, kNSync, one, scratch));
         BOOST_CHECK_EQUAL(one.first_repetition, rep);
         BOOST_CHECK_EQUAL(one.valid_repetitions, 1u);
@@ -631,12 +632,12 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_skip_count_and_truncation)
     BOOST_CHECK(skip_over.status == CirStatus::InvalidInput);
     BOOST_CHECK_EQUAL(skip_over.tap_count, size_t(0));
 
-    const size_t wlen = kQm35SamplesPerSymbol + kRadarTaps - 1;
+    const size_t wlen = openuwb::hrp::kHrpSamplesPerSymbol + kRadarTaps - 1;
     const auto n_for_k = [&](size_t k) -> size_t {
         const int64_t rs =
             meta.origin_clean +
             static_cast<int64_t>(k) *
-                static_cast<int64_t>(kQm35SamplesPerSymbol);
+                static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
         const int64_t hi = rs - static_cast<int64_t>(kRadarPre) +
                            static_cast<int64_t>(wlen);
         return static_cast<size_t>(hi);
@@ -675,14 +676,14 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_invalid_and_failed)
     RadarCirEstimate out;
 
     BOOST_REQUIRE(!estimate_radar_cir(nullptr, rx.size(), meta.origin_clean,
-                                      kQm35SamplesPerSymbol, kRadarPre,
+                                      openuwb::hrp::kHrpSamplesPerSymbol, kRadarPre,
                                       kRadarPost, kSkip, kMaxRep, kNSync, out,
                                       scratch));
     BOOST_CHECK(out.status == CirStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.tap_count, size_t(0));
 
     BOOST_REQUIRE(!estimate_radar_cir(rx.data(), 0, meta.origin_clean,
-                                      kQm35SamplesPerSymbol, kRadarPre,
+                                      openuwb::hrp::kHrpSamplesPerSymbol, kRadarPre,
                                       kRadarPost, kSkip, kMaxRep, kNSync, out,
                                       scratch));
     BOOST_CHECK(out.status == CirStatus::InvalidInput);

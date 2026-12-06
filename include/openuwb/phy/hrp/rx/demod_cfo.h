@@ -18,7 +18,7 @@ namespace openuwb::demod::core {
 
 bool fit_cfo(const std::complex<float>* rx,
              size_t n,
-             const Qm35825Profile& profile,
+             const openuwb::hrp::rx::HrpDemodConfig& profile,
              const TimingResult& timing,
              CfoResult& out,
              DemodScratch& scratch);
@@ -27,7 +27,7 @@ bool fit_cfo(const std::complex<float>* rx,
 // Compensates [lo, hi) where phase origin is strictly sample 0.
 void derotate_cfo_range(const std::complex<float>* rx,
                         size_t n,
-                        const Qm35825Profile& profile,
+                        const openuwb::hrp::rx::HrpDemodConfig& profile,
                         double cfo_hz,
                         size_t lo,
                         size_t hi,
@@ -37,7 +37,7 @@ void derotate_cfo_range(const std::complex<float>* rx,
 
 bool stage_cfo(const std::complex<float>* rx,
                size_t n,
-               const Qm35825Profile& profile,
+               const openuwb::hrp::rx::HrpDemodConfig& profile,
                const TimingResult& timing,
                CfoResult& out,
                DemodScratch& scratch);
@@ -57,7 +57,7 @@ struct CfoMlConfig {
     size_t symbol_begin = 0;      // first SYNC symbol index (inclusive)
     size_t symbol_end = 0;        // one past the last SYNC symbol index
     int64_t origin_sample = 0;    // sample of SYNC symbol #0 relative to rx[0]
-    double nominal_period = static_cast<double>(kQm35SamplesPerSymbol);
+    double nominal_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     double period_hint = 0.0;     // optional Stage 1 period (decoupled SFO)
     double cfo_hint_hz = 0.0;     // optional Stage 2 CFO (skips the coarse step)
     bool has_cfo_hint = false;
@@ -89,7 +89,7 @@ struct CfoMlResult {
 size_t sample_sync_symbols_simd(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     int64_t origin_sample,
     size_t symbol_begin,
@@ -118,7 +118,7 @@ bool estimate_cfo_from_symbols_ml(
 bool estimate_cfo_ml(
     const std::complex<float>* rx,
     size_t n,
-    const Qm35825Profile& profile,
+    const openuwb::hrp::rx::HrpDemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     const CfoMlConfig& cfg,
     DemodScratch& scratch,

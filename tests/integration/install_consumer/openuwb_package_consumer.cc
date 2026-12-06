@@ -7,7 +7,7 @@
  * spellings.  It must build against an install prefix alone.
  */
 
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/runtime/rx/uhd_sc16_pipeline.h>
 #include <openuwb/support/simd.h>
 #include <openuwb/twr/twr_config.h>

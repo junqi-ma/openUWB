@@ -14,8 +14,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/gr_complex.h>
-#include <openuwb/phy/hrp/rx/demod_core.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_timing_core.h>
 
 #include <algorithm>
@@ -34,13 +35,13 @@
 
 namespace {
 
-using openuwb::demod::kQm35SamplesPerSymbol;
-using openuwb::demod::Qm35825Profile;
+using openuwb::hrp::kHrpSamplesPerSymbol;
+using openuwb::hrp::rx::HrpDemodConfig;
 using openuwb::radar::nominal_preamble_start;
 using openuwb::radar::RadarTimingResult;
 using openuwb::radar::refine_sync_origin;
 using openuwb::radar::TimingStatus;
-using openuwb::demod::SyncStrategy;
+using openuwb::hrp::rx::SyncStrategy;
 using openuwb::demod::TimingResult;
 using openuwb::demod::core::DemodScratch;
 using openuwb::demod::core::stage_timing;
@@ -49,7 +50,7 @@ using openuwb::demod::core::stage_timing;
 #define UWB_TESTDATA_DIR "../../../testdata"
 #endif
 
-constexpr float kTimingThreshold = Qm35825Profile{}.sfd_detection_threshold;
+constexpr float kTimingThreshold = openuwb::hrp::rx::HrpDemodConfig{}.sfd_detection_threshold;
 constexpr int64_t kDefaultMargin = 8; // demod timing_track_radius
 constexpr int64_t kWideMargin = 64;
 constexpr int64_t kPre = 256;
@@ -101,7 +102,7 @@ std::vector<gr_complex> load_sync_template()
     const std::string path = testdata_path("reference_preamble.bin");
     BOOST_REQUIRE_MESSAGE(load_cf32(path, tmpl),
                           "cannot load reference_preamble.bin from " + path);
-    BOOST_REQUIRE_EQUAL(tmpl.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(tmpl.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     openuwb::core::uwb_l2_normalize(tmpl);
     return tmpl;
 }
@@ -201,14 +202,14 @@ SynthFrame make_sync_frame(const std::vector<gr_complex>& sync,
     f.n_sync = n_sync;
     f.origin = kPre;
     f.sfd_start = f.origin + static_cast<int64_t>(n_sync) *
-                                 static_cast<int64_t>(kQm35SamplesPerSymbol);
+                                 static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     f.rx.assign(static_cast<size_t>(f.sfd_start) +
-                    kQm35SamplesPerSymbol + static_cast<size_t>(kTail),
+                    openuwb::hrp::kHrpSamplesPerSymbol + static_cast<size_t>(kTail),
                 gr_complex(0.0f, 0.0f));
     for (size_t i = 0; i < n_sync; ++i)
         place_waveform(f.rx,
                        f.origin + static_cast<int64_t>(i) *
-                                      static_cast<int64_t>(kQm35SamplesPerSymbol),
+                                      static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
                        sync);
     return f;
 }
@@ -238,7 +239,7 @@ void assert_exhaustive_offsets(const std::vector<gr_complex>& rx,
         RadarTimingResult out;
         const bool ok =
             refine_sync_origin(rx.data(), rx.size(), sfd, n_sync,
-                               kQm35SamplesPerSymbol, margin, threshold,
+                               openuwb::hrp::kHrpSamplesPerSymbol, margin, threshold,
                                tmpl.data(), tmpl.size(), out);
         const bool hit =
             ok && out.status == TimingStatus::Ok &&
@@ -292,7 +293,7 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     LowSnrFrame f;
     f.reps = reps;
     f.start = pre;
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     f.rx.assign(static_cast<size_t>(pre) + reps * sym +
                     static_cast<size_t>(tail),
                 gr_complex(0.0f, 0.0f));
@@ -313,11 +314,11 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     return f;
 }
 
-Qm35825Profile low_snr_profile(size_t margin, size_t narrow_radius)
+openuwb::hrp::rx::HrpDemodConfig low_snr_profile(size_t margin, size_t narrow_radius)
 {
-    auto p = Qm35825Profile::Default();
+    auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
     p.preamble_repetitions = kLowSnrSyncReps;
-    p.sync_strategy = SyncStrategy::Acquire;
+    p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     p.timing_search_margin = margin;
     p.timing_seed_refine_radius = narrow_radius;
     return p;
@@ -327,7 +328,7 @@ std::vector<gr_complex> load_normalized_sync()
 {
     std::vector<gr_complex> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
-    BOOST_REQUIRE_EQUAL(raw.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(raw.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     auto tmpl = raw;
     openuwb::core::uwb_l2_normalize(tmpl);
     return tmpl;
@@ -404,7 +405,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_acquires_at_minus_12_and_14_db)
                                             snr, 1000u + static_cast<uint32_t>(f));
             const int64_t off =
                 seed_offsets[f % (sizeof(seed_offsets) / sizeof(int64_t))] *
-                static_cast<int64_t>(kQm35SamplesPerSymbol);
+                static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
             DemodScratch scratch;
             scratch.reserve(frame.rx.size());
             TimingResult tr;
@@ -445,7 +446,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_resolves_sparse_anchor_cfo_alias)
         DemodScratch scratch;
         TimingResult timing;
         BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), profile, tmpl,
-                                   frame.start + 2 * kQm35SamplesPerSymbol,
+                                   frame.start + 2 * openuwb::hrp::kHrpSamplesPerSymbol,
                                    timing, scratch));
         BOOST_CHECK(timing.sync_peaks_folded);
         BOOST_CHECK_LE(std::llabs(timing.preamble_start_sample - frame.start), 2);
@@ -520,7 +521,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_not_used_at_high_snr)
 
 BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_arithmetic)
 {
-    const size_t sps = kQm35SamplesPerSymbol;
+    const size_t sps = openuwb::hrp::kHrpSamplesPerSymbol;
     BOOST_CHECK_EQUAL(sps, size_t(1016));
 
     const int64_t sfd = 67021;
@@ -557,7 +558,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_extreme_coordinate_invalid_input)
     // unclipped refine window. It must be rejected before any scan occurs.
     BOOST_CHECK(!refine_sync_origin(
         rx.data(), rx.size(), std::numeric_limits<int64_t>::max(), 1,
-        kQm35SamplesPerSymbol, 2048, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, 2048, kTimingThreshold, tmpl.data(),
         tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.preamble_start_sample, int64_t(-1));
@@ -573,14 +574,14 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_synthetic_noiseless)
     }();
     auto tmpl = raw;
     openuwb::core::uwb_l2_normalize(tmpl);
-    BOOST_REQUIRE_EQUAL(tmpl.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_EQUAL(tmpl.size(), openuwb::hrp::kHrpSamplesPerSymbol);
 
     auto frame = make_sync_frame(raw, kSynthSyncReps);
 
     RadarTimingResult out0;
     BOOST_REQUIRE(refine_sync_origin(
         frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
-        kQm35SamplesPerSymbol, /*margin=*/0, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, /*margin=*/0, kTimingThreshold, tmpl.data(),
         tmpl.size(), out0));
     BOOST_CHECK(out0.status == TimingStatus::Ok);
     BOOST_CHECK_EQUAL(out0.preamble_start_sample, frame.origin);
@@ -594,7 +595,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_synthetic_noiseless)
     RadarTimingResult out8;
     BOOST_REQUIRE(refine_sync_origin(
         frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
-        kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
         tmpl.size(), out8));
     BOOST_CHECK_EQUAL(out8.preamble_start_sample, frame.origin);
     BOOST_CHECK_EQUAL(out8.refine_lo, frame.origin - kDefaultMargin);
@@ -605,7 +606,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_synthetic_noiseless)
     RadarTimingResult out64;
     BOOST_REQUIRE(refine_sync_origin(
         frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
-        kQm35SamplesPerSymbol, kWideMargin, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, kWideMargin, kTimingThreshold, tmpl.data(),
         tmpl.size(), out64));
     BOOST_CHECK_EQUAL(out64.preamble_start_sample, frame.origin);
     BOOST_CHECK_GE(out64.metric, 0.95f);
@@ -668,23 +669,23 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_canonical_matlab_golden)
     const int64_t origin_truth = static_cast<int64_t>(std::llround(origin_d));
     BOOST_CHECK_EQUAL(origin_truth, int64_t(1997));
     BOOST_CHECK_EQUAL(nominal_preamble_start(sfd_truth, 64,
-                                             kQm35SamplesPerSymbol),
+                                             openuwb::hrp::kHrpSamplesPerSymbol),
                       origin_truth);
 
     std::vector<gr_complex> rx, tx;
     BOOST_REQUIRE(load_cf32(rx_path, rx));
     BOOST_REQUIRE(load_cf32(tx_path, tx));
     BOOST_REQUIRE_EQUAL(rx.size(), size_t(197005));
-    BOOST_REQUIRE_GE(tx.size(), kQm35SamplesPerSymbol);
+    BOOST_REQUIRE_GE(tx.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     std::vector<gr_complex> tmpl(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
-                                         kQm35SamplesPerSymbol));
+                                         openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::core::uwb_l2_normalize(tmpl);
 
     RadarTimingResult out8;
     BOOST_REQUIRE(refine_sync_origin(
-        rx.data(), rx.size(), sfd_truth, 64, kQm35SamplesPerSymbol,
+        rx.data(), rx.size(), sfd_truth, 64, openuwb::hrp::kHrpSamplesPerSymbol,
         kDefaultMargin, kTimingThreshold, tmpl.data(), tmpl.size(), out8));
     BOOST_CHECK(out8.status == TimingStatus::Ok);
     BOOST_CHECK_LE(std::llabs(out8.preamble_start_sample - origin_truth), 1);
@@ -697,7 +698,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_canonical_matlab_golden)
 
     RadarTimingResult out64;
     BOOST_REQUIRE(refine_sync_origin(
-        rx.data(), rx.size(), sfd_truth, 64, kQm35SamplesPerSymbol,
+        rx.data(), rx.size(), sfd_truth, 64, openuwb::hrp::kHrpSamplesPerSymbol,
         kWideMargin, kTimingThreshold, tmpl.data(), tmpl.size(), out64));
     BOOST_CHECK_LE(std::llabs(out64.preamble_start_sample - origin_truth), 1);
     BOOST_CHECK_GE(out64.metric, 0.5f);
@@ -746,12 +747,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_integer_delay)
     std::vector<gr_complex> tmpl(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
-                                         kQm35SamplesPerSymbol));
+                                         openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::core::uwb_l2_normalize(tmpl);
 
     RadarTimingResult out;
     BOOST_REQUIRE(refine_sync_origin(
-        rx.data(), rx.size(), sfd_truth, 64, kQm35SamplesPerSymbol,
+        rx.data(), rx.size(), sfd_truth, 64, openuwb::hrp::kHrpSamplesPerSymbol,
         kDefaultMargin, kTimingThreshold, tmpl.data(), tmpl.size(), out));
     BOOST_CHECK_LE(std::llabs(out.preamble_start_sample - origin_truth), 1);
     std::printf("delay_int origin measured=%lld truth=%lld metric=%.6f\n",
@@ -771,12 +772,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
         auto frame = make_sync_frame(raw, kSynthSyncReps);
         std::fill(frame.rx.begin() + frame.origin,
                   frame.rx.begin() + frame.origin +
-                      static_cast<int64_t>(kQm35SamplesPerSymbol),
+                      static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
                   gr_complex(0.0f, 0.0f));
         RadarTimingResult out;
         const bool ok = refine_sync_origin(
             frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
-            kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold,
+            openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold,
             tmpl.data(), tmpl.size(), out);
         BOOST_REQUIRE(!ok);
         BOOST_CHECK(out.status == TimingStatus::TimingFailed);
@@ -789,12 +790,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
         std::mt19937 rng(11);
         std::shuffle(frame.rx.begin() + frame.origin,
                      frame.rx.begin() + frame.origin +
-                         static_cast<int64_t>(kQm35SamplesPerSymbol),
+                         static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
                      rng);
         RadarTimingResult out;
         const bool ok = refine_sync_origin(
             frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
-            kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold,
+            openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold,
             tmpl.data(), tmpl.size(), out);
         BOOST_REQUIRE(!ok);
         BOOST_CHECK(out.status == TimingStatus::TimingFailed);
@@ -812,7 +813,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
         RadarTimingResult buried;
         const bool ok = refine_sync_origin(
             noise.data(), noise.size(), proto.sfd_start, kSynthSyncReps,
-            kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold,
+            openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold,
             tmpl.data(), tmpl.size(), buried);
         BOOST_REQUIRE(!ok);
         BOOST_CHECK(buried.status == TimingStatus::TimingFailed);
@@ -830,7 +831,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_clipped_negative_and_short)
     // Nominal origin is far negative; clipped refine window is empty.
     RadarTimingResult neg;
     const bool ok_neg = refine_sync_origin(
-        rx.data(), rx.size(), /*sfd_start=*/100, 64, kQm35SamplesPerSymbol,
+        rx.data(), rx.size(), /*sfd_start=*/100, 64, openuwb::hrp::kHrpSamplesPerSymbol,
         kDefaultMargin, kTimingThreshold, tmpl.data(), tmpl.size(), neg);
     BOOST_REQUIRE(!ok_neg);
     BOOST_CHECK(neg.status == TimingStatus::TimingFailed);
@@ -840,12 +841,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_clipped_negative_and_short)
     BOOST_CHECK(neg.preamble_start_sample != neg.nominal_preamble_start);
 
     // Buffer shorter than one SYNC: no legal start.
-    std::vector<gr_complex> short_rx(kQm35SamplesPerSymbol / 2,
+    std::vector<gr_complex> short_rx(openuwb::hrp::kHrpSamplesPerSymbol / 2,
                                      gr_complex(0.1f, 0.0f));
     RadarTimingResult short_out;
     const bool ok_short = refine_sync_origin(
         short_rx.data(), short_rx.size(), /*sfd_start=*/4096, 64,
-        kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
         tmpl.size(), short_out);
     BOOST_REQUIRE(!ok_short);
     BOOST_CHECK(short_out.status == TimingStatus::TimingFailed);
@@ -859,20 +860,20 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
     RadarTimingResult out;
 
     BOOST_CHECK(!refine_sync_origin(nullptr, rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(),
                                     tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.preamble_start_sample, int64_t(-1));
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), 0, 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(),
                                     tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), -1, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(),
                                     tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
@@ -880,7 +881,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
     BOOST_CHECK_EQUAL(out.nominal_preamble_start, int64_t(-1));
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 0,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(),
                                     tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
@@ -891,46 +892,46 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, -1, kTimingThreshold,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, -1, kTimingThreshold,
                                     tmpl.data(), tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin, 0.0f,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, 0.0f,
                                     tmpl.data(), tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
     BOOST_CHECK(!refine_sync_origin(
-        rx.data(), rx.size(), 2000, 64, kQm35SamplesPerSymbol, kDefaultMargin,
+        rx.data(), rx.size(), 2000, 64, openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
         std::numeric_limits<float>::quiet_NaN(), tmpl.data(), tmpl.size(),
         out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
     BOOST_CHECK(!refine_sync_origin(
-        rx.data(), rx.size(), 2000, 64, kQm35SamplesPerSymbol, kDefaultMargin,
+        rx.data(), rx.size(), 2000, 64, openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
         std::numeric_limits<float>::infinity(), tmpl.data(), tmpl.size(),
         out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, nullptr, tmpl.size(),
                                     out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.preamble_start_sample, int64_t(-1));
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(), 0, out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, tmpl.data(), 10, out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
     std::vector<gr_complex> nan_tmpl = tmpl;
     nan_tmpl[3] = gr_complex(std::numeric_limits<float>::quiet_NaN(), 0.0f);
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
-                                    kQm35SamplesPerSymbol, kDefaultMargin,
+                                    openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, nan_tmpl.data(),
                                     nan_tmpl.size(), out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
@@ -948,10 +949,10 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_outside_margin)
 
     RadarTimingResult miss_sym;
     const int64_t far_sfd =
-        frame.sfd_start + static_cast<int64_t>(kQm35SamplesPerSymbol);
+        frame.sfd_start + static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const bool ok_sym = refine_sync_origin(
         frame.rx.data(), frame.rx.size(), far_sfd, /*n_sync=*/1,
-        kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
         tmpl.size(), miss_sym);
     BOOST_REQUIRE(!ok_sym);
     BOOST_CHECK(miss_sym.status == TimingStatus::TimingFailed);
@@ -960,13 +961,13 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_outside_margin)
                 miss_sym.nominal_preamble_start);
     BOOST_CHECK_EQUAL(miss_sym.nominal_preamble_start,
                       frame.origin +
-                          static_cast<int64_t>(kQm35SamplesPerSymbol));
+                          static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol));
 
     RadarTimingResult miss_off;
     const int64_t off_sfd = frame.sfd_start + 37;
     const bool ok_off = refine_sync_origin(
         frame.rx.data(), frame.rx.size(), off_sfd, /*n_sync=*/1,
-        kQm35SamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
+        openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin, kTimingThreshold, tmpl.data(),
         tmpl.size(), miss_off);
     BOOST_REQUIRE(!ok_off);
     BOOST_CHECK(miss_off.status == TimingStatus::TimingFailed);
@@ -986,7 +987,7 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     // really shrinks, and the reported start/metric still equal a direct
     // normalised correlation at that start.
     const auto tmpl = load_normalized_sync();
-    const size_t sym = kQm35SamplesPerSymbol;
+    const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     auto frame = make_low_snr_frame(tmpl, kLowSnrSyncReps, 8192, 2048,
                                     /*snr_db=*/2.0, 424242u);
     DemodScratch scratch;

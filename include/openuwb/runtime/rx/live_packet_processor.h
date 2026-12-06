@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <openuwb/support/api.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/common/grid_math.h>
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/runtime/rx/target_lock_core.h>
+#include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/sic/sic_unified.h>
 #include <algorithm>
 #include <chrono>
@@ -20,7 +20,7 @@
 
 namespace openuwb::live {
 
-inline void apply_realtime_demod_fast_defaults(demod::Qm35825Profile& prof)
+inline void apply_realtime_demod_fast_defaults(openuwb::hrp::rx::HrpDemodConfig& prof)
 {
     prof.rx_fast_sfd = true;
     prof.rx_fast_cfo_rotation = true;
@@ -72,7 +72,7 @@ inline bool verify_packet_crc(const std::vector<uint8_t>& b) {
 }
 
 inline bool should_retry_full_cir(const demod::DemodResult& decoded,
-    const demod::Qm35825Profile& profile, bool auto_cir) {
+    const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
     return !profile.rx_stop_after_sfd && !profile.rx_stop_after_cir &&
         auto_cir &&
         decoded.timing.ok && decoded.sfd.ok &&
@@ -105,7 +105,7 @@ struct PacketSicOptions {
 };
 
 // One instance per worker. Owns all mutable DSP state; borrows the immutable
-// template for its lifetime. No Reporter, queue or TargetLockCore reference.
+// template for its lifetime. No Reporter, queue or openuwb::hrp::rx::PeriodicLockTracker reference.
 // The constructor and process() are defined in
 // lib/runtime/uwb_live_packet_processor.cc (target openuwb_runtime); the
 // per-candidate hot path below is unchanged and stays allocation-free.
@@ -118,7 +118,7 @@ public:
 
     PacketProcessingResult process(
         const PacketRequest& request, const std::complex<int16_t>* iq,
-        size_t count, const demod::Qm35825Profile& profile, bool auto_cir);
+        size_t count, const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir);
 
     const std::complex<float>* last_work_data() const noexcept { return work_.data(); }
     size_t last_work_len() const noexcept { return last_work_len_; }
@@ -139,11 +139,11 @@ private:
 
 // Pure conversion of a completed packet to a lock observation. Publishing it
 // remains the worker's responsibility; application remains the RX owner's.
-inline core::TargetObservation make_target_observation(
+inline openuwb::hrp::rx::LockObservation make_lock_observation(
     const PacketRequest& request, const demod::DemodResult& decoded,
     double work_rate, double native_rate, double group_delay)
 {
-    core::TargetObservation obs;
+    openuwb::hrp::rx::LockObservation obs;
     obs.packet_id = request.id;
     obs.schedule_generation = request.generation;
     obs.slot_index = request.slot_index;

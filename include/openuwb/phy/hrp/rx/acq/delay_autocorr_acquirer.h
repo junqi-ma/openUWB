@@ -16,7 +16,7 @@
 #define UWB_LIVE_ACQ_HAVE_AVX2 0
 #endif
 
-namespace openuwb::live {
+namespace openuwb::hrp::rx {
 // Streaming SC16 acquisition. Caller owns the ring and advances probe only
 // through available samples. Ring size must be a power of two; scan receives
 // step valid pairs. reset() invalidates all accumulated history after a gap.
@@ -39,7 +39,7 @@ namespace openuwb::live {
 // span/2 shift drifts by more than 100k samples between +10 dB and -12 dB.
 // The argmax `peak_at` sits in [start-lag, start]; committing at
 // `peak_at + lag/2` centres the seed on the symbol.
-struct Acquisition {
+struct DelayAutocorrAcquirer {
     static constexpr int64_t lag = 750;
     static constexpr int64_t gap_max = 30000, holdoff_len = 589824;
     // Peak-fall commit.  `fall_frac` is the fraction of the tracked peak that
@@ -57,7 +57,7 @@ struct Acquisition {
     int64_t probe=0, first=-1, last=-1, holdoff=0, peak_at=-1;
     double peak=0;
 
-    Acquisition() { configure(span, step, min_persist, low_thr, peak_thr); }
+    DelayAutocorrAcquirer() { configure(span, step, min_persist, low_thr, peak_thr); }
     void configure(int64_t new_span, int64_t new_step, int64_t new_persist,
                    double new_low, double new_peak) {
         span = new_span;
@@ -242,4 +242,4 @@ struct Acquisition {
         return -1;
     }
 };
-} // namespace openuwb::live
+} // namespace openuwb::hrp::rx

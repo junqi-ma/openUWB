@@ -25,10 +25,10 @@
  * apps/bench_demod_sic_kernels and the A/B/C/D matrix, not here.
  */
 
-#include <openuwb/dsp/demod_sic_avx512.h>
+#include <openuwb/dsp/simd_kernels_avx512.h>
 #include <openuwb/support/kernel_backend.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>
 
@@ -535,7 +535,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_backend_parity)
         std::vector<cf> d_direct = a;
         double ea_direct = -1.0;
         double ed_direct = -1.0;
-        openuwb::core::simd::avx512::sub3_energy_cf32(
+        openuwb::dsp::avx512::sub3_energy_cf32(
             d_direct.data(), d_direct.data(), b.data(), n, &ea_direct,
             &ed_direct);
 
@@ -597,7 +597,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_propagates_non_finite)
             std::vector<cf> dst5 = a;
             double ea5 = 0.0;
             double ed5 = 0.0;
-            openuwb::core::simd::avx512::sub3_energy_cf32(
+            openuwb::dsp::avx512::sub3_energy_cf32(
                 dst5.data(), dst5.data(), b.data(), n, &ea5, &ed5);
             BOOST_CHECK_MESSAGE(
                 !std::isfinite(ea5),
@@ -783,21 +783,21 @@ BOOST_AUTO_TEST_CASE(forced_backends_produce_identical_output)
         std::memcmp(f5.data(), fs.data(), fold_len * sizeof(cf)) == 0,
         "fold: AVX-512 vs scalar");
     // And the wide TU really is linked in.
-    BOOST_CHECK(openuwb::core::simd::avx512::available());
+    BOOST_CHECK(openuwb::dsp::avx512::available());
 #endif
 }
 
 BOOST_AUTO_TEST_CASE(avx512_kernel_entry_points_exist_when_built)
 {
 #if UWB_SIMD_HAVE_AVX512
-    BOOST_CHECK(openuwb::core::simd::avx512::available());
+    BOOST_CHECK(openuwb::dsp::avx512::available());
     // Direct calls to the TU, bypassing the dispatcher, must agree with the
     // dispatcher's AVX2 path.
     const size_t L = 2032;
     std::vector<cf> rx = make_random(L + 32, 6060u);
     std::vector<float> taps = make_taps_dup(L, 6061u);
     cf direct[8], reference[8];
-    openuwb::core::simd::avx512::real_template_dot_8lag(rx.data(),
+    openuwb::dsp::avx512::real_template_dot_8lag(rx.data(),
                                                         taps.data(), L, direct);
     dot_8lag_reference(rx.data(), taps.data(), L, reference);
     for (int m = 0; m < 8; ++m)
@@ -816,11 +816,11 @@ BOOST_AUTO_TEST_CASE(avx512_kernel_entry_points_exist_when_built)
 BOOST_AUTO_TEST_CASE(sparse_ternary_wide_batches_match_8lag_reference)
 {
     for (size_t code_index : { 9, 10, 11, 12 }) {
-        const auto code = openuwb::demod::kPreambleCode9;
+        const auto code = openuwb::hrp::kPreambleCode9;
         (void)code;
-        const int8_t* pc = openuwb::demod::GetPreambleCode(code_index);
+        const int8_t* pc = openuwb::hrp::GetPreambleCode(code_index);
         rxopt::SparseCirTemplate tmpl;
-        rxopt::build_sparse_cir_template(pc, openuwb::demod::kQm35CodeLength,
+        rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength,
                                          tmpl);
         BOOST_REQUIRE_GT(tmpl.entries.size(), 0u);
         BOOST_CHECK_EQUAL(size_t(tmpl.pos_count + tmpl.neg_count),
@@ -948,15 +948,15 @@ BOOST_AUTO_TEST_CASE(fold_sfd_window_single_pass_tail_and_zeros)
 // factorization is exact); the reconstruction gate rejects anything else.
 BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
 {
-    using openuwb::demod::GetPreambleCode;
-    using openuwb::demod::kQm35CodeLength;
-    const size_t L = openuwb::demod::kQm35SamplesPerSymbol;
+    using openuwb::hrp::GetPreambleCode;
+    using openuwb::hrp::kHrpIpatovLength;
+    const size_t L = openuwb::hrp::kHrpSamplesPerSymbol;
 
     const float p[8] = { 0.10f, 0.35f, 0.55f, 0.40f, 0.20f, -0.10f, 0.05f,
                          -0.02f };
-    const int8_t* pc = GetPreambleCode(10);
+    const int8_t* pc = openuwb::hrp::GetPreambleCode(10);
     rxopt::SparseCirTemplate code;
-    rxopt::build_sparse_cir_template(pc, kQm35CodeLength, code);
+    rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, code);
     BOOST_REQUIRE(!code.entries.empty());
 
     std::vector<cf> tmpl(L, cf(0.f, 0.f));

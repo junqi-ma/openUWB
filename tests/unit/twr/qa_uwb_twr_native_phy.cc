@@ -47,7 +47,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_phy.h>
 
@@ -176,9 +176,9 @@ size_t expected_work_samples(size_t psdu_bytes)
     const size_t bits = psdu_bytes * 8;
     const size_t blocks = (bits + 329) / 330;
     const size_t nsym = bits + 48 * blocks;
-    return 64 * demod::kQm35SamplesPerSymbol +
-           8 * demod::kQm35SamplesPerSymbol +
-           21 * 512 * demod::kQm35SamplesPerChip + nsym * 128;
+    return 64 * openuwb::hrp::kHrpSamplesPerSymbol +
+           8 * openuwb::hrp::kHrpSamplesPerSymbol +
+           21 * 512 * openuwb::hrp::kHrpSamplesPerChip + nsym * 128;
 }
 
 // ---------------------------------------------------------------------------

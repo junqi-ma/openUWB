@@ -19,9 +19,10 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/support/gr_complex.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -183,7 +184,7 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
 // demod chain (IEEE SFD, seeded at the golden preamble).
 DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
 {
-    auto prof = Qm35825Profile::Default();
+    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.sfd_mode = "ieee";
     auto iqc = apply_cfo_sfo_constraint(iq, f_hz, prof.sample_rate, prof.carrier_freq_hz);
     core::DemodScratch scratch;
@@ -200,7 +201,7 @@ DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz
 // Run timing + CFO + CIR/soft chips on `iq` and return the CIR + soft chips.
 static bool run_cir_softchips(const std::vector<gr_complex>& iq,
                               core::DemodScratch& scratch,
-                              Qm35825Profile& prof,
+                              openuwb::hrp::rx::HrpDemodConfig& prof,
                               TimingResult& tr,
                               CfoResult& cf,
                               CirResult& cir)
@@ -212,7 +213,7 @@ static bool run_cir_softchips(const std::vector<gr_complex>& iq,
         return false;
     if (!core::stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch))
         return false;
-    std::vector<int8_t> code9(kPreambleCode9.begin(), kPreambleCode9.end());
+    std::vector<int8_t> code9(openuwb::hrp::kPreambleCode9.begin(), openuwb::hrp::kPreambleCode9.end());
     return core::stage_cir_softchips(
         scratch.derotated.data(), iq.size(), prof, tr, code9, cir, scratch);
 }

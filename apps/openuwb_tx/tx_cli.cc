@@ -436,7 +436,7 @@ bool parse_openuwb_tx_args(int argc,
             append_fcs = false;
         } else if (a == "--input-file") {
             if (const char* v = need_val(i, "--input-file"))
-                out.pipeline.waveform.input_file = v;
+                out.pipeline.waveform_file = v;
             else return false;
         } else if (a == "--sc16-scale") {
             const char* v = need_val(i, "--sc16-scale");
@@ -484,7 +484,7 @@ bool parse_openuwb_tx_args(int argc,
             out.pipeline.dry_run = true;
         } else if (a == "--res-dir") {
             if (const char* v = need_val(i, "--res-dir"))
-                out.pipeline.waveform.resource_dir = v;
+                out.pipeline.resource_dir = v;
             else return false;
         } else if (a == "--gain-mode") {
             const char* v = need_val(i, "--gain-mode");
@@ -631,7 +631,7 @@ bool parse_openuwb_tx_args(int argc,
     if (!psdu_hex.empty()) {
         if (!parse_hex_bytes(psdu_hex, wf.psdu, error))
             return false;
-    } else if (psdu_bytes_set || wf.input_file.empty()) {
+    } else if (psdu_bytes_set || out.pipeline.waveform_file.empty()) {
         wf.psdu = mod::make_random_psdu(psdu_bytes, 20261205u, false);
     }
     if (wf.psdu.size() + (append_fcs ? 2 : 0) > 127) {
@@ -726,7 +726,7 @@ bool parse_openuwb_tx_args(int argc,
         return std::make_shared<tx::ScheduleFrameSource>(sc);
     };
 
-    if (!wf.input_file.empty()) {
+    if (!out.pipeline.waveform_file.empty()) {
         out.source_kind = "input_file";
     } else if (has_stream) {
         tx::StreamFrameSourceConfig sc;
@@ -796,8 +796,9 @@ bool parse_openuwb_tx_args(int argc,
         out.pipeline.frame_source =
             std::make_shared<tx::DynamicSeqFrameSource>(dc);
         out.source_kind = "dynamic_seq";
-    } else if (gain_mode_set || std::fabs(amp - 1.0f) > 1e-6f ||
-               digital_cfo_hz != 0.0) {
+    } else if (!out.pipeline.waveform_file.empty()) {
+        out.source_kind = "input_file";
+    } else {
         tx::StaticFrameSourceConfig sc;
         sc.mod_cfg = wf.mod_cfg;
         sc.psdu = wf.psdu;
@@ -808,8 +809,6 @@ bool parse_openuwb_tx_args(int argc,
         sc.digital_cfo_hz = digital_cfo_hz;
         out.pipeline.frame_source =
             std::make_shared<tx::StaticFrameSource>(sc);
-        out.source_kind = "static";
-    } else {
         out.source_kind = "static";
     }
 

@@ -307,8 +307,8 @@ struct SparseRig {
         scratch.ipatov_correlation = true;
         scratch.sparse_pulse_reconstruct = true;
         scratch.impulse_sync.assign(kSps, cf{});
-        const int8_t* code = demod::GetPreambleCode(10);
-        for (size_t c = 0; c < demod::kQm35CodeLength; ++c)
+        const int8_t* code = openuwb::hrp::GetPreambleCode(10);
+        for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c)
             scratch.impulse_sync[8 * c] = cf(float(code[c]), 0.f);
         scratch.max_packet_samples = pl.packet_samples + 64;
     }

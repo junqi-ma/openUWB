@@ -1,22 +1,19 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Out-of-line implementations of
- * RationalResamplerLmCore<Interp, Decim> (class declaration in
- * include/openuwb/dsp/rational_resampler_core.h).
+ * Private implementation header for RationalResamplerLmCore<Interp, Decim>.
  *
- * Explicit instantiations below define the link-time symbols for
- * the four aliases consumers may use: RationalResampler65_48Core,
- * RationalResampler65_32Core, RationalResampler48_65Core and
- * RationalResampler32_65Core.  The header marks those
- * instantiations `extern template`, so consumers link against
- * these definitions instead of implicitly instantiating the class
- * template in every TU.
+ * This file is NOT installed and must only be included by the resampler
+ * translation units in lib/dsp/.  Each of those TUs instantiates one rate
+ * pair explicitly, so the heavy polyphase code is generated in parallel
+ * instead of in one monolithic object.
  */
-#include <openuwb/dsp/rational_resampler_core.h>
+#pragma once
+
+#include <openuwb/dsp/rational_resampler.h>
 #if UWB_RESAMP_HAVE_AVX2
 #include <immintrin.h>
 #endif
@@ -3047,10 +3044,6 @@ size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16_internal(gr_complex* o
     return produced;
 }
 
-template class RationalResamplerLmCore<65, 48>;
-template class RationalResamplerLmCore<65, 32>;
-template class RationalResamplerLmCore<48, 65>;
-template class RationalResamplerLmCore<32, 65>;
 
 } // namespace core
 } // namespace openuwb

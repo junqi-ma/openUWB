@@ -25,7 +25,8 @@
 #include <openuwb/sensing/radar_sfd_core.h>
 #include <openuwb/sensing/radar_timing_core.h>
 #include <openuwb/sensing/radar_cir_estimator.h>
-#include <openuwb/phy/hrp/common/profile.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -206,10 +207,10 @@ inline bool prepare_radar_cir_core(const RadarCirConfig& cfg,
     if (cfg.cir_pre > max_pre || cfg.cir_post > max_post)
         return false;
 
-    const auto sfd_seq = demod::GetSfdSequence(cfg.sfd_mode);
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(cfg.sfd_mode);
     if (sfd_seq.empty())
         return false;
-    const int8_t* hrp_code = demod::GetPreambleCode(cfg.code_index);
+    const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(cfg.code_index);
     if (!hrp_code)
         return false;
 
@@ -238,7 +239,7 @@ inline bool prepare_radar_cir_core(const RadarCirConfig& cfg,
     }
     openuwb::core::uwb_l2_normalize(scratch.sync_template);
 
-    if (!prepare_radar_cir_code(hrp_code, demod::kQm35CodeLength, max_pre,
+    if (!prepare_radar_cir_code(hrp_code, openuwb::hrp::kHrpIpatovLength, max_pre,
                                 max_post, scratch.cir)) {
         detail::reset_radar_cir_core_scratch(scratch);
         return false;

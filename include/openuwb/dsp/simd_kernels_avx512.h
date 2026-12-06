@@ -50,8 +50,7 @@
 #include <cstdint>
 
 namespace openuwb {
-namespace core {
-namespace simd {
+namespace dsp {
 namespace avx512 {
 
 using gr_complex = std::complex<float>;
@@ -140,14 +139,13 @@ void scale_cf32(gr_complex* dst, float scale, size_t count);
  * k < fold_len, skipping sfd_seq[i] == 0.  The symbol loop stays inside this
  * translation unit so the batched call pays one call, not one per symbol.
  *
- * Semantics match rxopt::fold_sfd_window() exactly, including the
+ * Semantics match rxopt::fold_periodic_weighted_window() exactly, including the
  * first-nonzero-symbol memcpy/fill shortcut.
  */
-void fold_sfd_window(const gr_complex* rx_base, size_t sym,
+void fold_periodic_weighted_window(const gr_complex* rx_base, size_t sym,
                      const int8_t* sfd_seq, size_t sfd_len, size_t fold_len,
                      gr_complex* out);
 
 } // namespace avx512
-} // namespace simd
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

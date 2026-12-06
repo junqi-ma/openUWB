@@ -56,7 +56,7 @@
  * CF32 samples.
  */
 
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/support/timing.h>
 
 #include <algorithm>

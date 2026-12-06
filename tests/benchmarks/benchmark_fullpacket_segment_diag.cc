@@ -1,4 +1,4 @@
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 // Isolated CFO-kernel replay. Unchecked variants are diagnostics only.
 #include "fullpacket_segment_diagnostics.h"
 #include <openuwb/sic/fullpacket_sic_core.h>
@@ -78,7 +78,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     sic::SicTemplates templates;
     templates.sync = sync.data(); templates.sync_len = sync.size();
     templates.preamble = preamble.data(); templates.preamble_len = preamble.size();
-    demod::Qm35825Profile profile;
+    openuwb::hrp::rx::HrpDemodConfig profile;
     profile.code_index = 10; profile.timing_search_margin = 256;
     profile.timing_coarse_stride = 1;
     demod::core::DemodScratch decode_scratch; decode_scratch.reserve(n);

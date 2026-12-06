@@ -81,7 +81,7 @@
 #include <openuwb/sic/preamble_sic_core.h>
 #include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/sic/fullpacket_sic_core.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 
 #include <algorithm>
@@ -273,7 +273,7 @@ struct SicUnifiedConfig {
     bool rx_fused_payload_cmf = true;
     bool rx_fused_phr_cmf = true;
 
-    // Timing / CFO kernel selection forwarded to Qm35825Profile.  Defaults keep
+    // Timing / CFO kernel selection forwarded to openuwb::hrp::rx::HrpDemodConfig.  Defaults keep
     // the dense timing kernel and legacy CFO handling used by existing SIC
     // baselines; openuwb_rx mirrors its acquisition profile here so a whole
     // window blind search runs the same sparse/shaped-sparse timing kernel.
@@ -281,7 +281,7 @@ struct SicUnifiedConfig {
     bool rx_timing_shaped_sparse = false;
     int cfo_refit_mode = 0;
 
-    // Wide-window blind-search probe (see Qm35825Profile).  Off by default so
+    // Wide-window blind-search probe (see openuwb::hrp::rx::HrpDemodConfig).  Off by default so
     // existing SIC callers keep the historical acquisition; openuwb_rx enables
     // it for its whole-window --sic search.
     bool rx_wide_interval_probe = false;

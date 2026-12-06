@@ -262,7 +262,7 @@ size_t pulse_tail_extra(const PulseSpec& spec)
 {
     if (spec.shape == PulseShape::Legacy)
         return 0;
-    return pulse_n_taps(spec) - demod::kQm35SamplesPerChip;
+    return pulse_n_taps(spec) - openuwb::hrp::kHrpSamplesPerChip;
 }
 
 size_t payload_bpm_symbols(size_t psdu_bytes)
@@ -282,10 +282,10 @@ size_t packet_samples_998p4(size_t sync_repetitions,
 {
     const size_t nsym = payload_bpm_symbols(psdu_bytes);
     const size_t sts = insert_sts ? kStsSamplesBprf : 0;
-    size_t n = sync_repetitions * demod::kQm35SamplesPerSymbol +
-               n_sfd * demod::kQm35SamplesPerSymbol + sts +
-               kPhrSymbols * kPhrChipsPerSymbol * demod::kQm35SamplesPerChip +
-               nsym * kPayloadChipsPerSymbol * demod::kQm35SamplesPerChip;
+    size_t n = sync_repetitions * openuwb::hrp::kHrpSamplesPerSymbol +
+               n_sfd * openuwb::hrp::kHrpSamplesPerSymbol + sts +
+               kPhrSymbols * kPhrChipsPerSymbol * openuwb::hrp::kHrpSamplesPerChip +
+               nsym * kPayloadChipsPerSymbol * openuwb::hrp::kHrpSamplesPerChip;
     if (pulse)
         n += pulse_tail_extra(*pulse);
     return n;
@@ -495,7 +495,7 @@ void add_shaped_chip(float* y,
                             const float* taps,
                             size_t n_taps)
 {
-    const size_t n0 = chip * demod::kQm35SamplesPerChip;
+    const size_t n0 = chip * openuwb::hrp::kHrpSamplesPerChip;
     if (n0 >= n_out || amp == 0.f)
         return;
     const size_t nmax = std::min(n_out, n0 + n_taps);
@@ -509,33 +509,33 @@ bool sfd_lookup(const char* mode, const int8_t*& data, size_t& n)
     if (!mode)
         return false;
     if (std::strcmp(mode, "ieee") == 0) {
-        data = demod::kSfdIeee.data();
-        n = demod::kSfdIeee.size();
+        data = openuwb::hrp::kSfdIeee.data();
+        n = openuwb::hrp::kSfdIeee.size();
         return true;
     }
     if (std::strcmp(mode, "decawave") == 0) {
-        data = demod::kSfdDecawave.data();
-        n = demod::kSfdDecawave.size();
+        data = openuwb::hrp::kSfdDecawave.data();
+        n = openuwb::hrp::kSfdDecawave.size();
         return true;
     }
     if (std::strcmp(mode, "4z1") == 0) {
-        data = demod::kSfd4z1.data();
-        n = demod::kSfd4z1.size();
+        data = openuwb::hrp::kSfd4z1.data();
+        n = openuwb::hrp::kSfd4z1.size();
         return true;
     }
     if (std::strcmp(mode, "4z2") == 0) {
-        data = demod::kSfd4z2.data();
-        n = demod::kSfd4z2.size();
+        data = openuwb::hrp::kSfd4z2.data();
+        n = openuwb::hrp::kSfd4z2.size();
         return true;
     }
     if (std::strcmp(mode, "4z3") == 0) {
-        data = demod::kSfd4z3.data();
-        n = demod::kSfd4z3.size();
+        data = openuwb::hrp::kSfd4z3.data();
+        n = openuwb::hrp::kSfd4z3.size();
         return true;
     }
     if (std::strcmp(mode, "4z4") == 0) {
-        data = demod::kSfd4z4.data();
-        n = demod::kSfd4z4.size();
+        data = openuwb::hrp::kSfd4z4.data();
+        n = openuwb::hrp::kSfd4z4.size();
         return true;
     }
     return false;
@@ -691,11 +691,11 @@ void add_sync_symbol(float* y,
 {
     if (polarity == 0)
         return;
-    const size_t chip0 = symbol_index * demod::kQm35ChipsPerSymbol;
-    for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+    const size_t chip0 = symbol_index * openuwb::hrp::kHrpChipsPerSymbol;
+    for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
         if (pc[c] == 0)
             continue;
-        add_shaped_chip(y, n_out, chip0 + c * demod::kQm35SpreadingFactor,
+        add_shaped_chip(y, n_out, chip0 + c * openuwb::hrp::kHrpSpreadingFactor,
                         static_cast<float>(polarity * pc[c]), taps, n_taps);
     }
 }
@@ -751,13 +751,13 @@ bool add_sync_symbol_events(PulseEvent* events,
 {
     if (polarity == 0)
         return true;
-    const size_t chip0 = symbol_index * demod::kQm35ChipsPerSymbol;
-    for (size_t c = 0; c < demod::kQm35CodeLength; ++c) {
+    const size_t chip0 = symbol_index * openuwb::hrp::kHrpChipsPerSymbol;
+    for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
         if (pc[c] == 0)
             continue;
-        const size_t chip = chip0 + c * demod::kQm35SpreadingFactor;
+        const size_t chip = chip0 + c * openuwb::hrp::kHrpSpreadingFactor;
         if (!add_pulse_event(events, capacity, count,
-                             chip * demod::kQm35SamplesPerChip,
+                             chip * openuwb::hrp::kHrpSamplesPerChip,
                              static_cast<int>(polarity) *
                                  static_cast<int>(pc[c])))
             return false;
@@ -777,7 +777,7 @@ bool add_sts_events(PulseEvent* events,
             for (int b = 7; b >= 0; --b) {
                 const int sign = ((v >> b) & 1) ? -1 : 1;
                 if (!add_pulse_event(events, capacity, count,
-                                     off * demod::kQm35SamplesPerChip, sign))
+                                     off * openuwb::hrp::kHrpSamplesPerChip, sign))
                     return false;
                 off += kStsSpreadingBprf;
             }
@@ -805,7 +805,7 @@ bool bpm_add_pulse_events(PulseEvent* events,
         const int pol = (g1[s] & 1) ? -1 : 1;
         for (size_t c = 0; c < cpb; ++c) {
             if (!add_pulse_event(events, capacity, count,
-                                 (pos + c) * demod::kQm35SamplesPerChip,
+                                 (pos + c) * openuwb::hrp::kHrpSamplesPerChip,
                                  pol * static_cast<int>(sp[c])))
                 return false;
         }
@@ -834,7 +834,7 @@ void bpm_add_pulse_events_unchecked(PulseEvent* dst,
         const int pol = (g1[s] & 1) ? -1 : 1;
         for (size_t c = 0; c < cpb; ++c) {
             dst[idx].sample_offset = static_cast<uint32_t>(
-                (pos + c) * demod::kQm35SamplesPerChip);
+                (pos + c) * openuwb::hrp::kHrpSamplesPerChip);
             dst[idx].sign =
                 static_cast<int8_t>(pol * static_cast<int>(sp[c]));
             ++idx;
@@ -908,13 +908,13 @@ bool ensure_prefix(const HrpModConfig& cfg,
                           scratch.pulse_generation);
     if (scratch.prefix.valid)
         return true;
-    const int8_t* pc = demod::GetPreambleCode(cfg.code_index);
+    const int8_t* pc = openuwb::hrp::GetPreambleCode(cfg.code_index);
     const size_t sync_chips =
-        cfg.sync_repetitions * demod::kQm35ChipsPerSymbol;
-    const size_t sfd_chips = n_sfd * demod::kQm35ChipsPerSymbol;
+        cfg.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t sfd_chips = n_sfd * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t sts_chips = cfg.insert_sts ? kStsChipsBprf : 0;
     const size_t prefix_samples =
-        (sync_chips + sfd_chips + sts_chips) * demod::kQm35SamplesPerChip;
+        (sync_chips + sfd_chips + sts_chips) * openuwb::hrp::kHrpSamplesPerChip;
     const size_t shaped = prefix_samples + n_taps;
     if (shaped == 0 || shaped > kMaxHrpTxSamples)
         return false;
@@ -998,19 +998,19 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
     // Otherwise the key matches but only the event list is missing; regenerate
     // in place so the waveform cache (ensure_prefix) survives.
 
-    const int8_t* pc = demod::GetPreambleCode(cfg.code_index);
+    const int8_t* pc = openuwb::hrp::GetPreambleCode(cfg.code_index);
     const size_t sync_chips =
-        cfg.sync_repetitions * demod::kQm35ChipsPerSymbol;
-    const size_t sfd_chips = n_sfd * demod::kQm35ChipsPerSymbol;
+        cfg.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t sfd_chips = n_sfd * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t sts_chips = cfg.insert_sts ? kStsChipsBprf : 0;
     const size_t prefix_samples =
-        (sync_chips + sfd_chips + sts_chips) * demod::kQm35SamplesPerChip;
+        (sync_chips + sfd_chips + sts_chips) * openuwb::hrp::kHrpSamplesPerChip;
     const size_t capacity = scratch.prefix.events.capacity();
     if (prefix_samples == 0 || capacity == 0 ||
-        prefix_samples / demod::kQm35SamplesPerChip > capacity)
+        prefix_samples / openuwb::hrp::kHrpSamplesPerChip > capacity)
         return false;
     scratch.prefix.events.resize(prefix_samples /
-                                 demod::kQm35SamplesPerChip);
+                                 openuwb::hrp::kHrpSamplesPerChip);
     size_t count = 0;
     PulseEvent* const events = scratch.prefix.events.data();
     for (size_t r = 0; r < cfg.sync_repetitions; ++r)
@@ -1074,14 +1074,14 @@ bool encode_hrp_packet(const uint8_t* psdu,
     if (g.n_enc_sym != kPhrSymbols + g.nsym)
         return false;
 
-    g.sync_chips = cfg.sync_repetitions * demod::kQm35ChipsPerSymbol;
-    g.sfd_chips = n_sfd * demod::kQm35ChipsPerSymbol;
+    g.sync_chips = cfg.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
+    g.sfd_chips = n_sfd * openuwb::hrp::kHrpChipsPerSymbol;
     g.sts_chips = cfg.insert_sts ? kStsChipsBprf : 0;
     g.phr_chips = kPhrSymbols * kPhrChipsPerSymbol;
     g.pay_chips = g.nsym * kPayloadChipsPerSymbol;
     g.n_chips = g.sync_chips + g.sfd_chips + g.sts_chips + g.phr_chips +
                 g.pay_chips;
-    if (g.n_chips * demod::kQm35SamplesPerChip != g.n_base)
+    if (g.n_chips * openuwb::hrp::kHrpSamplesPerChip != g.n_base)
         return false;
     if (g.n_base + pulse_tail_extra(cfg.pulse) != g.n_out)
         return false;
@@ -1422,11 +1422,11 @@ bool modulate_prefix_pulse_list(const HrpModConfig& cfg,
         return false;
 
     const size_t sync_chips =
-        cfg.sync_repetitions * demod::kQm35ChipsPerSymbol;
-    const size_t sfd_chips = n_sfd * demod::kQm35ChipsPerSymbol;
+        cfg.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t sfd_chips = n_sfd * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t sts_chips = cfg.insert_sts ? kStsChipsBprf : 0;
     const size_t prefix_samples =
-        (sync_chips + sfd_chips + sts_chips) * demod::kQm35SamplesPerChip;
+        (sync_chips + sfd_chips + sts_chips) * openuwb::hrp::kHrpSamplesPerChip;
     if (prefix_samples == 0 || prefix_samples > sample_cap ||
         prefix_samples > kMaxHrpTxSamples)
         return false;
@@ -1525,7 +1525,7 @@ void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
     iq_im.assign(max_samples, 0.f);
     prefix.samples.reserve(max_samples);
     const size_t max_events =
-        max_samples / demod::kQm35SamplesPerChip + 2;
+        max_samples / openuwb::hrp::kHrpSamplesPerChip + 2;
     pulse_events.reserve(max_events);
     dynamic_events.reserve(max_events);
     dynamic_count = 0;

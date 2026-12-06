@@ -7,20 +7,22 @@
  * End-to-end per-frame TX -> native-rate resample -> demodulate_one loopback.
  *
  * This is the real-time counterpart of qa_uwb_hrp_mod_rx_loopback.cc: every
- * frame goes through TxWaveformBuilder::build_frame() (sparse synthesizer),
+ * frame goes through openuwb::hrp::tx::WaveformSynthesizer::build_frame() (sparse synthesizer),
  * is upsampled from 737.28 to 998.4 MS/s with the frozen 65/48 RX core, and
  * decoded with the real receiver.  Varying code/sync/SFD/pulse/PSDU length
  * must all pass FCS.
  */
 
-#include <openuwb/dsp/rational_resampler_core.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
-#include <openuwb/phy/hrp/common/profile.h>
-#include <openuwb/phy/hrp/rx/demod_pipeline.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
-#include <openuwb/runtime/tx/tx_waveform_builder.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -153,7 +155,7 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
     for (auto& z : tmpl)
         z *= inv;
 
-    demod::Qm35825Profile prof = demod::Qm35825Profile::Default();
+    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.code_index = cfg.code_index;
     prof.preamble_repetitions = cfg.sync_repetitions;
     prof.sfd_mode = cfg.sfd_mode;
@@ -197,7 +199,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
         load_text_taps(root + "resampler_65_48/taps_realtime_minorder.txt");
     BOOST_REQUIRE_MESSAGE(!rx_taps.empty(), "missing RX 65/48 taps");
 
-    tx::TxWaveformConfig wf;
+    openuwb::hrp::tx::WaveformSynthConfig wf;
     wf.native_rate_hz = support::kNativeRate737p28MHz;
     wf.mod_cfg.code_index = 10;
     wf.mod_cfg.sync_repetitions = 64;
@@ -206,9 +208,12 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
     wf.append_fcs = true;
     wf.enable_sparse_synth = true;
     wf.max_native_samples_hint = 900000;
-
-    tx::TxWaveformBuilder builder(wf);
     std::string err;
+    const std::string tx_taps = data_root() + "resampler_tx/tx_48_65.f32";
+    BOOST_REQUIRE_MESSAGE(runtime::load_binary_vector(
+                              tx_taps, wf.resampler_taps, err), err);
+
+    openuwb::hrp::tx::WaveformSynthesizer builder(wf);
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
 
     const size_t syncs[] = {16, 64};
@@ -221,7 +226,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
             for (const char* sfd : sfds) {
                 for (size_t len : lengths) {
                     for (int pulse = 0; pulse < 2; ++pulse) {
-                        tx::TxFrameSpec spec;
+                        openuwb::hrp::tx::TxFrameSpec spec;
                         spec.mod_cfg.code_index = code;
                         spec.mod_cfg.sync_repetitions = sync;
                         spec.mod_cfg.sfd_mode = sfd;
@@ -238,7 +243,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
                         spec.amplitude_scale = 1.0f;
 
                         std::vector<std::complex<int16_t>> sc16;
-                        tx::TxFrameBuildStats bstats;
+                        openuwb::hrp::tx::TxFrameBuildStats bstats;
                         std::string berr;
                         BOOST_REQUIRE_MESSAGE(
                             builder.build_frame(spec, sc16, &bstats, &berr),

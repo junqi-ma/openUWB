@@ -7,6 +7,8 @@
 
 #include <openuwb/runtime/tx/tx_pipeline.h>
 
+#include <openuwb/runtime/core/resource_locator.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -47,11 +49,11 @@ struct TxSlot {
     uint64_t seq = 0;
     bool skip = false;
     std::string error;
-    TxFrameSpec spec;
+    openuwb::hrp::tx::TxFrameSpec spec;
     std::string sfd_storage; // stable storage for spec.mod_cfg.sfd_mode
     /// Prefix snapshot (shared, immutable) + dynamic PHR/payload tail.  The
     /// sender slices both into burst fragments without copying the prefix.
-    TxSplitWaveform split_wave;
+    openuwb::hrp::tx::TxSplitWaveform split_wave;
     double synth_us = 0.0;
     double build_us = 0.0;
     double event_gen_us = 0.0;
@@ -71,6 +73,46 @@ int64_t safe_switch_period_ticks(double seconds, double rate_hz)
     if (ticks >= static_cast<double>(std::numeric_limits<int64_t>::max()))
         return std::numeric_limits<int64_t>::max();
     return static_cast<int64_t>(ticks);
+}
+
+} // namespace
+
+namespace {
+
+bool load_taps_if_needed(openuwb::hrp::tx::WaveformSynthConfig& wf,
+                         const std::string& resource_dir,
+                         std::string& error)
+{
+    if (!wf.resampler_taps.empty())
+        return true;
+    const std::string path = runtime::resolve_tx_resampler_taps(
+        wf.native_rate_hz, resource_dir);
+    if (path.empty()) {
+        error = "cannot locate TX resampler taps file (tx_48_65.f32 / tx_32_65.f32)";
+        return false;
+    }
+    std::string lerr;
+    if (!runtime::load_binary_vector(path, wf.resampler_taps, lerr)) {
+        error = lerr;
+        return false;
+    }
+    return true;
+}
+
+bool load_waveform_file(const std::string& path,
+                        std::vector<std::complex<int16_t>>& out,
+                        std::string& error)
+{
+    if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".cf32") == 0) {
+        std::vector<std::complex<float>> cf;
+        if (!runtime::load_binary_vector(path, cf, error))
+            return false;
+        out.resize(cf.size());
+        dsp::Sc16QuantizeStats stats{};
+        return dsp::quantize_cf32_to_sc16(cf.data(), cf.size(), 0.0f,
+                                          out.data(), &stats);
+    }
+    return runtime::load_binary_vector(path, out, error);
 }
 
 } // namespace
@@ -97,21 +139,27 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
         cfg_.frame_source && !cfg_.frame_source->is_static();
     if (!realtime) {
         // ---- legacy single-buffer path (zero-copy, no worker threads) ----
-        TxWaveformConfig wf = cfg_.waveform;
+        openuwb::hrp::tx::WaveformSynthConfig wf = cfg_.waveform;
+        if (!load_taps_if_needed(wf, cfg_.resource_dir, error))
+            return false;
         wf.enable_sparse_synth = cfg_.enable_sparse_synth;
         if (cfg_.frame_source)
             wf.max_native_samples_hint = std::max(
                 wf.max_native_samples_hint,
                 cfg_.frame_source->max_native_samples_hint());
-        TxWaveformBuilder builder(wf);
+        openuwb::hrp::tx::WaveformSynthesizer builder(wf);
         if (!builder.prepare(error))
             return false;
 
         std::vector<std::complex<int16_t>> sc16_wave;
-        if (cfg_.frame_source) {
+        if (!cfg_.waveform_file.empty()) {
+            if (!load_waveform_file(cfg_.waveform_file, sc16_wave, error))
+                return false;
+            stats_out.frames_generated = 1;
+        } else if (cfg_.frame_source) {
             if (!cfg_.frame_source->prepare(error))
                 return false;
-            TxFrameSpec spec;
+            openuwb::hrp::tx::TxFrameSpec spec;
             spec.psdu.reserve(127);
             std::string ferr;
             const auto st = cfg_.frame_source->next_frame(0, spec, ferr);
@@ -120,7 +168,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
                                      : ferr;
                 return false;
             }
-            TxFrameBuildStats bstats;
+            openuwb::hrp::tx::TxFrameBuildStats bstats;
             if (!builder.build_frame(spec, sc16_wave, &bstats, &error))
                 return false;
             stats_out.frames_generated = 1;
@@ -188,7 +236,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
             }
 
             if (cfg_.dynamic_seq && !cfg_.frame_source &&
-                cfg_.waveform.input_file.empty()) {
+                cfg_.waveform_file.empty()) {
                 dyn_psdu[0] = static_cast<uint8_t>(seq & 0xFF);
                 dyn_psdu[1] = static_cast<uint8_t>((seq >> 8) & 0xFF);
                 dyn_psdu[2] = static_cast<uint8_t>((seq >> 16) & 0xFF);
@@ -310,16 +358,18 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
     if (!cfg_.frame_source->prepare(error))
         return false;
 
-    TxWaveformConfig wf = cfg_.waveform;
+    openuwb::hrp::tx::WaveformSynthConfig wf = cfg_.waveform;
+    if (!load_taps_if_needed(wf, cfg_.resource_dir, error))
+        return false;
     wf.enable_sparse_synth = cfg_.enable_sparse_synth;
     wf.max_native_samples_hint = std::max(
         wf.max_native_samples_hint,
         cfg_.frame_source->max_native_samples_hint());
 
-    std::vector<std::unique_ptr<TxWaveformBuilder>> builders;
+    std::vector<std::unique_ptr<openuwb::hrp::tx::WaveformSynthesizer>> builders;
     builders.reserve(cfg_.synth_workers);
     for (size_t i = 0; i < cfg_.synth_workers; ++i) {
-        auto b = std::make_unique<TxWaveformBuilder>(wf);
+        auto b = std::make_unique<openuwb::hrp::tx::WaveformSynthesizer>(wf);
         if (!b->prepare(error))
             return false;
         builders.push_back(std::move(b));
@@ -372,7 +422,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
 
     // ---- producer ----
     std::thread producer([&]() {
-        TxFrameSpec local;
+        openuwb::hrp::tx::TxFrameSpec local;
         local.psdu.reserve(127);
         local.mod_cfg.sfd_mode = "ieee";
         uint64_t seq = 0;
@@ -479,7 +529,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
     workers.reserve(cfg_.synth_workers);
     for (size_t w = 0; w < cfg_.synth_workers; ++w) {
         workers.emplace_back([&, w]() {
-            TxFrameSpec local;
+            openuwb::hrp::tx::TxFrameSpec local;
             local.psdu.reserve(127);
             while (true) {
                 size_t idx = 0;
@@ -511,7 +561,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
                         s.spec.center_freq_hz_override;
                 }
 
-                TxFrameBuildStats bstats;
+                openuwb::hrp::tx::TxFrameBuildStats bstats;
                 std::string berr;
                 const bool ok = builders[w]->build_frame_split(
                     local, slots[idx].split_wave, &bstats, &berr);
@@ -579,7 +629,7 @@ bool TxPipeline::run(TxPipelineStats& stats_out, std::string& error)
     // then the dynamic tail, so the sender never copies the SYNC+SFD+STS
     // waveform.  All fragments must fit the fixed backend arrays.
     const uint64_t frag_max = max_frag;
-    auto build_split_fragments = [&](const TxSplitWaveform& split,
+    auto build_split_fragments = [&](const openuwb::hrp::tx::TxSplitWaveform& split,
                                      bool timed,
                                      int64_t tx_ticks,
                                      size_t& n_frags_out,

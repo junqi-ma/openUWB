@@ -42,7 +42,11 @@ std::string testdata_root()
     const char* env = std::getenv("UWB_TESTDATA_DIR");
     if (env && *env)
         return std::string(env) + "/";
+#ifdef UWB_TESTDATA_DIR
+    return std::string(UWB_TESTDATA_DIR) + "/";
+#else
     return "../../../testdata/";
+#endif
 }
 
 std::vector<float> load_text_taps(const std::string& path)

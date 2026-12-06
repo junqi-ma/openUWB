@@ -135,6 +135,23 @@
         "UWB_DEV_SCOPE": "radar",
         "UWB_DEV_SHARED_LIBS": "ON"
       }
+    },
+    {
+      "name": "asan-ubsan",
+      "displayName": "ASan + UBSan (Debug, no UHD)",
+      "description": "Debug build with AddressSanitizer and UndefinedBehaviorSanitizer enabled, scalar SIMD and UHD disabled.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "UWB_SIMD": "SCALAR",
+        "ENABLE_UHD_BACKEND": "OFF",
+        "UWB_BUILD_EXPERIMENTS": "OFF",
+        "UWB_DEV_SCOPE": "all",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
     }
   ],
   "buildPresets": [
@@ -173,6 +190,10 @@
     {
       "name": "dev-radar",
       "configurePreset": "dev-radar"
+    },
+    {
+      "name": "asan-ubsan",
+      "configurePreset": "asan-ubsan"
     }
   ],
   "testPresets": [
@@ -235,6 +256,13 @@
     {
       "name": "dev-radar",
       "configurePreset": "dev-radar",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan-ubsan",
+      "configurePreset": "asan-ubsan",
       "output": {
         "outputOnFailure": true
       }

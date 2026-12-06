@@ -51,7 +51,7 @@ struct SfdFixture {
     explicit SfdFixture(const char* mode, size_t reps_ = 64)
         : reps(reps_)
     {
-        BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", sync));
+        BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), sync));
         BOOST_REQUIRE_EQUAL(sync.size(), sym);
         sfd_seq = GetSfdSequence(mode);
         BOOST_REQUIRE_GT(sfd_seq.size(), 0u);
@@ -340,7 +340,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());

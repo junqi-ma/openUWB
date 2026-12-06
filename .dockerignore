@@ -1,0 +1,10 @@
+.git
+.worktrees
+build
+build-artifacts
+UWB_demodulation
+docs/performance
+analysis_outputs
+**/__pycache__
+*.pyc
+*.pyo

@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.20)
 # Phase 3: the repository root is the project.  `OpenUWB` is the package name
 # consumers find; targets keep the `openuwb_` prefix (see lib/CMakeLists.txt).
-project(OpenUWB LANGUAGES CXX)
+project(OpenUWB VERSION 0.1.0 LANGUAGES CXX)
 enable_testing()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -41,6 +41,11 @@ set(CMAKE_BUILD_TYPE ${CMAKE_BUILD_TYPE} CACHE STRING "")
 
 option(UWB_BUILD_EXPERIMENTS
     "Build historical benchmark/diagnostic experiment apps" ON)
+option(UWB_ENABLE_WARNINGS
+    "Enable compiler warnings (-Wall -Wextra)" OFF)
+if(UWB_ENABLE_WARNINGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra)
+endif()
 
 # Stage 1 (2026-11-21): build-base upgrades.  Generator selection moves to
 # CMakePresets.json (Ninja); the options below cover the two general lifts:
@@ -360,7 +365,12 @@ configure_package_config_file(
     cmake/Modules/OpenUWBConfig.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfig.cmake
     INSTALL_DESTINATION ${OPENUWB_CMAKE_DIR})
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/OpenUWBConfigVersion.cmake
     cmake/Modules/OpenUWBConfigUhdDep.cmake
     DESTINATION ${OPENUWB_CMAKE_DIR})
 

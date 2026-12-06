@@ -24,14 +24,16 @@ set(UWB_BENCH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
 set(UWB_INTEGRATION_DIR ${CMAKE_CURRENT_SOURCE_DIR}/integration)
 set(UWB_APPS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../apps)
 
-# The QA sources resolve fixtures as "../../../testdata" relative to the
-# working directory, so keep the run directory exactly three levels below the
-# repository root (build/<preset>/qa_work).  qa_uwb_demod_core.cc has no
-# UWB_TESTDATA_DIR fallback and is the one case that depends on this depth.
-# TODO(openuwb-arch-phase3): replace those relative paths with
-# ${UWB_TESTDATA_DIR} once the tests tree moves to the repository root.
+# QA fixtures resolve via the compile-time UWB_TESTDATA_DIR macro defined below,
+# so both in-tree preset builds and arbitrary out-of-tree builds locate
+# testdata/ reliably.  The working directory build/<preset>/qa_work is kept as a
+# clean scratch area for test outputs.
 set(UWB_QA_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/qa_work")
 file(MAKE_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
+
+# Define UWB_TESTDATA_DIR at directory scope BEFORE the PCH prototypes so GCC
+# validates identical -D macros across PCH and all QA translation units.
+add_compile_definitions("UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
 
 ########################################################################
 # Stage 1: precompiled headers for the QA executables.

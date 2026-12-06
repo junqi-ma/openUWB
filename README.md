@@ -13,6 +13,65 @@ Our goal is to implement an open, software-defined UWB radio on modern wide-band
 
 We believe that bringing full SDR programmability together with commercial standard interoperability will unlock many new research opportunities across UWB communication, wireless sensing, ranging (TWR), and physical-layer signal processing.
 
+## Quick Start (No Hardware Required)
+
+OpenUWB builds and runs offline TX→RX loopback, file replay, and unit tests without a USRP or UHD installation.
+
+### 1. Install Dependencies (Ubuntu 22.04 / Debian)
+
+```sh
+sudo apt-get update && sudo apt-get install -y \
+  build-essential cmake ninja-build pkg-config \
+  libvolk2-dev libboost-test-dev python3
+```
+
+*(Optional: install `libuhd-dev` / UHD if you want to build live USRP X410/X420 backends.)*
+
+### 2. Build & Run Unit Tests (`no-uhd` preset)
+
+```sh
+env -u LD_LIBRARY_PATH cmake --preset no-uhd
+env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j
+env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --output-on-failure -j
+```
+
+### 3. Run an Offline TX → RX Loopback Demo
+
+Generate a 737.28 MS/s SC16 waveform with `openuwb_tx` and demodulate it with `openuwb_rx`:
+
+```sh
+./build/no-uhd/apps/openuwb_tx \
+  --sink-file /tmp/openuwb_demo.sc16 \
+  --rate 737280000 --code 10 --sync-reps 256 --sfd 4z2 \
+  --psdu-hex 418801CAFEBABE112233445566 --pri-ms 5 --pulses 10 --arm-delay-s 0.002
+
+./build/no-uhd/apps/openuwb_rx \
+  --replay /tmp/openuwb_demo.sc16 \
+  --tone off --sync locked --cir full --fused on --taps eq16 --sic off \
+  --print packets --summary 1
+```
+
+You can also build and test inside Docker using the provided [Dockerfile](Dockerfile).
+
+## Architecture & Build Presets
+
+OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`):
+
+```text
+support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
+radio   -> dsp  (only openuwb_radio may link UHD)
+```
+
+| Preset | Purpose |
+| --- | --- |
+| `no-uhd` | Hardware-free Release build (offline replay, loopback, all non-UHD QA) |
+| `native-avx2` | Full Release build with AVX2/FMA kernels and auto-detected UHD |
+| `native-avx512` | Release build adding AVX-512 wide kernels on an AVX2/FMA baseline |
+| `dev-avx2` | Daily development preset (experiments disabled, fast `rx_sic` loop) |
+| `dev-rx` / `dev-tx` / `dev-twr` / `dev-radar` | Single-domain shared-library dev builds |
+| `scalar-debug` | Debug build with hand-written SIMD disabled |
+| `asan-ubsan` | Debug build with AddressSanitizer + UndefinedBehaviorSanitizer |
+
 ## Development Timeline (Core Milestones)
 
 - **2026-08 — Real-Time Demodulation, Commercial Interop & Windowed Resampling**
@@ -44,8 +103,9 @@ We believe that bringing full SDR programmability together with commercial stand
 
 ## Repository Navigation
 
-For current build instructions and detailed status (currently documented in Chinese):
-
-- Build & usage guide: [docs/原生UHD与C++构建使用说明.md](docs/原生UHD与C++构建使用说明.md)
-- Detailed development status: [开发状态.md](开发状态.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Containerized build: [Dockerfile](Dockerfile)
+- Build & usage guide (Chinese): [docs/原生UHD与C++构建使用说明.md](docs/原生UHD与C++构建使用说明.md)
+- Detailed development status (Chinese): [开发状态.md](开发状态.md)
 - Documentation index: [docs/README.md](docs/README.md)

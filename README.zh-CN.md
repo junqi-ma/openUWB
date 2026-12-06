@@ -13,6 +13,65 @@
 
 我们相信，将「大带宽 SDR 的完全可编程性」与「商用标准生态的互操作性」结合起来，能够为 UWB 通信、无线感知（Sensing）、测距（TWR）以及物理层信号处理带来大量新的研究机会。
 
+## 快速上手（无需硬件）
+
+OpenUWB 支持在没有 USRP / UHD 的机器上完成编译、离线 TX→RX 环回与单元测试。
+
+### 1. 安装依赖（Ubuntu 22.04 / Debian）
+
+```sh
+sudo apt-get update && sudo apt-get install -y \
+  build-essential cmake ninja-build pkg-config \
+  libvolk2-dev libboost-test-dev python3
+```
+
+*（如需连接 USRP X410/X420 真机，可额外安装 `libuhd-dev` / UHD。）*
+
+### 2. 编译与运行核心测试（`no-uhd` 预设）
+
+```sh
+env -u LD_LIBRARY_PATH cmake --preset no-uhd
+env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j
+env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --output-on-failure -j
+```
+
+### 3. 运行离线 TX → RX 环回示例
+
+使用 `openuwb_tx` 生成 737.28 MS/s SC16 波形文件，再用 `openuwb_rx` 离线解调：
+
+```sh
+./build/no-uhd/apps/openuwb_tx \
+  --sink-file /tmp/openuwb_demo.sc16 \
+  --rate 737280000 --code 10 --sync-reps 256 --sfd 4z2 \
+  --psdu-hex 418801CAFEBABE112233445566 --pri-ms 5 --pulses 10 --arm-delay-s 0.002
+
+./build/no-uhd/apps/openuwb_rx \
+  --replay /tmp/openuwb_demo.sc16 \
+  --tone off --sync locked --cir full --fused on --taps eq16 --sic off \
+  --print packets --summary 1
+```
+
+也可以直接使用仓库根目录的 [Dockerfile](Dockerfile) 在容器中一键构建与测试。
+
+## 架构与预设概览
+
+OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`）：
+
+```text
+support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
+radio   -> dsp  (仅 openuwb_radio 可链接 UHD)
+```
+
+| 预设 | 用途 |
+| --- | --- |
+| `no-uhd` | 无硬件 Release 构建（离线回放、环回与全量非硬件 QA） |
+| `native-avx2` | 完整 Release 构建（AVX2/FMA 内核，自动探测 UHD） |
+| `native-avx512` | 在 AVX2/FMA 基线上启用 AVX-512 宽内核 |
+| `dev-avx2` | 日常开发预设（关闭实验目标，快速 `rx_sic` 闭环） |
+| `dev-rx` / `dev-tx` / `dev-twr` / `dev-radar` | 单功能域共享库开发预设 |
+| `scalar-debug` | Debug 构建并关闭手写 SIMD 内核 |
+| `asan-ubsan` | Debug 构建并启用 AddressSanitizer + UndefinedBehaviorSanitizer |
+
 ## 核心进展时间线
 
 - **2026-08 — 实时解调、商用设备互操作与按窗重采样架构**
@@ -46,6 +105,9 @@
 
 如果你希望了解当前的构建方式或完整开发细节，可以参考以下文档：
 
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 变更日志：[CHANGELOG.md](CHANGELOG.md)
+- 容器化构建：[Dockerfile](Dockerfile)
 - 构建与运行说明：[原生 UHD/C++ 构建使用说明](docs/原生UHD与C++构建使用说明.md)
 - 完整开发状态：[开发状态](开发状态.md)
 - 更多文档索引：[docs/README.md](docs/README.md)

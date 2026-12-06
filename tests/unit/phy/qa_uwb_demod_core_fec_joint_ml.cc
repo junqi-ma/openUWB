@@ -683,7 +683,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     // 1. Nominal reuse run: default profile with rx_seed_refine_tail = true (narrow
     // search = 8). All 5 admission conditions are satisfied, so run_tail_and_cfo_refit

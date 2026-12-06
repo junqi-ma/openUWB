@@ -173,7 +173,7 @@ endif()
 # CFO diagnostic reference).  The explicit _mm*_fmadd_ps intrinsics in the
 # kernels are not affected by this flag, so the AVX2/AVX-512 bit-identity
 # contract still holds.
-set(UWB_SIMD_COMPILE_OPTIONS -O3)
+set(UWB_SIMD_COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-O3>")
 if(UWB_SIMD_LEVEL GREATER 0)
     list(APPEND UWB_SIMD_COMPILE_OPTIONS -mavx2 -mfma -ffp-contract=off)
 endif()

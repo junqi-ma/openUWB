@@ -53,11 +53,19 @@ bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
     return true;
 }
 
+inline std::string testdata_path(const std::string& rel)
+{
+#ifdef UWB_TESTDATA_DIR
+    return std::string(UWB_TESTDATA_DIR) + "/" + rel;
+#else
+    return "../../../testdata/" + rel;
+#endif
+}
+
 // Path to the golden directory (repo-root/testdata/realtime_demod_golden).
 std::string golden_dir()
 {
-    // QA runs with CWD = gr-uwb/build; golden lives at repo-root/testdata/...
-    return "../../../testdata/realtime_demod_golden";
+    return testdata_path("realtime_demod_golden");
 }
 
 // Load a raw float32 (f32) file.
@@ -112,7 +120,7 @@ bool load_u8(const std::string& path, std::vector<uint8_t>& out)
 std::vector<gr_complex> load_reference_template()
 {
     std::vector<gr_complex> tmpl;
-    load_cf32("../../../testdata/reference_preamble.bin", tmpl);
+    load_cf32(testdata_path("reference_preamble.bin"), tmpl);
     return tmpl;
 }
 
@@ -198,7 +206,7 @@ static bool run_cir_softchips(const std::vector<gr_complex>& iq,
                               CirResult& cir)
 {
     std::vector<gr_complex> tmpl;
-    if (!load_cf32("../../../testdata/reference_preamble.bin", tmpl))
+    if (!load_cf32(testdata_path("reference_preamble.bin"), tmpl))
         return false;
     if (!core::stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))
         return false;

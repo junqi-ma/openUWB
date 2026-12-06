@@ -444,7 +444,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
     {
         std::vector<gr_complex> ref;
         BOOST_REQUIRE(
-            load_cf32("../../../testdata/uwb_code10_preamble16_payload8.cfile", ref));
+            load_cf32(testdata_path("uwb_code10_preamble16_payload8.cfile"), ref));
         BOOST_REQUIRE_GE(ref.size(), kQm35SamplesPerSymbol);
         // DC-remove first symbol (same as the capture driver).
         gr_complex mean(0.0f, 0.0f);
@@ -503,7 +503,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
     // merely the code-10 preamble cyclic origin.
     std::vector<gr_complex> iq;
     BOOST_REQUIRE(
-        load_cf32("../../../testdata/uwb_code10_preamble16_payload8.cfile", iq));
+        load_cf32(testdata_path("uwb_code10_preamble16_payload8.cfile"), iq));
     BOOST_REQUIRE_GT(iq.size(), size_t(16 * kQm35SamplesPerSymbol));
 
     std::vector<gr_complex> tmpl(iq.begin(), iq.begin() + kQm35SamplesPerSymbol);
@@ -734,8 +734,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_collision_representative)
         mix.data(), mix.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     auto t1 = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+#ifdef NDEBUG
     // Graceful: no exception (we got here), bounded latency (< 100 ms).
     BOOST_CHECK_LT(ms, 100.0);
+#else
+    // Unoptimized Debug/sanitizer builds run slower; keep a bounded no-hang guard.
+    BOOST_CHECK_LT(ms, 5000.0);
+#endif
     // Status is one of the defined enum values (no crash / no hang).
     BOOST_CHECK(static_cast<int>(res.status) >= 0);
     BOOST_TEST_MESSAGE("collision offset0: status=" << static_cast<int>(res.status)

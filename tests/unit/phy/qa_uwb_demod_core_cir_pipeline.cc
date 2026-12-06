@@ -474,7 +474,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
     // Apply the full preamble drift before rounding the SFD search centre.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = Qm35825Profile::Default();
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
     TimingResult tr;
     SfdResult sr;
     std::vector<gr_complex> tmpl;
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE(
         core::stage_timing(iqn.data(), iqn.size(), prof, tmpl, 9984, tr, scratch));
     const auto sfd_seq = GetSfdSequence("ieee");
@@ -546,7 +546,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
     TimingResult tr;
     SfdResult sr;
     std::vector<gr_complex> tmpl;
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE(core::stage_timing(m.data(), m.size(), prof, tmpl, 9984, tr, scratch));
     const auto sfd_seq = GetSfdSequence("ieee");
     const std::complex<float>* sfd_rx =

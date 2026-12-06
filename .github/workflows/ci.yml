@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-no-uhd:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3 ccache
+      - name: Configure (no-uhd + warnings)
+        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_ENABLE_WARNINGS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+      - name: Test (non-heavy)
+        run: env -u LD_LIBRARY_PATH ctest --preset no-uhd -LE "heavy|legacy_diag" --output-on-failure -j"$(nproc)"
+      - name: Install & run install_consumer
+        run: |
+          env -u LD_LIBRARY_PATH cmake --install build/no-uhd --prefix /tmp/openuwb-install
+          tests/integration/install_consumer/run_native_install_consumer.sh --prefix /tmp/openuwb-install
+
+  build-scalar-debug:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3 ccache
+      - name: Configure (scalar-debug)
+        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
+      - name: Test
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "core|rx_sic|twr|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
+
+  out-of-tree-check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3 ccache
+      - name: Configure out-of-tree
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Build selected targets
+        run: |
+          env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot --target \
+            openuwb_tx openuwb_rx \
+            uwb_qa_uwb_demod_core_timing_cfo_sfd.cc \
+            uwb_qa_uwb_rational_resampler_core.cc \
+            uwb_qa_uwb_tx_rx_loopback.cc -j"$(nproc)"
+      - name: Test out-of-tree
+        run: |
+          env -u LD_LIBRARY_PATH ctest --test-dir /tmp/openuwb-oot \
+            -R "^(uwb_qa_uwb_demod_core_timing_cfo_sfd\.cc|uwb_qa_uwb_rational_resampler_core\.cc|uwb_qa_uwb_tx_rx_loopback\.cc|uwb_qa_tx_rx_loopback)$" \
+            --output-on-failure -j"$(nproc)"
+
+  python-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Python unit tests
+        run: |
+          python3 -m unittest tests/integration/test_twr_config.py
+          python3 -m unittest \
+            apps/test_cir_udp_format.py \
+            apps/test_freq_plan.py \
+            apps/test_echo_cir_jam_plan.py

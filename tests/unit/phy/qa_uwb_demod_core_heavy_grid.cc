@@ -20,7 +20,7 @@ struct HeavyGridFixture {
 
     HeavyGridFixture()
     {
-        BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", sync));
+        BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), sync));
         BOOST_REQUIRE_EQUAL(sync.size(), kQm35SamplesPerSymbol);
         sfd_seq = GetSfdSequence("4z2");
         sfd_wf.resize(sfd_seq.size() * sym);

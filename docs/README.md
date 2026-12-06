@@ -5,7 +5,7 @@
 
 ## 当前主线：OpenUWB（纯原生 UHD/C++）
 
-更新：2026-11-20。当前分支为 `refactor/openuwb-arch`，Phase 0–4 重构已完成：
+更新：2026-12-06。当前主线 `main` 已完成 Phase 0–4 架构重构及后续原生 TX/Radar 流水线合入：
 仓库根即 `OpenUWB` 工程，公共头文件在 `include/openuwb/<domain>/`，命名空间为
 `openuwb`，目标前缀 `openuwb_*`。GNU Radio 源码与运行入口见
 `archive/gnuradio-adapter`（`d5dfd30`）。以下历史报告中的 GR 命令使用该分支。

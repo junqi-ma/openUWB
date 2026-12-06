@@ -46,6 +46,10 @@ std::string find_path(const std::string& rel)
         "../../",
         "../../../",
         "../../../../",
+#ifdef UWB_TESTDATA_DIR
+        UWB_TESTDATA_DIR "/../",
+        UWB_TESTDATA_DIR "/resampler_65_48/",
+#endif
         // Absolute-ish from repo conventions used by other QA files
         "../../../testdata/resampler_65_48/",
     };

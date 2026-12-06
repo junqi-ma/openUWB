@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to **OpenUWB** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Open-source community files (`CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, GitHub issue/PR templates).
+- Reproducible `Dockerfile`, `.dockerignore`, `pyproject.toml`, and GitHub Actions CI (`.github/workflows/ci.yml`).
+- Project version `0.1.0`, `OpenUWBConfigVersion.cmake`, opt-in `-DUWB_ENABLE_WARNINGS=ON`, and `asan-ubsan` CMake preset.
+- Out-of-tree `UWB_TESTDATA_DIR` resolution in QA tests.
+
+### Fixed
+- `UwbSimd.cmake` no longer forces `-O3` on `Debug` builds (fixing `scalar-debug`).
+
+## [0.1.0] - 2026-12-06
+
+### Added
+- **Native C++17 / UHD Architecture**: Removed runtime GNU Radio dependency (archived on `archive/gnuradio-adapter`), introduced unidirectional domain libraries (`support`, `dsp`, `phy_hrp`, `sic`, `sensing`, `twr_core`, `radio`, `tx_runtime`, `runtime`), and unified `openuwb_*` applications.
+- **HRP BPRF RX (`openuwb_rx`)**: Windowed 737.28 MS/s capture + `65/48` polyphase resampling to 998.4 MS/s, folded/xcorr acquisition, Stage-1 unified CIR timing, ML CFO estimation, soft-polarity SFD, BPM soft-decision payload decoding, fixed-tone cancellation, and fail-open preamble/Ipatov SIC (`--sic`). *(Offline replay & hardware captures verified; live hardware regression ongoing.)*
+- **Real-Time TX (`openuwb_tx`)**: Per-frame real-time pulse-event synthesis (`TxSparseSynth` with 65-phase AVX2 kernels, SC16 quantization, digital CFO NCO, multi-worker `TxSlotPool`, and file/UHD sink backends). *(Verified via software TX→RX loopback; live X410 validation pending.)*
+- **Monostatic & Bistatic Radar (`openuwb_radar`)**: Timed echo CIR sensing over unified `SyncCirCore` / `CirRecord` and UCR4/UCR5/JSONL sinks. *(Software/loopback verified; live X410 validation pending.)*
+- **TWR Core & Native PHY Loopback**: UHD-free SS-TWR / DS-TWR FSM, ToF math library, and offline native PHY loopback demos (`openuwb_twr_fake_demo`, `openuwb_twr_native_phy_demo`). *(Offline simulation only; hardware ToA/ranging not yet implemented.)*
+- **Build System**: Ninja presets (`native-avx2`, `native-avx512`, `no-uhd`, `scalar-debug`, `dev-avx2`, `dev-rx/tx/twr/radar`), PCH + `ccache` + `mold`/`lld` support, and `OpenUWB` CMake package export.

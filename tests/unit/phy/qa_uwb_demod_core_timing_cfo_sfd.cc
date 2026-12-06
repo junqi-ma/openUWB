@@ -71,7 +71,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_timing_matches_golden)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
 
     core::DemodScratch scratch;
@@ -103,7 +103,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
     // A miss at +12 samples must fall back and still recover all 40 peaks.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
 
     auto prof = Qm35825Profile::Default();
@@ -155,7 +155,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     // (peak_corr phases) and CIR (measured_period) are downstream consumers.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     auto prof = Qm35825Profile::Default();
     prof.sync_strategy = SyncStrategy::Locked;
@@ -227,7 +227,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     // Full->Bypass (grid_reject) protection for an untrimmed clock.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     // Compress the sample clock by 50 ppm: out[n] = in[n*rate] maps a signal
     // feature at input index m to output index m/rate, so the SYNC period
@@ -280,7 +280,7 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
     // true first SYNC start.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     constexpr size_t kStart = 9984;
     constexpr size_t kSym = kQm35SamplesPerSymbol;
     constexpr size_t kAtten = 20;
@@ -335,7 +335,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
     // path available.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     auto prof = Qm35825Profile::Default();
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -370,7 +370,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_backtracks_weak_qm35_first_sync)
 {
     std::vector<gr_complex> tmpl;
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
 
     auto prof = Qm35825Profile::Default();
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_matches_golden)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -562,7 +562,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_matches_golden)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -593,7 +593,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
     // the expected +- samples_per_symbol window.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -623,7 +623,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     // 63/64 tracked train (np no longer narrows the half-width).
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -651,7 +651,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -675,7 +675,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -699,7 +699,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -727,7 +727,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -754,7 +754,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
     // and the old code disabled the decomposition entirely.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -861,7 +861,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
     scratch_b.reserve(iqc.size());
     auto prof = Qm35825Profile::Default();
     std::vector<gr_complex> tmpl;
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     TimingResult tr;
     CfoResult cf;
     BOOST_REQUIRE(
@@ -1077,7 +1077,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_full_pipeline_reaches_phr)
     // switched to the IEEE legacy SFD the window was generated with.
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     core::DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = Qm35825Profile::Default();
@@ -1155,7 +1155,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
 {
     std::vector<gr_complex> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    BOOST_REQUIRE(load_cf32("../../../testdata/reference_preamble.bin", tmpl));
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
     core::DemodScratch scratch;
     scratch.reserve(iq.size());

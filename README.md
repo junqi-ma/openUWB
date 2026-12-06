@@ -1,6 +1,6 @@
 # OpenUWB — 802.15.4a/z-Compatible UWB Software Baseband
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](docs/README.zh-CN.md)
 
 > [!NOTE]
 > **Work in Progress**: This project is under active early development. Interfaces, CLI options, and features are evolving rapidly; API stability is not guaranteed, and no performance benchmarks are listed here yet.
@@ -51,7 +51,7 @@ Generate a 737.28 MS/s SC16 waveform with `openuwb_tx` and demodulate it with `o
   --print packets --summary 1
 ```
 
-You can also build and test inside Docker using the provided [Dockerfile](Dockerfile).
+You can also build and test inside Docker using [docker/Dockerfile](docker/Dockerfile) (`docker build -f docker/Dockerfile -t openuwb .`).
 
 ## Architecture & Build Presets
 
@@ -107,8 +107,8 @@ tx_runtime -> { phy_hrp, dsp, radio }
 - Runtime assets (shipped resampler taps & preamble template): `data/` (installed to `share/openuwb/`)
 - Unit/integration test fixtures: `testdata/` (optional large captures indexed in `testdata/MANIFEST.json`; manage via `python3 tools/fetch_datasets.py --list`)
 - Contributing guide: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
-- Containerized build: [Dockerfile](Dockerfile)
+- Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md)
+- Containerized build: [docker/Dockerfile](docker/Dockerfile)
 - Build & usage guide (Chinese): [docs/原生UHD与C++构建使用说明.md](docs/原生UHD与C++构建使用说明.md)
-- Detailed development status (Chinese): [开发状态.md](开发状态.md)
+- Detailed development status (Chinese): [docs/开发状态.md](docs/开发状态.md)
 - Documentation index: [docs/README.md](docs/README.md)

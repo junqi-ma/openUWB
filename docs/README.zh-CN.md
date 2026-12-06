@@ -1,6 +1,6 @@
 # OpenUWB, 802.15.4a/z 兼容的 UWB 软基带
 
-[English](README.md) | 简体中文
+[English](../README.md) | 简体中文
 
 > [!NOTE]
 > **施工告示（Work in Progress）**：本项目目前仍处于积极开发阶段，模块接口、命令行参数与功能仍在持续调整中，暂不承诺 API 稳定性，也不在此处列出性能指标。
@@ -51,11 +51,11 @@ env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --outp
   --print packets --summary 1
 ```
 
-也可以直接使用仓库根目录的 [Dockerfile](Dockerfile) 在容器中一键构建与测试。
+也可以直接使用 [docker/Dockerfile](../docker/Dockerfile) 在容器中一键构建与测试（`docker build -f docker/Dockerfile -t openuwb .`）。
 
 ## 架构与预设概览
 
-OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`），完整模块 DAG、公开/内部头文件边界及 Radio HAL 扩展说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`），完整模块 DAG、公开/内部头文件边界及 Radio HAL 扩展说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ```text
 support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
@@ -108,9 +108,9 @@ tx_runtime -> { phy_hrp, dsp, radio }
 
 - 运行时资源（随包安装的重采样滤波器系数与前导模板）：`data/`（安装至 `share/openuwb/`）
 - 单元/集成测试夹具：`testdata/`（可选大文件索引见 `testdata/MANIFEST.json`，可通过 `python3 tools/fetch_datasets.py --list` 查看或恢复）
-- 贡献指南：[.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
+- 贡献指南：[.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md)
 - 变更日志：[CHANGELOG.md](CHANGELOG.md)
-- 容器化构建：[Dockerfile](Dockerfile)
-- 构建与运行说明：[原生 UHD/C++ 构建使用说明](docs/原生UHD与C++构建使用说明.md)
+- 容器化构建：[docker/Dockerfile](../docker/Dockerfile)
+- 构建与运行说明：[原生 UHD/C++ 构建使用说明](原生UHD与C++构建使用说明.md)
 - 完整开发状态：[开发状态](开发状态.md)
-- 更多文档索引：[docs/README.md](docs/README.md)
+- 更多文档索引：[docs/README.md](README.md)

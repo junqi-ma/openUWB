@@ -466,8 +466,6 @@ bool WaveformSynthesizer::synthesize(const FrameSynthSpec& spec,
         }
     }
 
-    if (diag)
-        diag->fallback_legacy = true;
     const bool legacy_ok =
         build_legacy(spec.mod_cfg,
                      spec.psdu.empty() ? nullptr : spec.psdu.data(),
@@ -475,8 +473,13 @@ bool WaveformSynthesizer::synthesize(const FrameSynthSpec& spec,
                      spec.sc16_scale, spec.gain_mode,
                      spec.amplitude_scale, spec.digital_cfo_hz,
                      spec.nominal_peak, out_sc16, quant_stats, error);
-    if (legacy_ok)
+    if (legacy_ok) {
+        // Only a successful dense build counts as a fallback; a fail-closed
+        // error (e.g. an invalid sfd_mode) must not be reported as one.
+        if (diag)
+            diag->fallback_legacy = true;
         stamp_build();
+    }
     return legacy_ok;
 }
 
@@ -579,8 +582,6 @@ bool WaveformSynthesizer::synthesize_split(const FrameSynthSpec& spec,
         }
     }
 
-    if (diag)
-        diag->fallback_legacy = true;
     out.prefix_ref.reset();
     const bool legacy_ok =
         build_legacy(spec.mod_cfg,
@@ -590,8 +591,13 @@ bool WaveformSynthesizer::synthesize_split(const FrameSynthSpec& spec,
                      spec.amplitude_scale, spec.digital_cfo_hz,
                      spec.nominal_peak, out.tail_sc16, nullptr, error);
     out.total_samples = out.tail_sc16.size();
-    if (legacy_ok)
+    if (legacy_ok) {
+        // Only a successful dense build counts as a fallback; a fail-closed
+        // error (e.g. an invalid sfd_mode) must not be reported as one.
+        if (diag)
+            diag->fallback_legacy = true;
         stamp_build();
+    }
     return legacy_ok;
 }
 

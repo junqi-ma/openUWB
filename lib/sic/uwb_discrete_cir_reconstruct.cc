@@ -502,10 +502,11 @@ static bool apply_discrete_cir_impl(
     const auto t_scale = Clock::now();
     cf* const scaled = scratch.scaled_waveform.data();
     if (real_impulses) {
-        // Private input from modulate_unit_impulses: validated unit pulse
-        // profile + integer BPRF symbols guarantee finite {-1,0,+1} samples.
-        // Match the public unit reference without constructing/scaling a
-        // complete complex waveform. Absolute amplitude remains in the CIR.
+        // Private input from modulate_waveform(ImpulseMode::UnitImpulse):
+        // validated unit pulse profile + integer BPRF symbols guarantee finite
+        // {-1,0,+1} samples. Match the public unit reference without
+        // constructing/scaling a complete complex waveform. Absolute amplitude
+        // remains in the CIR.
         for (size_t i=0; i<sync_n; ++i)
             if (real_impulses[i] != reference_sync[i].real() ||
                 reference_sync[i].imag() != 0.f)

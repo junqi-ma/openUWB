@@ -27,7 +27,7 @@
 #include <string>
 
 namespace openuwb {
-namespace runtime {
+namespace support {
 
 /// Which domain a configuration belongs to.
 enum class ConfigKind : std::uint8_t {
@@ -84,5 +84,5 @@ struct RadarConfig {
     ConfigCommon common{ ConfigKind::Radar, {} };
 };
 
-} // namespace runtime
+} // namespace support
 } // namespace openuwb

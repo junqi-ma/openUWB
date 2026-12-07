@@ -12,7 +12,7 @@
 #include <sstream>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 FileTxSinkBackend::FileTxSinkBackend(const Config& cfg)
     : cfg_(cfg), actual_freq_hz_(cfg.center_freq_hz)
@@ -237,5 +237,5 @@ uint64_t FileTxSinkBackend::total_samples_written() const
     return total_samples_written_;
 }
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

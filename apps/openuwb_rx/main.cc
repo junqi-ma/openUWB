@@ -3,7 +3,7 @@
 //
 // The CLI surface lives in rx_cli.{h,cc}, the stdout telemetry in
 // console_reporter.{h,cc}, and the session shell in live_rx_session.{h,cc}.
-// The streaming signal chain itself is runtime::ContinuousRxEngine.
+// The streaming signal chain itself is runtime::rx::ContinuousRxEngine.
 // This file is only the process entry point.
 #include "console_reporter.h"
 #include "rx_cli.h"

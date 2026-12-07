@@ -83,26 +83,26 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
         return print_dry_run_json(opts);
     }
 
-    std::unique_ptr<tx::ITxBurstBackend> backend_owner;
-    tx::FileTxSinkBackend* file_sink = nullptr;
+    std::unique_ptr<openuwb::radio::ITxBurstBackend> backend_owner;
+    openuwb::radio::FileTxSinkBackend* file_sink = nullptr;
 
     if (!opts.sink_file.empty()) {
-        tx::FileTxSinkBackend::Config fcfg;
+        openuwb::radio::FileTxSinkBackend::Config fcfg;
         fcfg.output_sc16_path = opts.sink_file;
         fcfg.rate_hz = opts.pipeline.burst.rate_hz;
         fcfg.center_freq_hz = opts.pipeline.burst.channels[0].center_freq_hz;
-        auto fsink = std::make_unique<tx::FileTxSinkBackend>(fcfg);
+        auto fsink = std::make_unique<openuwb::radio::FileTxSinkBackend>(fcfg);
         file_sink = fsink.get();
         backend_owner = std::move(fsink);
     } else if (opts.use_fake_backend) {
-        tx::FakeTxBackend::Config fcfg;
+        openuwb::radio::FakeTxBackend::Config fcfg;
         fcfg.device_time_start = 0;
         fcfg.device_time_auto_advance = opts.pipeline.scheduler.pri_num;
         fcfg.channel_count = opts.pipeline.burst.channels.size();
-        backend_owner = std::make_unique<tx::FakeTxBackend>(fcfg);
+        backend_owner = std::make_unique<openuwb::radio::FakeTxBackend>(fcfg);
     } else {
 #ifdef UWB_HAVE_UHD
-        backend_owner = std::make_unique<tx::UhdTxBackend>(opts.pipeline.burst);
+        backend_owner = std::make_unique<openuwb::radio::UhdTxBackend>(opts.pipeline.burst);
 #else
         std::cerr << "openuwb_tx: UHD support is disabled in this build; "
                   << "use --sink-file, --fake-backend, or --dry-run.\n";
@@ -110,7 +110,7 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
 #endif
     }
 
-    tx::TxEngine pipeline(opts.pipeline, *backend_owner);
+    openuwb::runtime::tx::TxEngine pipeline(opts.pipeline, *backend_owner);
     g_tx_signal_stop = 0;
     std::signal(SIGINT, on_tx_signal);
     std::signal(SIGTERM, on_tx_signal);
@@ -126,7 +126,7 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
         }
     });
 
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     const bool ok = pipeline.run(stats, err);
     watcher_done.store(true, std::memory_order_release);

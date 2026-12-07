@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Bistatic radar RX engine.  All stream/acquisition/lock/worker scheduling is
- * provided by runtime::ContinuousRxEngine; this file only defines the radar
+ * provided by runtime::rx::ContinuousRxEngine; this file only defines the radar
  * profiles, the complex-CIR estimator callback and the ordered output commit.
  */
 
@@ -37,7 +37,13 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace sensing {
+
+using openuwb::runtime::rx::ContinuousRxConfig;
+using openuwb::runtime::rx::ContinuousRxEventSink;
+using openuwb::runtime::rx::ICirSink;
+using openuwb::runtime::rx::PacketCost;
+using openuwb::runtime::rx::RxSubmissionSummary;
 
 namespace {
 
@@ -688,5 +694,5 @@ bool BistaticRadarEngine::run(
     return ok;
 }
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

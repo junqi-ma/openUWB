@@ -24,7 +24,7 @@
 #include <thread>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace sensing {
 
 namespace {
 
@@ -546,7 +546,7 @@ bool MonostaticRadarEngine::run(
     if (!load_txt_taps(taps_path, rx_taps, error))
         return false;
 
-    const double decim = static_cast<double>(sensing::native_decim(cfg_.native_rate_hz));
+    const double decim = static_cast<double>(openuwb::sensing::native_decim(cfg_.native_rate_hz));
     const double group_delay_work =
         rx_taps.empty() ? 0.0 : (0.5 * static_cast<double>(rx_taps.size() - 1)) / decim;
 
@@ -934,5 +934,5 @@ bool MonostaticRadarEngine::run(
     return error.empty();
 }
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

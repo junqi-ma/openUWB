@@ -21,7 +21,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 struct TxBurstConfig {
     std::string device_args;
@@ -112,5 +112,5 @@ public:
     virtual bool stop_requested() const = 0;
 };
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

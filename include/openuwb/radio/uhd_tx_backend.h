@@ -20,7 +20,7 @@
 #include <string>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 class UWB_API UhdTxBackend : public ITxBurstBackend {
 public:
@@ -52,5 +52,5 @@ private:
     std::atomic<bool> stop_requested_{ false };
 };
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

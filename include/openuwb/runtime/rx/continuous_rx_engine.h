@@ -50,7 +50,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx {
 
 using openuwb::radio::UhdDeviceSourceConfig;
 
@@ -176,7 +176,7 @@ struct ContinuousRxConfig {
     openuwb::runtime::rx::PacketSicOptions sic_options{};
 
     // Optional per-packet CIR export (openuwb_rx --cir-udp).
-    runtime::ICirSink* rx_cir_sink = nullptr;
+    runtime::rx::ICirSink* rx_cir_sink = nullptr;
     double cir_center_freq_hz = 6489.6e6;
 
     // Worker / producer loop behaviour.
@@ -283,5 +283,5 @@ private:
     std::atomic<bool> stop_requested_{false};
 };
 
-} // namespace runtime
+} } // namespace runtime::rx
 } // namespace openuwb

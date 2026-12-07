@@ -248,7 +248,7 @@ int run_live_rx(const LiveRxConfig& o)
     lock_cfg.window_capacity = window;
 
     // ---- engine configuration -------------------------------------------
-    runtime::ContinuousRxConfig cfg;
+    runtime::rx::ContinuousRxConfig cfg;
     cfg.native_rate_hz = fs;
     cfg.work_rate_hz = work_fs;
     cfg.resampler_taps = taps;
@@ -347,7 +347,7 @@ int run_live_rx(const LiveRxConfig& o)
     }
 
     // ---- optional CIR UDP export ----------------------------------------
-    std::unique_ptr<runtime::Ucr5UdpCirSink> cir_udp_sink;
+    std::unique_ptr<runtime::rx::Ucr5UdpCirSink> cir_udp_sink;
     if (!o.cir_udp.empty()) {
         const auto colon = o.cir_udp.rfind(':');
         if (colon == std::string::npos || colon == 0 ||
@@ -357,7 +357,7 @@ int run_live_rx(const LiveRxConfig& o)
         const unsigned long port = std::stoul(o.cir_udp.substr(colon + 1));
         if (port == 0 || port > 65535)
             throw std::runtime_error("--cir-udp port out of range");
-        cir_udp_sink = std::make_unique<runtime::Ucr5UdpCirSink>(
+        cir_udp_sink = std::make_unique<runtime::rx::Ucr5UdpCirSink>(
             host, static_cast<uint16_t>(port));
         std::string sink_err;
         if (!cir_udp_sink->open(sink_err))
@@ -418,7 +418,7 @@ int run_live_rx(const LiveRxConfig& o)
         (o.tone_when_locked == "window" ? " tone_when_locked=window" : "") +
         sic_info);
 
-    runtime::ContinuousRxEngine engine(std::move(cfg));
+    runtime::rx::ContinuousRxEngine engine(std::move(cfg));
     engine.run(report);
 
     if (cir_udp_sink)

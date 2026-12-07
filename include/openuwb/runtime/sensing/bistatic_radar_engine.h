@@ -31,9 +31,11 @@
 #include <string>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx { class ContinuousRxEngine; } }
+namespace runtime { namespace sensing {
 
-class ContinuousRxEngine;
+using openuwb::runtime::rx::ContinuousRxEngine;
+using openuwb::runtime::rx::ICirSink;
 
 struct BistaticRxConfig {
     // Stream source
@@ -60,7 +62,7 @@ struct BistaticRxConfig {
     double fixed_tone_cancel_training_s = 0.0005;
 
     // PHY / Radar / Lock parameters
-    sensing::RadarCirConfig radar_cfg;
+    openuwb::sensing::RadarCirConfig radar_cfg;
     double nominal_period_s = 0.005;
     bool decode_payload = true;
     bool lock_require_fcs = true;
@@ -130,5 +132,5 @@ private:
     std::atomic<ContinuousRxEngine*> active_engine_{ nullptr };
 };
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

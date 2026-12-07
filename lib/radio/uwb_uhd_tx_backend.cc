@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 struct UhdTxBackend::Impl {
     ::radio::usrp::multi_usrp::sptr dev;
@@ -458,5 +458,5 @@ double UhdTxBackend::center_freq_hz(size_t logical_channel) const
     return impl_->actual_freqs[logical_channel];
 }
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

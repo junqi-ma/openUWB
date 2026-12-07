@@ -197,7 +197,7 @@ inline void sparse_ternary_dot_16lag(const std::complex<float>* rx,
 {
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
-        openuwb::dsp::simd::avx512::sparse_ternary_dot_16lag(
+        openuwb::dsp::avx512::sparse_ternary_dot_16lag(
             rx, tmpl.pos_off, tmpl.pos_count, tmpl.neg_off, tmpl.neg_count,
             out);
         return;
@@ -219,7 +219,7 @@ inline void sparse_ternary_dot_32lag(const std::complex<float>* rx,
 {
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
-        openuwb::dsp::simd::avx512::sparse_ternary_dot_32lag(
+        openuwb::dsp::avx512::sparse_ternary_dot_32lag(
             rx, tmpl.pos_off, tmpl.pos_count, tmpl.neg_off, tmpl.neg_count,
             out);
         return;
@@ -256,7 +256,7 @@ inline void pack_even_complex(const std::complex<float>* src,
 {
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
-        openuwb::dsp::simd::avx512::pack_even_complex(src, even_count, dst);
+        openuwb::dsp::avx512::pack_even_complex(src, even_count, dst);
         return;
     }
 #endif
@@ -456,7 +456,7 @@ public:
                 lag = visit_batches<32>(
                     rx, lag_count, lag, visit,
                     [&](const auto* in, auto* out) {
-                        openuwb::dsp::simd::avx512::sparse_ternary_dot_32lag(
+                        openuwb::dsp::avx512::sparse_ternary_dot_32lag(
                             in, sparse_->pos_off, sparse_->pos_count,
                             sparse_->neg_off, sparse_->neg_count, out);
                     });

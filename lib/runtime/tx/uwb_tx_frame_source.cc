@@ -52,7 +52,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace runtime { namespace tx {
 
 namespace {
 
@@ -2230,5 +2230,5 @@ bool CompositeFrameSource::stop_requested() const
            (schedule_ && schedule_->stop_requested());
 }
 
-} // namespace tx
+} } // namespace runtime::tx
 } // namespace openuwb

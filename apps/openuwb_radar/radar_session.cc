@@ -34,8 +34,8 @@ namespace apps {
 
 namespace {
 
-std::atomic<runtime::MonostaticRadarEngine*> g_active_radar_pipe{ nullptr };
-std::atomic<runtime::BistaticRadarEngine*> g_active_bistatic_pipe{ nullptr };
+std::atomic<runtime::sensing::MonostaticRadarEngine*> g_active_radar_pipe{ nullptr };
+std::atomic<runtime::sensing::BistaticRadarEngine*> g_active_bistatic_pipe{ nullptr };
 
 void on_radar_signal(int)
 {
@@ -60,7 +60,7 @@ int print_radar_dry_run(const OpenUwbRadarOptions& opts)
               << "  \"sync_repetitions\": " << opts.echo_cfg.radar_cfg.sync_repetitions << ",\n"
               << "  \"rx_window_samples\": " << opts.echo_cfg.rx_window_samples << ",\n"
               << "  \"cir_origin\": \""
-              << (opts.echo_cfg.cir_origin == runtime::MonostaticCirOrigin::FirstPath
+              << (opts.echo_cfg.cir_origin == runtime::sensing::MonostaticCirOrigin::FirstPath
                       ? "first-path"
                       : "tx")
               << "\",\n"
@@ -77,12 +77,12 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         return print_radar_dry_run(opts);
 
     std::string err;
-    runtime::MultiCirSink multi_sink;
-    std::unique_ptr<runtime::Ucr5UdpCirSink> udp_sink;
-    std::unique_ptr<runtime::FileCirSink> file_sink;
+    runtime::rx::MultiCirSink multi_sink;
+    std::unique_ptr<runtime::rx::Ucr5UdpCirSink> udp_sink;
+    std::unique_ptr<runtime::rx::FileCirSink> file_sink;
 
     if (!opts.udp_host.empty()) {
-        udp_sink = std::make_unique<runtime::Ucr5UdpCirSink>(
+        udp_sink = std::make_unique<runtime::rx::Ucr5UdpCirSink>(
             opts.udp_host, opts.udp_port);
         if (!udp_sink->open(err)) {
             std::cerr << "openuwb_radar UDP sink error: " << err << "\n";
@@ -91,7 +91,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         multi_sink.add_sink(udp_sink.get());
     }
     if (!opts.output_prefix.empty()) {
-        file_sink = std::make_unique<runtime::FileCirSink>(opts.output_prefix);
+        file_sink = std::make_unique<runtime::rx::FileCirSink>(opts.output_prefix);
         if (!file_sink->open(err)) {
             std::cerr << "openuwb_radar file sink error: " << err << "\n";
             return 2;
@@ -106,7 +106,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
             return 2;
         }
 #endif
-        runtime::BistaticRxConfig bcfg;
+        runtime::sensing::BistaticRxConfig bcfg;
         bcfg.replay_file = opts.replay_file;
         bcfg.paced_replay = false;
         bcfg.native_rate_hz = opts.echo_cfg.native_rate_hz;
@@ -138,12 +138,12 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         bcfg.max_pulses = opts.echo_cfg.max_pulses;
         bcfg.duration_s = opts.echo_cfg.duration_s;
 
-        runtime::BistaticRadarEngine bistatic_pipe(bcfg, &multi_sink);
+        runtime::sensing::BistaticRadarEngine bistatic_pipe(bcfg, &multi_sink);
         g_active_bistatic_pipe.store(&bistatic_pipe, std::memory_order_release);
         std::signal(SIGINT, on_radar_signal);
         std::signal(SIGTERM, on_radar_signal);
 
-        runtime::BistaticRxStats bstats;
+        runtime::sensing::BistaticRxStats bstats;
         const bool ok = bistatic_pipe.run(bstats, err);
         g_active_bistatic_pipe.store(nullptr, std::memory_order_release);
 
@@ -199,7 +199,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         return 3;
     }
 
-    std::unique_ptr<runtime::JamPlanController> jam_ctrl;
+    std::unique_ptr<runtime::sensing::JamPlanController> jam_ctrl;
     if (opts.jam_plan.enable) {
         openuwb::hrp::tx::WaveformSynthConfig jwf = wf_cfg;
         jwf.mod_cfg.code_index = opts.jam_code;
@@ -253,7 +253,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                 }
             }
         }
-        jam_ctrl = std::make_unique<runtime::JamPlanController>(
+        jam_ctrl = std::make_unique<runtime::sensing::JamPlanController>(
             opts.jam_plan, tx_wave, jam_wave);
         if (!jam_ctrl->prepare(err)) {
             std::cerr << "openuwb_radar jammer layout error: " << err << "\n";
@@ -290,23 +290,23 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
 #endif
     }
 
-    runtime::MonostaticRadarEngine pipeline(
+    runtime::sensing::MonostaticRadarEngine pipeline(
         echo_cfg, *backend, &multi_sink);
 
-    runtime::PeakAlignController peak_align(
+    runtime::sensing::PeakAlignController peak_align(
         opts.peak_align, opts.echo_cfg.cal_delay_native);
     if (opts.peak_align.enable) {
         multi_sink.add_sink(&peak_align);
     }
 
-    runtime::FreqPlanController freq_ctrl(opts.freq_plan);
+    runtime::sensing::FreqPlanController freq_ctrl(opts.freq_plan);
     double tuned_center_freq_hz = echo_cfg.center_freq_hz;
 
     if (opts.freq_plan.mode != "fixed" || opts.jam_plan.enable ||
         opts.peak_align.enable) {
         pipeline.set_boundary_hook([&](uint64_t schedule_index,
                                        radio::IRadioBurstBackend& bkend,
-                                       runtime::RadarBurstMeta& meta,
+                                       runtime::sensing::RadarBurstMeta& meta,
                                        radio::TxCommand& tx_cmd,
                                        std::string& hook_err) -> bool {
             if (opts.peak_align.enable) {
@@ -401,7 +401,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         });
     }
 
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     const bool ok = pipeline.run(tx_wave, stats, err);
     manual_stop.store(true, std::memory_order_release);
     if (manual_thread.joinable())

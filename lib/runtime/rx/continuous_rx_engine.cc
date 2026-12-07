@@ -34,7 +34,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx {
 
 using openuwb::runtime::rx::PacketJob;
 using openuwb::runtime::rx::PacketProcessingResult;
@@ -1492,5 +1492,5 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     return !failed_;
 }
 
-} // namespace runtime
+} } // namespace runtime::rx
 } // namespace openuwb

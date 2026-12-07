@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(ucr5_encode_preserves_complex_taps_and_header)
     rec.overlap_side = 1;
 
     std::vector<uint8_t> dgram;
-    BOOST_REQUIRE(runtime::encode_ucr5_datagram(rec, dgram));
+    BOOST_REQUIRE(runtime::rx::encode_ucr5_datagram(rec, dgram));
     BOOST_REQUIRE_EQUAL(dgram.size(), 64u + raw.size() * 4u);
     BOOST_CHECK_EQUAL(dgram[0], 'U');
     BOOST_CHECK_EQUAL(dgram[1], 'C');
@@ -88,7 +88,7 @@ BOOST_AUTO_TEST_CASE(file_and_udp_cir_sinks_roundtrip)
     std::remove((prefix + ".ucr4").c_str());
     std::remove((prefix + ".jsonl").c_str());
     {
-        runtime::FileCirSink fsink(prefix);
+        runtime::rx::FileCirSink fsink(prefix);
         std::string err;
         BOOST_REQUIRE_MESSAGE(fsink.open(err), err);
         BOOST_REQUIRE(fsink.emit(rec));
@@ -114,7 +114,7 @@ BOOST_AUTO_TEST_CASE(file_and_udp_cir_sinks_roundtrip)
     BOOST_REQUIRE_EQUAL(::getsockname(rx_fd, reinterpret_cast<sockaddr*>(&addr), &alen), 0);
     const uint16_t port = ntohs(addr.sin_port);
 
-    runtime::Ucr5UdpCirSink usink("127.0.0.1", port);
+    runtime::rx::Ucr5UdpCirSink usink("127.0.0.1", port);
     std::string err;
     BOOST_REQUIRE_MESSAGE(usink.open(err), err);
     BOOST_REQUIRE(usink.emit(rec));
@@ -135,7 +135,7 @@ BOOST_AUTO_TEST_CASE(file_cir_sink_flush_persists_before_close)
     const auto ts = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::string prefix = "/tmp/qa_uwb_cir_flush_" + std::to_string(ts);
 
-    runtime::FileCirSink sink(prefix, 16);
+    runtime::rx::FileCirSink sink(prefix, 16);
     std::string err;
     BOOST_REQUIRE_MESSAGE(sink.open(err), err);
 

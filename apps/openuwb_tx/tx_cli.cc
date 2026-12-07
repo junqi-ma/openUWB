@@ -181,24 +181,24 @@ bool parse_gain_mode(const char* s, hrp::tx::TxGainMode& out)
     return false;
 }
 
-bool parse_underrun(const char* s, tx::TxUnderrunPolicy& out)
+bool parse_underrun(const char* s, openuwb::runtime::tx::TxUnderrunPolicy& out)
 {
     if (!s)
         return false;
     if (std::string(s) == "block") {
-        out = tx::TxUnderrunPolicy::Block;
+        out = openuwb::runtime::tx::TxUnderrunPolicy::Block;
         return true;
     }
     if (std::string(s) == "skip") {
-        out = tx::TxUnderrunPolicy::Skip;
+        out = openuwb::runtime::tx::TxUnderrunPolicy::Skip;
         return true;
     }
     if (std::string(s) == "idle") {
-        out = tx::TxUnderrunPolicy::Idle;
+        out = openuwb::runtime::tx::TxUnderrunPolicy::Idle;
         return true;
     }
     if (std::string(s) == "stop") {
-        out = tx::TxUnderrunPolicy::Stop;
+        out = openuwb::runtime::tx::TxUnderrunPolicy::Stop;
         return true;
     }
     return false;
@@ -334,7 +334,7 @@ bool parse_openuwb_tx_args(int argc,
     bool data_stdin = false;
     std::string data_udp;
     bool stream_header = false;
-    tx::TxUnderrunPolicy underrun = tx::TxUnderrunPolicy::Block;
+    openuwb::runtime::tx::TxUnderrunPolicy underrun = openuwb::runtime::tx::TxUnderrunPolicy::Block;
     std::string schedule_file;
     bool schedule_loop = true;
     std::string control_udp;
@@ -653,7 +653,7 @@ bool parse_openuwb_tx_args(int argc,
     b.channels.push_back(radio::UhdTxChannelConfig{
         static_cast<size_t>(channel), antenna, gain_db, freq_hz});
 
-    if (!tx::validate_tx_burst_config(b, &error))
+    if (!openuwb::radio::validate_tx_burst_config(b, &error))
         return false;
 
     const int64_t pri_ticks = std::llround(pri_ms * 1e-3 * rate_hz);
@@ -697,8 +697,8 @@ bool parse_openuwb_tx_args(int argc,
     const float amp = static_cast<float>(amplitude_scale);
     const float sc16_scale = wf.sc16_scale;
 
-    auto build_schedule = [&]() -> std::shared_ptr<tx::ITxFrameSource> {
-        tx::TxScheduleConfig sc;
+    auto build_schedule = [&]() -> std::shared_ptr<openuwb::runtime::tx::ITxFrameSource> {
+        openuwb::runtime::tx::TxScheduleConfig sc;
         sc.base_mod_cfg = wf.mod_cfg;
         sc.base_psdu = wf.psdu;
         sc.append_fcs = append_fcs;
@@ -723,22 +723,22 @@ bool parse_openuwb_tx_args(int argc,
         sc.base_sc16_scale = sc16_scale;
         sc.base_digital_cfo_hz = digital_cfo_hz;
         sc.native_rate_hz = rate_hz;
-        return std::make_shared<tx::ScheduleFrameSource>(sc);
+        return std::make_shared<openuwb::runtime::tx::ScheduleFrameSource>(sc);
     };
 
     if (!out.pipeline.waveform_file.empty()) {
         out.source_kind = "input_file";
     } else if (has_stream) {
-        tx::StreamFrameSourceConfig sc;
+        openuwb::runtime::tx::StreamFrameSourceConfig sc;
         if (!data_file.empty()) {
-            sc.input = tx::TxStreamInput::File;
+            sc.input = openuwb::runtime::tx::TxStreamInput::File;
             sc.path = data_file;
             out.data_input = "file:" + data_file;
         } else if (data_stdin) {
-            sc.input = tx::TxStreamInput::Stdin;
+            sc.input = openuwb::runtime::tx::TxStreamInput::Stdin;
             out.data_input = "stdin";
         } else {
-            sc.input = tx::TxStreamInput::Udp;
+            sc.input = openuwb::runtime::tx::TxStreamInput::Udp;
             if (!parse_endpoint(data_udp.c_str(), sc.udp_bind, sc.udp_port,
                                 error))
                 return false;
@@ -763,14 +763,14 @@ bool parse_openuwb_tx_args(int argc,
         sc.nominal_peak = 0.0f;
         sc.digital_cfo_hz = digital_cfo_hz;
 
-        auto stream = std::make_shared<tx::StreamDataFrameSource>(sc);
+        auto stream = std::make_shared<openuwb::runtime::tx::StreamDataFrameSource>(sc);
         out.stream_enabled = true;
         if (has_schedule) {
             auto sched = build_schedule();
             if (!sched)
                 return false;
             out.pipeline.frame_source =
-                std::make_shared<tx::CompositeFrameSource>(stream, sched);
+                std::make_shared<openuwb::runtime::tx::CompositeFrameSource>(stream, sched);
             out.source_kind = "stream+schedule";
             out.schedule_enabled = true;
         } else {
@@ -785,7 +785,7 @@ bool parse_openuwb_tx_args(int argc,
         out.source_kind = "schedule";
         out.schedule_enabled = true;
     } else if (out.pipeline.dynamic_seq) {
-        tx::DynamicSeqFrameSourceConfig dc;
+        openuwb::runtime::tx::DynamicSeqFrameSourceConfig dc;
         dc.mod_cfg = wf.mod_cfg;
         dc.psdu = wf.psdu;
         dc.append_fcs = append_fcs;
@@ -794,13 +794,13 @@ bool parse_openuwb_tx_args(int argc,
         dc.sc16_scale = sc16_scale;
         dc.digital_cfo_hz = digital_cfo_hz;
         out.pipeline.frame_source =
-            std::make_shared<tx::DynamicSeqFrameSource>(dc);
+            std::make_shared<openuwb::runtime::tx::DynamicSeqFrameSource>(dc);
         out.source_kind = "dynamic_seq";
     } else if (!out.pipeline.waveform_file.empty()) {
         out.source_kind = "input_file";
     } else if (gain_mode_set || std::fabs(amp - 1.0f) > 1e-6f ||
                digital_cfo_hz != 0.0) {
-        tx::StaticFrameSourceConfig sc;
+        openuwb::runtime::tx::StaticFrameSourceConfig sc;
         sc.mod_cfg = wf.mod_cfg;
         sc.psdu = wf.psdu;
         sc.append_fcs = append_fcs;
@@ -809,7 +809,7 @@ bool parse_openuwb_tx_args(int argc,
         sc.sc16_scale = sc16_scale;
         sc.digital_cfo_hz = digital_cfo_hz;
         out.pipeline.frame_source =
-            std::make_shared<tx::StaticFrameSource>(sc);
+            std::make_shared<openuwb::runtime::tx::StaticFrameSource>(sc);
         out.source_kind = "static";
     } else {
         out.source_kind = "static";

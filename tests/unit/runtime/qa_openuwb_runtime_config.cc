@@ -15,12 +15,12 @@
 
 #include <string>
 
-using openuwb::runtime::config_kind_name;
-using openuwb::runtime::ConfigKind;
-using openuwb::runtime::RadarConfig;
-using openuwb::runtime::RxConfig;
-using openuwb::runtime::TwrConfig;
-using openuwb::runtime::TxConfig;
+using openuwb::support::config_kind_name;
+using openuwb::support::ConfigKind;
+using openuwb::support::RadarConfig;
+using openuwb::support::RxConfig;
+using openuwb::support::TwrConfig;
+using openuwb::support::TxConfig;
 
 BOOST_AUTO_TEST_CASE(test_config_kind_names)
 {

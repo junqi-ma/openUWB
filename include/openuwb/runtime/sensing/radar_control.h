@@ -27,7 +27,9 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace sensing {
+
+using openuwb::runtime::rx::ICirSink;
 
 struct FreqPlanConfig {
     std::string mode = "fixed"; // fixed | scan | manual
@@ -132,5 +134,5 @@ private:
     std::atomic<double> cal_delay_native_{ 0.0 };
 };
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

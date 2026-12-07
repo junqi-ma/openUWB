@@ -32,7 +32,7 @@ static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
 
 BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 {
-    runtime::FreqPlanConfig fcfg;
+    runtime::sensing::FreqPlanConfig fcfg;
     fcfg.mode = "scan";
     fcfg.nominal_hz = 6489.6e6;
     fcfg.start_hz = 6489.0e6;
@@ -41,7 +41,7 @@ BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
     fcfg.dwell_pulses = 2;
     fcfg.once = true;
 
-    runtime::FreqPlanController ctrl(fcfg);
+    runtime::sensing::FreqPlanController ctrl(fcfg);
     double f = 0.0;
     BOOST_REQUIRE(ctrl.target_for_pulse(0, f));
     BOOST_CHECK_CLOSE(f, 6489.0e6, 1e-6);
@@ -54,10 +54,10 @@ BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
     BOOST_CHECK(!ctrl.target_for_pulse(6, f));
 
     // Manual mode
-    runtime::FreqPlanConfig mcfg;
+    runtime::sensing::FreqPlanConfig mcfg;
     mcfg.mode = "manual";
     mcfg.nominal_hz = 6489.6e6;
-    runtime::FreqPlanController mctrl(mcfg);
+    runtime::sensing::FreqPlanController mctrl(mcfg);
     std::string err;
     BOOST_REQUIRE(mctrl.push_manual_command("+250000", err));
     BOOST_REQUIRE(mctrl.target_for_pulse(0, f));
@@ -81,7 +81,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
     jam_wave = sense_wave;
 
-    runtime::JamPlanConfig jcfg;
+    runtime::sensing::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = radio::JamDelayMode::Uniform;
@@ -90,7 +90,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     jcfg.freq_offsets_hz = {0.0, 245.67e3};
     jcfg.dwell_pulses = 1;
 
-    runtime::JamPlanController jam(jcfg, sense_wave, jam_wave);
+    runtime::sensing::JamPlanController jam(jcfg, sense_wave, jam_wave);
     BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
 
     radio::FakeBurstBackend::Config bcfg;
@@ -104,7 +104,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
                                 rx_buf.size(), radio::kFlagTimeSpec | radio::kFlagStartOfBurst | radio::kFlagEndOfBurst, 1000};
 
     for (uint64_t idx = 0; idx < 2; ++idx) {
-        runtime::RadarBurstMeta meta;
+        runtime::sensing::RadarBurstMeta meta;
         meta.schedule_index = idx;
         meta.center_freq_hz = 6489.6e6;
         radio::TxCommand tx_cmd;
@@ -124,12 +124,12 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     }
 
     // PeakAlign convergence check
-    runtime::PeakAlignConfig pcfg;
+    runtime::sensing::PeakAlignConfig pcfg;
     pcfg.enable = true;
     pcfg.target_tap = 16.0;
     pcfg.gain = 0.5;
     pcfg.max_step_native = 10.0;
-    runtime::PeakAlignController align(pcfg, 0.0);
+    runtime::sensing::PeakAlignController align(pcfg, 0.0);
     cir::CirRecord rec;
     rec.status = cir::CirStatus::Ok;
     rec.peak_tap = 20;
@@ -152,14 +152,14 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
     jam_wave = sense_wave;
 
-    runtime::JamPlanConfig jcfg;
+    runtime::sensing::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = radio::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;
 
-    runtime::JamPlanController jam(jcfg, sense_wave, jam_wave);
+    runtime::sensing::JamPlanController jam(jcfg, sense_wave, jam_wave);
     BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
     BOOST_CHECK_GT(jam.sense_begin_native(), 0u);
     BOOST_CHECK_GT(jam.phys_tx_len_native(), sense_wave.size());
@@ -170,7 +170,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     radio::FakeBurstBackend backend(bcfg);
     BOOST_REQUIRE(backend.prepare(err));
 
-    runtime::RadarBurstMeta meta;
+    runtime::sensing::RadarBurstMeta meta;
     meta.schedule_index = 0;
     meta.center_freq_hz = 6489.6e6;
     radio::TxCommand tx_cmd;
@@ -185,10 +185,10 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
 
 BOOST_AUTO_TEST_CASE(freq_plan_manual_f_prefix_and_scan_grid_cap)
 {
-    runtime::FreqPlanConfig mcfg;
+    runtime::sensing::FreqPlanConfig mcfg;
     mcfg.mode = "manual";
     mcfg.nominal_hz = 6489.6e6;
-    runtime::FreqPlanController manual(mcfg);
+    runtime::sensing::FreqPlanController manual(mcfg);
     std::string err;
     BOOST_REQUIRE(manual.push_manual_command("f 6500000000", err));
     double f = 0.0;
@@ -196,14 +196,14 @@ BOOST_AUTO_TEST_CASE(freq_plan_manual_f_prefix_and_scan_grid_cap)
     BOOST_CHECK_CLOSE(f, 6500000000.0, 1e-6);
     BOOST_CHECK_CLOSE(manual.current_freq_hz(), 6500000000.0, 1e-6);
 
-    runtime::FreqPlanConfig scfg;
+    runtime::sensing::FreqPlanConfig scfg;
     scfg.mode = "scan";
     scfg.start_hz = 6000.0e6;
     scfg.stop_hz = 7000.0e6;
     scfg.step_hz = 1.0; // naive grid would be 1e9 entries
     scfg.dwell_pulses = 1;
     scfg.once = true;
-    runtime::FreqPlanController scan(scfg);
+    runtime::sensing::FreqPlanController scan(scfg);
     BOOST_REQUIRE(scan.target_for_pulse(0, f));
     BOOST_CHECK_CLOSE(f, 6000.0e6, 1e-6);
     BOOST_CHECK(!scan.target_for_pulse(100001, f));

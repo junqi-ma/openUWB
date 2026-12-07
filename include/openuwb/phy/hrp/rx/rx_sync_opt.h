@@ -450,7 +450,7 @@ inline void real_template_dot_8lag(const std::complex<float>* rx,
 {
 #if UWB_SIMD_HAVE_AVX512
     if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
-        openuwb::dsp::simd::avx512::real_template_dot_8lag(rx, taps_dup, L,
+        openuwb::dsp::avx512::real_template_dot_8lag(rx, taps_dup, L,
                                                             out);
         return;
     }

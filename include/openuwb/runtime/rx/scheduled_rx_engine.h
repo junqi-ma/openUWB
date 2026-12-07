@@ -388,7 +388,7 @@ struct PipelineConfig {
     openuwb::sic::SicUnifiedConfig sic_cfg;
     openuwb::sensing::RadarCirConfig radar_cfg;
     openuwb::hrp::rx::HrpDemodConfig demod_profile;
-    openuwb::runtime::ICirSink* cir_sink = nullptr;
+    openuwb::runtime::rx::ICirSink* cir_sink = nullptr;
     openuwb::cir::CirSourceMode cir_source_mode =
         openuwb::cir::CirSourceMode::BistaticSensing;
     // Optional override for the public SYNC template used by SIC (one shaped

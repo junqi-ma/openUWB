@@ -27,7 +27,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx {
 
 class TimedReplaySc16Source : public radio::ISc16StreamSource {
 public:
@@ -183,7 +183,7 @@ private:
     timing::Clock::time_point t0_{};
 };
 
-} // namespace runtime
+} } // namespace runtime::rx
 } // namespace openuwb
 
 #endif /* OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H */

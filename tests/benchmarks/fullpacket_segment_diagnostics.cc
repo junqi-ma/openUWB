@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "fullpacket_segment_diagnostics.h"
 #include <openuwb/support/timing.h>
+#include <algorithm>
 #include <array>
 #include <volk/volk.h>
 #include <chrono>

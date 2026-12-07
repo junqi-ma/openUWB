@@ -14,7 +14,7 @@
 #include <cstdlib>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace sensing {
 
 FreqPlanController::FreqPlanController(const FreqPlanConfig& cfg)
     : cfg_(cfg), current_hz_(cfg.nominal_hz)
@@ -294,5 +294,5 @@ bool PeakAlignController::emit(const cir::CirRecord& rec)
     return true;
 }
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

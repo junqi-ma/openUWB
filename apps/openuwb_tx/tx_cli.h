@@ -14,7 +14,7 @@ namespace openuwb {
 namespace apps {
 
 struct OpenUwbTxOptions {
-    tx::TxEngineConfig pipeline;
+    openuwb::runtime::tx::TxEngineConfig pipeline;
     std::string sink_file;
     bool use_fake_backend = false;
     bool dry_run = false;

@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx {
 
 class UWB_API ICirSink {
 public:
@@ -148,5 +148,5 @@ private:
     std::vector<ICirSink*> sinks_;
 };
 
-} // namespace runtime
+} } // namespace runtime::rx
 } // namespace openuwb

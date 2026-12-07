@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Native TX burst pipeline driving ITxBurstBackend over BurstScheduleGrid.
+ * Native TX burst pipeline driving openuwb::radio::ITxBurstBackend over BurstScheduleGrid.
  *
  * Two execution paths:
  *   - static: frame_source == null or is_static() == true.  The legacy
@@ -30,12 +30,12 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace runtime { namespace tx {
 
 struct TxEngineConfig {
-    runtime::TxConfig domain_cfg;
+    support::TxConfig domain_cfg;
     openuwb::hrp::tx::WaveformSynthConfig waveform;
-    TxBurstConfig burst;
+    openuwb::radio::TxBurstConfig burst;
     support::BurstScheduleConfig scheduler;
     uint64_t max_pulses = 0;    // 0 = unlimited until duration_s or stop
     double duration_s = 0.0;    // <= 0 = unlimited until max_pulses or stop
@@ -101,16 +101,16 @@ struct TxEngineStats {
 
 class UWB_API TxEngine {
 public:
-    TxEngine(const TxEngineConfig& cfg, ITxBurstBackend& backend);
+    TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstBackend& backend);
 
     bool run(TxEngineStats& stats_out, std::string& error);
     void request_stop();
 
 private:
     TxEngineConfig cfg_;
-    ITxBurstBackend& backend_;
+    openuwb::radio::ITxBurstBackend& backend_;
     std::atomic<bool> stop_requested_{ false };
 };
 
-} // namespace tx
+} } // namespace runtime::tx
 } // namespace openuwb

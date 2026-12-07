@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace runtime { namespace tx {
 
 enum class TxFrameStatus : uint8_t {
     Ready = 0,
@@ -300,5 +300,5 @@ private:
     size_t hint_ = 0;
 };
 
-} // namespace tx
+} } // namespace runtime::tx
 } // namespace openuwb

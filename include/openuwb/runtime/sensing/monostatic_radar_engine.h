@@ -40,7 +40,9 @@
 #include <vector>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace sensing {
+
+using openuwb::runtime::rx::ICirSink;
 
 /// UHD streams the X410 radios in fixed "samples per cycle" groups (8 at
 /// 737.28 and 491.52 MS/s).  A NUM_SAMPS_AND_DONE request whose length is not
@@ -89,7 +91,7 @@ struct MonostaticEchoConfig {
     std::string rx_taps_path;
     std::string resource_dir;
     support::BurstScheduleConfig scheduler;
-    sensing::RadarCirConfig radar_cfg;
+    openuwb::sensing::RadarCirConfig radar_cfg;
     size_t rx_window_samples = 65536;
     double cal_delay_native = 0.0;
     double sc16_scale = 1.0 / 32768.0;
@@ -174,7 +176,7 @@ public:
 
 private:
     double native_rate_hz_ = 0.0;
-    sensing::RadarCirConfig radar_cfg_;
+    openuwb::sensing::RadarCirConfig radar_cfg_;
     double sc16_scale_ = 1.0 / 32768.0;
     MonostaticCirOrigin cir_origin_ = MonostaticCirOrigin::TxClock;
     bool reuse_demod_cir_ = false;
@@ -270,5 +272,5 @@ private:
 UWB_API std::string resolve_rx_taps_path(double native_rate_hz,
                                          const std::string& explicit_res_dir = {});
 
-} // namespace runtime
+} } // namespace runtime::sensing
 } // namespace openuwb

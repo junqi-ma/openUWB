@@ -22,7 +22,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 class UWB_API FileTxSinkBackend : public ITxBurstBackend {
 public:
@@ -74,5 +74,5 @@ private:
     std::vector<int16_t> zero_buf_;
 };
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

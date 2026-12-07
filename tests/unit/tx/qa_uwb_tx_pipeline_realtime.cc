@@ -30,9 +30,9 @@ using namespace openuwb;
 
 namespace {
 
-tx::TxEngineConfig make_base_cfg()
+openuwb::runtime::tx::TxEngineConfig make_base_cfg()
 {
-    tx::TxEngineConfig cfg;
+    openuwb::runtime::tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 16;
@@ -52,12 +52,12 @@ tx::TxEngineConfig make_base_cfg()
     return cfg;
 }
 
-class SkipSource : public tx::ITxFrameSource {
+class SkipSource : public openuwb::runtime::tx::ITxFrameSource {
 public:
     bool is_static() const override { return false; }
     size_t max_native_samples_hint() const override { return 200000; }
     bool prepare(std::string&) override { prepared_ = true; return true; }
-    tx::TxFrameStatus next_frame(uint64_t seq,
+    openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq,
                                  openuwb::hrp::tx::TxFrameSpec& out,
                                  std::string&) override
     {
@@ -69,11 +69,11 @@ public:
             out.psdu.assign({0x10, 0x20, 0x30, 0x40});
             out.append_fcs = true;
             out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
-            return tx::TxFrameStatus::Ready;
+            return openuwb::runtime::tx::TxFrameStatus::Ready;
         }
         if (seq == 1)
-            return tx::TxFrameStatus::SkipSlot;
-        return tx::TxFrameStatus::EndOfStream;
+            return openuwb::runtime::tx::TxFrameStatus::SkipSlot;
+        return openuwb::runtime::tx::TxFrameStatus::EndOfStream;
     }
 
 private:
@@ -84,7 +84,7 @@ private:
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
 {
-    tx::TxScheduleConfig sc;
+    openuwb::runtime::tx::TxScheduleConfig sc;
     sc.base_mod_cfg.code_index = 10;
     sc.base_mod_cfg.sync_repetitions = 16;
     sc.base_mod_cfg.sfd_mode = "4z2";
@@ -96,15 +96,15 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
 
     auto cfg = make_base_cfg();
     cfg.max_pulses = 4;
-    cfg.frame_source = std::make_shared<tx::ScheduleFrameSource>(sc);
+    cfg.frame_source = std::make_shared<openuwb::runtime::tx::ScheduleFrameSource>(sc);
 
-    tx::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend::Config bcfg;
     bcfg.device_time_start = 1000;
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -129,7 +129,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
 {
-    tx::DynamicSeqFrameSourceConfig dc;
+    openuwb::runtime::tx::DynamicSeqFrameSourceConfig dc;
     dc.mod_cfg.code_index = 10;
     dc.mod_cfg.sync_repetitions = 16;
     dc.mod_cfg.sfd_mode = "4z2";
@@ -141,13 +141,13 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
     cfg.max_pulses = 3;
     cfg.slot_depth = 2;
     cfg.synth_workers = 1;
-    cfg.frame_source = std::make_shared<tx::DynamicSeqFrameSource>(dc);
+    cfg.frame_source = std::make_shared<openuwb::runtime::tx::DynamicSeqFrameSource>(dc);
 
-    tx::FakeTxBackend::Config bcfg;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -171,11 +171,11 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_skip_and_eos)
     cfg.max_pulses = 0;
     cfg.frame_source = std::make_shared<SkipSource>();
 
-    tx::FakeTxBackend::Config bcfg;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -187,7 +187,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_skip_and_eos)
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
 {
-    tx::StaticFrameSourceConfig sc;
+    openuwb::runtime::tx::StaticFrameSourceConfig sc;
     sc.mod_cfg.code_index = 10;
     sc.mod_cfg.sync_repetitions = 16;
     sc.mod_cfg.sfd_mode = "4z2";
@@ -196,15 +196,15 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
 
     auto cfg = make_base_cfg();
     cfg.max_pulses = 2;
-    cfg.frame_source = std::make_shared<tx::StaticFrameSource>(sc);
+    cfg.frame_source = std::make_shared<openuwb::runtime::tx::StaticFrameSource>(sc);
 
-    tx::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend::Config bcfg;
     bcfg.device_time_start = 500;
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -300,7 +300,7 @@ struct CapturedBurst {
 
 /// Minimal TX backend that validates the burst fragment contract and optionally
 /// keeps the channel-0 SC16 stream of selected bursts.
-class FragmentCaptureBackend : public tx::ITxBurstBackend {
+class FragmentCaptureBackend : public openuwb::radio::ITxBurstBackend {
 public:
     explicit FragmentCaptureBackend(std::vector<uint64_t> capture_indices)
         : capture_(std::move(capture_indices))
@@ -319,10 +319,10 @@ public:
         return true;
     }
 
-    radio::BurstStatus send_burst(const tx::TxSendRequest& req,
-                                 tx::TxSendResult& out) override
+    radio::BurstStatus send_burst(const openuwb::radio::TxSendRequest& req,
+                                 openuwb::radio::TxSendResult& out) override
     {
-        out = tx::TxSendResult{};
+        out = openuwb::radio::TxSendResult{};
         out.schedule_index = req.schedule_index;
         out.tx_ticks = req.tx_ticks;
         out.samples_requested = req.total_samples;
@@ -495,7 +495,7 @@ private:
 
 /// Deterministic code-hopping source.  nominal_peak is explicit so every
 /// worker builder uses the same scale and identical specs are byte-identical.
-class CyclingCodeFrameSource : public tx::ITxFrameSource {
+class CyclingCodeFrameSource : public openuwb::runtime::tx::ITxFrameSource {
 public:
     CyclingCodeFrameSource(std::vector<size_t> codes, size_t sync_reps,
                            std::vector<uint8_t> psdu, size_t frames)
@@ -508,11 +508,11 @@ public:
     size_t max_native_samples_hint() const override { return 1200000; }
     bool prepare(std::string&) override { return true; }
 
-    tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+    openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                                  std::string&) override
     {
         if (seq >= frames_)
-            return tx::TxFrameStatus::EndOfStream;
+            return openuwb::runtime::tx::TxFrameStatus::EndOfStream;
         out.seq = seq;
         out.mod_cfg.code_index = codes_[seq % codes_.size()];
         out.mod_cfg.sync_repetitions = sync_;
@@ -529,7 +529,7 @@ public:
         out.digital_cfo_hz = 0.0;
         out.pri_ticks_override = 0;
         out.center_freq_hz_override = 0.0;
-        return tx::TxFrameStatus::Ready;
+        return openuwb::runtime::tx::TxFrameStatus::Ready;
     }
 
 private:
@@ -659,8 +659,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
         codes, kSync, psdu, kFrames);
 
     FragmentCaptureBackend backend({0, 1});
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -735,12 +735,12 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     cfg.frame_source = std::make_shared<CyclingCodeFrameSource>(
         codes, kSync, psdu, kFrames);
 
-    tx::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend::Config bcfg;
     bcfg.device_time_start = 0;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
 
@@ -801,25 +801,25 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
         cfg.max_pulses = 2;
         cfg.frame_source = std::make_shared<CyclingCodeFrameSource>(
             std::vector<size_t>{10}, 16, std::vector<uint8_t>{1, 2, 3, 4}, 2);
-        tx::FakeTxBackend::Config bcfg;
-        tx::FakeTxBackend backend(bcfg);
-        tx::TxEngine pipe(cfg, backend);
-        tx::TxEngineStats stats;
+        openuwb::radio::FakeTxBackend::Config bcfg;
+        openuwb::radio::FakeTxBackend backend(bcfg);
+        openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+        openuwb::runtime::tx::TxEngineStats stats;
         std::string err;
         BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
         BOOST_CHECK_EQUAL(stats.pulses_sent, 2u);
     }
 
     // Regression #1: real-time TxEngine::run() returns false on source error.
-    struct FailingFrameSource : public tx::ITxFrameSource {
+    struct FailingFrameSource : public openuwb::runtime::tx::ITxFrameSource {
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        tx::TxFrameStatus next_frame(uint64_t, openuwb::hrp::tx::TxFrameSpec&,
+        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t, openuwb::hrp::tx::TxFrameSpec&,
                                      std::string& error) override
         {
             error = "injected source error";
-            return tx::TxFrameStatus::Error;
+            return openuwb::runtime::tx::TxFrameStatus::Error;
         }
     };
 
@@ -829,10 +829,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
     cfg.synth_workers = 1;
     cfg.max_pulses = 4;
     cfg.frame_source = std::make_shared<FailingFrameSource>();
-    tx::FakeTxBackend::Config bcfg;
-    tx::FakeTxBackend backend(bcfg);
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_CHECK(!pipe.run(stats, err));
     BOOST_CHECK(!err.empty());
@@ -842,13 +842,13 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
 {
     // Regression #2a: when tune_channel advances device time, tx_ticks must be
     // recomputed after tuning so it stays in the future (no LateCommand).
-    class RetuneAdvancingBackend : public tx::ITxBurstBackend {
+    class RetuneAdvancingBackend : public openuwb::radio::ITxBurstBackend {
     public:
         bool prepare(std::string&) override { return true; }
-        radio::BurstStatus send_burst(const tx::TxSendRequest& req,
-                                     tx::TxSendResult& out) override
+        radio::BurstStatus send_burst(const openuwb::radio::TxSendRequest& req,
+                                     openuwb::radio::TxSendResult& out) override
         {
-            out = tx::TxSendResult{};
+            out = openuwb::radio::TxSendResult{};
             const int64_t now = ticks_.load(std::memory_order_relaxed);
             if (req.timed && req.tx_ticks <= now) {
                 out.status = radio::BurstStatus::LateCommand;
@@ -891,16 +891,16 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
         std::atomic<bool> stop_{ false };
     };
 
-    class HoppingFreqSource : public tx::ITxFrameSource {
+    class HoppingFreqSource : public openuwb::runtime::tx::ITxFrameSource {
     public:
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
                                      std::string&) override
         {
             if (seq >= 2)
-                return tx::TxFrameStatus::EndOfStream;
+                return openuwb::runtime::tx::TxFrameStatus::EndOfStream;
             out.seq = seq;
             out.mod_cfg.code_index = 10;
             out.mod_cfg.sync_repetitions = 16;
@@ -914,7 +914,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
             out.nominal_peak = 0.8f;
             out.amplitude_scale = 1.0f;
             out.center_freq_hz_override = (seq == 1) ? 6520.0e6 : 6489.6e6;
-            return tx::TxFrameStatus::Ready;
+            return openuwb::runtime::tx::TxFrameStatus::Ready;
         }
     };
 
@@ -927,8 +927,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
     cfg.frame_source = std::make_shared<HoppingFreqSource>();
 
     RetuneAdvancingBackend backend;
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_EQUAL(stats.tunes, 1u);

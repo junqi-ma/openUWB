@@ -58,12 +58,12 @@ for l in libopenuwb_support.a libopenuwb_dsp.a libopenuwb_phy_hrp.a \
         exit 1
     fi
 done
-for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demod_pipeline.h \
-         openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/uhd_sc16_pipeline.h \
-         openuwb/runtime/tx/tx_pipeline.h openuwb/runtime/sensing/monostatic_echo_pipeline.h \
+for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
+         openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/scheduled_rx_engine.h \
+         openuwb/runtime/tx/tx_engine.h openuwb/runtime/sensing/monostatic_radar_engine.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
          openuwb/support/timing_config.h openuwb/support/domain_config.h \
-         openuwb/dsp/rational_resampler_core.h; do
+         openuwb/dsp/rational_resampler.h; do
     if [ ! -f "$INCDIR/$h" ]; then
         echo "FAIL: installed primary header missing: $INCDIR/$h" >&2
         exit 1
@@ -91,12 +91,12 @@ fi
 # <openuwb/...> includes.
 mkdir -p "$WORK/primary"
 cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
-#include <openuwb/runtime/tx/tx_pipeline.h>
+#include <openuwb/runtime/tx/tx_engine.h>
 
 int main()
 {
-    openuwb::tx::TxPipelineConfig cfg;
-    return cfg.domain_cfg.common.kind == openuwb::runtime::ConfigKind::Tx ? 0 : 1;
+    openuwb::runtime::tx::TxEngineConfig cfg;
+    return cfg.domain_cfg.common.kind == openuwb::support::ConfigKind::Tx ? 0 : 1;
 }
 EOF
 cat > "$WORK/primary/CMakeLists.txt" <<EOF

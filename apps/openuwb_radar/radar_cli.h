@@ -21,12 +21,12 @@ struct OpenUwbRadarOptions {
     std::string mode = "monostatic"; // monostatic | bistatic
     openuwb::hrp::tx::WaveformSynthConfig tx_waveform;
     radio::UhdBurstBackendConfig uhd_cfg;
-    runtime::MonostaticEchoConfig echo_cfg;
-    runtime::FreqPlanConfig freq_plan;
-    runtime::JamPlanConfig jam_plan;
+    runtime::sensing::MonostaticEchoConfig echo_cfg;
+    runtime::sensing::FreqPlanConfig freq_plan;
+    runtime::sensing::JamPlanConfig jam_plan;
     size_t jam_code = 10;
     float jam_scale = 0.3f;
-    runtime::PeakAlignConfig peak_align;
+    runtime::sensing::PeakAlignConfig peak_align;
     std::string udp_host;
     uint16_t udp_port = 9999;
     std::string output_prefix;

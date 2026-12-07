@@ -503,8 +503,8 @@ bool parse_openuwb_radar_args(int argc,
     rc.use_predicted_timing = !require_sfd;
 
     out.echo_cfg.cir_origin = (cir_origin == "first-path")
-        ? runtime::MonostaticCirOrigin::FirstPath
-        : runtime::MonostaticCirOrigin::TxClock;
+        ? runtime::sensing::MonostaticCirOrigin::FirstPath
+        : runtime::sensing::MonostaticCirOrigin::TxClock;
     out.echo_cfg.decode_payload = decode_payload;
     out.echo_cfg.require_sfd = require_sfd;
     out.echo_cfg.sic_enable = sic_enable;
@@ -521,7 +521,7 @@ bool parse_openuwb_radar_args(int argc,
         sync_reps, sfd_syms > 0 ? sfd_syms : 8, psdu_with_fcs);
     const double frame_native_samps =
         static_cast<double>(frame_work_samps) * (rate_hz / support::kWorkRate998p4MHz);
-    out.echo_cfg.rx_window_samples = runtime::align_rx_window_samples(
+    out.echo_cfg.rx_window_samples = runtime::sensing::align_rx_window_samples(
         static_cast<size_t>(
             std::ceil(pre_samps + frame_native_samps + two_way_samps +
                       tail_samps + cal_delay_native + 1024.0)));

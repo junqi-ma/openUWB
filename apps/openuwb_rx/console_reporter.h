@@ -53,7 +53,7 @@ inline bool crc_ok(const std::vector<uint8_t>& b) {
 
 // Every completed attempt (including queue/gap drops) contributes to a batch.
 // Printing is isolated and bounded: a slow terminal cannot block the RX thread.
-struct ConsoleReporter : public runtime::ContinuousRxEventSink {
+struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<std::string> lines;
@@ -125,7 +125,7 @@ struct ConsoleReporter : public runtime::ContinuousRxEventSink {
     }
     void result(uint64_t id, int64_t seed, const std::string& state,
                 const openuwb::hrp::rx::DemodResult* r, double latency_ms, bool full_retry,
-                const runtime::PacketCost* cost,
+                const runtime::rx::PacketCost* cost,
                 const std::string& tag) override {
         const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
@@ -293,8 +293,8 @@ struct ConsoleReporter : public runtime::ContinuousRxEventSink {
         raw_drops = st.dropped_samples; models = st.model_updates; gaps = gap_count;
         queued = q; queue_peak = std::max(queue_peak, q);
     }
-    void finish() { finish(runtime::RxSubmissionSummary{}); }
-    void finish(const runtime::RxSubmissionSummary& sub) override {
+    void finish() { finish(runtime::rx::RxSubmissionSummary{}); }
+    void finish(const runtime::rx::RxSubmissionSummary& sub) override {
         {
             std::lock_guard<std::mutex> l(mutex);
             if (done) return;

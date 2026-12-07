@@ -160,7 +160,7 @@ private:
     radio::RxCommand rx_cmd_;
 };
 
-class CaptureCirSink : public runtime::ICirSink {
+class CaptureCirSink : public runtime::rx::ICirSink {
 public:
     struct Captured {
         size_t tap_count = 0;
@@ -219,7 +219,7 @@ size_t run_loopback_case(double native_rate_hz,
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = native_rate_hz;
     ecfg.scheduler.pri_num = std::llround(0.005 * native_rate_hz);
     ecfg.scheduler.pri_den = 1;
@@ -238,13 +238,13 @@ size_t run_loopback_case(double native_rate_hz,
 
     LoopbackEchoBackend backend(delay_native, phase_rad);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     std::vector<std::vector<uint8_t>> decoded_psdus;
-    pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
+    pipe.set_output_callback([&](const runtime::sensing::RadarBurstOutput& out) {
         if (out.demod_fcs_pass)
             decoded_psdus.push_back(out.demod_psdu);
     });
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.echo_ok, 2u);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
@@ -289,10 +289,10 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     // UHD X410 streams in 8-sample groups; an unaligned NUM_SAMPS_AND_DONE
     // request is rounded up by the server, and the unconsumed tail shifts the
     // predicted CIR origin by (aligned - requested) samples on every burst.
-    BOOST_CHECK_EQUAL(runtime::kUhdRxSamplesPerCycle, 8u);
-    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93619u), 93624u);
-    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93644u), 93648u);
-    BOOST_CHECK_EQUAL(runtime::align_rx_window_samples(93648u), 93648u);
+    BOOST_CHECK_EQUAL(runtime::sensing::kUhdRxSamplesPerCycle, 8u);
+    BOOST_CHECK_EQUAL(runtime::sensing::align_rx_window_samples(93619u), 93624u);
+    BOOST_CHECK_EQUAL(runtime::sensing::align_rx_window_samples(93644u), 93648u);
+    BOOST_CHECK_EQUAL(runtime::sensing::align_rx_window_samples(93648u), 93648u);
 
     openuwb::hrp::tx::WaveformSynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -308,7 +308,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * ecfg.native_rate_hz);
     ecfg.scheduler.pri_den = 1;
@@ -325,22 +325,22 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     const size_t requested =
         tx_wave.size() + static_cast<size_t>(ecfg.scheduler.pre_guard_ticks) +
         4093;
-    BOOST_REQUIRE_NE(requested % runtime::kUhdRxSamplesPerCycle, 0u);
+    BOOST_REQUIRE_NE(requested % runtime::sensing::kUhdRxSamplesPerCycle, 0u);
     ecfg.rx_window_samples = requested;
     ecfg.max_pulses = 2;
     ecfg.arm_delay_s = 0.001;
 
     LoopbackEchoBackend backend(0, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
 
     BOOST_CHECK_EQUAL(stats.echo_ok, 2u);
     BOOST_CHECK_EQUAL(backend.last_rx_total(),
-                      runtime::align_rx_window_samples(requested));
+                      runtime::sensing::align_rx_window_samples(requested));
     BOOST_CHECK_EQUAL(backend.last_rx_total() %
-                          runtime::kUhdRxSamplesPerCycle,
+                          runtime::sensing::kUhdRxSamplesPerCycle,
                       0u);
 }
 
@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -379,11 +379,11 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 
     LoopbackEchoBackend backend(6, 0.25f);
     std::vector<uint64_t> seqs;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
-    pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
+    pipe.set_output_callback([&](const runtime::sensing::RadarBurstOutput& out) {
         seqs.push_back(out.cir_rec.seq_id);
     });
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 16u);
     BOOST_CHECK_EQUAL(stats.demod_fcs_ok, 16u);
@@ -406,7 +406,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -422,8 +422,8 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
         radio::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = false;
-        runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
-        runtime::MonostaticEchoStats stats;
+        runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
+        runtime::sensing::MonostaticEchoStats stats;
         BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
         BOOST_CHECK_EQUAL(stats.cir_ok, 3u);
         BOOST_CHECK_EQUAL(stats.cir_fail, 0u);
@@ -436,8 +436,8 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
         radio::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = true;
-        runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
-        runtime::MonostaticEchoStats stats;
+        runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
+        runtime::sensing::MonostaticEchoStats stats;
         BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
         BOOST_CHECK_EQUAL(stats.cir_ok, 0u);
         BOOST_CHECK_EQUAL(stats.cir_fail, 3u);
@@ -457,7 +457,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -469,8 +469,8 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 
     LoopbackEchoBackend backend(10, 0.4f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
     BOOST_CHECK_EQUAL(stats.demod_ok, 2u);
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
         BOOST_REQUIRE(ofs.good());
     }
 
-    class CaptureFullSink : public runtime::ICirSink {
+    class CaptureFullSink : public runtime::rx::ICirSink {
     public:
         std::vector<cir::CirRecord> recs;
         std::vector<std::vector<std::complex<float>>> raws;
@@ -618,17 +618,17 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     float ph_base = 0.0f;
     const size_t base_peak_tap = run_loopback_case(support::kNativeRate737p28MHz, 8, 0.0f, ph_base);
 
-    runtime::JamPlanConfig jcfg;
+    runtime::sensing::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
     jcfg.delay_mode = radio::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;
 
-    runtime::JamPlanController jam_ctrl(jcfg, tx_wave, tx_wave);
+    runtime::sensing::JamPlanController jam_ctrl(jcfg, tx_wave, tx_wave);
     BOOST_REQUIRE_MESSAGE(jam_ctrl.prepare(err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -647,17 +647,17 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     pipe.set_boundary_hook([&](uint64_t schedule_index,
                                radio::IRadioBurstBackend& bkend,
-                               runtime::RadarBurstMeta& meta,
+                               runtime::sensing::RadarBurstMeta& meta,
                                radio::TxCommand& tx_cmd,
                                std::string& hook_err) -> bool {
         return jam_ctrl.on_burst_boundary(
             schedule_index, bkend, meta, tx_cmd, hook_err);
     });
 
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
     BOOST_CHECK_EQUAL(stats.demod_fcs_ok, 2u);
@@ -684,7 +684,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -704,12 +704,12 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 
     LoopbackEchoBackend backend(10, 0.2f);
     bool saw_sic = false;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
-    pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
+    pipe.set_output_callback([&](const runtime::sensing::RadarBurstOutput& out) {
         if (out.sic_executed)
             saw_sic = true;
     });
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK(saw_sic);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
@@ -764,7 +764,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
         BOOST_REQUIRE(ofs.good());
     }
 
-    class CaptureFullSink : public runtime::ICirSink {
+    class CaptureFullSink : public runtime::rx::ICirSink {
     public:
         std::vector<cir::CirRecord> recs;
         bool emit(const cir::CirRecord& rec) override
@@ -774,7 +774,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
         }
     } sink;
 
-    runtime::BistaticRxConfig bcfg;
+    runtime::sensing::BistaticRxConfig bcfg;
     bcfg.replay_file = tmp_path;
     bcfg.paced_replay = false;
     bcfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -791,13 +791,13 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     bcfg.radar_cfg.cir_skip_initial = 10;
     bcfg.radar_cfg.cir_repetitions = 54;
 
-    std::vector<runtime::RadarBurstOutput> outputs;
-    runtime::BistaticRadarEngine pipe(bcfg, &sink);
-    pipe.set_output_callback([&](const runtime::RadarBurstOutput& out) {
+    std::vector<runtime::sensing::RadarBurstOutput> outputs;
+    runtime::sensing::BistaticRadarEngine pipe(bcfg, &sink);
+    pipe.set_output_callback([&](const runtime::sensing::RadarBurstOutput& out) {
         outputs.push_back(out);
     });
 
-    runtime::BistaticRxStats stats;
+    runtime::sensing::BistaticRxStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_GE(stats.acq_seeds, 1u);
     BOOST_CHECK_GE(stats.lock_entries, 1u);
@@ -840,7 +840,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -858,9 +858,9 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
     BOOST_CHECK_EQUAL(stats.demod_fcs_ok, 2u);
@@ -921,7 +921,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
         BOOST_REQUIRE(ofs.good());
     }
 
-    class CaptureFullSink : public runtime::ICirSink {
+    class CaptureFullSink : public runtime::rx::ICirSink {
     public:
         std::vector<cir::CirRecord> recs;
         bool emit(const cir::CirRecord& rec) override
@@ -931,7 +931,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
         }
     } sink;
 
-    runtime::BistaticRxConfig bcfg;
+    runtime::sensing::BistaticRxConfig bcfg;
     bcfg.replay_file = tmp_path;
     bcfg.paced_replay = false;
     bcfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -949,8 +949,8 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     bcfg.radar_cfg.cir_skip_initial = 10;
     bcfg.radar_cfg.cir_repetitions = 54;
 
-    runtime::BistaticRadarEngine pipe(bcfg, &sink);
-    runtime::BistaticRxStats stats;
+    runtime::sensing::BistaticRadarEngine pipe(bcfg, &sink);
+    runtime::sensing::BistaticRxStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_GE(stats.acq_seeds, 1u);
     BOOST_CHECK_GE(stats.lock_entries, 1u);
@@ -989,7 +989,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -1001,7 +1001,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
     ecfg.radar_cfg.cir_post = 256;
     ecfg.radar_cfg.cir_skip_initial = 10;
     ecfg.radar_cfg.cir_repetitions = 54;
-    ecfg.cir_origin = runtime::MonostaticCirOrigin::FirstPath;
+    ecfg.cir_origin = runtime::sensing::MonostaticCirOrigin::FirstPath;
     ecfg.decode_payload = false;
     ecfg.rx_window_samples = tx_wave.size() + ecfg.scheduler.pre_guard_ticks + 4096;
     ecfg.max_pulses = 2;
@@ -1009,9 +1009,9 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
     const auto items = sink.items();
@@ -1041,7 +1041,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
     std::vector<std::complex<int16_t>> tx_wave;
     BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
 
-    runtime::MonostaticEchoConfig ecfg;
+    runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
     ecfg.scheduler.pri_num = std::llround(0.005 * support::kNativeRate737p28MHz);
     ecfg.scheduler.pri_den = 1;
@@ -1053,7 +1053,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
     ecfg.radar_cfg.cir_post = 100;
     ecfg.radar_cfg.cir_skip_initial = 10;
     ecfg.radar_cfg.cir_repetitions = 54;
-    ecfg.cir_origin = runtime::MonostaticCirOrigin::FirstPath;
+    ecfg.cir_origin = runtime::sensing::MonostaticCirOrigin::FirstPath;
     ecfg.decode_payload = true;
     ecfg.rx_window_samples = tx_wave.size() + ecfg.scheduler.pre_guard_ticks + 4096;
     ecfg.max_pulses = 2;
@@ -1061,9 +1061,9 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
 
     LoopbackEchoBackend backend(8, 0.0f);
     CaptureCirSink sink;
-    runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
+    runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
 
-    runtime::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticEchoStats stats;
     BOOST_REQUIRE_MESSAGE(pipe.run(tx_wave, stats, err), err);
     BOOST_CHECK_EQUAL(stats.cir_ok, 2u);
     BOOST_CHECK_EQUAL(stats.demod_fcs_ok, 2u);

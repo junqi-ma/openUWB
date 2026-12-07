@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
 {
-    tx::TxEngineConfig cfg;
+    openuwb::runtime::tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
@@ -68,14 +68,14 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
     cfg.arm_delay_s = 0.01;
     cfg.dynamic_seq = true;
 
-    tx::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBackend::Config bcfg;
     bcfg.max_io_chunk = 16384; // force partial sends
     bcfg.device_time_start = 1000;
     bcfg.device_time_auto_advance = 3686400;
-    tx::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBackend backend(bcfg);
 
-    tx::TxEngine pipe(cfg, backend);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, backend);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     BOOST_CHECK_EQUAL(stats.pulses_attempted, 4u);
@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     std::remove(path.c_str());
     std::remove((path + ".json").c_str());
 
-    tx::TxEngineConfig cfg;
+    openuwb::runtime::tx::TxEngineConfig cfg;
     cfg.waveform.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.waveform.mod_cfg.code_index = 10;
     cfg.waveform.mod_cfg.sync_repetitions = 64;
@@ -116,14 +116,14 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     cfg.max_pulses = 2;
     cfg.arm_delay_s = 0.0002;
 
-    tx::FileTxSinkBackend::Config fcfg;
+    openuwb::radio::FileTxSinkBackend::Config fcfg;
     fcfg.output_sc16_path = path;
     fcfg.rate_hz = support::kNativeRate737p28MHz;
     fcfg.trailing_zeros_samples = 128;
-    tx::FileTxSinkBackend sink(fcfg);
+    openuwb::radio::FileTxSinkBackend sink(fcfg);
 
-    tx::TxEngine pipe(cfg, sink);
-    tx::TxEngineStats stats;
+    openuwb::runtime::tx::TxEngine pipe(cfg, sink);
+    openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     BOOST_REQUIRE_MESSAGE(pipe.run(stats, err), err);
     sink.finalize();

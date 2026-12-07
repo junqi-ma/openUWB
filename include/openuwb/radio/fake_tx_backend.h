@@ -19,7 +19,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace radio {
 
 class FakeTxBackend : public ITxBurstBackend {
 public:
@@ -277,5 +277,5 @@ private:
     radio::TxAsyncCounts async_counts_;
 };
 
-} // namespace tx
+} // namespace radio
 } // namespace openuwb

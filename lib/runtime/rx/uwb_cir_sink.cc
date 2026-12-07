@@ -19,7 +19,7 @@
 #include <sstream>
 
 namespace openuwb {
-namespace runtime {
+namespace runtime { namespace rx {
 
 namespace {
 
@@ -546,5 +546,5 @@ void MultiCirSink::flush()
         s->flush();
 }
 
-} // namespace runtime
+} } // namespace runtime::rx
 } // namespace openuwb

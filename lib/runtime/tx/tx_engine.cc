@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace tx {
+namespace runtime { namespace tx {
 namespace {
 
 using SteadyClock = std::chrono::steady_clock;
@@ -117,7 +117,7 @@ bool load_waveform_file(const std::string& path,
 
 } // namespace
 
-TxEngine::TxEngine(const TxEngineConfig& cfg, ITxBurstBackend& backend)
+TxEngine::TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstBackend& backend)
     : cfg_(cfg), backend_(backend)
 {
 }
@@ -307,7 +307,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                 }
             }
 
-            TxSendRequest req;
+            openuwb::radio::TxSendRequest req;
             req.schedule_index = slot.index;
             req.timed = cfg_.burst.timed_mode;
             req.tx_ticks = tx_ticks;
@@ -317,7 +317,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             req.multi_fragments = (n_ch > 1) ? multi_frags.data() : nullptr;
             req.fragment_count = n_frags;
 
-            TxSendResult res;
+            openuwb::radio::TxSendResult res;
             ++stats_out.pulses_attempted;
             const auto bst = backend_.send_burst(req, res);
             if (bst == radio::BurstStatus::Ok ||
@@ -878,7 +878,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             }
         }
 
-        TxSendRequest req;
+        openuwb::radio::TxSendRequest req;
         req.schedule_index = seq;
         req.timed = timed;
         req.tx_ticks = tx_ticks;
@@ -888,7 +888,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         req.multi_fragments = (n_ch > 1) ? multi_frags.data() : nullptr;
         req.fragment_count = n_frags;
 
-        TxSendResult res;
+        openuwb::radio::TxSendResult res;
         ++stats_out.pulses_attempted;
         const auto bst = backend_.send_burst(req, res);
 
@@ -965,5 +965,5 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     return error.empty();
 }
 
-} // namespace tx
+} } // namespace runtime::tx
 } // namespace openuwb

@@ -6,9 +6,7 @@
 // their own translation unit.  ISA dispatch (AVX2 / AVX-512 / scalar) and the
 // compile-time ISA selection are unchanged bit-for-bit.
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <cmath>

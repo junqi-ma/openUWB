@@ -192,7 +192,6 @@ inline bool raw_lag_par_passes(const float* powers,
 } // namespace openuwb::hrp::rx
 
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/support/linear_fit.h>
 #include <openuwb/dsp/sliding_energy.h>
 
@@ -250,7 +249,7 @@ inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input
 }
 
 inline const SparseCirTemplate* prepare_sparse_sync_template(
-    const openuwb::hrp::rx::HrpDemodConfig& profile, size_t length, DemodScratch& scratch)
+    const openuwb::hrp::rx::DemodConfig& profile, size_t length, DemodScratch& scratch)
 {
     if (!profile.timing.sparse || length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
         return nullptr;
@@ -614,7 +613,7 @@ namespace openuwb::hrp::rx {
 // ---------------------------------------------------------------------------
 bool stage_timing(const std::complex<float>* rx,
                   size_t n,
-                  const openuwb::hrp::rx::HrpDemodConfig& profile,
+                  const openuwb::hrp::rx::DemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start, // absolute predicted start, or -1
                   TimingResult& out,

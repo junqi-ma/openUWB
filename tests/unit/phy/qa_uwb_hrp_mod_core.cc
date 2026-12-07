@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Pure TX QA for the HRP BPRF modulator against testdata/realtime_demod_golden.
- * End-to-end TX->RX demodulate_one() loopback cases live in
+ * End-to-end TX->RX demodulate_burst() loopback cases live in
  * qa_uwb_hrp_mod_rx_loopback.cc so UWB_DEV_SCOPE=tx skips RX demod builds.
  */
 

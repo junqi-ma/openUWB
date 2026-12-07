@@ -6,9 +6,7 @@
 // Every buffer used on the hot path is caller-owned (DemodScratch) so a warm
 // packet performs no heap allocation.
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>

@@ -101,7 +101,7 @@ int run_live_rx(const LiveRxConfig& o)
         res_root + "/reference_preamble_code10_998p4.cf32");
 
     // ---- PHY-derived target window geometry ------------------------------
-    openuwb::hrp::rx::HrpDemodConfig geom;
+    openuwb::hrp::rx::DemodConfig geom;
     geom.frame.code_index = 10;
     geom.frame.sync_repetitions = 256;
     geom.frame.sfd_mode = "4z2";
@@ -132,8 +132,8 @@ int run_live_rx(const LiveRxConfig& o)
             "locked target window geometry exceeds the job buffer");
 
     // ---- demodulation profiles ------------------------------------------
-    openuwb::hrp::rx::HrpDemodConfig acq =
-        openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig acq =
+        openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     acq.frame.code_index = 10;
     acq.frame.sync_repetitions = 256;
     acq.cir.repetitions = 246;
@@ -172,7 +172,7 @@ int run_live_rx(const LiveRxConfig& o)
     acq.timing.search_margin = 131072;
     acq.timing.max_backtrack_symbols = 128;
 
-    openuwb::hrp::rx::HrpDemodConfig locked = acq;
+    openuwb::hrp::rx::DemodConfig locked = acq;
     locked.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     locked.timing.locked_roi_samples = o.locked_roi;
     locked.timing.locked_allow_backtrack = false;

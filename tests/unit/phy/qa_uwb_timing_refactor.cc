@@ -92,9 +92,9 @@ void apply_cfo(std::vector<gr_complex>& rx, double cfo_hz)
     }
 }
 
-openuwb::hrp::rx::HrpDemodConfig low_snr_profile(size_t margin, bool sparse)
+openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin, bool sparse)
 {
-    auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto p = openuwb::hrp::rx::DemodConfig::Default();
     p.frame.sync_repetitions = kReps;
     p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     p.timing.search_margin = margin;

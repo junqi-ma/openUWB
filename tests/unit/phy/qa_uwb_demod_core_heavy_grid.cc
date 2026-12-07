@@ -51,7 +51,7 @@ struct HeavyGridFixture {
 void run_snr_sweep(double snr, bool check_shifted_backtrack)
 {
     const HeavyGridFixture fix;
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sync_repetitions = fix.reps;
     prof.frame.sfd_mode = "4z2";
 
@@ -134,7 +134,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
 void run_noise_sweep(bool fast_sfd)
 {
     const HeavyGridFixture fix;
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sync_repetitions = fix.reps;
     prof.frame.sfd_mode = "4z2";
     prof.decode.fast_sfd = fast_sfd;

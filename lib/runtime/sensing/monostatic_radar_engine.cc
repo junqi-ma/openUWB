@@ -148,7 +148,7 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::dsp::uwb_l2_normalize(demod_tmpl_);
 
-    demod_profile_ = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    demod_profile_ = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     demod_profile_.frame.code_index = radar_cfg_.code_index;
     demod_profile_.frame.sync_repetitions = radar_cfg_.sync_repetitions;
     demod_profile_.frame.sfd_mode = mod_cfg.sfd_mode;
@@ -322,7 +322,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
         resampler_group_delay_work + cal_work;
     const int64_t tx_origin_work = std::llround(tx_work_d);
 
-    const openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_one(
+    const openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_burst(
         work_.data(), work_n, demod_profile_, meta.schedule_index,
         tx_origin_work, 0, demod_tmpl_, demod_scratch_);
 

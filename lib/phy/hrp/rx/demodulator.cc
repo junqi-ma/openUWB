@@ -2,8 +2,96 @@
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
-#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
 namespace openuwb::hrp::rx {
+
+void DemodScratch::reserve(size_t n)
+{
+    work.reserve(n);
+    derotated.reserve(n);
+    energy.reserve(n);
+    metric.reserve(n);
+    corr.reserve(n);
+    softchip_corr.reserve(n);
+    soft_chips.reserve(n);
+    cir_taps.reserve(64);
+    peaks.reserve(256);
+    peak_values.reserve(256);
+    fold_buf.reserve(16384);
+    fold_sup_buf.reserve(2048);
+    timing_fold_cand_metrics.reserve(1024);
+    timing_fold_lag_metrics.reserve(2048);
+    timing_peak_indices.reserve(512);
+    timing_cir_acc.reserve(1024);
+    timing_cir_acc_alt.reserve(1024);
+    cfo_sym_z.reserve(512);
+    cfo_coarse_z.reserve(128);
+    cfo_fft_buf.reserve(2048);
+    cfo_mag_buf.reserve(512);
+    cir_avg_tail.reserve(2048);
+    cir_phase_rot.reserve(2048);
+    sfd_template.reserve(8 * openuwb::hrp::kHrpSamplesPerSymbol);
+    sfd_folded.reserve(4 * openuwb::hrp::kHrpSamplesPerSymbol);
+    sfd_grid_sym_corr.reserve(8 * 544);
+    sfd_grid_sym_pwr.reserve(8 * 544);
+    sfd_grid_sym_valid.reserve(8 * 544);
+    cached_seq.pcode.reserve(openuwb::hrp::kHrpIpatovLength);
+    cached_seq.sfd_seq.reserve(64);
+    cached_seq.sampled_pcode.reserve(2 * openuwb::hrp::kHrpChipsPerSymbol);
+    fused.pn.reserve(8 * 2048);
+    fused.metrics.complex_value.reserve(
+        rxfusion::kCandidateCount * 2048);
+    fused.metrics.signed_value.reserve(
+        rxfusion::kCandidateCount * 2048);
+    fused.kernel.templates.reserve(
+        rxfusion::kBlockSymbols * (rxfusion::kMaxTapCount +
+                                   rxfusion::kSamplesPerChip *
+                                       (rxfusion::kChipsPerBurst - 1)));
+    fused.g0.reserve(2048);
+    fused.g1.reserve(2048);
+    fused.soft_g0.reserve(2048);
+    fused.soft_g1.reserve(2048);
+    fused.llr0.reserve(2048);
+    fused.llr1.reserve(2048);
+    fused.decode.rx_bits.reserve(2 * (21 + 2048));
+    fused.decode.decoded.reserve(21 + 2048);
+    fused.decode.rs_cw.reserve(2048);
+    fused.decode.psdu_bits.reserve(8 * 256);
+    fused.decode.llr0_joint.reserve(21 + 2048);
+    fused.decode.llr1_joint.reserve(21 + 2048);
+    fused_phr.pn.reserve(rxfusion::kPhrSymbols *
+                         rxfusion::kPhrChipsPerBurst);
+    fused_phr.g0.reserve(rxfusion::kPhrSymbols);
+    fused_phr.g1.reserve(rxfusion::kPhrSymbols);
+    fused_phr.metrics.complex_value.reserve(
+        rxfusion::kCandidateCount * rxfusion::kPhrSymbols);
+    fused_phr.metrics.signed_value.reserve(
+        rxfusion::kCandidateCount * rxfusion::kPhrSymbols);
+    fused_phr.kernel.templates.reserve(
+        rxfusion::kBlockSymbols *
+        (rxfusion::kMaxTapCount +
+         rxfusion::kSamplesPerChip *
+             (rxfusion::kPhrChipsPerBurst - 1)));
+    frac_cir_bank.reserve(kSfoPhaseBins * rxfusion::kMaxTapCount);
+    fused.metrics2.m0.reserve(2048);
+    fused.metrics2.m1.reserve(2048);
+    fused.biorth_m0.reserve(2048);
+    fused.biorth_m1.reserve(2048);
+    fused_phr.metrics2.m0.reserve(rxfusion::kPhrSymbols);
+    fused_phr.metrics2.m1.reserve(rxfusion::kPhrSymbols);
+    fused_phr.metrics2.z0.reserve(rxfusion::kPhrSymbols);
+    fused_phr.metrics2.z1.reserve(rxfusion::kPhrSymbols);
+}
+
 namespace {
 
 struct StageClock {
@@ -72,7 +160,7 @@ SampleRange align_rotation_range(const SampleRange& range, size_t n)
 RotationStepResult rotate_window_range(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     double cfo_hz,
     const SampleRange& range,
     uint32_t kernel_flag,
@@ -93,7 +181,7 @@ RotationStepResult rotate_window_range(
 uint64_t ensure_derotated_range(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     double cfo_hz,
     int64_t req_lo,
     int64_t req_hi,
@@ -149,7 +237,7 @@ uint64_t ensure_derotated_range(
 bool search_sfd_with_wide_rescue(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<int8_t>& sfd_seq,
     const std::vector<std::complex<float>>& template_wf,
     size_t sfd_len,
@@ -180,7 +268,7 @@ bool search_sfd_with_wide_rescue(
 bool estimate_stage_cfo_ml(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     int64_t origin_sample,
     size_t symbol_begin,
@@ -233,7 +321,7 @@ bool estimate_stage_cfo_ml(
 bool run_initial_cfo_and_bootstrap_sfd(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     StageClock& clock,
     DemodScratch& scratch,
@@ -429,7 +517,7 @@ void build_sfd_anchored_timing(
 bool refit_tail_cfo_and_rotate_anchored_prefix(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     bool integer_grid_ok,
     const SfdAnchorConfig& cfg,
@@ -580,7 +668,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
 bool anchor_and_verify_final_sfd(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     bool integer_grid_ok,
     SyncBootstrapState& sync_state,
@@ -684,14 +772,14 @@ bool anchor_and_verify_final_sfd(
             static_cast<double>(profile.frame.sync_repetitions) *
             res.timing.measured_period));
     clock.lap(res.stage_sfd_us, res.stage_total_us);
-    // Diagnostic remainder of the SFD parent stage.  The four child sub-timers
+    // Diagnostic remainder of the SFD parent stage.  The three child sub-timers
     // above are strictly children of `stage_sfd_us` — the parent already
     // includes them, so this value is diagnostics only and is never added to
     // `stage_sfd_us` or `stage_total_us`.  Clamp at 0 so an independent-clock
     // overshoot can never produce a negative (wrapped) value.
     {
         const uint64_t sfd_children_us =
-            res.stage_sfd_bootstrap_us + res.stage_sfd_tail_retrack_us +
+            res.stage_sfd_bootstrap_us +
             res.stage_sfd_cfo_refit_us + res.stage_sfd_final_us;
         res.stage_sfd_anchor_other_us =
             (res.stage_sfd_us >= sfd_children_us)
@@ -705,7 +793,7 @@ bool anchor_and_verify_final_sfd(
 // lap/add_elapsed parents and only runs when the explicit diagnostic
 // profile flag is set; formal timing runs leave it off.
 void maybe_diagnose_fir(
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     size_t n,
     DemodScratch& scratch,
     DemodResult& res)
@@ -760,8 +848,8 @@ struct FullSoftchipDecodeOutputs {
 
 bool run_full_softchip_decode_stages(
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& cir_profile,
-    const openuwb::hrp::rx::HrpDemodConfig& decode_profile,
+    const openuwb::hrp::rx::DemodConfig& cir_profile,
+    const openuwb::hrp::rx::DemodConfig& decode_profile,
     const TimingResult& timing,
     const std::vector<int8_t>& pcode,
     const std::vector<int8_t>& nsfd_seq,
@@ -829,8 +917,8 @@ bool run_full_softchip_decode_stages(
 
 void run_primary_full_stream_decode(
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
-    const openuwb::hrp::rx::HrpDemodConfig& eff,
+    const openuwb::hrp::rx::DemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& eff,
     StageClock& clock,
     PayloadSubTimers& payload_sub,
     DemodScratch& scratch,
@@ -851,7 +939,7 @@ void run_primary_full_stream_decode(
 uint64_t rotate_uncovered_tail_range(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const SampleRange& pay_range,
     DerotatedSpan& derotated_span,
     DemodScratch& scratch,
@@ -885,8 +973,8 @@ struct PrefixPhrAttempt {
 
 bool run_prefix_cir_ns_sfd_and_phr(
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
-    const openuwb::hrp::rx::HrpDemodConfig& eff,
+    const openuwb::hrp::rx::DemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& eff,
     bool integer_grid_ok,
     StageClock& clock,
     DemodScratch& scratch,
@@ -983,7 +1071,7 @@ enum class FusedPayloadOutcome {
 FusedPayloadOutcome try_fused_payload_decode(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     bool integer_grid_ok,
     bool phr_fused_used,
     DerotatedSpan& derotated_span,
@@ -1067,8 +1155,8 @@ FusedPayloadOutcome try_fused_payload_decode(
 bool try_ondemand_extension_and_payload_decode(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
-    const openuwb::hrp::rx::HrpDemodConfig& eff,
+    const openuwb::hrp::rx::DemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& eff,
     size_t prefix_chips,
     DerotatedSpan& derotated_span,
     StageClock& clock,
@@ -1127,8 +1215,8 @@ bool try_ondemand_extension_and_payload_decode(
 void run_on_demand_with_full_stream_fallback(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
-    const openuwb::hrp::rx::HrpDemodConfig& eff,
+    const openuwb::hrp::rx::DemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& eff,
     bool integer_grid_ok,
     DerotatedSpan& derotated_span,
     StageClock& clock,
@@ -1169,9 +1257,9 @@ void run_on_demand_with_full_stream_fallback(
 
 } // namespace
 
-DemodResult demodulate_one(const std::complex<float>* rx,
+DemodResult demodulate_burst(const std::complex<float>* rx,
                                   size_t n,
-                                  const openuwb::hrp::rx::HrpDemodConfig& profile,
+                                  const openuwb::hrp::rx::DemodConfig& profile,
                                   uint64_t packet_id,
                                   int64_t predicted_start,
                                   int64_t window_start,

@@ -41,7 +41,7 @@ def build(root):
     subprocess.run(['cmake', '--build', str(build_dir), '--target', 'uwb_core', '-j4'],
                    check=True)
     command = ['c++', '-std=c++17', '-O3', '-mavx2', '-mfma', '-ffp-contract=off',
-               '-Ddemodulate_one=window_diagnostic_demodulate_one',
+               '-Ddemodulate_burst=window_diagnostic_demodulate_burst',
                '-include', str(root/'tools/rx/window_diag_state.h'),
                '-Wno-deprecated-declarations', '-I'+str(work/'include'),
                '-I'+str(root/'include'), '-I'+str(build_dir/'include'),

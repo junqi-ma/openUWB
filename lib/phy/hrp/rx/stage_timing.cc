@@ -9,9 +9,7 @@
 //   Step 3: refine_anchors_robust()        -- <=16 K=2 super-anchors + 2-pass
 //                                             outlier-rejected linear fit
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>
@@ -81,7 +79,7 @@ struct CirDetectResult {
 };
 
 PreparedTimingFilter prepare_timing_filter(
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     DemodScratch& scratch)
 {
@@ -134,7 +132,7 @@ PreparedTimingFilter prepare_timing_filter(
 
 TimingRoi resolve_timing_roi(size_t n,
                              size_t L,
-                             const openuwb::hrp::rx::HrpDemodConfig& profile,
+                             const openuwb::hrp::rx::DemodConfig& profile,
                              int64_t seed_start,
                              TimingResult& out)
 {
@@ -893,7 +891,7 @@ bool refine_anchors_robust(const std::complex<float>* rx,
                            const TimingRoi& roi,
                            const CirDetectResult& det,
                            int64_t start_cand,
-                           const openuwb::hrp::rx::HrpDemodConfig& profile,
+                           const openuwb::hrp::rx::DemodConfig& profile,
                            TimingResult& out,
                            DemodScratch& scratch)
 {
@@ -1163,7 +1161,7 @@ bool refine_anchors_robust(const std::complex<float>* rx,
 
 bool stage_timing(const std::complex<float>* rx,
                   size_t n,
-                  const openuwb::hrp::rx::HrpDemodConfig& profile,
+                  const openuwb::hrp::rx::DemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start,
                   TimingResult& out,

@@ -162,7 +162,7 @@ struct DecodeConfig {
     bool stop_after_cir = false;
 };
 
-struct HrpDemodConfig {
+struct DemodConfig {
     double sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
     double mean_prf_mhz = openuwb::hrp::kHrpMeanPrfMHz;
     openuwb::hrp::HrpFrameParams frame{};
@@ -172,20 +172,20 @@ struct HrpDemodConfig {
     CirConfig cir{};
     DecodeConfig decode{};
 
-    static HrpDemodConfig Default() { return HrpDemodConfig{}; }
+    static DemodConfig Default() { return DemodConfig{}; }
 
-    static HrpDemodConfig ReferenceMatlabDefault(
+    static DemodConfig ReferenceMatlabDefault(
         openuwb::hrp::HrpFrameParams frame_params = {})
     {
-        HrpDemodConfig cfg;
+        DemodConfig cfg;
         cfg.frame = std::move(frame_params);
         return cfg;
     }
 
-    static HrpDemodConfig RealtimeFastDefault(
+    static DemodConfig RealtimeFastDefault(
         openuwb::hrp::HrpFrameParams frame_params = {})
     {
-        HrpDemodConfig cfg;
+        DemodConfig cfg;
         cfg.frame = std::move(frame_params);
         cfg.decode.fast_sfd = true;
         cfg.decode.cmf_path = CmfPathMode::FusedPhrAndPayload;
@@ -195,68 +195,6 @@ struct HrpDemodConfig {
         cfg.cfo.sfo_from_cfo = true;
         cfg.cfo.refit_mode = CfoRefitMode::Auto;
         return cfg;
-    }
-};
-
-struct Dw1000Profile {
-    double sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
-    double mean_prf_mhz = openuwb::hrp::kHrpMeanPrfMHz;
-    size_t code_index = 10;
-    size_t preamble_repetitions = 64;
-    const char* sfd_mode = "4z2";
-    double data_rate_mbps = 6.81;
-    size_t max_psdu_bytes = 127;
-
-    size_t cir_pre_samples = 8;
-    size_t cir_post_samples = 30;
-    size_t cir_skip_initial_repetitions = 10;
-    size_t cir_repetitions = 54;
-    size_t cfo_skip_initial_repetitions = 24;
-    size_t cfo_min_fit_repetitions = 32;
-    size_t cir_rake_top_k = 0;
-    CirSoftChipMode cir_soft_chip_mode = CirSoftChipMode::Auto;
-
-    double period_tolerance_pct = 2.0;
-    size_t min_valid_peaks = 8;
-    float cir_detection_threshold = 0.3f;
-    float sfd_detection_threshold = 0.3f;
-    float radar_verification_threshold = 0.25f;
-
-    size_t timing_search_margin = 40960;
-    size_t timing_coarse_stride = 16;
-    size_t timing_max_backtrack_symbols = 40;
-    size_t timing_track_radius = 8;
-    size_t post_guard_samples = 4096;
-
-    static Dw1000Profile Default() { return Dw1000Profile{}; }
-
-    HrpDemodConfig as_qm35825() const
-    {
-        HrpDemodConfig p;
-        p.sample_rate = sample_rate;
-        p.mean_prf_mhz = mean_prf_mhz;
-        p.frame.code_index = code_index;
-        p.frame.sync_repetitions = preamble_repetitions;
-        p.frame.sfd_mode = sfd_mode ? sfd_mode : "4z2";
-        p.frame.data_rate_mbps = data_rate_mbps;
-        p.frame.max_psdu_bytes = max_psdu_bytes;
-        p.cir.pre_samples = cir_pre_samples;
-        p.cir.post_samples = cir_post_samples;
-        p.cir.skip_initial_repetitions = cir_skip_initial_repetitions;
-        p.cir.repetitions = cir_repetitions;
-        p.cfo.skip_initial_repetitions = cfo_skip_initial_repetitions;
-        p.cfo.min_fit_repetitions = cfo_min_fit_repetitions;
-        p.timing.period_tolerance_pct = period_tolerance_pct;
-        p.timing.min_valid_peaks = min_valid_peaks;
-        p.cir.detection_threshold = cir_detection_threshold;
-        p.cir.sfd_detection_threshold = sfd_detection_threshold;
-        p.cir.radar_verification_threshold = radar_verification_threshold;
-        p.timing.search_margin = timing_search_margin;
-        p.timing.coarse_stride = timing_coarse_stride;
-        p.timing.max_backtrack_symbols = timing_max_backtrack_symbols;
-        p.timing.track_radius = timing_track_radius;
-        p.timing.post_guard_samples = post_guard_samples;
-        return p;
     }
 };
 

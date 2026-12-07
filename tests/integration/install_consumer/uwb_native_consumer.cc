@@ -175,8 +175,8 @@ int main()
         check(hrp::codec::crc16_802154(known, 9) == 0x2189, "shared codec known CRC");
         openuwb::hrp::rx::DemodScratch scratch;
         const std::vector<std::complex<float>> input(64), tmpl(1016);
-        const auto decoded = openuwb::hrp::rx::demodulate_one(input.data(), input.size(),
-            openuwb::hrp::rx::HrpDemodConfig::Default(), 1, 0, 0, tmpl, scratch);
+        const auto decoded = openuwb::hrp::rx::demodulate_burst(input.data(), input.size(),
+            openuwb::hrp::rx::DemodConfig::Default(), 1, 0, 0, tmpl, scratch);
         check(decoded.status == openuwb::hrp::rx::DemodStatus::TimingFailed,
               "installed compiled packet API links and rejects short input");
     }

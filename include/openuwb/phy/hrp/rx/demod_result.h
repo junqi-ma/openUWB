@@ -113,8 +113,8 @@ struct TimingResult {
     // tunable inputs of the early-stop gates in stage_timing.
     float inner_probe_raw_max = 0.0f; // m = 0 inner-SYNC probe (+/-roi)
     float tail_probe_raw_max = 0.0f;  // narrow tail sweep (+/-32)
-    // Timing buckets of the FIRST seeded search.  The SFD-anchored tail
-    // re-track replaces `res.timing` and carries its own coarse_search_us /
+    // Timing buckets of the FIRST seeded search.  The SFD-anchored timing
+    // rebuild replaces `res.timing` and carries its own coarse_search_us /
     // fine_track_us, so without these two the acquisition search's own split is
     // lost.  Diagnostic only.
     uint64_t initial_coarse_search_us = 0;
@@ -315,7 +315,7 @@ struct DemodResult {
     uint64_t demod_latency_us = 0;      // total worker processing time
     uint64_t wall_latency_us = 0;       // end-to-end from PDU arrival
 
-    // per-stage wall-clock timings (µs), recorded by demodulate_one.
+    // per-stage wall-clock timings (µs), recorded by demodulate_burst.
     // Only stages actually run are non-zero; on early failure the failing
     // stage gets the elapsed time since the previous completed stage.
     uint64_t stage_timing_us = 0;
@@ -347,7 +347,7 @@ struct DemodResult {
     // the full legacy stream once; that retry's wall time is recorded in the
     // existing `stage_softchip_fallback_us` bucket (also not a child of CIR).
     // Integer chip-grid admission refused this packet (see
-    // openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm). The packet uses the full-stream soft-chip
+    // openuwb::hrp::rx::DemodConfig::fused_gate_ppm). The packet uses the full-stream soft-chip
     // path with the requested CIR mode on the fractional grid.
     uint32_t stage_grid_rejects = 0;
     uint32_t stage_fused_attempts = 0;   // kernels actually run
@@ -398,8 +398,6 @@ struct DemodResult {
     uint32_t diag_fir_phr_chips = 0;
     uint32_t diag_fir_payload_chips = 0;
     uint32_t diag_fir_extra_chips = 0;
-    uint32_t stage_tail_retrack_fallbacks = 0; // retired: always 0
-    uint64_t stage_sfd_tail_retrack_fallback_us = 0; // retired: always 0
     // `stage_sfd` runs once for bootstrap CFO anchoring and once after the
     // MATLAB-aligned CFO refit.  Preserve both actual search counts.
     uint64_t sfd_bootstrap_windows = 0;
@@ -412,7 +410,6 @@ struct DemodResult {
     // stage — already measured end-to-end by the single `lap(stage_sfd_us)`
     // on the success path — into its internal sub-blocks:
     //   bootstrap stage_sfd()  -> stage_sfd_bootstrap_us
-    //   tail stage_timing()    -> stage_sfd_tail_retrack_us (retired: always 0)
     //   second stage_cfo()     -> stage_sfd_cfo_refit_us
     //   final stage_sfd()      -> stage_sfd_final_us
     //   remainder of the stage -> stage_sfd_anchor_other_us (checks, grid
@@ -421,7 +418,6 @@ struct DemodResult {
     // They must NEVER be added to `stage_sfd_us` or `stage_total_us` (that
     // would double-count).  They are published for diagnostics only.
     uint64_t stage_sfd_bootstrap_us = 0;
-    uint64_t stage_sfd_tail_retrack_us = 0;
     uint64_t stage_sfd_cfo_refit_us = 0;
     uint64_t stage_sfd_final_us = 0;
     uint64_t stage_sfd_anchor_other_us = 0;
@@ -446,7 +442,7 @@ struct DemodResult {
     double cfo_refit_phase_drift_rad = 0.0;
     uint32_t cfo_refit_action = 0;
     // Bootstrap preamble prediction vs final CFO-aligned SFD coordinates.
-    // Both are absolute after demodulate_one() rebases the cropped PDU.
+    // Both are absolute after demodulate_burst() rebases the cropped PDU.
     int64_t sfd_initial_predicted_sample = -1;
     int64_t sfd_bootstrap_detected_sample = -1;
     int64_t sfd_bootstrap_first_threshold_backtrack_symbols = -1;

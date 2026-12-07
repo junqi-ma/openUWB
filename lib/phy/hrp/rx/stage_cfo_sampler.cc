@@ -112,7 +112,7 @@ inline size_t symbol_length(const std::vector<std::complex<float>>& template_wf)
 size_t sample_sync_symbols_simd(
     const std::complex<float>* rx,
     size_t n,
-    const openuwb::hrp::rx::HrpDemodConfig& profile,
+    const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     int64_t origin_sample,
     size_t symbol_begin,

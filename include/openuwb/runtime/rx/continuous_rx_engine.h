@@ -27,7 +27,6 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
-#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
@@ -35,6 +34,7 @@
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/cir_sink.h>
+#include <openuwb/runtime/rx/scan_gate.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/sic/sic_unified.h>
@@ -166,8 +166,8 @@ struct ContinuousRxConfig {
     bool lock_observation_require_payload_ok = false;
 
     // Demodulation profiles and optional CIR retry policy.
-    hrp::rx::HrpDemodConfig acquire_profile{};
-    hrp::rx::HrpDemodConfig locked_profile{};
+    hrp::rx::DemodConfig acquire_profile{};
+    hrp::rx::DemodConfig locked_profile{};
     bool auto_cir = false;
 
     ContinuousRxAcquisitionConfig acquisition{};

@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * End-to-end per-frame TX -> native-rate resample -> demodulate_one loopback.
+ * End-to-end per-frame TX -> native-rate resample -> demodulate_burst loopback.
  *
  * This is the real-time counterpart of qa_uwb_hrp_mod_rx_loopback.cc: every
  * frame goes through openuwb::hrp::tx::WaveformSynthesizer::synthesize() (sparse synthesizer),
@@ -155,7 +155,7 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
     for (auto& z : tmpl)
         z *= inv;
 
-    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    openuwb::hrp::rx::DemodConfig prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = cfg.code_index;
     prof.frame.sync_repetitions = cfg.sync_repetitions;
     prof.frame.sfd_mode = cfg.sfd_mode;
@@ -173,7 +173,7 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
     dscratch.reserve(work.size());
     const int64_t predicted = static_cast<int64_t>(
         std::llround(static_cast<double>(t0) * 65.0 / 48.0 + 28.0));
-    const auto dres = openuwb::hrp::rx::demodulate_one(
+    const auto dres = openuwb::hrp::rx::demodulate_burst(
         work.data(), work.size(), prof, 1, predicted, 0, tmpl, dscratch);
 
     res.ok = dres.status == openuwb::hrp::rx::DemodStatus::Success;

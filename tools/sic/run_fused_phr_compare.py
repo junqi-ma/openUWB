@@ -1034,7 +1034,6 @@ def main() -> int:
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_config.h",
                         ROOT / "include/openuwb/phy/hrp/rx/detail/stage_cir_cmf.h",
-                        ROOT / "include/openuwb/uwb_rx_fused_phr.h",
                         ROOT / "tests/unit/phy/qa_uwb_rx_fused_cmf.cc",
                         ROOT / "tests/unit/phy/qa_uwb_rx_fused_phr.cc",
                         ROOT / "include/openuwb/phy/hrp/rx/detail/stage_cir_cmf.h",

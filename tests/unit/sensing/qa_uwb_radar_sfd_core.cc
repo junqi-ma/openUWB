@@ -35,7 +35,7 @@ namespace {
 
 using openuwb::hrp::GetSfdSequence;
 using openuwb::hrp::kHrpSamplesPerSymbol;
-using openuwb::hrp::rx::HrpDemodConfig;
+using openuwb::hrp::rx::DemodConfig;
 using openuwb::sensing::prepare_sfd_template;
 using openuwb::sensing::RadarSfdResult;
 using openuwb::sensing::RadarSfdScratch;

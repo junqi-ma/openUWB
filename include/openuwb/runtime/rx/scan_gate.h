@@ -30,14 +30,14 @@
 #include <stdexcept>
 #include <string>
 
-namespace openuwb::hrp::rx {
+namespace openuwb::runtime::rx {
 
-// Resolved values of the --autocorr-when-locked CLI option.
+// Resolved behaviour of the "scan while locked" policy.
 enum class ScanWhenLockedMode { AlwaysScan, SuspendWhenTracked, Auto };
 
 // Resolve a mode into "suspend while tracked?".
 //
-//   Scan                    -> false
+//   AlwaysScan              -> false
 //   Auto                    -> !interference
 //   Suspend + interference  -> throw: suspending the scan would silently
 //                              disable interference monitoring
@@ -52,11 +52,12 @@ inline bool resolve_scan_suspend(ScanWhenLockedMode mode, bool interference)
     case ScanWhenLockedMode::SuspendWhenTracked:
         if (interference) {
             throw std::invalid_argument(
-                "--autocorr-when-locked suspend requires --interference off");
+                "SuspendWhenTracked cannot be enabled while interference "
+                "monitoring is active");
         }
         return true;
     }
-    throw std::invalid_argument("unhandled --autocorr-when-locked value");
+    throw std::invalid_argument("unhandled ScanWhenLockedMode value");
 }
 
 struct ScanGate {
@@ -133,4 +134,4 @@ struct ScanGate {
     }
 };
 
-} // namespace openuwb::hrp::rx
+} // namespace openuwb::runtime::rx

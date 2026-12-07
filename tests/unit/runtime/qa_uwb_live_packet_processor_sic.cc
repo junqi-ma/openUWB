@@ -177,9 +177,9 @@ std::vector<sc16> to_native_sc16(const std::vector<cf>& work)
     return native;
 }
 
-openuwb::hrp::rx::HrpDemodConfig target_profile()
+openuwb::hrp::rx::DemodConfig target_profile()
 {
-    openuwb::hrp::rx::HrpDemodConfig p;
+    openuwb::hrp::rx::DemodConfig p;
     p.frame.code_index = 9;
     p.frame.sync_repetitions = 64;
     p.frame.sfd_mode = "4z2";

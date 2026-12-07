@@ -1639,7 +1639,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     sensing::RadarCirCoreScratch radar_scratch;
     std::vector<std::complex<float>> radar_sync_tmpl;
 
-    openuwb::hrp::rx::HrpDemodConfig demod_prof = cfg_.demod_profile;
+    openuwb::hrp::rx::DemodConfig demod_prof = cfg_.demod_profile;
     openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<std::complex<float>> demod_tmpl;
     cir::PreparedSyncCode sync_code;
@@ -2054,7 +2054,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                           (cfg_.work_rate / cfg_.native_rate)))
                     : -1;
 
-            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_one(
+            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_burst(
                 dsp_in, dsp_n, demod_prof, res.window_id,
                 pred_start, 0, demod_tmpl, demod_scratch);
 

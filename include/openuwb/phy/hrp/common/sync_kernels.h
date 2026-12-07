@@ -8,7 +8,7 @@
  * SFD-anchored first-SYNC refine radius.  Header-only and GNU-Radio-runtime
  * independent, mirroring uwb_demod_core.h.
  *
- * Every helper is opt-in through openuwb::hrp::rx::HrpDemodConfig.  With the experimental flags
+ * Every helper is opt-in through openuwb::hrp::rx::DemodConfig.  With the experimental flags
  * disabled the callers keep the legacy algorithms unchanged.
  *
  * Threading: the cache lives in DemodScratch, which is per worker.  Nothing

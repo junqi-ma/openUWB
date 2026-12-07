@@ -46,7 +46,7 @@ inline constexpr size_t kNsSfdParMinBackground = 8;
 // 256-peak period estimator quantises samples_per_chip in ~2 ppm steps, so a
 // gate at the physical ceiling would admit a clock whose *measured* offset is
 // 3-6 ppm away from zero without any real evidence that the clock is good.
-// Callers can widen or tighten it per run through openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm
+// Callers can widen or tighten it per run through openuwb::hrp::rx::DemodConfig::fused_gate_ppm
 // without a rebuild.
 //
 // Measured on hardware: a 27 ppm clock drifts 4.2 samples across the payload
@@ -125,7 +125,7 @@ namespace openuwb::hrp::rx {
 // exactly as before.
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
@@ -138,7 +138,7 @@ bool stage_sfd(const std::complex<float>* rx,
 // where the pre-refactor implementation called it.
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,

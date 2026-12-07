@@ -40,7 +40,7 @@ try {
     rs.set_fixed_phase_schedule(true);
     std::ifstream iq(argv[1], std::ios::binary), starts(argv[2]);
     if (!iq || !starts) throw std::runtime_error("Cannot open IQ or starts file");
-    openuwb::hrp::rx::HrpDemodConfig p;
+    openuwb::hrp::rx::DemodConfig p;
     p.frame.code_index = 10;
     p.frame.sync_repetitions = std::stoul(argv[5]);
     p.cir.repetitions = p.frame.sync_repetitions > p.cir.skip_initial_repetitions
@@ -122,7 +122,7 @@ try {
                       << ",\"sfd_metric\":" << sfd.metric << "}\n";
             continue;
         }
-        const auto r = openuwb::hrp::rx::demodulate_one(
+        const auto r = openuwb::hrp::rx::demodulate_burst(
             y.data(), made, p, id, work_seed, 0, tmpl, scratch);
         std::cout << std::setprecision(12)
                   << "{\"id\":" << id++ << ",\"seed\":" << seed

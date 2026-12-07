@@ -44,7 +44,7 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
 
 BOOST_AUTO_TEST_CASE(one_grid_admission_controls_effective_path)
 {
-    openuwb::hrp::rx::HrpDemodConfig profile;
+    openuwb::hrp::rx::DemodConfig profile;
     profile.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
     profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     openuwb::hrp::rx::TimingResult timing;
@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(shared_resampling_preserves_reset_scaling_and_tail)
 
 BOOST_AUTO_TEST_CASE(live_retry_policy_and_observation_provenance)
 {
-    openuwb::hrp::rx::HrpDemodConfig profile;
+    openuwb::hrp::rx::DemodConfig profile;
     openuwb::hrp::rx::DemodResult decoded;
     decoded.timing.ok = decoded.sfd.ok = true;
     decoded.status = openuwb::hrp::rx::DemodStatus::PayloadFailed;
@@ -266,7 +266,7 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
     BOOST_CHECK(compute_sfd_window_range(100000, timing, 256, sfd_len, false).empty());
 
     // Predicted single-pass range vs anchored prefix range under SFD origin shift.
-    openuwb::hrp::rx::HrpDemodConfig profile;
+    openuwb::hrp::rx::DemodConfig profile;
     profile.frame.code_index = 10;
     profile.frame.sync_repetitions = 256;
     profile.cir.repetitions = 246;
@@ -342,7 +342,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     std::vector<std::complex<float>> iq(kSeed + count + 2048, std::complex<float>(0.0f, 0.0f));
     std::copy(wave.begin(), wave.end(), iq.begin() + kSeed);
 
-    auto base_profile = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto base_profile = openuwb::hrp::rx::DemodConfig::Default();
     base_profile.frame.code_index = 10;
     base_profile.timing.search_margin = 256;
     base_profile.timing.coarse_stride = 1;
@@ -353,7 +353,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     // 1. Fused fast path vs primary full-stream path.
     auto fused_profile = base_profile;
     fused_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
-    const auto fused_res = openuwb::hrp::rx::demodulate_one(
+    const auto fused_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), fused_profile, 101, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(fused_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -365,7 +365,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
 
     auto full_profile = base_profile;
     full_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
-    const auto full_res = openuwb::hrp::rx::demodulate_one(
+    const auto full_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), full_profile, 102, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(full_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -378,7 +378,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     // 2. On-demand extension path (without fused CMF).
     auto ondemand_profile = base_profile;
     ondemand_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    const auto ondemand_res = openuwb::hrp::rx::demodulate_one(
+    const auto ondemand_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), ondemand_profile, 103, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(ondemand_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -392,7 +392,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     auto fallback_profile = fused_profile;
     fallback_profile.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Rake;
     fallback_profile.cir.rake_top_k = 4;
-    const auto fb_res = openuwb::hrp::rx::demodulate_one(
+    const auto fb_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), fallback_profile, 104, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(fb_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -405,7 +405,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     // 4. Fractional-grid rejection forces primary full-stream decode.
     auto frac_profile = fused_profile;
     frac_profile.decode.fused_gate_ppm = -1.0;
-    const auto frac_res = openuwb::hrp::rx::demodulate_one(
+    const auto frac_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), frac_profile, 105, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(frac_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -418,7 +418,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     // 5. SFD-only early exit.
     auto sfd_only_profile = fused_profile;
     sfd_only_profile.decode.stop_after_sfd = true;
-    const auto sfd_res = openuwb::hrp::rx::demodulate_one(
+    const auto sfd_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), sfd_only_profile, 106, kSeed, 1000, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(sfd_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     cir_only_profile.decode.stop_after_cir = true;
     cir_only_profile.cir.pre_samples = 16;
     cir_only_profile.cir.post_samples = 256;
-    const auto cir_res = openuwb::hrp::rx::demodulate_one(
+    const auto cir_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), cir_only_profile, 107, kSeed, 1000, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(cir_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));

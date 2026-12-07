@@ -40,11 +40,11 @@ struct Options {fs::path input,out; size_t repeat=0,warmup=0; double rate=0,seco
  bool rx_fast_sfd=false,rx_fast_cfo=false,rx_seed_refine_tail=false,rx_softchip_on_demand=false,rx_fused_payload_cmf=false,rx_fused_phr_cmf=false,rx_diagnose_fir_segments=false;
  bool sparse_pulse_reconstruct=false;};
 struct RxDiag {
- uint64_t sfd_bootstrap_us=0,sfd_tail_us=0,sfd_cfo_refit_us=0,sfd_final_us=0,sfd_other_us=0;
+ uint64_t sfd_bootstrap_us=0,sfd_cfo_refit_us=0,sfd_final_us=0,sfd_other_us=0;
  uint32_t soft_fir_first_chip=0,soft_fir_computed_chips=0;
  uint64_t sync_phase_us=0;
  uint64_t cfo_fit_us=0,cfo_rotate_us=0,cir_est_us=0,soft_fir_us=0,post_us=0,soft_extend_us=0,seed_search_us=0;
- uint32_t rotation_kernels=0,softchip_initial=0,softchip_final=0,softchip_fallbacks=0,tail_fallbacks=0;
+ uint32_t rotation_kernels=0,softchip_initial=0,softchip_final=0,softchip_fallbacks=0;
  uint32_t seed_narrow_attempts=0,seed_narrow_success=0,seed_fallbacks=0;
  uint32_t fused_attempts=0,fused_fallbacks=0,fused_symbols=0;
  uint64_t fused_template_us=0,fused_correlate_us=0,fused_decode_us=0,fused_decode_ns=0;
@@ -80,7 +80,7 @@ uint64_t tap_hash(const sic::DiscreteCirModel& m){
  return h;
 }
 void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r){
- r.sfd_bootstrap_us=d.stage_sfd_bootstrap_us;r.sfd_tail_us=d.stage_sfd_tail_retrack_us;
+ r.sfd_bootstrap_us=d.stage_sfd_bootstrap_us;
  r.sfd_cfo_refit_us=d.stage_sfd_cfo_refit_us;r.sfd_final_us=d.stage_sfd_final_us;
  r.sfd_other_us=d.stage_sfd_anchor_other_us;r.cfo_fit_us=d.stage_cfo_fit_us;r.cfo_rotate_us=d.stage_cfo_rotate_us;
  r.soft_fir_first_chip=d.cir.soft_fir_first_chip;r.soft_fir_computed_chips=d.cir.soft_fir_computed_chips;r.sync_phase_us=d.cir.sync_phase_us;
@@ -88,7 +88,7 @@ void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r){
  r.soft_extend_us=d.cir.soft_extend_us;r.seed_search_us=d.timing.seed_search_us;
  r.rotation_kernels=d.stage_cfo_rotation_kernels;r.softchip_initial=d.cir.initial_chip_count;
  r.softchip_final=d.cir.extended_chip_count?d.cir.extended_chip_count:d.cir.soft_chip_count;
- r.softchip_fallbacks=d.stage_softchip_fallbacks;r.tail_fallbacks=d.stage_tail_retrack_fallbacks;
+ r.softchip_fallbacks=d.stage_softchip_fallbacks;
  r.seed_narrow_attempts=d.timing.seed_refine_narrow_attempts;r.seed_narrow_success=d.timing.seed_refine_narrow_success;
  r.seed_fallbacks=d.timing.seed_refine_fallbacks;r.spc=d.cir.samples_per_chip;
  r.fused_attempts=d.stage_fused_attempts;r.fused_fallbacks=d.stage_fused_fallbacks;
@@ -169,7 +169,7 @@ void emit(std::ostream& o,const Row&r){
  }
  o<<"},\"rx_diag\":{";
  if(r.mode=="full" && !r.rejected) {
-  o<<"\"sfd_bootstrap_us\":"<<r.rx.sfd_bootstrap_us<<",\"sfd_tail_us\":"<<r.rx.sfd_tail_us
+  o<<"\"sfd_bootstrap_us\":"<<r.rx.sfd_bootstrap_us<<",\"sfd_tail_us\":"<<0
    <<",\"sfd_cfo_refit_us\":"<<r.rx.sfd_cfo_refit_us<<",\"sfd_final_us\":"<<r.rx.sfd_final_us
    <<",\"sfd_other_us\":"<<r.rx.sfd_other_us
    <<",\"cfo_fit_us\":"<<r.rx.cfo_fit_us<<",\"cfo_rotate_us\":"<<r.rx.cfo_rotate_us
@@ -181,7 +181,7 @@ void emit(std::ostream& o,const Row&r){
    <<",\"seed_narrow_attempts\":"<<r.rx.seed_narrow_attempts
    <<",\"seed_narrow_success\":"<<r.rx.seed_narrow_success
    <<",\"seed_fallbacks\":"<<r.rx.seed_fallbacks
-   <<",\"tail_fallbacks\":"<<r.rx.tail_fallbacks
+   <<",\"tail_fallbacks\":"<<0
    <<",\"softchip_initial\":"<<r.rx.softchip_initial<<",\"softchip_final\":"<<r.rx.softchip_final
    <<",\"softchip_fallbacks\":"<<r.rx.softchip_fallbacks
    <<",\"fused_attempts\":"<<r.rx.fused_attempts
@@ -231,7 +231,8 @@ struct Engine {
  Engine(const fs::path& p,bool use_prefix_cache=false,bool use_discrete=false,bool need_old=true,
         double dlambda=1e-6,double dpeak_floor=0.15,int64_t dlag_lo=-8,size_t dtap_count=64,
         size_t dpeak_min_spacing=5,size_t dactive_radius=1,
-        openuwb::hrp::rx::BurstDemodulator::Options rx_options=openuwb::hrp::rx::BurstDemodulator::Options(), bool ipatov=false,
+        openuwb::hrp::rx::DemodConfig rx_config=openuwb::hrp::rx::DemodConfig::Default(),
+        bool diagnose_fir=false, bool ipatov=false,
         bool sparse_pulse=false) {
   boost::property_tree::read_json((p/"public.json").string(),pub);
   if(pub.get<int>("comm_code",10)!=10 || pub.get<int>("sensing_code",9)!=9 || pub.get<int>("sync_reps",64)!=64 || pub.get<std::string>("sfd_mode","4z2")!="4z2" || pub.get<std::string>("pulse_shape","legacy")!="legacy")throw std::runtime_error("unsupported public PHY");
@@ -270,8 +271,17 @@ struct Engine {
    dtempl.train=pre.data();dtempl.train_len=pre.size();
    std::string err;if(!sic::prepare_discrete_cir(dcfg,dtempl,dscratch,&err))throw std::runtime_error(err);
   }
-  comm_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(n,10,rx_options);
-  sensing_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(n,9);
+  auto comm_config=rx_config;
+  comm_config.frame.code_index=10;
+  comm_config.timing.search_margin=256;comm_config.timing.coarse_stride=1;
+  comm_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(comm_config,n);
+  // The sensing decoder always used the legacy/default demod policy; keep it
+  // independent of the comm-path fast/fused options.
+  auto sensing_config=openuwb::hrp::rx::DemodConfig::Default();
+  sensing_config.frame.code_index=9;
+  sensing_config.timing.search_margin=256;sensing_config.timing.coarse_stride=1;
+  sensing_rx=std::make_unique<openuwb::hrp::rx::BurstDemodulator>(sensing_config,n);
+  if(diagnose_fir)comm_rx->scratch().diagnose_fir_segments=true;
   sense_seed=pub.get<int64_t>("sensing_seed");
   modcfg.code_index=10;modcfg.sync_repetitions=64;modcfg.sfd_mode="4z2";modcfg.peak_amplitude=.8f;
   rc.use_predicted_timing=true;
@@ -377,7 +387,11 @@ int main(int argc,char**argv)try {
  std::vector<fs::path>windows;for(auto& d:fs::directory_iterator(a.input/"windows"))if(d.is_directory()&&fs::exists(d.path()/"raw.cf32"))windows.push_back(d.path());std::sort(windows.begin(),windows.end());if(windows.empty())throw std::runtime_error("no input windows");
  const bool discrete=a.reconstruction=="discrete_cir"||a.reconstruction=="ipatov_cir";
  const bool need_old=!discrete || a.mode=="preamble" || a.mode=="both";
- auto init_t0=Clock::now();Engine e(a.input,a.reconstruction=="payload_cached",discrete,need_old,a.lambda,a.peak_floor,a.lag_lo,a.tap_count,a.peak_min_spacing,a.active_radius,openuwb::hrp::rx::BurstDemodulator::Options(a.rx_fast_sfd,a.rx_fast_cfo,a.rx_seed_refine_tail, a.rx_fused_phr_cmf ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload : (a.rx_fused_payload_cmf ? openuwb::hrp::rx::CmfPathMode::FusedPayload : (a.rx_softchip_on_demand ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix : openuwb::hrp::rx::CmfPathMode::LegacyDense)), a.rx_diagnose_fir_segments),a.reconstruction=="ipatov_cir",a.sparse_pulse_reconstruct);double engine_init_us=us(init_t0,Clock::now());std::ofstream log(a.out/"windows.jsonl");std::vector<std::string> modes=a.mode=="both"?std::vector<std::string>{"preamble","full"}:std::vector<std::string>{a.mode};
+ openuwb::hrp::rx::DemodConfig rx_config=openuwb::hrp::rx::DemodConfig::Default();
+ rx_config.decode.fast_sfd=a.rx_fast_sfd;rx_config.cfo.fast_cfo_rotation=a.rx_fast_cfo;
+ rx_config.timing.seed_refine_tail=a.rx_seed_refine_tail;
+ rx_config.decode.cmf_path=a.rx_fused_phr_cmf ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload : (a.rx_fused_payload_cmf ? openuwb::hrp::rx::CmfPathMode::FusedPayload : (a.rx_softchip_on_demand ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix : openuwb::hrp::rx::CmfPathMode::LegacyDense));
+ auto init_t0=Clock::now();Engine e(a.input,a.reconstruction=="payload_cached",discrete,need_old,a.lambda,a.peak_floor,a.lag_lo,a.tap_count,a.peak_min_spacing,a.active_radius,rx_config,a.rx_diagnose_fir_segments,a.reconstruction=="ipatov_cir",a.sparse_pulse_reconstruct);double engine_init_us=us(init_t0,Clock::now());std::ofstream log(a.out/"windows.jsonl");std::vector<std::string> modes=a.mode=="both"?std::vector<std::string>{"preamble","full"}:std::vector<std::string>{a.mode};
  auto t0=Clock::now();auto first=read_iq(windows.front()/"raw.cf32");for(size_t j=0;j<a.warmup;++j)for(auto&m:modes)e.process(first,0,0,m,t0,t0,false,0,0);
  t0=Clock::now();size_t submitted=0,completed=0,rejected=0,source_late=0;
  if(a.rate==0){size_t count=a.repeat?a.repeat:windows.size();for(size_t j=0;j<count;++j){size_t src=j%windows.size();auto y=read_iq(windows[src]/(a.mode=="clean"?"clean.cf32":"raw.cf32"));

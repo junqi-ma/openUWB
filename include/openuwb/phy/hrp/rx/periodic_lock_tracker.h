@@ -48,7 +48,7 @@
  * plan/stats structs and the small accessors and predicates.  The state
  * machine, the bounded feedback queue, the (t0, period) fit, slot planning and
  * candidate classification are defined in
- * lib/runtime/uwb_target_lock_core.cc (target openuwb_runtime).
+ * lib/phy/hrp/rx/periodic_lock_tracker.cc (target openuwb_phy_hrp).
  */
 
 #pragma once

@@ -25,6 +25,25 @@ using cd = std::complex<double>;
 
 constexpr size_t kTap = 38;
 
+// Canonical test config: code-indexed, tight search window, optional fast
+// paths and fused-CMF selector.  Replaces the retired BurstDemodulator
+// constructor that took an Options struct.
+openuwb::hrp::rx::DemodConfig rx_config(
+    size_t code, bool fast_sfd = false, bool fast_cfo = false,
+    bool seed_tail = false,
+    openuwb::hrp::rx::CmfPathMode path = openuwb::hrp::rx::CmfPathMode::LegacyDense)
+{
+    auto cfg = openuwb::hrp::rx::DemodConfig::Default();
+    cfg.frame.code_index = code;
+    cfg.timing.search_margin = 256;
+    cfg.timing.coarse_stride = 1;
+    cfg.decode.fast_sfd = fast_sfd;
+    cfg.cfo.fast_cfo_rotation = fast_cfo;
+    cfg.timing.seed_refine_tail = seed_tail;
+    cfg.decode.cmf_path = path;
+    return cfg;
+}
+
 struct RandomInput {
     std::vector<cf> rx;
     std::vector<cf> taps;
@@ -304,7 +323,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_rake_and_bypass)
     Packet packet(32, 10);
     for (auto mode : { openuwb::hrp::rx::CirSoftChipMode::Rake,
                        openuwb::hrp::rx::CirSoftChipMode::Bypass }) {
-        auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto profile = openuwb::hrp::rx::DemodConfig::Default();
         profile.frame.code_index = 10;
         profile.timing.search_margin = 256;
         profile.timing.coarse_stride = 1;
@@ -315,7 +334,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_rake_and_bypass)
             (mode == openuwb::hrp::rx::CirSoftChipMode::Rake) ? 4 : 0;
         openuwb::hrp::rx::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
-        const auto r = openuwb::hrp::rx::demodulate_one(
+        const auto r = openuwb::hrp::rx::demodulate_burst(
             packet.iq.data(), packet.iq.size(), profile, 61, Packet::seed, 0,
             packet.sync, scratch);
         BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
@@ -334,10 +353,12 @@ BOOST_AUTO_TEST_CASE(fused_cmf_pipeline_decodes_same_psdu)
     for (const auto spec : { std::pair<size_t, size_t>{ 32, 10 },
                              std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
-        openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), spec.second);
-        openuwb::hrp::rx::BurstDemodulator::Options options(
-        true, true, true, openuwb::hrp::rx::CmfPathMode::FusedPayload);
-        openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), spec.second, options);
+        openuwb::hrp::rx::BurstDemodulator legacy(
+            rx_config(spec.second), packet.iq.size());
+        openuwb::hrp::rx::BurstDemodulator fast(
+            rx_config(spec.second, true, true, true,
+                      openuwb::hrp::rx::CmfPathMode::FusedPayload),
+            packet.iq.size());
         const auto a = legacy.run(packet.iq.data(), packet.iq.size(), 31,
                                   Packet::seed, packet.sync);
         const auto b = fast.run(packet.iq.data(), packet.iq.size(), 32,
@@ -370,10 +391,12 @@ BOOST_AUTO_TEST_CASE(fused_cmf_corrupt_payload_falls_back_without_commit)
     for (size_t i = corrupt_lo; i < corrupt_hi; ++i)
         packet.iq[i] = cf(0.0f, 0.0f);
 
-    openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), 9);
-    openuwb::hrp::rx::BurstDemodulator::Options options(
-        true, true, true, openuwb::hrp::rx::CmfPathMode::FusedPayload);
-    openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), 9, options);
+    openuwb::hrp::rx::BurstDemodulator legacy(
+        rx_config(9), packet.iq.size());
+    openuwb::hrp::rx::BurstDemodulator fast(
+        rx_config(9, true, true, true,
+                  openuwb::hrp::rx::CmfPathMode::FusedPayload),
+        packet.iq.size());
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(), 41,
                               Packet::seed, packet.sync);
     const auto b = fast.run(packet.iq.data(), packet.iq.size(), 42,
@@ -400,9 +423,10 @@ BOOST_AUTO_TEST_CASE(fused_cmf_option_implies_prefix_path)
     Packet packet(32, 10);
     // The fused option alone selects the SYNC/SFD/PHR prefix and must not run
     // the legacy full soft-chip stream first.
-    openuwb::hrp::rx::BurstDemodulator::Options options(
-        false, false, false, openuwb::hrp::rx::CmfPathMode::FusedPayload);
-    openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), 10, options);
+    openuwb::hrp::rx::BurstDemodulator fast(
+        rx_config(10, false, false, false,
+                  openuwb::hrp::rx::CmfPathMode::FusedPayload),
+        packet.iq.size());
     const auto r = fast.run(packet.iq.data(), packet.iq.size(), 51,
                             Packet::seed, packet.sync);
     BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
@@ -668,7 +692,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
     for (const auto spec : { std::pair<size_t, size_t>{ 32, 10 },
                              std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
-        auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto profile = openuwb::hrp::rx::DemodConfig::Default();
         profile.frame.code_index = spec.second;
         profile.timing.search_margin = 256;
         profile.timing.coarse_stride = 1;
@@ -676,7 +700,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         openuwb::hrp::rx::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
-        const auto r = openuwb::hrp::rx::demodulate_one(
+        const auto r = openuwb::hrp::rx::demodulate_burst(
             packet.iq.data(), packet.iq.size(), profile, 71, Packet::seed, 0,
             packet.sync, scratch);
         BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
@@ -823,7 +847,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
             for (auto& v : noisy)
                 v += cf(sigma * nd(rng), sigma * nd(rng));
 
-            auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
+            auto profile = openuwb::hrp::rx::DemodConfig::Default();
             profile.frame.code_index = 9;
             profile.timing.search_margin = 256;
             profile.timing.coarse_stride = 1;
@@ -831,7 +855,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
             profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
             openuwb::hrp::rx::DemodScratch scratch;
             scratch.reserve(noisy.size());
-            const auto r = openuwb::hrp::rx::demodulate_one(
+            const auto r = openuwb::hrp::rx::demodulate_burst(
                 noisy.data(), noisy.size(), profile, 81, Packet::seed, 0,
                 packet.sync, scratch);
             BOOST_TEST_MESSAGE("probe sigma=" << sigma << " trial=" << trial

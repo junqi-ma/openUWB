@@ -973,7 +973,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         xcorr_acq = std::make_unique<hrp::rx::FoldedPreambleAcquirer>();
         xcorr_acq->configure(cfg_.acquisition.xcorr_config);
     }
-    hrp::rx::ScanGate autocorr_gate;
+    ScanGate autocorr_gate;
     autocorr_gate.enabled = cfg_.acquisition.scan_suspend_when_locked;
     const int64_t autocorr_lookback =
         (cfg_.acquisition.resume_lookback == -1)

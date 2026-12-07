@@ -168,7 +168,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
             rx[i] = iq[i] * gr_complex(c, s);
         }
 
-        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
         prof.decode.fast_sfd = true;
         prof.cfo.fast_cfo_rotation = true;
@@ -177,7 +177,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
 
         DemodScratch scratch;
         scratch.reserve(rx.size());
-        auto res = demodulate_one(
+        auto res = demodulate_burst(
             rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         BOOST_CHECK(res.status == DemodStatus::Success);
         BOOST_CHECK(res.payload.fcs_pass);
@@ -205,14 +205,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
                                    static_cast<float>(std::sin(phase)));
     }
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.cfo.fast_cfo_rotation = false; // test recurrence path
     prof.decode.fast_sfd = true;
 
     DemodScratch scratch;
     scratch.reserve(rx.size());
-    auto res = demodulate_one(
+    auto res = demodulate_burst(
         rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
@@ -236,7 +236,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
         rx[i] = gr_complex(0.0f, 0.0f);
     }
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.decode.fast_sfd = true;
     prof.cfo.fast_cfo_rotation = true;
@@ -245,7 +245,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
 
     DemodScratch scratch;
     scratch.reserve(rx.size());
-    auto res = demodulate_one(
+    auto res = demodulate_burst(
         rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     // Fused failure returns directly without full-stream softchip fallback.
     BOOST_CHECK(res.status != DemodStatus::Success);
@@ -298,14 +298,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
 
     // Legacy payload backend.
     {
-        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
         prof.decode.fast_sfd = true;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
         DemodScratch scratch;
         scratch.reserve(iq.size());
-        auto res = demodulate_one(
+        auto res = demodulate_burst(
             iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         check_partition(res, "legacy");
         BOOST_CHECK_GE(res.stage_payload_legacy_calls, 1u);
@@ -314,7 +314,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
 
     // Fused CMF payload backend (the live default).
     {
-        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
         prof.decode.fast_sfd = true;
         prof.cfo.fast_cfo_rotation = true;
@@ -322,7 +322,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         DemodScratch scratch;
         scratch.reserve(iq.size());
-        auto res = demodulate_one(
+        auto res = demodulate_burst(
             iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         check_partition(res, "fused");
         BOOST_CHECK_EQUAL(res.stage_softchip_fallbacks, 0u);
@@ -584,7 +584,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 {
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sfd_mode = "4z2";
 
@@ -617,7 +617,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
 {
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sfd_mode = "4z2";
 
@@ -686,10 +686,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // executes tail reuse.
     DemodScratch scratch_reuse;
     scratch_reuse.reserve(iq.size());
-    auto prof_reuse = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof_reuse = openuwb::hrp::rx::DemodConfig::Default();
     prof_reuse.frame.sfd_mode = "ieee";
     prof_reuse.timing.seed_refine_tail = true;
-    auto res_reuse = demodulate_one(
+    auto res_reuse = demodulate_burst(
         iq.data(), iq.size(), prof_reuse, 1, 9984, 0, tmpl, scratch_reuse);
     BOOST_CHECK(res_reuse.status == DemodStatus::Success);
 
@@ -698,10 +698,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // execute full stage_timing.
     DemodScratch scratch_legacy;
     scratch_legacy.reserve(iq.size());
-    auto prof_legacy = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof_legacy = openuwb::hrp::rx::DemodConfig::Default();
     prof_legacy.frame.sfd_mode = "ieee";
     prof_legacy.timing.seed_refine_tail = false;
-    auto res_legacy = demodulate_one(
+    auto res_legacy = demodulate_burst(
         iq.data(), iq.size(), prof_legacy, 1, 9984, 0, tmpl, scratch_legacy);
     BOOST_CHECK(res_legacy.status == DemodStatus::Success);
 
@@ -723,12 +723,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // Setting timing_track_radius = 12 (not 8) causes can_reuse == false.
     DemodScratch scratch_fb;
     scratch_fb.reserve(iq.size());
-    auto prof_fb = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof_fb = openuwb::hrp::rx::DemodConfig::Default();
     prof_fb.frame.sfd_mode = "ieee";
     prof_fb.timing.seed_refine_tail = true;
     prof_fb.timing.track_radius = 12; // Incompatible with radius 8 reuse condition
     auto res_fb =
-        demodulate_one(iq.data(), iq.size(), prof_fb, 1, 9984, 0, tmpl, scratch_fb);
+        demodulate_burst(iq.data(), iq.size(), prof_fb, 1, 9984, 0, tmpl, scratch_fb);
     BOOST_CHECK(res_fb.status == DemodStatus::Success);
     BOOST_CHECK_EQUAL(res_fb.timing.cir_grid_repetitions, size_t(64));
     BOOST_CHECK_GE(res_fb.timing.detected_peaks, size_t(8));
@@ -763,7 +763,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
             base.insert(base.end(), golden.begin() + sfd - reps * sym, golden.end());
         }
         for (double hz : { 0.0, -25000.0, 25000.0, -175000.0, 175000.0 }) {
-            const double rate = 1.0 + hz / openuwb::hrp::rx::HrpDemodConfig::Default().cfo.carrier_freq_hz;
+            const double rate = 1.0 + hz / openuwb::hrp::rx::DemodConfig::Default().cfo.carrier_freq_hz;
             std::vector<gr_complex> rx(base.size(), gr_complex(0.0f, 0.0f));
             for (size_t k = 0; k < base.size(); ++k) {
                 const double x = static_cast<double>(k) * rate;
@@ -783,13 +783,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
             for (bool reuse : { false, true }) {
                 BOOST_TEST_CONTEXT("reps=" << reps << " hz=" << hz << " reuse=" << reuse)
                 {
-                    auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
+                    auto p = openuwb::hrp::rx::DemodConfig::Default();
                     p.frame.sync_repetitions = reps;
                     p.cir.repetitions = reps - p.cir.skip_initial_repetitions;
                     p.frame.sfd_mode = "ieee";
                     p.timing.seed_refine_tail = reuse;
                     DemodScratch scratch;
-                    auto r = demodulate_one(
+                    auto r = demodulate_burst(
                         rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch);
                     BOOST_REQUIRE(r.status == DemodStatus::Success);
                     BOOST_REQUIRE(r.payload.fcs_pass);

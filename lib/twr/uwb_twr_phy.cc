@@ -15,7 +15,7 @@
  *   hrp_mod      : openuwb::hrp::tx::modulate_waveform (+ append_ieee_fcs exactly once)
  *   tx_resample  : openuwb::dsp::RationalResampler48_65Core / <32,65>
  *   rx_resample  : openuwb::dsp::RationalResampler65_48Core / <65,32>
- *   demod        : openuwb::hrp::rx::demodulate_one
+ *   demod        : openuwb::hrp::rx::demodulate_burst
  *   codec        : openuwb::twr::encode_into / mac_payload_from_psdu / decode
  *
  * Numeric contract: docs/twr/M2-A_G0接口与数字坐标.md (G0) §3 (causal upfirdn,
@@ -29,7 +29,7 @@
  *
  * ---- demod acquisition, in one paragraph ---------------------------------
  * G0 §5 / task §3 require the decoder NOT be handed the exact packet start.
- * `m2a_demod_work` therefore calls `demodulate_one(..., predicted_start = -1,
+ * `m2a_demod_work` therefore calls `demodulate_burst(..., predicted_start = -1,
  * window_start = 0, ...)`.  The frozen demod core seeds its bounded acquisition
  * at the buffer MIDPOINT (see `stage_timing`: seed = n/2 when predicted_start
  * < 0) and searches seed +/- timing_search_margin.  A long TWR frame is wider
@@ -453,7 +453,7 @@ bool demod_with_resources(const std::complex<float>* work,
         return false;
     }
 
-    openuwb::hrp::rx::HrpDemodConfig profile = cfg.demod_profile();
+    openuwb::hrp::rx::DemodConfig profile = cfg.demod_profile();
     const size_t margin = profile.timing.search_margin;
 
     // Candidate seed positions within the input.  The buffer
@@ -517,7 +517,7 @@ bool demod_with_resources(const std::complex<float>* work,
         scratch.reserve(buf_n);
         openuwb::hrp::rx::DemodResult r;
         try {
-            r = openuwb::hrp::rx::demodulate_one(search.data(), buf_n, profile,
+            r = openuwb::hrp::rx::demodulate_burst(search.data(), buf_n, profile,
                                             /*packet_id=*/1,
                                             /*predicted_start=*/-1,
                                             /*window_start=*/0, tmpl, scratch);
@@ -889,7 +889,7 @@ bool m2a_sc16_roundtrip(const std::complex<float>* in,
 }
 
 // ===========================================================================
-// Stage: work IQ -> demodulate_one
+// Stage: work IQ -> demodulate_burst
 // ===========================================================================
 
 bool m2a_demod_work(const std::complex<float>* work,

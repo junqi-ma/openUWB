@@ -57,13 +57,12 @@ UhdTxBurstSink::UhdTxBurstSink(const TxBurstConfig& cfg)
 UhdTxBurstSink::UhdTxBurstSink(
     const TxBurstConfig& cfg,
     std::shared_ptr<detail::UhdDeviceSession> session)
-    : impl_(std::make_unique<Impl>()), cfg_(cfg)
+    : cfg_(cfg), shared_session_(std::move(session))
 {
     std::string err;
     if (!validate_tx_burst_config(cfg_, &err)) {
         throw std::invalid_argument("Invalid TxBurstConfig: " + err);
     }
-    impl_->session = std::move(session);
 }
 
 UhdTxBurstSink::~UhdTxBurstSink()
@@ -79,18 +78,15 @@ bool UhdTxBurstSink::prepare(std::string& error)
     error.clear();
     stop_requested_.store(false, std::memory_order_release);
 
-    // Keep a possibly shared session across prepare() restarts.
-    std::shared_ptr<detail::UhdDeviceSession> shared;
     if (impl_) {
-        shared = impl_->session;
         impl_->async.stop();
         impl_.reset();
     }
 
     auto impl = std::make_unique<Impl>();
     try {
-        if (shared) {
-            impl->session = shared;
+        if (shared_session_) {
+            impl->session = shared_session_;
         } else {
             detail::UhdSessionOptions opts;
             opts.device_args = cfg_.device_args;

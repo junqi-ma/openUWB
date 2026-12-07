@@ -97,7 +97,7 @@ void UhdTxAsyncMonitor::reset()
 void UhdTxAsyncMonitor::push(const Event& ev)
 {
     const uint32_t code = ev.event_code;
-    if (code == 0 || code == kUhdAsyncBurstAck)
+    if (code & kUhdAsyncBurstAck)
         ack_.fetch_add(1, std::memory_order_relaxed);
     if (code & kUhdAsyncTimeError)
         time_error_.fetch_add(1, std::memory_order_relaxed);

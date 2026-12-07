@@ -56,6 +56,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     TxBurstConfig cfg_;
+    std::shared_ptr<detail::UhdDeviceSession> shared_session_;
     std::atomic<bool> stop_requested_{ false };
 };
 

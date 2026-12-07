@@ -19,20 +19,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <fcntl.h>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 #include <vector>
-
-#if defined(__linux__)
-#include <pthread.h>
-#include <sched.h>
-#endif
 
 #if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
 #include "uhd/uhd_device_session.h"
@@ -42,10 +34,6 @@
 #include <uhd/types/metadata.hpp>
 #include <uhd/types/stream_cmd.hpp>
 #include <uhd/usrp/multi_usrp.hpp>
-#endif
-
-#ifndef UWB_TESTDATA_DIR
-#define UWB_TESTDATA_DIR "testdata"
 #endif
 
 namespace openuwb {

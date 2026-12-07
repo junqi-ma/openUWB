@@ -351,7 +351,7 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
 // ---------------------------------------------------------------------------
 bool estimate_cfo_ml(const std::complex<float>* rx,
                      size_t n,
-                     const openuwb::hrp::rx::HrpDemodConfig& profile,
+                     const openuwb::hrp::rx::DemodConfig& profile,
                      const std::vector<std::complex<float>>& template_wf,
                      const CfoMlConfig& cfg,
                      DemodScratch& scratch,

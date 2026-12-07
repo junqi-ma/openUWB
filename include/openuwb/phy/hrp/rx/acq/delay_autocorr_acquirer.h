@@ -6,14 +6,12 @@
 #include <cstdint>
 #include <vector>
 // The acquisition block kernel is the only SIMD code in this app.  The build
-// selects the ISA through UWB_SIMD (see gr-uwb/cmake/Modules/UwbSimd.cmake);
-// never add -march=native here.  Without AVX2+FMA the same kernel compiles to
+// selects the ISA through UWB_SIMD (see cmake/Modules/UwbSimd.cmake); never add
+// -march=native here.  Without UWB_SIMD_HAVE_AVX2 the same kernel compiles to
 // the portable scalar path, so -DUWB_SIMD=SCALAR stays buildable.
-#if defined(__AVX2__) && defined(__FMA__)
+#include <openuwb/support/simd_config.h>
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
-#define UWB_LIVE_ACQ_HAVE_AVX2 1
-#else
-#define UWB_LIVE_ACQ_HAVE_AVX2 0
 #endif
 
 namespace openuwb::hrp::rx {
@@ -105,7 +103,7 @@ struct DelayAutocorrAcquirer {
                           const std::complex<int16_t>* b, size_t n) {
         double re = 0.0, im = 0.0, e1 = 0.0, e2 = 0.0;
         size_t i = 0;
-#if UWB_LIVE_ACQ_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
         const __m256i swap = _mm256_setr_epi8(
             2,3,0,1, 6,7,4,5, 10,11,8,9, 14,15,12,13,
             2,3,0,1, 6,7,4,5, 10,11,8,9, 14,15,12,13);

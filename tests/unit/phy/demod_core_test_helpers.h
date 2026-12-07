@@ -184,13 +184,13 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
 // demod chain (IEEE SFD, seeded at the golden preamble).
 DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
 {
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     auto iqc = apply_cfo_sfo_constraint(iq, f_hz, prof.sample_rate, prof.cfo.carrier_freq_hz);
     DemodScratch scratch;
     scratch.reserve(iq.size());
     auto tmpl = load_reference_template();
-    return demodulate_one(iqc.data(), iqc.size(), prof, 1, 9984, 0, tmpl, scratch);
+    return demodulate_burst(iqc.data(), iqc.size(), prof, 1, 9984, 0, tmpl, scratch);
 }
 
 } // namespace
@@ -201,7 +201,7 @@ DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz
 // Run timing + CFO + CIR/soft chips on `iq` and return the CIR + soft chips.
 static bool run_cir_softchips(const std::vector<gr_complex>& iq,
                               DemodScratch& scratch,
-                              openuwb::hrp::rx::HrpDemodConfig& prof,
+                              openuwb::hrp::rx::DemodConfig& prof,
                               TimingResult& tr,
                               CfoResult& cf,
                               CirResult& cir)

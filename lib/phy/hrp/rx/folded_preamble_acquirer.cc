@@ -20,6 +20,7 @@
 
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/support/simd_config.h>
 
 #include <algorithm>
 #include <array>
@@ -28,7 +29,7 @@
 #include <cstring>
 #include <stdexcept>
 
-#if defined(__AVX2__) && defined(__FMA__)
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
 #endif
 
@@ -67,7 +68,7 @@ void fold_run_scalar(const std::complex<int16_t>* src, size_t n,
     }
 }
 
-#if UWB_PREAMBLE_XCORR_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
 // One 256-bit load holds 8 complex samples; vcvtepi16_epi32 splits the two
 // 128-bit halves (I/Q interleaved), then two shuffle/permute pairs deinterleave
 // into re/im 8-vectors.
@@ -98,7 +99,7 @@ void fold_run_avx2(const std::complex<int16_t>* src, size_t n,
 inline void fold_run(const std::complex<int16_t>* src, size_t n,
                      float* fre, float* fim, bool use_avx)
 {
-#if UWB_PREAMBLE_XCORR_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (use_avx) {
         fold_run_avx2(src, n, fre, fim);
         return;
@@ -217,7 +218,7 @@ void correlate_scalar(const float* fre, const float* fim,
     }
 }
 
-#if UWB_PREAMBLE_XCORR_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
 // One 8-lag block.  Four independent partial sums per component keep the loop
 // load-bound instead of add-latency-bound; the accumulation order is the same
 // as the scalar path ((a0+a1)+(a2+a3)), so the two kernels stay bit-identical.
@@ -403,7 +404,7 @@ inline void correlate_sparse(const float* fre, const float* fim,
                              const uint16_t* neg, size_t nneg, bool use_avx,
                              float* acc)
 {
-#if UWB_PREAMBLE_XCORR_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (use_avx) {
         correlate_avx2(fre, fim, pos, npos, neg, nneg, acc);
         return;
@@ -506,7 +507,7 @@ FoldedPreambleAcquirer::FoldedPreambleAcquirer()
 
 bool FoldedPreambleAcquirer::avx2_available() noexcept
 {
-#if UWB_PREAMBLE_XCORR_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     return true;
 #else
     return false;

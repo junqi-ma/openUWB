@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include <openuwb/runtime/rx/scan_gate.h>
 
 namespace openuwb {
 namespace app {
@@ -269,9 +269,16 @@ void validate_live_rx_config(LiveRxConfig& o)
     if (o.autocorr_resume_lookback < -1)
         throw std::runtime_error("--autocorr-resume-lookback must be >= -1 "
                                  "(-1 = acq_span + window)");
-    o.autocorr_suspend = hrp::rx::resolve_scan_suspend(
-        parse_scan_when_locked(o.autocorr_when_locked),
-        o.interference);
+    const runtime::rx::ScanWhenLockedMode when_locked =
+        parse_scan_when_locked(o.autocorr_when_locked);
+    try {
+        o.autocorr_suspend =
+            runtime::rx::resolve_scan_suspend(when_locked, o.interference);
+    } catch (const std::invalid_argument& e) {
+        throw std::invalid_argument(
+            std::string(e.what()) +
+            " (--autocorr-when-locked suspend requires --interference off)");
+    }
     // Locked silent-region tone policy.  `window` only makes sense when the
     // frontend scan is suspended (otherwise it would scan a range that was
     // never written to the ring) and when the continuous scheduler owns the

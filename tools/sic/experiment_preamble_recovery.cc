@@ -47,13 +47,13 @@ struct Observation {
 };
 
 Observation observe(const std::vector<cf>& y, const Packet& target, int64_t predicted=q) {
-    auto profile = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    auto profile = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     profile.frame.code_index = target.cfg.code_index;
     profile.frame.sync_repetitions = target.cfg.sync_repetitions;
     profile.cir.repetitions=target.cfg.sync_repetitions-profile.cir.skip_initial_repetitions;
     profile.timing.coarse_stride = 1;
     openuwb::hrp::rx::DemodScratch ds; ds.reserve(y.size());
-    auto d = openuwb::hrp::rx::demodulate_one(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
+    auto d = openuwb::hrp::rx::demodulate_burst(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
     sensing::RadarCirConfig cfg; cfg.code_index = target.cfg.code_index;
     cfg.sync_repetitions=target.cfg.sync_repetitions;
     cfg.cir_repetitions=cfg.sync_repetitions-cfg.cir_skip_initial;

@@ -90,7 +90,7 @@ struct Worker {
     sic::SicUnifiedScratch sic_scratch;
     sensing::RadarCirConfig radar_cfg;
     sensing::RadarCirCoreScratch radar_scratch;
-    openuwb::hrp::rx::HrpDemodConfig profile=openuwb::hrp::rx::HrpDemodConfig::Default();
+    openuwb::hrp::rx::DemodConfig profile=openuwb::hrp::rx::DemodConfig::Default();
     openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<cf> target_sync,interferer_sync,preamble,work,out,ihat;
     size_t expected;
@@ -126,7 +126,7 @@ struct Worker {
             if(!sensing::prepare_radar_cir_core(radar_cfg,target_sync.data(),1016,16,100,radar_scratch))
                 throw std::runtime_error("radar preparation failed");
         }
-        profile = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+        profile = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
         profile.frame.code_index=9;profile.timing.coarse_stride=1;
         profile.frame.sync_repetitions=target_reps;
         profile.cir.repetitions=target_reps-profile.cir.skip_initial_repetitions;
@@ -160,7 +160,7 @@ struct Worker {
         else if(task!="comm" && task!="clean_comm") sensing::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,radar_result);
         auto t3=Clock::now();
         openuwb::hrp::rx::DemodResult decoded;
-        if(task=="all"||task=="comm"||task=="clean_comm") decoded=openuwb::hrp::rx::demodulate_one(data,expected,profile,0,542,0,target_sync,demod_scratch);
+        if(task=="all"||task=="comm"||task=="clean_comm") decoded=openuwb::hrp::rx::demodulate_burst(data,expected,profile,0,542,0,target_sync,demod_scratch);
         auto t4=Clock::now();
         r.start=elapsed(Clock::time_point{},t0);r.end=elapsed(Clock::time_point{},t4);
         r.resample=elapsed(t0,t1);r.sic=elapsed(t1,t2);r.sensing=elapsed(t2,t3);
@@ -187,7 +187,7 @@ struct Worker {
             double(decoded.cir.cir_estimate_us),double(decoded.cir.soft_fir_us),double(decoded.cir.postprocess_us),
             double(decoded.stage_cir_us)-decoded.cir.cir_estimate_us-decoded.cir.soft_fir_us-decoded.cir.postprocess_us,
             elapsed(t0,tr),elapsed(tr,tp),elapsed(tp,t1),
-            double(decoded.stage_sfd_bootstrap_us),double(decoded.stage_sfd_tail_retrack_us),
+            double(decoded.stage_sfd_bootstrap_us),0.0,
             double(decoded.stage_sfd_cfo_refit_us),double(decoded.stage_sfd_final_us),
             double(decoded.stage_sfd_anchor_other_us),double(decoded.stage_cfo_fit_us),
             double(decoded.stage_cfo_rotate_us)};

@@ -7,14 +7,14 @@
  *   - Acquire -> Verify/Locked/Holdover suspends exactly once;
  *   - Reacquire resumes with reset_at truncated by valid_begin and lookback;
  *   - repeated lock cycles keep the counters and sample sums exact;
- *   - CLI parsing / resolution fail-closed rules and Action invariants.
+ *   - mode resolution fail-closed rules and Action invariants.
  *
  * All expectations are exact integers; no fixtures and no floating point.
  */
 #define BOOST_TEST_MODULE qa_uwb_autocorr_gate
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include <openuwb/runtime/rx/scan_gate.h>
 #include "../../../apps/openuwb_rx/rx_cli.h"
 
 #include <cstdint>
@@ -23,10 +23,10 @@
 
 namespace {
 
-using openuwb::hrp::rx::ScanGate;
-using openuwb::hrp::rx::ScanWhenLockedMode;
+using openuwb::runtime::rx::ScanGate;
+using openuwb::runtime::rx::ScanWhenLockedMode;
 using openuwb::app::parse_scan_when_locked;
-using openuwb::hrp::rx::resolve_scan_suspend;
+using openuwb::runtime::rx::resolve_scan_suspend;
 
 ScanGate make_gate(bool enabled)
 {
@@ -296,10 +296,20 @@ BOOST_AUTO_TEST_CASE(resolve_suspend_contract)
     BOOST_CHECK(!resolve_scan_suspend(ScanWhenLockedMode::Auto, true));
     BOOST_CHECK(resolve_scan_suspend(ScanWhenLockedMode::Auto, false));
 
-    // Suspend requires interference off.
+    // Suspend requires interference off.  The failure is a domain-level
+    // configuration error: it names the mode and the conflicting feature, not
+    // the CLI spellings (those belong to the app-layer parser).
     BOOST_CHECK(resolve_scan_suspend(ScanWhenLockedMode::SuspendWhenTracked, false));
-    BOOST_CHECK_THROW(resolve_scan_suspend(ScanWhenLockedMode::SuspendWhenTracked, true),
-                      std::invalid_argument);
+    try {
+        resolve_scan_suspend(ScanWhenLockedMode::SuspendWhenTracked, true);
+        BOOST_FAIL("expected std::invalid_argument");
+    } catch (const std::invalid_argument& e) {
+        const std::string what = e.what();
+        BOOST_CHECK(what.find("SuspendWhenTracked") != std::string::npos);
+        BOOST_CHECK(what.find("interference") != std::string::npos);
+        BOOST_CHECK(what.find("--autocorr-when-locked") == std::string::npos);
+        BOOST_CHECK(what.find("--interference") == std::string::npos);
+    }
 }
 
 // 5c. Action invariants: a resume always resets; a disabled gate never resets;

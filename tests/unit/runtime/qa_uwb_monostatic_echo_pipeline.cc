@@ -552,7 +552,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.radar_cfg.cir_post = 100;
     pcfg.radar_cfg.cir_skip_initial = 10;
     pcfg.radar_cfg.cir_repetitions = 54;
-    pcfg.demod_profile = openuwb::hrp::rx::HrpDemodConfig::Default();
+    pcfg.demod_profile = openuwb::hrp::rx::DemodConfig::Default();
     pcfg.demod_profile.frame.code_index = 9;
     pcfg.demod_profile.frame.sync_repetitions = 64;
     pcfg.demod_profile.frame.sfd_mode = "4z2";

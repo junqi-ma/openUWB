@@ -106,7 +106,7 @@ try {
         throw std::runtime_error("only code 9 (bin) and 10 (cf32) templates exist");
     const auto tmpl = load_cf32_vec(tmpl_path);
 
-    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     p.frame.code_index = code;
     p.frame.sync_repetitions = preamble;
     p.cir.repetitions = preamble > p.cir.skip_initial_repetitions
@@ -116,7 +116,7 @@ try {
     p.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
 
     openuwb::hrp::rx::DemodScratch scratch;
-    const auto res = openuwb::hrp::rx::demodulate_one(
+    const auto res = openuwb::hrp::rx::demodulate_burst(
         rx.data(), rx.size(), p, 0, predicted, 0, tmpl, scratch);
 
     const bool phr_ok = res.phr.ok && scratch.fused_phr.decisions_valid &&

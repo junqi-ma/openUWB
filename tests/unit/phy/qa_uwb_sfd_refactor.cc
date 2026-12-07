@@ -120,9 +120,9 @@ struct SfdFixture {
     }
 };
 
-openuwb::hrp::rx::HrpDemodConfig make_profile(const SfdFixture& fix, const char* mode)
+openuwb::hrp::rx::DemodConfig make_profile(const SfdFixture& fix, const char* mode)
 {
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sync_repetitions = fix.reps;
     prof.frame.sfd_mode = mode;
     return prof;
@@ -180,7 +180,7 @@ CapSnapshot capacities(const DemodScratch& s)
 BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
 {
     const SfdFixture fix("4z2", 64);
-    const openuwb::hrp::rx::HrpDemodConfig prof = make_profile(fix, "4z2");
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
     const auto sfd_seq = fix.sfd_seq;
 
     const auto clean = fix.make_frame(-12.0, 1234u);
@@ -215,7 +215,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
 BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
 {
     const SfdFixture fix("4z2", 32);
-    const openuwb::hrp::rx::HrpDemodConfig prof = make_profile(fix, "4z2");
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
     const auto sfd_seq = fix.sfd_seq;
     const auto frame = fix.make_frame(-8.0, 77u);
 
@@ -271,7 +271,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
 BOOST_AUTO_TEST_CASE(test_sfd_low_floor_hits_center_window_without_offset_scan)
 {
     const SfdFixture fix("4z2", 64);
-    const openuwb::hrp::rx::HrpDemodConfig prof = make_profile(fix, "4z2");
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
     const auto sfd_seq = fix.sfd_seq;
     // -14 dB with this seed puts the locked centre-window metric at ~0.0159,
     // i.e. near the middle of the new [0.008, 0.02) band.
@@ -299,7 +299,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_low_floor_hits_center_window_without_offset_scan)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_sfd_incremental_derotate_matches_full_rotation)
 {
-    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    openuwb::hrp::rx::DemodConfig prof = openuwb::hrp::rx::DemodConfig::Default();
     constexpr size_t n = 20000;
     std::vector<gr_complex> rx(n);
     std::mt19937 rng(5u);
@@ -344,7 +344,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
 
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
@@ -366,7 +366,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
 BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
 {
     const SfdFixture fix("4z2", 32);
-    const openuwb::hrp::rx::HrpDemodConfig prof = make_profile(fix, "4z2");
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
     const auto sfd_seq = fix.sfd_seq;
     // A >4-symbol timing error forces the +/-36 discrete grid (the +/-4 windows
     // miss), so the flat grid scratch is exercised.
@@ -405,7 +405,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
 BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_sync)
 {
     const SfdFixture fix("4z2", 64);
-    const openuwb::hrp::rx::HrpDemodConfig prof = make_profile(fix, "4z2");
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
     const auto sfd_seq = fix.sfd_seq;
 
     // Build a frame with SYNC preamble, NO true SFD at true_sfd, randomized

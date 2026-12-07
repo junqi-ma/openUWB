@@ -5,11 +5,7 @@
 // The headers keep only declarations; see include/openuwb/phy/hrp/rx/.
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/rx/detail/stage_decode.h>
-#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +22,7 @@
 
 namespace openuwb::hrp::rx {
 bool stage_ns_sfd(const std::vector<float>& soft_chips,
-                  const openuwb::hrp::rx::HrpDemodConfig& profile,
+                  const openuwb::hrp::rx::DemodConfig& profile,
                   const std::vector<int8_t>& sfd_sequence,
                   size_t chips_per_symbol,
                   NsSfdResult& out,
@@ -312,7 +308,7 @@ bool decode_phr_decisions_soft(const std::vector<float>& llr0,
 }
 
 bool stage_phr(const std::vector<float>& soft_chips,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const NsSfdResult& ns_sfd,
                size_t chips_per_symbol,
                PhrResult& out,
@@ -362,7 +358,7 @@ bool prepare_fused_phr_pn(DemodScratch& scratch, size_t code_index)
 
 bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          size_t n,
-                         const openuwb::hrp::rx::HrpDemodConfig& profile,
+                         const openuwb::hrp::rx::DemodConfig& profile,
                          const TimingResult& timing,
                          const CirResult& cir,
                          const std::vector<float>& prefix_soft_chips,
@@ -614,7 +610,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
 
 namespace openuwb::hrp::rx {
 bool stage_payload_fcs(const std::vector<float>& soft_chips,
-                       const openuwb::hrp::rx::HrpDemodConfig& profile,
+                       const openuwb::hrp::rx::DemodConfig& profile,
                        const PhrResult& phr,
                        const NsSfdResult& ns_sfd,
                        size_t chips_per_symbol,
@@ -794,7 +790,7 @@ bool prepare_fused_payload_pn(DemodScratch& scratch,
 
 bool stage_payload_fused_cmf(const std::complex<float>* rx,
                              size_t n,
-                             const openuwb::hrp::rx::HrpDemodConfig& profile,
+                             const openuwb::hrp::rx::DemodConfig& profile,
                              const TimingResult& timing,
                              const CirResult& cir,
                              const std::vector<float>& prefix_soft_chips,

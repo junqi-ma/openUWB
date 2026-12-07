@@ -111,13 +111,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_golden_fcs)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     for (size_t k : { size_t(4), size_t(8) }) {
-        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
         prof.cir.rake_top_k = k;
         DemodScratch scratch;
         scratch.reserve(iq.size());
         const auto res =
-            demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+            demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
         BOOST_TEST_CONTEXT("Top-K=" << k)
         {
             BOOST_REQUIRE(res.status == DemodStatus::Success);
@@ -132,13 +132,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_bypass_filter_golden_fcs)
     std::vector<gr_complex> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Bypass;
     DemodScratch scratch;
     scratch.reserve(iq.size());
     const auto res =
-        demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+        demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
@@ -194,7 +194,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
 
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     CfoResult cf;
     CirResult cir;
@@ -225,11 +225,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
     BOOST_CHECK_LT(mx, 1e-3f);
 
     // Full pipeline still yields PHR/payload FCS 0x584b.
-    auto prof2 = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof2 = openuwb::hrp::rx::DemodConfig::Default();
     prof2.frame.sfd_mode = "ieee";
     DemodScratch scratch2;
     scratch2.reserve(iq.size());
-    const auto res = demodulate_one(
+    const auto res = demodulate_burst(
         iq.data(), iq.size(), prof2, 1, 9984, 0, load_reference_template(), scratch2);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
@@ -246,7 +246,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     CfoResult cf;
     CirResult cir;
@@ -485,14 +485,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
         BOOST_CHECK_EQUAL(static_cast<int>(c10[1]), 1);
     }
 
-    // openuwb::hrp::rx::Dw1000Profile factory: code_index=10, 64 SYNC, converts to Qm35825 layout.
-    auto dw = openuwb::hrp::rx::Dw1000Profile::Default();
-    BOOST_CHECK_EQUAL(dw.code_index, size_t(10));
-    BOOST_CHECK_EQUAL(dw.preamble_repetitions, size_t(64));
-    auto qm = dw.as_qm35825();
-    BOOST_CHECK_EQUAL(qm.frame.code_index, size_t(10));
-    BOOST_CHECK_EQUAL(qm.frame.sync_repetitions, size_t(64));
-    BOOST_CHECK_CLOSE(qm.sample_rate, openuwb::hrp::kHrpWorkSampleRateHz, 1e-9);
+    // The deleted profile factory pinned code_index=10 with 64 SYNC at the
+    // HRP work rate; assert the equivalent DemodConfig values directly.
+    auto cfg = openuwb::hrp::rx::DemodConfig::Default();
+    cfg.frame.code_index = 10;
+    BOOST_CHECK_EQUAL(cfg.frame.code_index, size_t(10));
+    BOOST_CHECK_EQUAL(cfg.frame.sync_repetitions, size_t(64));
+    BOOST_CHECK_CLOSE(cfg.sample_rate, openuwb::hrp::kHrpWorkSampleRateHz, 1e-9);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
@@ -510,7 +509,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
     // The generator ends exactly on the final payload sample.  Supply the
     // receive guard needed by the CIR matched filter, as a live PDU does.
     iq.resize(iq.size() + 128, gr_complex(0.0f, 0.0f));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sync_repetitions = 16;
     prof.frame.sfd_mode = "ieee";
@@ -520,7 +519,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
     DemodScratch scratch;
     scratch.reserve(iq.size());
     const auto result =
-        demodulate_one(iq.data(), iq.size(), prof, 10, 0, 0, tmpl, scratch);
+        demodulate_burst(iq.data(), iq.size(), prof, 10, 0, 0, tmpl, scratch);
     BOOST_REQUIRE(result.timing.ok);
     BOOST_REQUIRE(result.sfd.ok);
     BOOST_REQUIRE(result.ns_sfd.ok);
@@ -539,7 +538,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
     // MATLAB acceleration estimateCir uses [skip, skip+count) when an
     // explicit cir_skip_initial_repetitions is configured.  For a 256-SYNC
     // DW1000 frame this must not silently change to the final `count` SYNCs.
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sync_repetitions = 256;
     prof.cir.skip_initial_repetitions = 10;
@@ -583,7 +582,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
 {
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sync_repetitions = 64;
     prof.frame.sfd_mode = "decawave";
@@ -701,11 +700,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_multipath_representative)
     for (size_t i = 0; i < iq.size(); ++i)
         m[i + delay] += gain * iq[i];
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     DemodScratch scratch;
     scratch.reserve(m.size());
-    auto res = demodulate_one(
+    auto res = demodulate_burst(
         m.data(), m.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
@@ -725,12 +724,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_collision_representative)
     for (size_t i = 0; i < iq.size(); ++i)
         mix[sfd_start + i] += iq[i];
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     DemodScratch scratch;
     scratch.reserve(mix.size());
     auto t0 = std::chrono::steady_clock::now();
-    auto res = demodulate_one(
+    auto res = demodulate_burst(
         mix.data(), mix.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     auto t1 = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

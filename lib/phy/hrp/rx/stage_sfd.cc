@@ -11,9 +11,7 @@
 //       batch-derived sliding window energy.
 #include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 
 #include <algorithm>
 #include <array>
@@ -106,7 +104,7 @@ struct SfdFilterPrep {
 // caches the normalized template in scratch across packets; the legacy path
 // keeps constructing it in scratch.corr exactly as before.  Returns false on
 // the same inputs the original inline block rejected.
-bool prepare_sfd_filter(const openuwb::hrp::rx::HrpDemodConfig& profile, size_t sym,
+bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym,
                         const std::vector<std::complex<float>>& template_wf,
                         const std::vector<int8_t>& sfd_sequence,
                         DemodScratch& scratch, SfdFilterPrep& out)
@@ -185,7 +183,7 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::HrpDemodConfig& profile, size_t 
 
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
@@ -764,7 +762,7 @@ bool stage_sfd(const std::complex<float>* rx,
 
 bool stage_sfd(const std::complex<float>* rx,
                size_t n,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,

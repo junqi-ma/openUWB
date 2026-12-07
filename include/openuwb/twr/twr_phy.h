@@ -20,7 +20,7 @@
  *            -> TX resampler  (work -> native: <48,65> or <32,65>)
  *            -> native CF32, optionally quantised CF32->SC16->CF32
  *            -> RX resampler  (native -> work: <65,48> or <65,32>)
- *            -> demodulate_one (real PHR / payload / FCS)
+ *            -> demodulate_burst (real PHR / payload / FCS)
  *            -> codec decode -> byte-exact comparison with the input
  *
  * It reuses the ONE existing core for each stage; it is not a second
@@ -365,9 +365,9 @@ struct M2aConfig {
     }
 
     // The demod profile this snapshot implies (code/sync/SFD must match TX).
-    openuwb::hrp::rx::HrpDemodConfig demod_profile() const
+    openuwb::hrp::rx::DemodConfig demod_profile() const
     {
-        openuwb::hrp::rx::HrpDemodConfig p;
+        openuwb::hrp::rx::DemodConfig p;
         p.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
         p.frame.code_index = code_index;
         p.frame.sync_repetitions = sync_repetitions;
@@ -602,7 +602,7 @@ bool m2a_sc16_roundtrip(const std::complex<float>* in, size_t n, float scale,
                         std::vector<std::complex<float>>& out, size_t& saturated,
                         std::string& why);
 
-// work IQ -> demodulate_one -> DemodResult (real PHR / payload / FCS).
+// work IQ -> demodulate_burst -> DemodResult (real PHR / payload / FCS).
 bool m2a_demod_work(const std::complex<float>* work, size_t n, const M2aConfig& cfg,
                     openuwb::hrp::rx::DemodResult& out, M2aStageTrace& trace, std::string& why);
 

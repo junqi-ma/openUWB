@@ -27,8 +27,8 @@
 
 namespace {
 
-using openuwb::hrp::rx::HrpDemodConfig;
-using openuwb::hrp::rx::demodulate_one;
+using openuwb::hrp::rx::DemodConfig;
+using openuwb::hrp::rx::demodulate_burst;
 using openuwb::hrp_mod_test::golden_dir;
 using openuwb::hrp_mod_test::load_cf32;
 using openuwb::hrp_mod_test::load_f32;
@@ -79,11 +79,11 @@ void run_external_live_template_demod(const std::string& rel_path,
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
-    const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
+    const auto res = demodulate_burst(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);
     BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                           "external live-template demod status=" +
@@ -125,11 +125,11 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
-    const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
+    const auto res = demodulate_burst(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);
     BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                           "gaussian live-template demod status=" +
@@ -181,7 +181,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_rs_roundtrip_demod)
                                   scratch.psdu_bits.end());
 }
 
-BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_one_fcs)
+BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_burst_fcs)
 {
     std::vector<uint8_t> bytes;
     BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", bytes));
@@ -198,11 +198,11 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_one_fcs)
     std::vector<gr_complex> iq(t0 + n + 4096, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
-    const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
+    const auto res = demodulate_burst(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0,
                                     load_template(), dscratch);
     BOOST_REQUIRE(res.status == openuwb::hrp::rx::DemodStatus::Success);
@@ -231,11 +231,11 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
-    const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
+    const auto res = demodulate_burst(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0,
                                     load_template(), dscratch);
     BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
@@ -260,7 +260,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     size_t n = 0;
     BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.frame.code_index = 10;
     std::vector<gr_complex> tmpl;
@@ -281,7 +281,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
-    const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
+    const auto res = demodulate_burst(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);
     BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                           "code10 demod status=" +

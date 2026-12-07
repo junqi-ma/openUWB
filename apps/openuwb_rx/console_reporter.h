@@ -209,11 +209,9 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                  << " pay_legacy_calls=" << r->stage_payload_legacy_calls
                  // SFD children (already inside st_sfd; never added again).
                  << " sfd_boot=" << r->stage_sfd_bootstrap_us
-                 << " sfd_tail=" << r->stage_sfd_tail_retrack_us
                  << " sfd_cforef=" << r->stage_sfd_cfo_refit_us
                  << " sfd_final=" << r->stage_sfd_final_us
                  << " sfd_other=" << r->stage_sfd_anchor_other_us
-                 << " tail_fb=" << r->stage_tail_retrack_fallbacks
                  // SFD-anchored CFO refit diagnostics: the two estimates, the
                  // span the second rotation covered, and why it was skipped.
                  // cfo_act: 0=legacy refit+rotate, 1=auto skip, 2=forced skip,

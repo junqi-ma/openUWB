@@ -52,7 +52,7 @@ int main(int argc,char**argv) try {
     openuwb::dsp::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
     const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
-    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     p.frame.code_index=10;p.frame.sync_repetitions=256;p.cir.repetitions=246;
     p.frame.sfd_mode="4z2";p.cir.soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
     p.decode.fused_gate_ppm=openuwb::hrp::rx::kIntegerGridCeilingPpm;
@@ -69,7 +69,7 @@ int main(int argc,char**argv) try {
     if(mode=="nominal") window_diag::nominal_period=true;
     const int64_t rel=std::llround((seed-ws)*65.0/48);
     openuwb::hrp::rx::DemodScratch scratch;
-    auto r=openuwb::hrp::rx::demodulate_one(y.data(),made,p,0,rel,0,tmpl,scratch);
+    auto r=openuwb::hrp::rx::demodulate_burst(y.data(),made,p,0,rel,0,tmpl,scratch);
     std::ofstream local(out+".local.csv");local<<"call,want,radius,position,metric,threshold\n";
     for(auto &a:window_diag::locals) local<<a.call<<','<<a.want<<','<<a.radius<<','<<a.pos<<','<<a.metric<<','<<a.threshold<<'\n';
     std::ofstream sfd(out+".sfd.csv");sfd<<"call,expected,center,position,metric,threshold\n";

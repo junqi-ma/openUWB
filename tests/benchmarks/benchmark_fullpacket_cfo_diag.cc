@@ -101,7 +101,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     sic::SicTemplates templates;
     templates.sync = sync.data(); templates.sync_len = sync.size();
     templates.preamble = preamble.data(); templates.preamble_len = preamble.size();
-    openuwb::hrp::rx::HrpDemodConfig profile;
+    openuwb::hrp::rx::DemodConfig profile;
     profile.frame.code_index = 10; profile.timing.search_margin = 256;
     profile.timing.coarse_stride = 1;
     openuwb::hrp::rx::DemodScratch decode_scratch; decode_scratch.reserve(n);
@@ -126,7 +126,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
         if (!sic::estimate_model(iq.data(), n, cfg.observed_end_sample, templates,
                                  cfg, estimator, model) || !model.valid)
             throw std::runtime_error("source model failed: " + windows[index].string());
-        const auto decoded = openuwb::hrp::rx::demodulate_one(
+        const auto decoded = openuwb::hrp::rx::demodulate_burst(
             iq.data(), n, profile, index, model.origin, 0, sync, decode_scratch);
         if (!decoded.payload.fcs_pass)
             throw std::runtime_error("source FCS failed: " + windows[index].string());

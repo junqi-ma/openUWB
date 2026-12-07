@@ -6,9 +6,9 @@
 // ---------------------------------------------------------------------------
 // SFD-anchored CFO refit policy (single-pass rotation).
 //
-// `demodulate_one` fits the carrier offset twice and derotates the downstream
+// `demodulate_burst` fits the carrier offset twice and derotates the downstream
 // span twice.  The second pass is the largest single cost inside `stage_sfd`.
-// `openuwb::hrp::rx::HrpDemodConfig::cfo_refit_mode` can replace it with one rotation that uses
+// `openuwb::hrp::rx::DemodConfig::cfo_refit_mode` can replace it with one rotation that uses
 // the Stage-2 estimate.  The contract that must hold:
 //   * legacy (default) still runs both fits and both rotations,
 //   * skip keeps the Stage-2 estimate and drops one rotation pass,
@@ -30,13 +30,13 @@ CfoRefitRun run_cfo_refit_case(const std::vector<gr_complex>& iq,
 {
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.cfo.refit_mode = static_cast<openuwb::hrp::rx::CfoRefitMode>(mode);
     prof.cfo.refit_skip_rad = skip_rad;
     prof.cfo.refit_min_peaks = min_peaks;
     CfoRefitRun out;
-    out.res = demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+    out.res = demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
     out.psdu = out.res.payload.bytes;
     return out;
 }
@@ -150,7 +150,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
 
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.decode.fast_sfd = true;
     prof.cfo.fast_cfo_rotation = true;
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
     DemodScratch scratch;
     scratch.reserve(iq.size());
     const auto res =
-        demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+        demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
@@ -182,7 +182,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
     BOOST_REQUIRE(!tmpl.empty());
 
     auto make = [&](int mode) {
-        auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+        auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
         prof.decode.fast_sfd = true;
         prof.cfo.fast_cfo_rotation = true;
@@ -193,7 +193,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
     auto run = [&](int mode) {
         DemodScratch scratch;
         scratch.reserve(iq.size());
-        return demodulate_one(
+        return demodulate_burst(
             iq.data(), iq.size(), make(mode), 1, 9984, 0, tmpl, scratch);
     };
 
@@ -217,7 +217,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
 BOOST_AUTO_TEST_CASE(test_demod_core_r3_bad_input_fails_cleanly)
 {
     std::vector<float> short_soft(5000, 0.0f); // no SFD / no PHR
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     DemodScratch scratch;
     scratch.reserve(8192);
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
@@ -259,9 +259,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_fcs_matches_golden)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    const auto res = demodulate_one(
+    const auto res = demodulate_burst(
         iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_REQUIRE(res.phr.ok);
@@ -280,7 +280,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_fcs_matches_golden)
 BOOST_AUTO_TEST_CASE(test_demod_core_r4_bad_input_fails_cleanly)
 {
     std::vector<float> short_soft(5000, 0.0f);
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     DemodScratch scratch;
     scratch.reserve(8192);
     PhrResult phr;
@@ -309,7 +309,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_soft_retry_only_reported_length)
         const int32_t r = static_cast<int32_t>(state >> 8) % 2001 - 1000;
         v = static_cast<float>(r) * 0.001f;
     }
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     PhrResult phr;
     phr.ok = true;
     phr.psdu_length = 8;
@@ -398,7 +398,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p0_cfo_sweep_awgn)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
 {
-    const auto def = openuwb::hrp::rx::HrpDemodConfig::Default();
+    const auto def = openuwb::hrp::rx::DemodConfig::Default();
     BOOST_CHECK(def.cfo.sfo_from_cfo);
     BOOST_CHECK_CLOSE(def.cfo.carrier_freq_hz, 6489.6e6, 1e-12);
 
@@ -410,11 +410,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
     constexpr double kCfoHz = 175000.0;
     auto coupled =
         apply_cfo_sfo_constraint(iq, kCfoHz, def.sample_rate, def.cfo.carrier_freq_hz);
-    auto p_on = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto p_on = openuwb::hrp::rx::DemodConfig::Default();
     p_on.frame.sfd_mode = "ieee";
     DemodScratch scratch;
     scratch.reserve(coupled.size());
-    const auto res_on = demodulate_one(
+    const auto res_on = demodulate_burst(
         coupled.data(), coupled.size(), p_on, 1, 9984, 0, tmpl, scratch);
     BOOST_CHECK(res_on.status == DemodStatus::Success);
     BOOST_CHECK(res_on.payload.fcs_pass);
@@ -427,7 +427,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
     auto decoupled = apply_cfo_sfo_constraint(iq, kCfoHz, def.sample_rate, 0.0);
     auto p_off = p_on;
     p_off.cfo.sfo_from_cfo = false;
-    const auto res_off = demodulate_one(
+    const auto res_off = demodulate_burst(
         decoupled.data(), decoupled.size(), p_off, 2, 9984, 0, tmpl, scratch);
     BOOST_CHECK(res_off.status == DemodStatus::Success);
     BOOST_CHECK(res_off.payload.fcs_pass);
@@ -448,7 +448,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_offset)
     // the SFD must be found at 75008 + 7.
     std::vector<gr_complex> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     std::vector<gr_complex> iq2(iq.size() + 7, gr_complex(0.0f, 0.0f));
     std::copy(iq.begin(), iq.end(), iq2.begin() + 7);
@@ -456,7 +456,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_offset)
     scratch.reserve(iq2.size());
     auto tmpl = load_reference_template();
     auto res =
-        demodulate_one(iq2.data(), iq2.size(), prof, 1, 9984 + 7, 0, tmpl, scratch);
+        demodulate_burst(iq2.data(), iq2.size(), prof, 1, 9984 + 7, 0, tmpl, scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK_CLOSE(static_cast<double>(res.sfd.sfd_start_sample), 75015.0, 0.1);
     BOOST_CHECK_EQUAL(res.timing.preamble_start_sample,
@@ -474,7 +474,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     DemodScratch scratch;
     scratch.reserve(iq.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
@@ -510,7 +510,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
 
     DemodScratch scratch;
     scratch.reserve(iqn.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     SfdResult sr;
     std::vector<gr_complex> tmpl;
@@ -539,7 +539,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
 
     DemodScratch scratch;
     scratch.reserve(m.size());
-    auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     SfdResult sr;
     std::vector<gr_complex> tmpl;

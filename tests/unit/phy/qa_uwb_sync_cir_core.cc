@@ -131,7 +131,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
     for (size_t i = 0; i < tx_n; ++i)
         rx[lead + i] = tx[i];
 
-    openuwb::hrp::rx::HrpDemodConfig prof;
+    openuwb::hrp::rx::DemodConfig prof;
     prof.frame.code_index = 10;
     prof.frame.sync_repetitions = 64;
     prof.cir.repetitions = 54;
@@ -142,7 +142,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = openuwb::hrp::rx::demodulate_one(
+    const auto res = openuwb::hrp::rx::demodulate_burst(
         rx.data(), rx.size(), prof, 42, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
     BOOST_REQUIRE(res.cir.ok);
@@ -184,7 +184,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     for (size_t i = 0; i < tx_n; ++i)
         rx[lead + i] = tx[i] * rot;
 
-    openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    openuwb::hrp::rx::DemodConfig prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 9;
     prof.frame.sync_repetitions = 64;
     prof.cir.repetitions = 54;
@@ -199,7 +199,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = openuwb::hrp::rx::demodulate_one(
+    const auto res = openuwb::hrp::rx::demodulate_burst(
         rx.data(), rx.size(), prof, 99, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
 

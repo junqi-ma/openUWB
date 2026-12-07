@@ -9,7 +9,7 @@
  *     -> power-of-two SC16 ring
  *     -> FoldedPreambleAcquirer + openuwb::hrp::rx::PeriodicLockTracker + AutocorrGate
  *     -> PacketSlotPool (N DSP workers: 65/48 resample -> optional SIC
- *        -> demodulate_one -> complex CIR with CFO folding)
+ *        -> demodulate_burst -> complex CIR with CFO folding)
  *     -> ordered ICirSink (UCR5 UDP / .ucr4 / .jsonl)
  */
 #pragma once

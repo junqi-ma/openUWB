@@ -313,8 +313,8 @@ bool BistaticRadarEngine::run(
         sic_options.templates = sic_templates;
     }
 
-    openuwb::hrp::rx::HrpDemodConfig acq_prof =
-        openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig acq_prof =
+        openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
     acq_prof.frame.code_index = cfg_.radar_cfg.code_index;
     acq_prof.frame.sync_repetitions = cfg_.radar_cfg.sync_repetitions;
     acq_prof.frame.sfd_mode = sfd_str;
@@ -331,7 +331,7 @@ bool BistaticRadarEngine::run(
     acq_prof.timing.max_backtrack_symbols =
         std::max<size_t>(128, cfg_.radar_cfg.sync_repetitions);
 
-    openuwb::hrp::rx::HrpDemodConfig locked_prof = acq_prof;
+    openuwb::hrp::rx::DemodConfig locked_prof = acq_prof;
     locked_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     locked_prof.timing.locked_roi_samples = locked_roi_work;
     locked_prof.timing.locked_allow_backtrack = false;

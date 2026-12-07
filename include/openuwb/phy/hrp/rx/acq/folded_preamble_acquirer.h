@@ -47,14 +47,10 @@
 #include <cstdint>
 #include <vector>
 // Same compile-time ISA convention as live_acquisition.h: the build selects the
-// backend through UWB_SIMD (never -march=native); without AVX2+FMA the same
-// kernels fall back to the portable scalar path, so -DUWB_SIMD=SCALAR stays
+// backend through UWB_SIMD (never -march=native); without UWB_SIMD_HAVE_AVX2 the
+// same kernels fall back to the portable scalar path, so -DUWB_SIMD=SCALAR stays
 // buildable.
-#if defined(__AVX2__) && defined(__FMA__)
-#define UWB_PREAMBLE_XCORR_HAVE_AVX2 1
-#else
-#define UWB_PREAMBLE_XCORR_HAVE_AVX2 0
-#endif
+#include <openuwb/support/simd_config.h>
 
 namespace openuwb {
 namespace hrp {

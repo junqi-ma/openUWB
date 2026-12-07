@@ -1555,7 +1555,7 @@ bool sic_process_unified(
     size_t s_known_len = templates.preamble_len;
     const std::vector<std::complex<float>>& sync_vec = scratch.cached_sync_vec;
 
-    auto demod_prof = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto demod_prof = openuwb::hrp::rx::DemodConfig::Default();
     demod_prof.frame.code_index = cfg.comm_code;
     demod_prof.frame.sync_repetitions = cfg.sync_reps;
     if (cfg.sync_reps > demod_prof.cir.skip_initial_repetitions)
@@ -1584,7 +1584,7 @@ bool sic_process_unified(
 
     bool empirical_done = false;
     if (cfg.backend == SicEstimatorBackend::Ipatov) {
-        // Unified Ipatov path: run standard demodulate_one FIRST for blind
+        // Unified Ipatov path: run standard demodulate_burst FIRST for blind
         // timing (AVX-512 16-lag), CFO, SFD and optional PHR/payload, then
         // run only the strict-prefix Ipatov CIR + physical residual gate.
         int64_t predicted_start = -1;
@@ -1608,7 +1608,7 @@ bool sic_process_unified(
         const size_t demod_len = preamble_only ? static_cast<size_t>(obs) : n;
 
         const auto t_rx = Clock::now();
-        openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
+        openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_burst(
             y, demod_len, demod_prof, 0, predicted_start, 0, sync_vec, scratch.demod);
         result.timings.comm_rx_us = us(t_rx);
         result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1777,7 +1777,7 @@ bool sic_process_unified(
         if (cfg.policy == SicPolicy::PreambleOnly) {
             demod_prof.decode.stop_after_sfd = true;
             const auto t_rx = Clock::now();
-            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_burst(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1812,7 +1812,7 @@ bool sic_process_unified(
         } else {
             demod_prof.decode.stop_after_sfd = false;
             const auto t_rx = Clock::now();
-            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_burst(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);

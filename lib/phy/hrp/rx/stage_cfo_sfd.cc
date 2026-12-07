@@ -7,8 +7,6 @@
 // helpers.
 #include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 #include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
 #include <array>
 #include <cmath>
@@ -20,7 +18,7 @@ namespace openuwb::hrp::rx {
 
 bool fit_cfo(const std::complex<float>* rx,
              size_t n,
-             const openuwb::hrp::rx::HrpDemodConfig& profile,
+             const openuwb::hrp::rx::DemodConfig& profile,
              const TimingResult& timing,
              CfoResult& out,
              DemodScratch& scratch)
@@ -241,7 +239,7 @@ bool fit_cfo(const std::complex<float>* rx,
 
 void derotate_cfo_range(const std::complex<float>* rx,
                         size_t n,
-                        const openuwb::hrp::rx::HrpDemodConfig& profile,
+                        const openuwb::hrp::rx::DemodConfig& profile,
                         double cfo_hz,
                         size_t lo,
                         size_t hi,
@@ -277,7 +275,7 @@ void derotate_cfo_range(const std::complex<float>* rx,
 
 bool stage_cfo(const std::complex<float>* rx,
                size_t n,
-               const openuwb::hrp::rx::HrpDemodConfig& profile,
+               const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                CfoResult& out,
                DemodScratch& scratch)
@@ -295,6 +293,31 @@ bool stage_cfo(const std::complex<float>* rx,
 namespace openuwb::hrp::rx {
 
 namespace detail {
+
+void build_cfo_table(std::array<std::complex<float>, kCfoDerotateBlock>& table,
+                     double w)
+{
+    const float step4_r = static_cast<float>(std::cos(-4.0 * w));
+    const float step4_i = static_cast<float>(std::sin(-4.0 * w));
+    for (std::size_t c = 0; c < kCfoChainCount; ++c) {
+        std::size_t k = c;
+        while (k < kCfoDerotateBlock) {
+            const double phase = -w * static_cast<double>(k);
+            float cr = static_cast<float>(std::cos(phase));
+            float ci = static_cast<float>(std::sin(phase));
+            const std::size_t kend =
+                std::min(kCfoDerotateBlock,
+                         k + kCfoChainCount * kCfoTableReanchorHops);
+            for (; k < kend; k += kCfoChainCount) {
+                table[k] = std::complex<float>(cr, ci);
+                const float nr = cr * step4_r - ci * step4_i;
+                const float ni = cr * step4_i + ci * step4_r;
+                cr = nr;
+                ci = ni;
+            }
+        }
+    }
+}
 
 void derotate_block_anchored(std::complex<float>* dst,
                              const std::complex<float>* src,

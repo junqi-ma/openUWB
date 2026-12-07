@@ -334,7 +334,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     const auto tmpl = make_real_template(L);
     const auto rx = make_preamble_window(tmpl, start, reps, n);
 
-    openuwb::hrp::rx::HrpDemodConfig p;
+    openuwb::hrp::rx::DemodConfig p;
     p.frame.code_index = 10;
     p.frame.sync_repetitions = reps;
     p.frame.sfd_mode = "4z2";

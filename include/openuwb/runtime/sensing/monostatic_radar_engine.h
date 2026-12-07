@@ -193,7 +193,7 @@ private:
     std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rs_65_32_;
     std::vector<std::complex<float>> work_;
 
-    openuwb::hrp::rx::HrpDemodConfig demod_profile_;
+    openuwb::hrp::rx::DemodConfig demod_profile_;
     std::vector<std::complex<float>> demod_tmpl_;
     openuwb::hrp::rx::DemodScratch demod_scratch_;
     cir::PreparedSyncCode sync_code_;

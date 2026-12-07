@@ -33,7 +33,7 @@ main()
     // real reference into libopenuwb_phy_hrp.a).
     openuwb::twr::TwrConfig twr;
     openuwb::runtime::rx::PipelineConfig pipeline;
-    auto* demod_entry = &openuwb::hrp::rx::demodulate_one;
+    auto* demod_entry = &openuwb::hrp::rx::demodulate_burst;
     (void)twr;
     (void)pipeline;
     (void)demod_entry;

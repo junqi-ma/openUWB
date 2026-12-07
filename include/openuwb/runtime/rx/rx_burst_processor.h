@@ -59,7 +59,7 @@ inline bool verify_packet_crc(const std::vector<uint8_t>& b) {
 }
 
 inline bool should_retry_full_cir(const openuwb::hrp::rx::DemodResult& decoded,
-    const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
+    const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir) {
     return !profile.decode.stop_after_sfd && !profile.decode.stop_after_cir &&
         auto_cir &&
         decoded.timing.ok && decoded.sfd.ok &&
@@ -105,7 +105,7 @@ public:
 
     PacketProcessingResult process(
         const PacketRequest& request, const std::complex<int16_t>* iq,
-        size_t count, const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir);
+        size_t count, const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir);
 
     const std::complex<float>* last_work_data() const noexcept { return work_.data(); }
     size_t last_work_len() const noexcept { return last_work_len_; }
@@ -115,7 +115,7 @@ private:
     const std::vector<std::complex<float>>& template_;
     // Resampled work window.  It is ALSO the SIC in-place output buffer when
     // SIC is enabled: on an L0/failure transaction it stays byte-identical, so
-    // it is always the buffer handed to demodulate_one (fail-open contract).
+    // it is always the buffer handed to demodulate_burst (fail-open contract).
     std::vector<std::complex<float>> work_;
     size_t last_work_len_ = 0;
     openuwb::hrp::rx::DemodScratch scratch_;

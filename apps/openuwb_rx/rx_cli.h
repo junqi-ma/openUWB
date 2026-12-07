@@ -21,7 +21,7 @@
 
 #include <openuwb/support/defaults.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include <openuwb/phy/hrp/rx/acq/scan_gate.h>
+#include <openuwb/runtime/rx/scan_gate.h>
 
 #include <stdexcept>
 
@@ -32,14 +32,14 @@ namespace app {
 
 // Parse exactly "scan", "suspend" or "auto"; anything else is a configuration
 // error (fail-closed, no silent default).
-inline hrp::rx::ScanWhenLockedMode parse_scan_when_locked(const std::string& value)
+inline runtime::rx::ScanWhenLockedMode parse_scan_when_locked(const std::string& value)
 {
     if (value == "scan")
-        return hrp::rx::ScanWhenLockedMode::AlwaysScan;
+        return runtime::rx::ScanWhenLockedMode::AlwaysScan;
     if (value == "suspend")
-        return hrp::rx::ScanWhenLockedMode::SuspendWhenTracked;
+        return runtime::rx::ScanWhenLockedMode::SuspendWhenTracked;
     if (value == "auto")
-        return hrp::rx::ScanWhenLockedMode::Auto;
+        return runtime::rx::ScanWhenLockedMode::Auto;
     throw std::invalid_argument("invalid --autocorr-when-locked value: '" + value +
                                 "' (expected scan|suspend|auto)");
 }
@@ -145,7 +145,7 @@ struct LiveRxConfig {
     bool sfo_from_cfo = true; // derive chip/symbol period from Stage-2 CFO (-cfo/freq)
     // Integer chip-grid admission tolerance in ppm.  Defaults to the physical
     // ceiling (1 sample of drift over the 127 B payload); see
-    // openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm for why a tighter gate is counterproductive.
+    // openuwb::hrp::rx::DemodConfig::fused_gate_ppm for why a tighter gate is counterproductive.
     double fused_gate_ppm = openuwb::hrp::rx::kIntegerGridCeilingPpm;
     // On-demand soft-chip prefix.  Tri-state: "auto" follows --fused, because
     // the short prefix only pays off together with the fused CMF.  Measured on
@@ -154,7 +154,7 @@ struct LiveRxConfig {
     std::string ondemand = "auto";
     bool ondemand_resolved = false; // set from --ondemand/--fused in main
     // SFD-anchored CFO refit policy: legacy | auto | skip.  See
-    // openuwb::hrp::rx::HrpDemodConfig::cfo_refit_mode.  Default legacy keeps the pre-existing
+    // openuwb::hrp::rx::DemodConfig::cfo_refit_mode.  Default legacy keeps the pre-existing
     // two-pass behaviour bit-identical.
     std::string cfo_refit = "legacy";
     double cfo_refit_skip_rad = 0.10;

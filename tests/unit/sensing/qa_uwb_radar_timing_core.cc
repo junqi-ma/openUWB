@@ -36,7 +36,7 @@
 namespace {
 
 using openuwb::hrp::kHrpSamplesPerSymbol;
-using openuwb::hrp::rx::HrpDemodConfig;
+using openuwb::hrp::rx::DemodConfig;
 using openuwb::sensing::nominal_preamble_start;
 using openuwb::sensing::RadarTimingResult;
 using openuwb::sensing::refine_sync_origin;
@@ -314,9 +314,9 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     return f;
 }
 
-openuwb::hrp::rx::HrpDemodConfig low_snr_profile(size_t margin, size_t narrow_radius)
+openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin, size_t narrow_radius)
 {
-    auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
+    auto p = openuwb::hrp::rx::DemodConfig::Default();
     p.frame.sync_repetitions = kLowSnrSyncReps;
     p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     p.timing.search_margin = margin;

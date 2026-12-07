@@ -21,7 +21,7 @@ struct OpenUwbRadarOptions {
     std::string mode = "monostatic"; // monostatic | bistatic
     openuwb::hrp::tx::SynthConfig tx_waveform;
     radio::UhdBurstBackendConfig uhd_cfg;
-    runtime::sensing::MonostaticEchoConfig echo_cfg;
+    runtime::sensing::MonostaticRadarConfig echo_cfg;
     runtime::sensing::FreqPlanConfig freq_plan;
     runtime::sensing::JamPlanConfig jam_plan;
     size_t jam_code = 10;

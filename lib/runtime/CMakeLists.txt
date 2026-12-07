@@ -53,7 +53,7 @@ if(UWB_ENABLE_RADAR)
     add_library(openuwb_runtime_sensing ${UWB_LIBRARY_TYPE}
         sensing/bistatic_radar_engine.cc
         sensing/monostatic_radar_engine.cc
-        sensing/uwb_radar_control.cc)
+        sensing/radar_control.cc)
     target_link_libraries(openuwb_runtime_sensing PUBLIC
         openuwb_runtime_rx openuwb_sensing)
     set_target_properties(openuwb_runtime_sensing PROPERTIES POSITION_INDEPENDENT_CODE ON)

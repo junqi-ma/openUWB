@@ -6,20 +6,15 @@
  *
  * Monostatic timed echo radar pipeline:
  *   Radio/Echo thread (BurstScheduleGrid + ITrxEchoBackend)
- *     -> bounded RadarBurstPool (zero-alloc hot path)
+ *     -> bounded pre-allocated slot pool (zero-alloc hot path)
  *     -> N DSP workers (65/48 or 65/32 resample -> radar_cir_one -> CirRecord)
  *     -> ICirSink (UCR5 UDP / FileCirSink)
  */
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/phy/hrp/common/frame_params.h>
-#include <openuwb/phy/hrp/rx/demod_config.h>
-#include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
-#include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/radio/trx_echo_backend.h>
 #include <openuwb/radio/uhd_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
@@ -29,13 +24,9 @@
 
 #include <atomic>
 #include <complex>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
-#include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -85,7 +76,7 @@ enum class MonostaticCirOrigin : uint8_t {
     FirstPath = 1,
 };
 
-struct MonostaticEchoConfig {
+struct MonostaticRadarConfig {
     double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
     double center_freq_hz = 6489.6e6;
     std::string rx_taps_path;
@@ -113,7 +104,7 @@ struct MonostaticEchoConfig {
     std::string sic_sfd_mode = "4z2";
 };
 
-struct MonostaticEchoStats {
+struct MonostaticRadarStats {
     uint64_t bursts_attempted = 0;
     uint64_t echo_ok = 0;
     uint64_t echo_fail = 0;
@@ -161,74 +152,6 @@ struct RadarBurstOutput {
 
 using BurstOutputCallback = std::function<void(const RadarBurstOutput&)>;
 
-/// Per-worker private DSP processor (allocation-free on process()).
-class UWB_API RadarBurstProcessor {
-public:
-    RadarBurstProcessor(const MonostaticEchoConfig& cfg,
-                        const std::vector<float>& rx_taps);
-    ~RadarBurstProcessor();
-
-    bool process(const RadarBurstMeta& meta,
-                 const std::complex<int16_t>* rx_sc16,
-                 size_t n_native,
-                 double resampler_group_delay_work,
-                 RadarBurstOutput& out);
-
-private:
-    double native_rate_hz_ = 0.0;
-    openuwb::sensing::RadarCirConfig radar_cfg_;
-    double sc16_scale_ = 1.0 / 32768.0;
-    MonostaticCirOrigin cir_origin_ = MonostaticCirOrigin::TxClock;
-    bool reuse_demod_cir_ = false;
-    bool require_sfd_ = false;
-    bool sic_prepared_ = false;
-    std::string sic_sfd_storage_;
-    sic::SicUnifiedConfig sic_cfg_;
-    sic::SicUnifiedTemplates sic_templates_;
-    std::vector<std::complex<float>> sic_sync_tmpl_;
-    std::vector<std::complex<float>> sic_preamble_tmpl_;
-    sic::SicUnifiedScratch sic_scratch_;
-
-    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> rs_65_48_;
-    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rs_65_32_;
-    std::vector<std::complex<float>> work_;
-
-    openuwb::hrp::rx::DemodConfig demod_profile_;
-    std::vector<std::complex<float>> demod_tmpl_;
-    openuwb::hrp::rx::DemodScratch demod_scratch_;
-    cir::PreparedSyncCode sync_code_;
-    cir::SyncCirScratch sync_cir_scratch_;
-};
-
-/// Bounded pre-allocated slot pool for RX burst handoff.
-class UWB_API RadarBurstPool {
-public:
-    struct Slot {
-        RadarBurstMeta meta;
-        uint64_t commit_seq = 0;
-        std::vector<std::complex<int16_t>> rx_sc16;
-        size_t count = 0;
-        explicit Slot(size_t cap) : rx_sc16(cap) {}
-    };
-
-    RadarBurstPool(size_t capacity, size_t max_samples);
-
-    bool try_acquire_free(size_t& slot_idx);
-    void publish_ready(size_t slot_idx, size_t count);
-    bool pop_ready(size_t& slot_idx);
-    void release_free(size_t slot_idx);
-    void request_stop();
-    Slot& slot(size_t idx) { return slots_[idx]; }
-
-private:
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::vector<Slot> slots_;
-    std::deque<size_t> free_;
-    std::deque<size_t> ready_;
-    bool stopping_ = false;
-};
-
 /// Optional burst-boundary control hook (used by Phase 4 FreqPlan / JamPlan).
 using BurstBoundaryHook = std::function<bool(
     uint64_t schedule_index,
@@ -239,9 +162,9 @@ using BurstBoundaryHook = std::function<bool(
 
 class UWB_API MonostaticRadarEngine {
 public:
-    MonostaticRadarEngine(const MonostaticEchoConfig& cfg,
-                           radio::ITrxEchoBackend& backend,
-                           ICirSink* sink);
+    MonostaticRadarEngine(const MonostaticRadarConfig& cfg,
+                          radio::ITrxEchoBackend& backend,
+                          ICirSink* sink);
 
     void set_boundary_hook(BurstBoundaryHook hook)
     {
@@ -254,13 +177,17 @@ public:
     }
 
     bool run(const std::vector<std::complex<int16_t>>& tx_waveform,
-             MonostaticEchoStats& stats_out,
+             MonostaticRadarStats& stats_out,
              std::string& error);
 
     void request_stop();
+    bool stop_requested() const noexcept
+    {
+        return stop_requested_.load(std::memory_order_acquire);
+    }
 
 private:
-    MonostaticEchoConfig cfg_;
+    MonostaticRadarConfig cfg_;
     radio::ITrxEchoBackend& backend_;
     ICirSink* sink_ = nullptr;
     BurstBoundaryHook boundary_hook_;

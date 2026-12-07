@@ -7,55 +7,103 @@
 
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
+#include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/common/sync_cir_core.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
-#include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/sensing/radar_meta.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
+#include <condition_variable>
 #include <deque>
-#include <fstream>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace openuwb {
 namespace runtime { namespace sensing {
 
 namespace {
 
-bool file_exists(const std::string& p)
-{
-    std::ifstream f(p, std::ios::binary);
-    return static_cast<bool>(f);
-}
+/// Per-worker private DSP processor (allocation-free on process()).
+class RadarBurstProcessor {
+public:
+    RadarBurstProcessor(const MonostaticRadarConfig& cfg,
+                        const std::vector<float>& rx_taps);
+    ~RadarBurstProcessor();
 
-bool load_txt_taps(const std::string& path,
-                   std::vector<float>& out,
-                   std::string& error)
-{
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) {
-        error = "cannot open RX resampler taps file: " + path;
-        return false;
-    }
-    const auto bytes = f.tellg();
-    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(float) != 0) {
-        error = "invalid RX resampler taps file size: " + path;
-        return false;
-    }
-    out.resize(static_cast<size_t>(bytes) / sizeof(float));
-    f.seekg(0);
-    if (!f.read(reinterpret_cast<char*>(out.data()), bytes)) {
-        error = "failed reading RX resampler taps file: " + path;
-        return false;
-    }
-    return true;
-}
+    bool process(const RadarBurstMeta& meta,
+                 const std::complex<int16_t>* rx_sc16,
+                 size_t n_native,
+                 double resampler_group_delay_work,
+                 RadarBurstOutput& out);
+
+private:
+    double native_rate_hz_ = 0.0;
+    openuwb::sensing::RadarCirConfig radar_cfg_;
+    double sc16_scale_ = 1.0 / 32768.0;
+    MonostaticCirOrigin cir_origin_ = MonostaticCirOrigin::TxClock;
+    bool reuse_demod_cir_ = false;
+    bool require_sfd_ = false;
+    bool sic_prepared_ = false;
+    std::string sic_sfd_storage_;
+    sic::SicUnifiedConfig sic_cfg_;
+    sic::SicUnifiedTemplates sic_templates_;
+    std::vector<std::complex<float>> sic_sync_tmpl_;
+    std::vector<std::complex<float>> sic_preamble_tmpl_;
+    sic::SicUnifiedScratch sic_scratch_;
+
+    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> rs_65_48_;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rs_65_32_;
+    std::vector<std::complex<float>> work_;
+
+    openuwb::hrp::rx::DemodConfig demod_profile_;
+    std::vector<std::complex<float>> demod_tmpl_;
+    openuwb::hrp::rx::DemodScratch demod_scratch_;
+    cir::PreparedSyncCode sync_code_;
+    cir::SyncCirScratch sync_cir_scratch_;
+};
+
+/// Bounded pre-allocated slot pool for RX burst handoff.
+class RadarBurstPool {
+public:
+    struct Slot {
+        RadarBurstMeta meta;
+        uint64_t commit_seq = 0;
+        std::vector<std::complex<int16_t>> rx_sc16;
+        size_t count = 0;
+        explicit Slot(size_t cap) : rx_sc16(cap) {}
+    };
+
+    RadarBurstPool(size_t capacity, size_t max_samples);
+
+    bool try_acquire_free(size_t& slot_idx);
+    void publish_ready(size_t slot_idx, size_t count);
+    bool pop_ready(size_t& slot_idx);
+    void release_free(size_t slot_idx);
+    void request_stop();
+    Slot& slot(size_t idx) { return slots_[idx]; }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::vector<Slot> slots_;
+    std::deque<size_t> free_;
+    std::deque<size_t> ready_;
+    bool stopping_ = false;
+};
 
 } // namespace
 
@@ -65,46 +113,13 @@ std::string resolve_rx_taps_path(double native_rate_hz,
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz, support::kUhdReadbackRateRelTol);
     const std::string dir_name = cg400 ? "resampler_65_32" : "resampler_65_48";
-    const std::string file_name = "taps_realtime_minorder.txt";
-
-    std::vector<std::string> roots;
-    if (!explicit_res_dir.empty())
-        roots.push_back(explicit_res_dir);
-    if (const char* env_res = std::getenv("UWB_RESOURCE_DIR")) {
-        if (*env_res)
-            roots.push_back(env_res);
-    }
-    if (const char* env_td = std::getenv("UWB_TESTDATA_DIR")) {
-        if (*env_td)
-            roots.push_back(env_td);
-    }
-#ifdef UWB_INSTALL_RESOURCE_DIR
-    roots.push_back(UWB_INSTALL_RESOURCE_DIR);
-#endif
-#ifdef UWB_SOURCE_DATA_DIR
-    roots.push_back(UWB_SOURCE_DATA_DIR);
-#endif
-#ifdef UWB_TESTDATA_DIR
-    roots.push_back(UWB_TESTDATA_DIR);
-#endif
-    roots.push_back("data");
-    roots.push_back("../data");
-    roots.push_back("../../data");
-    roots.push_back("../../../data");
-    roots.push_back("testdata");
-    roots.push_back("../testdata");
-    roots.push_back("../../testdata");
-    roots.push_back("../../../testdata");
-
-    for (const auto& r : roots) {
-        const std::string cand = r + "/" + dir_name + "/" + file_name;
-        if (file_exists(cand))
-            return cand;
-    }
-    return {};
+    return openuwb::runtime::resolve_resource_file(
+        { dir_name + "/taps_realtime_minorder.txt" }, explicit_res_dir);
 }
 
-RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
+namespace {
+
+RadarBurstProcessor::RadarBurstProcessor(const MonostaticRadarConfig& cfg,
                                          const std::vector<float>& rx_taps)
     : native_rate_hz_(cfg.native_rate_hz),
       radar_cfg_(cfg.radar_cfg),
@@ -496,8 +511,10 @@ void RadarBurstPool::request_stop()
     cv_.notify_all();
 }
 
+} // namespace
+
 MonostaticRadarEngine::MonostaticRadarEngine(
-    const MonostaticEchoConfig& cfg,
+    const MonostaticRadarConfig& cfg,
     radio::ITrxEchoBackend& backend,
     ICirSink* sink)
     : cfg_(cfg), backend_(backend), sink_(sink)
@@ -517,10 +534,10 @@ void MonostaticRadarEngine::request_stop()
 
 bool MonostaticRadarEngine::run(
     const std::vector<std::complex<int16_t>>& tx_waveform,
-    MonostaticEchoStats& stats_out,
+    MonostaticRadarStats& stats_out,
     std::string& error)
 {
-    stats_out = MonostaticEchoStats{};
+    stats_out = MonostaticRadarStats{};
     error.clear();
 
     if (tx_waveform.empty()) {
@@ -540,7 +557,7 @@ bool MonostaticRadarEngine::run(
         return false;
     }
     std::vector<float> rx_taps;
-    if (!load_txt_taps(taps_path, rx_taps, error))
+    if (!openuwb::runtime::load_binary_vector<float>(taps_path, rx_taps, error))
         return false;
 
     const double decim = static_cast<double>(openuwb::sensing::native_decim(cfg_.native_rate_hz));

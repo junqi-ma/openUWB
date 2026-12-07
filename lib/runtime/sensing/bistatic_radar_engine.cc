@@ -46,7 +46,7 @@ using openuwb::runtime::rx::ICirSink;
 using openuwb::runtime::rx::PacketCost;
 using openuwb::runtime::rx::RxSubmissionSummary;
 
-BistaticRadarEngine::BistaticRadarEngine(const BistaticRxConfig& cfg,
+BistaticRadarEngine::BistaticRadarEngine(const BistaticRadarConfig& cfg,
                                          ICirSink* sink)
     : cfg_(cfg), sink_(sink)
 {
@@ -65,10 +65,10 @@ bool BistaticRadarEngine::stop_requested() const
 }
 
 bool BistaticRadarEngine::run(
-    BistaticRxStats& stats_out, std::string& error,
+    BistaticRadarStats& stats_out, std::string& error,
     std::unique_ptr<radio::IRxStreamSource> custom_source)
 {
-    stats_out = BistaticRxStats{};
+    stats_out = BistaticRadarStats{};
     error.clear();
 
     // 1. Fail-closed validation

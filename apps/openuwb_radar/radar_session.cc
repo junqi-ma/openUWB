@@ -106,7 +106,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
             return 2;
         }
 #endif
-        runtime::sensing::BistaticRxConfig bcfg;
+        runtime::sensing::BistaticRadarConfig bcfg;
         bcfg.replay_file = opts.replay_file;
         bcfg.paced_replay = false;
         bcfg.native_rate_hz = opts.echo_cfg.native_rate_hz;
@@ -143,7 +143,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         std::signal(SIGINT, on_radar_signal);
         std::signal(SIGTERM, on_radar_signal);
 
-        runtime::sensing::BistaticRxStats bstats;
+        runtime::sensing::BistaticRadarStats bstats;
         const bool ok = bistatic_pipe.run(bstats, err);
         g_active_bistatic_pipe.store(nullptr, std::memory_order_release);
 
@@ -401,7 +401,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         });
     }
 
-    runtime::sensing::MonostaticEchoStats stats;
+    runtime::sensing::MonostaticRadarStats stats;
     const bool ok = pipeline.run(tx_wave, stats, err);
     manual_stop.store(true, std::memory_order_release);
     if (manual_thread.joinable())

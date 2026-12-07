@@ -37,7 +37,7 @@ namespace runtime { namespace sensing {
 using openuwb::runtime::rx::ContinuousRxEngine;
 using openuwb::runtime::rx::ICirSink;
 
-struct BistaticRxConfig {
+struct BistaticRadarConfig {
     // Stream source
     std::string replay_file;
     bool paced_replay = false;
@@ -85,7 +85,7 @@ struct BistaticRxConfig {
     double duration_s = 0.0;   // <= 0 = unlimited
 };
 
-struct BistaticRxStats {
+struct BistaticRadarStats {
     uint64_t acq_seeds = 0;
     uint64_t windows_submitted = 0;
     uint64_t windows_completed = 0;
@@ -110,14 +110,14 @@ struct BistaticRxStats {
 
 class UWB_API BistaticRadarEngine {
 public:
-    BistaticRadarEngine(const BistaticRxConfig& cfg, ICirSink* sink);
+    BistaticRadarEngine(const BistaticRadarConfig& cfg, ICirSink* sink);
 
     void set_output_callback(BurstOutputCallback cb)
     {
         output_cb_ = std::move(cb);
     }
 
-    bool run(BistaticRxStats& stats_out,
+    bool run(BistaticRadarStats& stats_out,
              std::string& error,
              std::unique_ptr<radio::IRxStreamSource> custom_source = nullptr);
 
@@ -125,7 +125,7 @@ public:
     bool stop_requested() const;
 
 private:
-    BistaticRxConfig cfg_;
+    BistaticRadarConfig cfg_;
     ICirSink* sink_ = nullptr;
     BurstOutputCallback output_cb_;
     std::atomic<bool> stop_requested_{ false };

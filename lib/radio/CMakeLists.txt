@@ -1,13 +1,13 @@
 # radio: stream sources and device backends.
-set(sources uhd_device_source.cc uwb_file_tx_sink_backend.cc)
+set(sources uhd_rx_stream_source.cc file_tx_burst_sink.cc)
 if(UWB_HAVE_UHD)
-    list(APPEND sources uwb_uhd_burst_backend.cc uwb_uhd_tx_backend.cc)
+    list(APPEND sources uhd_trx_echo_backend.cc uhd_tx_burst_sink.cc)
 endif()
 add_library(openuwb_radio ${UWB_LIBRARY_TYPE} ${sources})
 target_link_libraries(openuwb_radio PUBLIC openuwb_support)
 set_target_properties(openuwb_radio PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(UWB_HAVE_UHD)
     target_link_libraries(openuwb_radio PRIVATE UHD::UHD)
-    # Public so consumers including uhd_burst_backend.h / uhd_tx_backend.h see the guard.
+    # Public so consumers including uhd_trx_echo_backend.h / uhd_tx_burst_sink.h see the guard.
     target_compile_definitions(openuwb_radio PUBLIC UWB_HAVE_UHD=1)
 endif()

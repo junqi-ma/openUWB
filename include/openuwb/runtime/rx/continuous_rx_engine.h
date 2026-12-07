@@ -31,11 +31,11 @@
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
-#include <openuwb/radio/sc16_stream_source.h>
-#include <openuwb/radio/uhd_device_source.h>
+#include <openuwb/radio/rx_stream_source.h>
+#include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -265,7 +265,7 @@ public:
     /// Run until EOF / duration / max_windows / stop.  Returns true when the
     /// stream completed without a source or worker failure.
     bool run(ContinuousRxEventSink& sink,
-             std::unique_ptr<radio::ISc16StreamSource> custom_source = nullptr);
+             std::unique_ptr<radio::IRxStreamSource> custom_source = nullptr);
 
     void request_stop();
     bool stop_requested() const;

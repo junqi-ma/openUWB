@@ -10,7 +10,7 @@
 //       estimate_cfo_from_symbols_ml()
 //       estimate_cfo_ml()
 //       sample_sync_symbols_simd()
-// and the Phase 1/Agent-A sampler kernel `rxopt::shaped_ternary_dot_4lag()`.
+// and the Phase 1/Agent-A sampler kernel `hrp_rx::shaped_ternary_dot_4lag()`.
 //
 // Every case is self-contained and deterministic: no testdata, no I/O, fixed
 // seeds.  Nothing here is a hardware claim — all evidence is synthetic.
@@ -71,14 +71,13 @@
 #include <vector>
 
 // ---------------------------------------------------------------------------
-// Phase 1 / Agent-A provides `rxopt::shaped_ternary_dot_4lag()` next to
+// Phase 1 / Agent-A provides `hrp_rx::shaped_ternary_dot_4lag()` next to
 // `shaped_ternary_dot_single()` in rx_matched_filter.h (included above).
 // ---------------------------------------------------------------------------
 
 namespace {
 
-namespace core = openuwb::hrp::rx::core;
-namespace rxopt = openuwb::hrp::rx::rxopt;
+namespace hrp_rx = openuwb::hrp::rx;
 
 using cf = std::complex<float>;
 
@@ -248,19 +247,19 @@ std::vector<cf> apply_multipath(const std::vector<cf>& rx,
 openuwb::hrp::rx::HrpDemodConfig make_profile(size_t reps)
 {
     openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 9;
-    prof.preamble_repetitions = reps;
-    prof.rx_sfo_from_cfo = true; // coupled CFO/SFO is the default physical model
-    prof.rx_timing_sparse = true; // exercise the shaped sparse sampler path
+    prof.frame.code_index = 9;
+    prof.frame.sync_repetitions = reps;
+    prof.cfo.sfo_from_cfo = true; // coupled CFO/SFO is the default physical model
+    prof.timing.sparse = true; // exercise the shaped sparse sampler path
     return prof;
 }
 
-core::CfoMlConfig make_cfg(size_t symbol_begin,
+hrp_rx::CfoMlConfig make_cfg(size_t symbol_begin,
                            size_t symbol_end,
                            int64_t origin,
                            bool sfo_from_cfo)
 {
-    core::CfoMlConfig cfg;
+    hrp_rx::CfoMlConfig cfg;
     cfg.symbol_begin = symbol_begin;
     cfg.symbol_end = symbol_end;
     cfg.origin_sample = origin;
@@ -302,7 +301,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_wide_frequency_sweep_no_cycle_slip)
     const double sweep[] = { 0.0,    1000.0,  -1000.0, 50000.0,  -50000.0, 175000.0,
                              -175000.0, 350000.0, -350000.0, 450000.0, -450000.0 };
 
-    core::DemodScratch scratch;
+    hrp_rx::DemodScratch scratch;
     double sum_abs_err = 0.0;
     size_t worst_index = 0;
     double worst_err = 0.0;
@@ -313,8 +312,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_wide_frequency_sweep_no_cycle_slip)
         const std::vector<cf> rx = synth_burst(wf, kLongPreamble, kOrigin, period, cfo);
         scratch.reserve(rx.size());
 
-        core::CfoMlResult res;
-        const bool ok = core::estimate_cfo_ml(rx.data(),
+        hrp_rx::CfoMlResult res;
+        const bool ok = hrp_rx::estimate_cfo_ml(rx.data(),
                                               rx.size(),
                                               prof,
                                               tmpl,
@@ -376,7 +375,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_low_snr_awgn_crlb_and_zero_slips)
         double max_err_hz;
     } cases[] = { { -6.0, 80.0 }, { -10.0, 80.0 }, { -14.0, 200.0 } };
 
-    core::DemodScratch scratch;
+    hrp_rx::DemodScratch scratch;
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
         double max_err = 0.0;
         double sum_sq = 0.0;
@@ -389,8 +388,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_low_snr_awgn_crlb_and_zero_slips)
                      static_cast<uint32_t>(9001 + 31 * c + run));
             scratch.reserve(rx.size());
 
-            core::CfoMlResult res;
-            const bool ok = core::estimate_cfo_ml(rx.data(),
+            hrp_rx::CfoMlResult res;
+            const bool ok = hrp_rx::estimate_cfo_ml(rx.data(),
                                                   rx.size(),
                                                   prof,
                                                   tmpl,
@@ -448,13 +447,13 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_burst_jammer_robustness)
                      kBursts,
                      kBurstAmplitude,
                      uint32_t(20261124));
-    core::DemodScratch scratch;
+    hrp_rx::DemodScratch scratch;
     scratch.reserve(rx.size());
 
-    core::CfoMlConfig clipped = make_cfg(0, kRefitPreamble, kOrigin, true);
+    hrp_rx::CfoMlConfig clipped = make_cfg(0, kRefitPreamble, kOrigin, true);
     clipped.huber_median_scale = 2.5;
-    core::CfoMlResult with_huber;
-    BOOST_REQUIRE(core::estimate_cfo_ml(rx.data(),
+    hrp_rx::CfoMlResult with_huber;
+    BOOST_REQUIRE(hrp_rx::estimate_cfo_ml(rx.data(),
                                         rx.size(),
                                         prof,
                                         tmpl,
@@ -462,10 +461,10 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_burst_jammer_robustness)
                                         scratch,
                                         with_huber));
 
-    core::CfoMlConfig raw = clipped;
+    hrp_rx::CfoMlConfig raw = clipped;
     raw.huber_median_scale = 0.0; // disabled
-    core::CfoMlResult no_huber;
-    BOOST_REQUIRE(core::estimate_cfo_ml(rx.data(),
+    hrp_rx::CfoMlResult no_huber;
+    BOOST_REQUIRE(hrp_rx::estimate_cfo_ml(rx.data(),
                                         rx.size(),
                                         prof,
                                         tmpl,
@@ -526,12 +525,12 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
     };
 
     constexpr size_t kRuns = 8;
-    core::DemodScratch scratch;
+    hrp_rx::DemodScratch scratch;
 
     // ---- 4a: exact integer grid (no SFO) --------------------------------
     {
         openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
-        prof.rx_sfo_from_cfo = false;
+        prof.cfo.sfo_from_cfo = false;
         const double period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
         double max_err = 0.0;
         for (size_t run = 0; run < kRuns; ++run) {
@@ -544,10 +543,10 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
             const std::vector<cf> rx = apply_multipath(clean, channel);
             scratch.reserve(rx.size());
 
-            core::CfoMlConfig cfg = make_cfg(0, kRefitPreamble, kOrigin, false);
+            hrp_rx::CfoMlConfig cfg = make_cfg(0, kRefitPreamble, kOrigin, false);
             cfg.period_hint = period;
-            core::CfoMlResult res;
-            BOOST_REQUIRE_MESSAGE(core::estimate_cfo_ml(rx.data(),
+            hrp_rx::CfoMlResult res;
+            BOOST_REQUIRE_MESSAGE(hrp_rx::estimate_cfo_ml(rx.data(),
                                                         rx.size(),
                                                         prof,
                                                         tmpl,
@@ -582,8 +581,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
             const std::vector<cf> rx = apply_multipath(clean, channel);
             scratch.reserve(rx.size());
 
-            core::CfoMlResult res;
-            BOOST_REQUIRE_MESSAGE(core::estimate_cfo_ml(rx.data(),
+            hrp_rx::CfoMlResult res;
+            BOOST_REQUIRE_MESSAGE(hrp_rx::estimate_cfo_ml(rx.data(),
                                                         rx.size(),
                                                         prof,
                                                         tmpl,
@@ -625,7 +624,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
 {
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    core::DemodScratch scratch;
+    hrp_rx::DemodScratch scratch;
 
     // --- Coupled -----------------------------------------------------------
     {
@@ -637,8 +636,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
             const std::vector<cf> rx = synth_burst(wf, kLongPreamble, kOrigin, period, cfo);
             scratch.reserve(rx.size());
 
-            core::CfoMlResult res;
-            BOOST_REQUIRE(core::estimate_cfo_ml(rx.data(),
+            hrp_rx::CfoMlResult res;
+            BOOST_REQUIRE(hrp_rx::estimate_cfo_ml(rx.data(),
                                                 rx.size(),
                                                 prof,
                                                 tmpl,
@@ -663,7 +662,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
     // --- Decoupled ---------------------------------------------------------
     {
         openuwb::hrp::rx::HrpDemodConfig prof = make_profile(kRefitPreamble);
-        prof.rx_sfo_from_cfo = false;
+        prof.cfo.sfo_from_cfo = false;
         constexpr int64_t kOrigin = 512;
         constexpr double kCfo = 30000.0;
         constexpr double kSfoPpm = 200.0; // symbol-period relative deviation
@@ -672,10 +671,10 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
         const std::vector<cf> rx = synth_burst(wf, kRefitPreamble, kOrigin, period, kCfo);
         scratch.reserve(rx.size());
 
-        core::CfoMlConfig cfg = make_cfg(0, kRefitPreamble, kOrigin, false);
+        hrp_rx::CfoMlConfig cfg = make_cfg(0, kRefitPreamble, kOrigin, false);
         cfg.period_hint = period;
-        core::CfoMlResult good;
-        BOOST_REQUIRE(core::estimate_cfo_ml(rx.data(),
+        hrp_rx::CfoMlResult good;
+        BOOST_REQUIRE(hrp_rx::estimate_cfo_ml(rx.data(),
                                             rx.size(),
                                             prof,
                                             tmpl,
@@ -692,10 +691,10 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
                             "decoupled correct hint err=" << err_good << " Hz");
 
         // Wrong hint: +400 ppm on top of the true period.
-        core::CfoMlConfig bad_cfg = cfg;
+        hrp_rx::CfoMlConfig bad_cfg = cfg;
         bad_cfg.period_hint = period * (1.0 + 400.0e-6);
-        core::CfoMlResult bad;
-        const bool ok = core::estimate_cfo_ml(rx.data(),
+        hrp_rx::CfoMlResult bad;
+        const bool ok = hrp_rx::estimate_cfo_ml(rx.data(),
                                               rx.size(),
                                               prof,
                                               tmpl,
@@ -749,13 +748,13 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
 
     // ---- (a) 4-lag batch vs four single lags ------------------------------
     {
-        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.code_index);
-        rxopt::SparseCirTemplate sparse;
-        rxopt::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
+        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
+        hrp_rx::SparseCirTemplate sparse;
+        hrp_rx::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
         BOOST_REQUIRE_GT(sparse.code_energy, 0.0f);
 
-        rxopt::ShapedSparseTemplate shaped;
-        BOOST_REQUIRE(rxopt::ensure_shaped_sparse_template(tmpl.data(),
+        hrp_rx::ShapedSparseTemplate shaped;
+        BOOST_REQUIRE(hrp_rx::ensure_shaped_sparse_template(tmpl.data(),
                                                            tmpl.size(),
                                                            sparse,
                                                            shaped) != nullptr);
@@ -786,9 +785,9 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
         const size_t batch_span = max_code_off + 16;
         for (size_t q = 1; q + batch_span <= probe.size(); ++q) {
             std::complex<float> batch[4];
-            rxopt::shaped_ternary_dot_4lag(probe.data() + q, shaped, batch);
+            hrp_rx::shaped_ternary_dot_4lag(probe.data() + q, shaped, batch);
             for (size_t j = 0; j < 4; ++j) {
-                const cf single = rxopt::shaped_ternary_dot_single(probe.data() + q + j,
+                const cf single = hrp_rx::shaped_ternary_dot_single(probe.data() + q + j,
                                                                   shaped);
                 max_diff = std::max(max_diff, static_cast<double>(std::abs(batch[j] - single)));
             }
@@ -805,26 +804,26 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
     const std::vector<cf> rx = synth_burst(wf, 64, kOrigin, period, kCfo);
 
     {
-        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.code_index);
-        rxopt::SparseCirTemplate sparse;
-        rxopt::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
-        rxopt::ShapedSparseTemplate shaped;
-        BOOST_REQUIRE(rxopt::ensure_shaped_sparse_template(tmpl.data(),
+        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
+        hrp_rx::SparseCirTemplate sparse;
+        hrp_rx::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
+        hrp_rx::ShapedSparseTemplate shaped;
+        BOOST_REQUIRE(hrp_rx::ensure_shaped_sparse_template(tmpl.data(),
                                                            tmpl.size(),
                                                            sparse,
                                                            shaped) != nullptr);
-        rxopt::RealSyncTemplate real;
-        rxopt::ensure_real_sync_template(tmpl, real);
+        hrp_rx::RealSyncTemplate real;
+        hrp_rx::ensure_real_sync_template(tmpl, real);
         BOOST_REQUIRE(real.is_real);
         BOOST_REQUIRE_EQUAL(real.length, tmpl.size());
 
-        const rxopt::SyncMatchedFilter mf_shaped(tmpl.data(),
+        const hrp_rx::SyncMatchedFilter mf_shaped(tmpl.data(),
                                                  tmpl.size(),
                                                  nullptr,
                                                  &sparse,
                                                  true,
                                                  &shaped);
-        const rxopt::SyncMatchedFilter mf_real(tmpl.data(),
+        const hrp_rx::SyncMatchedFilter mf_real(tmpl.data(),
                                                tmpl.size(),
                                                real.taps_dup.data(),
                                                nullptr,
@@ -858,11 +857,11 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
         const double samp_period = coupled_period(kSampCfo);
         const std::vector<cf> samp_rx = synth_burst(wf, 64, kOrigin, samp_period, kSampCfo);
 
-        core::DemodScratch scratch;
+        hrp_rx::DemodScratch scratch;
         scratch.reserve(samp_rx.size());
         std::vector<cf> z(64, cf(0.0f, 0.0f));
         size_t first_symbol = size_t(-1);
-        const size_t got = core::sample_sync_symbols_simd(samp_rx.data(),
+        const size_t got = hrp_rx::sample_sync_symbols_simd(samp_rx.data(),
                                                           samp_rx.size(),
                                                           samp_prof,
                                                           tmpl,
@@ -888,8 +887,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
         BOOST_CHECK_MESSAGE(min_mag > 0.5f * max_mag,
                             "sampler dropout: |z| " << min_mag << " .. " << max_mag);
 
-        core::CfoMlResult res;
-        BOOST_REQUIRE(core::estimate_cfo_from_symbols_ml(z.data(),
+        hrp_rx::CfoMlResult res;
+        BOOST_REQUIRE(hrp_rx::estimate_cfo_from_symbols_ml(z.data(),
                                                          z.size(),
                                                          samp_period,
                                                          kSampleRate,

@@ -84,7 +84,8 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
                               std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
         openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), spec.second);
-        openuwb::hrp::rx::BurstDemodulator::Options options(true, true, true, true);
+        openuwb::hrp::rx::BurstDemodulator::Options options(
+        true, true, true, openuwb::hrp::rx::CmfPathMode::OnDemandPrefix);
         openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), spec.second, options);
         const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                                   11, Packet::seed, packet.sync);
@@ -118,7 +119,8 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
     for (size_t i = corrupt_lo; i < corrupt_hi; ++i)
         packet.iq[i] = cf(0.0f, 0.0f);
     openuwb::hrp::rx::BurstDemodulator legacy(packet.iq.size(), 9);
-    openuwb::hrp::rx::BurstDemodulator::Options options(true, true, true, true);
+    openuwb::hrp::rx::BurstDemodulator::Options options(
+        true, true, true, openuwb::hrp::rx::CmfPathMode::OnDemandPrefix);
     openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), 9, options);
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                               21, Packet::seed, packet.sync);
@@ -143,18 +145,18 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     std::copy(packet.iq.begin(), packet.iq.end(), iq.begin());
 
     auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
-    profile.code_index = 10;
-    profile.timing_search_margin = 256;
-    profile.timing_coarse_stride = 1;
-    openuwb::hrp::rx::core::DemodScratch legacy_scratch;
-    openuwb::hrp::rx::core::DemodScratch fast_scratch;
+    profile.frame.code_index = 10;
+    profile.timing.search_margin = 256;
+    profile.timing.coarse_stride = 1;
+    openuwb::hrp::rx::DemodScratch legacy_scratch;
+    openuwb::hrp::rx::DemodScratch fast_scratch;
     legacy_scratch.reserve(n);
     fast_scratch.reserve(n);
-    const auto a = openuwb::hrp::rx::core::demodulate_one(
+    const auto a = openuwb::hrp::rx::demodulate_one(
         iq.data(), n, profile, 31, Packet::seed, 0, packet.sync, legacy_scratch);
     auto fast_profile = profile;
-    fast_profile.rx_softchip_on_demand = true;
-    const auto b = openuwb::hrp::rx::core::demodulate_one(
+    fast_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
+    const auto b = openuwb::hrp::rx::demodulate_one(
         iq.data(), n, fast_profile, 32, Packet::seed, 0, packet.sync,
         fast_scratch);
     BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));

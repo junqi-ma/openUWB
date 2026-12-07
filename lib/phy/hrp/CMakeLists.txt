@@ -20,16 +20,17 @@ if(UWB_ENABLE_RX)
         rx/energy_preamble_detector.cc
         rx/periodic_lock_tracker.cc
         rx/folded_preamble_acquirer.cc
-        uwb_demod_pipeline.cc
-        uwb_demod_simd_utils.cc
-        uwb_demod_timing.cc
-        uwb_demod_timing_fold.cc
-        uwb_demod_cfo_sfd.cc
-        uwb_demod_sfd.cc
-        uwb_demod_cfo_sampler.cc
-        uwb_demod_cfo_ml.cc
-        uwb_demod_softchips_payload.cc
-        uwb_demod_fec.cc)
+        rx/demodulator.cc
+        rx/stage_simd_utils.cc
+        rx/stage_timing.cc
+        rx/stage_timing_fold.cc
+        rx/stage_cfo_sfd.cc
+        rx/stage_sfd.cc
+        rx/stage_cfo_sampler.cc
+        rx/stage_cfo_ml.cc
+        rx/stage_cmf_softchips.cc
+        rx/stage_phr_payload_decode.cc
+        rx/stage_fec.cc)
 endif()
 
 add_library(openuwb_phy_hrp ${UWB_LIBRARY_TYPE} ${_uwb_phy_hrp_sources})

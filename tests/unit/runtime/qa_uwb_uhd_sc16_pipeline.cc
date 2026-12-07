@@ -287,7 +287,7 @@ BOOST_AUTO_TEST_CASE(test_replay_sc16_source)
     }
 
     const double kRate = 998.4e6;
-    ReplaySc16Source src(tmp_file, kRate, false);
+    ReplayRxStreamSource src(tmp_file, kRate, false);
     BOOST_REQUIRE(src.open());
     BOOST_CHECK_CLOSE(src.actual_rx_rate(), kRate, 1e-4);
     BOOST_CHECK(!src.is_eof());
@@ -1177,7 +1177,7 @@ namespace {
 //
 // The optional `read_sizes` vector forces adversarial short reads: the RX
 // buffer has to assemble one window out of several reads.
-class PredictiveSc16Source : public ISc16StreamSource
+class PredictiveSc16Source : public IRxStreamSource
 {
 public:
     explicit PredictiveSc16Source(int64_t total_samples,
@@ -1204,7 +1204,7 @@ public:
         return data;
     }
 
-    // --- ISc16StreamSource ---------------------------------------------------
+    // --- IRxStreamSource ---------------------------------------------------
     bool open() override
     {
         pos_.store(0, std::memory_order_relaxed);
@@ -1236,7 +1236,7 @@ public:
         meta.start_sample_abs = pos_.load(std::memory_order_relaxed);
         if (!dest || max_samples == 0) {
             // R1 witness: a zero-length request is how a real source
-            // (ReplaySc16Source) latches EOF, so the pipeline must never issue
+            // (ReplayRxStreamSource) latches EOF, so the pipeline must never issue
             // one.  Counted through shared ownership because the pipeline owns
             // and destroys this source before the QA reads the counter.
             if (max_samples == 0) {
@@ -1288,7 +1288,7 @@ public:
         ++call_index_;
         pos_.store(pos + static_cast<int64_t>(n), std::memory_order_relaxed);
         if (pos + static_cast<int64_t>(n) >= total_) {
-            // Same semantics as ReplaySc16Source: the read that exhausts the
+            // Same semantics as ReplayRxStreamSource: the read that exhausts the
             // input returns its samples and reports EOF at the same time.
             eof_.store(true, std::memory_order_relaxed);
             meta.is_eof = true;
@@ -1391,7 +1391,7 @@ PipelineConfig make_qa_pipeline_cfg(size_t capture,
 }
 
 std::vector<WindowResult> qa_run_pipeline(const PipelineConfig& cfg,
-                                          std::unique_ptr<ISc16StreamSource> custom_source,
+                                          std::unique_ptr<IRxStreamSource> custom_source,
                                           const std::string& context)
 {
     ScheduledRxEngine pipeline(cfg);
@@ -1960,7 +1960,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_unique_terminal_state)
 //   index into every sample, so each window is fully described by
 //   (native_start_abs, native_sample_count, content).  The exact coordinates are
 //   asserted directly.  The content is verified by re-running the identical
-//   absolute data through ReplaySc16Source (one large read per window) and
+//   absolute data through ReplayRxStreamSource (one large read per window) and
 //   requiring all 11 functional WindowResult fields to be bit-identical: those
 //   fields are computed from the slot samples, so any stale / shifted / missing
 //   sample in the adversarial run shows up as a differing field.
@@ -2048,7 +2048,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_rx_window_boundaries)
         //    (period 100000 vs storage_cap 33768 for capacity 1000).  The gap
         //    must be read through in bounded slices with the live region
         //    released before every read; storing the gap would fill `room`,
-        //    make `to_read` 0 and ReplaySc16Source answer EOF.  Starts are
+        //    make `to_read` 0 and ReplayRxStreamSource answer EOF.  Starts are
         //    0 / 100000 / 200000.
         BoundaryScenario sc{ "gap_gt_storage", 1000, 0, 0, 100000.0, 0.0,
                              201000, 3, {} };

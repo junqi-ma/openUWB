@@ -15,7 +15,7 @@
  *   hrp_mod      : openuwb::hrp::tx::modulate_one (+ append_ieee_fcs exactly once)
  *   tx_resample  : openuwb::dsp::RationalResampler48_65Core / <32,65>
  *   rx_resample  : openuwb::dsp::RationalResampler65_48Core / <65,32>
- *   demod        : openuwb::hrp::rx::core::demodulate_one
+ *   demod        : openuwb::hrp::rx::demodulate_one
  *   codec        : openuwb::twr::encode_into / mac_payload_from_psdu / decode
  *
  * Numeric contract: docs/twr/M2-A_G0接口与数字坐标.md (G0) §3 (causal upfirdn,
@@ -428,7 +428,7 @@ bool demod_with_resources(const std::complex<float>* work,
                           size_t n,
                           const M2aConfig& cfg,
                           const std::vector<std::complex<float>>& tmpl,
-                          openuwb::hrp::rx::core::DemodScratch& scratch,
+                          openuwb::hrp::rx::DemodScratch& scratch,
                           std::vector<std::complex<float>>& search,
                           openuwb::hrp::rx::DemodResult& out,
                           M2aStageTrace& trace,
@@ -454,7 +454,7 @@ bool demod_with_resources(const std::complex<float>* work,
     }
 
     openuwb::hrp::rx::HrpDemodConfig profile = cfg.demod_profile();
-    const size_t margin = profile.timing_search_margin;
+    const size_t margin = profile.timing.search_margin;
 
     // Candidate seed positions within the input.  The buffer
     //   [Gf zeros][work][Gb zeros]
@@ -517,7 +517,7 @@ bool demod_with_resources(const std::complex<float>* work,
         scratch.reserve(buf_n);
         openuwb::hrp::rx::DemodResult r;
         try {
-            r = openuwb::hrp::rx::core::demodulate_one(search.data(), buf_n, profile,
+            r = openuwb::hrp::rx::demodulate_one(search.data(), buf_n, profile,
                                             /*packet_id=*/1,
                                             /*predicted_start=*/-1,
                                             /*window_start=*/0, tmpl, scratch);
@@ -922,7 +922,7 @@ bool m2a_demod_work(const std::complex<float>* work,
     if (!build_sync_template(cfg, tmpl, why))
         return false;
 
-    openuwb::hrp::rx::core::DemodScratch scratch;
+    openuwb::hrp::rx::DemodScratch scratch;
     std::vector<std::complex<float>> search;
     return demod_with_resources(work, n, cfg, tmpl, scratch, search, out, trace,
                                 why);
@@ -946,7 +946,7 @@ struct M2aContext::Impl {
 
     // Owned scratch + template, built once.
     openuwb::hrp::tx::HrpModScratch mod_scratch;
-    openuwb::hrp::rx::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<std::complex<float>> tmpl;
 
     // Owned buffers, reserved to the frozen capacity in prepare().

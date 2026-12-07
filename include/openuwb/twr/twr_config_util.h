@@ -8,9 +8,7 @@
  * <openuwb/twr/twr_config.h>).  This first piece carries the original
  * prologue: the stdlib includes and the `evidence::` file-scope alias.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_UTIL_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_UTIL_H
-
+#pragma once
 /* -*- c++ -*- */
 /*
  * Copyright 2026
@@ -1054,4 +1052,3 @@ inline bool time_unit_from_string(const std::string& s, TimeUnit& out)
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_UTIL_H */

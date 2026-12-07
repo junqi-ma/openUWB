@@ -19,7 +19,9 @@ target_compile_definitions(openuwb_runtime_core PRIVATE
 
 if(UWB_ENABLE_TX)
     add_library(openuwb_runtime_tx ${UWB_LIBRARY_TYPE}
-        tx/uwb_tx_frame_source.cc
+        tx/frame_source_static.cc
+        tx/frame_source_stream.cc
+        tx/frame_source_factory.cc
         tx/tx_engine.cc)
     target_link_libraries(openuwb_runtime_tx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_dsp)
@@ -29,7 +31,7 @@ endif()
 
 if(UWB_ENABLE_RUNTIME)
     set(_uwb_runtime_rx_sources
-        rx/uwb_fixed_tone_cancel_source.cc
+        rx/tone_cancel_source.cc
         rx/scheduled_rx_engine.cc
         rx/window_ring_pool.cc
         rx/uwb_cir_sink.cc

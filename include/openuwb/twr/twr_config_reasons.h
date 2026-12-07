@@ -8,9 +8,7 @@
  * The aggregate entry point is <openuwb/twr/twr_config.h>; these pieces are
  * ordered, not independent: each one includes its predecessor.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_REASONS_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_REASONS_H
-
+#pragma once
 #include <openuwb/twr/twr_config_util.h>
 namespace openuwb {
 namespace twr {
@@ -277,4 +275,3 @@ struct ValidationReport {
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_REASONS_H */

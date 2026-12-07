@@ -36,9 +36,7 @@
  * by both qa_uwb_twr_phy_matrix.cc and qa_uwb_twr_timing_budget.cc.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_TEST_OUTPUT_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_TEST_OUTPUT_H
-
+#pragma once
 // <cstddef> before <filesystem>/<fstream>: the same libstdc++ ordering
 // constraint as in uwb_twr_capability_evidence.h, hit by the same
 // external-consumer compile.
@@ -147,4 +145,3 @@ resolve(std::string& why_out)
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_TEST_OUTPUT_H */

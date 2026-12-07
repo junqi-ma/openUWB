@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * UHD-gated runtime QA for UhdBurstBackend (Radar Step 11).  Built ONLY
+ * UHD-gated runtime QA for UhdTrxEchoBackend (Radar Step 11).  Built ONLY
  * when UHD is available (UWB_HAVE_UHD).  Verifies, WITHOUT any USRP:
  *
  *   - a missing/unreachable device makes prepare() fail cleanly with the
@@ -19,9 +19,9 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/radio/uhd_burst_backend.h>
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/trx_echo_backend.h>
+#include <openuwb/radio/uhd_trx_echo_backend.h>
+#include <openuwb/radio/uhd_config.h>
 
 #include <uhd/device.hpp>
 
@@ -62,7 +62,7 @@ bool devices_present(const std::string& args)
 // The unprepared backend is inert and never throws across the interface.
 BOOST_AUTO_TEST_CASE(test_uhd_backend_unprepared_is_inert)
 {
-    uhd_cfg::UhdBurstBackend backend(radar_config());
+    uhd_cfg::UhdTrxEchoBackend backend(radar_config());
 
     BOOST_CHECK(!backend.stop_requested());
     BOOST_CHECK_EQUAL(backend.device_time_ticks(), 0);
@@ -107,7 +107,7 @@ BOOST_AUTO_TEST_CASE(test_uhd_backend_constructor_validation)
     auto cfg = radar_config();
     cfg.sample_rate_hz = 0.0;
     try {
-        uhd_cfg::UhdBurstBackend backend(cfg);
+        uhd_cfg::UhdTrxEchoBackend backend(cfg);
         BOOST_FAIL("expected std::invalid_argument");
     } catch (const std::invalid_argument&) {
         BOOST_CHECK(true);
@@ -123,7 +123,7 @@ BOOST_AUTO_TEST_CASE(test_uhd_backend_device_unavailable)
             "USRP device(s) present; skipping the device-unavailable case");
         return;
     }
-    uhd_cfg::UhdBurstBackend backend(radar_config());
+    uhd_cfg::UhdTrxEchoBackend backend(radar_config());
     std::string err;
     const bool ok = backend.prepare(err);
     BOOST_CHECK(!ok);

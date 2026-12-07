@@ -38,7 +38,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_timing_volk_dot_agrees_with_scalar)
         for (size_t k = 0; k < N; ++k)
             ref += input[off + k] * std::conj(taps[k]);
         const auto got =
-            core::detail::timing_conjugate_dot(input.data() + off, taps.data(), N);
+            detail::timing_conjugate_dot(input.data() + off, taps.data(), N);
         BOOST_CHECK_LT(std::abs(got - ref), 2e-3f);
     }
 }
@@ -46,9 +46,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_timing_volk_dot_agrees_with_scalar)
 BOOST_AUTO_TEST_CASE(test_sync_matched_filter_exact_window_edges)
 {
     const std::vector<std::complex<float>> taps{ { 1.0f, 0.0f }, { -1.0f, 0.0f } };
-    rxopt::RealSyncTemplate real;
-    rxopt::build_real_sync_template(taps, real);
-    const rxopt::SyncMatchedFilter filter(
+    RealSyncTemplate real;
+    build_real_sync_template(taps, real);
+    const SyncMatchedFilter filter(
         taps.data(), taps.size(), real.taps_dup.data(), nullptr);
     const std::vector<std::complex<float>> single{ { 1.0f, 0.0f }, { -1.0f, 0.0f } };
     filter.for_each_lag(
@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(test_sync_matched_filter_exact_window_edges)
     samples[8] = single[0];
     samples[9] = single[1];
     const auto peak =
-        rxopt::scan_normalized_sync(filter, samples.data(), 9, 0.0f, real.energy);
+        scan_normalized_sync(filter, samples.data(), 9, 0.0f, real.energy);
     BOOST_CHECK_EQUAL(peak.lag, 8u);
     BOOST_CHECK_EQUAL(peak.metric, 1.0f);
     BOOST_CHECK_EQUAL(peak.corr, std::complex<float>(2.0f, 0.0f));
@@ -112,12 +112,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_golden_fcs)
     const auto tmpl = load_reference_template();
     for (size_t k : { size_t(4), size_t(8) }) {
         auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-        prof.sfd_mode = "ieee";
-        prof.cir_rake_top_k = k;
-        core::DemodScratch scratch;
+        prof.frame.sfd_mode = "ieee";
+        prof.cir.rake_top_k = k;
+        DemodScratch scratch;
         scratch.reserve(iq.size());
         const auto res =
-            core::demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+            demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
         BOOST_TEST_CONTEXT("Top-K=" << k)
         {
             BOOST_REQUIRE(res.status == DemodStatus::Success);
@@ -133,12 +133,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_bypass_filter_golden_fcs)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    prof.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    core::DemodScratch scratch;
+    prof.frame.sfd_mode = "ieee";
+    prof.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Bypass;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     const auto res =
-        core::demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+        demodulate_one(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
@@ -192,7 +192,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE_EQUAL(iq.size(), size_t(319168));
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     TimingResult tr;
@@ -226,10 +226,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
 
     // Full pipeline still yields PHR/payload FCS 0x584b.
     auto prof2 = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof2.sfd_mode = "ieee";
-    core::DemodScratch scratch2;
+    prof2.frame.sfd_mode = "ieee";
+    DemodScratch scratch2;
     scratch2.reserve(iq.size());
-    const auto res = core::demodulate_one(
+    const auto res = demodulate_one(
         iq.data(), iq.size(), prof2, 1, 9984, 0, load_reference_template(), scratch2);
     BOOST_REQUIRE(res.status == DemodStatus::Success);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
@@ -244,7 +244,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
     // without touching benchmark_detector.cc.
     std::vector<gr_complex> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     TimingResult tr;
@@ -317,7 +317,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
     {
         constexpr size_t n_sched = 203776;
         BOOST_REQUIRE(iq.size() >= n_sched);
-        core::DemodScratch scr2;
+        DemodScratch scr2;
         scr2.reserve(n_sched);
         // Reuse timing/cfo from the full window where possible, but CIR stage
         // needs derotated of length n_sched: re-run stages on the prefix.
@@ -412,7 +412,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
     };
     for (size_t code_i = 0; code_i < code_indices.size(); ++code_i) {
         std::vector<int8_t> spreading;
-        BOOST_REQUIRE(core::detail::bprf_spreading(
+        BOOST_REQUIRE(detail::bprf_spreading(
             spreading, code_indices[code_i], 0, matlab_spreading[code_i].size()));
         BOOST_CHECK_EQUAL_COLLECTIONS(spreading.begin(),
                                       spreading.end(),
@@ -490,8 +490,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
     BOOST_CHECK_EQUAL(dw.code_index, size_t(10));
     BOOST_CHECK_EQUAL(dw.preamble_repetitions, size_t(64));
     auto qm = dw.as_qm35825();
-    BOOST_CHECK_EQUAL(qm.code_index, size_t(10));
-    BOOST_CHECK_EQUAL(qm.preamble_repetitions, size_t(64));
+    BOOST_CHECK_EQUAL(qm.frame.code_index, size_t(10));
+    BOOST_CHECK_EQUAL(qm.frame.sync_repetitions, size_t(64));
     BOOST_CHECK_CLOSE(qm.sample_rate, openuwb::hrp::kHrpWorkSampleRateHz, 1e-9);
 }
 
@@ -511,16 +511,16 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
     // receive guard needed by the CIR matched filter, as a live PDU does.
     iq.resize(iq.size() + 128, gr_complex(0.0f, 0.0f));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 10;
-    prof.preamble_repetitions = 16;
-    prof.sfd_mode = "ieee";
-    prof.cir_skip_initial_repetitions = 0;
-    prof.cir_repetitions = 16;
+    prof.frame.code_index = 10;
+    prof.frame.sync_repetitions = 16;
+    prof.frame.sfd_mode = "ieee";
+    prof.cir.skip_initial_repetitions = 0;
+    prof.cir.repetitions = 16;
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     const auto result =
-        core::demodulate_one(iq.data(), iq.size(), prof, 10, 0, 0, tmpl, scratch);
+        demodulate_one(iq.data(), iq.size(), prof, 10, 0, 0, tmpl, scratch);
     BOOST_REQUIRE(result.timing.ok);
     BOOST_REQUIRE(result.sfd.ok);
     BOOST_REQUIRE(result.ns_sfd.ok);
@@ -540,22 +540,22 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
     // explicit cir_skip_initial_repetitions is configured.  For a 256-SYNC
     // DW1000 frame this must not silently change to the final `count` SYNCs.
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 10;
-    prof.preamble_repetitions = 256;
-    prof.cir_skip_initial_repetitions = 10;
-    prof.cir_repetitions = 64;
-    prof.max_psdu_bytes = 1;
+    prof.frame.code_index = 10;
+    prof.frame.sync_repetitions = 256;
+    prof.cir.skip_initial_repetitions = 10;
+    prof.cir.repetitions = 64;
+    prof.frame.max_psdu_bytes = 1;
 
     constexpr int64_t start = 128;
     constexpr size_t late_delay = 12;
     const size_t n = static_cast<size_t>(start) +
-                     prof.preamble_repetitions * openuwb::hrp::kHrpSamplesPerSymbol +
+                     prof.frame.sync_repetitions * openuwb::hrp::kHrpSamplesPerSymbol +
                      48 * openuwb::hrp::kHrpSamplesPerSymbol;
     std::vector<gr_complex> iq(n, gr_complex(0.0f, 0.0f));
 
     const int8_t* code = openuwb::hrp::GetPreambleCode(10);
     const auto spread = openuwb::hrp::BuildSampledCode(code, openuwb::hrp::kHrpIpatovLength);
-    for (size_t rep = 0; rep < prof.preamble_repetitions; ++rep) {
+    for (size_t rep = 0; rep < prof.frame.sync_repetitions; ++rep) {
         const size_t delay = (rep >= 10 && rep < 74) ? late_delay : 0;
         const size_t base =
             static_cast<size_t>(start) + rep * openuwb::hrp::kHrpSamplesPerSymbol + delay;
@@ -570,13 +570,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
     timing.ok = true;
     timing.preamble_start_sample = start;
     timing.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
-    timing.detected_peaks = prof.preamble_repetitions;
+    timing.detected_peaks = prof.frame.sync_repetitions;
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     CirResult cir;
     std::vector<int8_t> pcode(code, code + openuwb::hrp::kHrpIpatovLength);
-    BOOST_REQUIRE(core::stage_cir_softchips(
+    BOOST_REQUIRE(stage_cir_softchips(
         iq.data(), iq.size(), prof, timing, pcode, cir, scratch));
     BOOST_CHECK_EQUAL(cir.first_path_sample, static_cast<size_t>(start) + late_delay);
 }
@@ -584,17 +584,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
 BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
 {
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 10;
-    prof.preamble_repetitions = 64;
-    prof.sfd_mode = "decawave";
-    prof.max_psdu_bytes = 1;
+    prof.frame.code_index = 10;
+    prof.frame.sync_repetitions = 64;
+    prof.frame.sfd_mode = "decawave";
+    prof.frame.max_psdu_bytes = 1;
 
     constexpr int64_t start = 128;
     constexpr double period = 1016.25;
     const auto sfd = openuwb::hrp::GetSfdSequence("decawave");
     const int8_t* code = openuwb::hrp::GetPreambleCode(10);
     const auto spread = openuwb::hrp::BuildSampledCode(code, openuwb::hrp::kHrpIpatovLength);
-    const size_t symbol_count = prof.preamble_repetitions + sfd.size();
+    const size_t symbol_count = prof.frame.sync_repetitions + sfd.size();
     const size_t n = static_cast<size_t>(start + std::ceil((symbol_count + 16) * period));
     std::vector<gr_complex> iq(n, gr_complex(0.0f, 0.0f));
 
@@ -612,25 +612,25 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
             iq[i0 + 1] += gr_complex(value * frac, 0.0f);
         }
     };
-    for (size_t rep = 0; rep < prof.preamble_repetitions; ++rep)
+    for (size_t rep = 0; rep < prof.frame.sync_repetitions; ++rep)
         add_symbol(rep, 1.0f);
     for (size_t k = 0; k < sfd.size(); ++k)
-        add_symbol(prof.preamble_repetitions + k, static_cast<float>(sfd[k]));
+        add_symbol(prof.frame.sync_repetitions + k, static_cast<float>(sfd[k]));
 
     TimingResult timing;
     timing.ok = true;
     timing.preamble_start_sample = start;
     timing.measured_period = period;
-    timing.detected_peaks = prof.preamble_repetitions;
+    timing.detected_peaks = prof.frame.sync_repetitions;
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     CirResult cir;
     std::vector<int8_t> pcode(code, code + openuwb::hrp::kHrpIpatovLength);
-    BOOST_REQUIRE(core::stage_cir_softchips(
+    BOOST_REQUIRE(stage_cir_softchips(
         iq.data(), iq.size(), prof, timing, pcode, cir, scratch));
     NsSfdResult ns;
-    BOOST_REQUIRE(core::stage_ns_sfd(
+    BOOST_REQUIRE(stage_ns_sfd(
         scratch.soft_chips, prof, sfd, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
     BOOST_CHECK_GE(ns.metric, 0.75f);
 }
@@ -676,8 +676,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_cfo_block_rotation_boundaries)
         for (double cfo_hz : { 50000.0, -50000.0, 300000.0 }) {
             const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
             std::vector<gr_complex> got, ref(n);
-            rxopt::derotate_block(got, src.data(), n, w);
-            rxopt::derotate_reference(ref.data(), src.data(), n, w);
+            derotate_block(got, src.data(), n, w);
+            derotate_reference(ref.data(), src.data(), n, w);
             double max_err = 0.0;
             for (size_t i = 0; i < n; ++i)
                 max_err =
@@ -702,10 +702,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_multipath_representative)
         m[i + delay] += gain * iq[i];
 
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    core::DemodScratch scratch;
+    prof.frame.sfd_mode = "ieee";
+    DemodScratch scratch;
     scratch.reserve(m.size());
-    auto res = core::demodulate_one(
+    auto res = demodulate_one(
         m.data(), m.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
@@ -726,11 +726,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_collision_representative)
         mix[sfd_start + i] += iq[i];
 
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    core::DemodScratch scratch;
+    prof.frame.sfd_mode = "ieee";
+    DemodScratch scratch;
     scratch.reserve(mix.size());
     auto t0 = std::chrono::steady_clock::now();
-    auto res = core::demodulate_one(
+    auto res = demodulate_one(
         mix.data(), mix.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     auto t1 = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

@@ -92,9 +92,7 @@
  * `NotRecorded`, which is refused.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_TOF_INPUT_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_TOF_INPUT_H
-
+#pragma once
 #include <openuwb/twr/twr_types.h>
 #include <openuwb/twr/twr_timestamp.h>
 
@@ -823,4 +821,3 @@ RangingIntervalAdmission admit_ranging_interval(const Timestamp& later,
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_TOF_INPUT_H */

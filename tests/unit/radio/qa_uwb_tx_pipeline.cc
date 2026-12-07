@@ -7,8 +7,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/radio/fake_tx_backend.h>
-#include <openuwb/radio/file_tx_sink_backend.h>
+#include <openuwb/radio/fake_tx_burst_sink.h>
+#include <openuwb/radio/file_tx_burst_sink.h>
 #include <openuwb/runtime/tx/tx_engine.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 
@@ -68,11 +68,11 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
     cfg.arm_delay_s = 0.01;
     cfg.dynamic_seq = true;
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
     bcfg.max_io_chunk = 16384; // force partial sends
     bcfg.device_time_start = 1000;
     bcfg.device_time_auto_advance = 3686400;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -116,11 +116,11 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     cfg.max_pulses = 2;
     cfg.arm_delay_s = 0.0002;
 
-    openuwb::radio::FileTxSinkBackend::Config fcfg;
+    openuwb::radio::FileTxBurstSink::Config fcfg;
     fcfg.output_sc16_path = path;
     fcfg.rate_hz = support::kNativeRate737p28MHz;
     fcfg.trailing_zeros_samples = 128;
-    openuwb::radio::FileTxSinkBackend sink(fcfg);
+    openuwb::radio::FileTxBurstSink sink(fcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, sink);
     openuwb::runtime::tx::TxEngineStats stats;

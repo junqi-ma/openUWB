@@ -114,9 +114,7 @@
  *     derive the direction itself.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_TIMESTAMP_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_TIMESTAMP_H
-
+#pragma once
 #include <openuwb/twr/twr_types.h>
 
 #include <cerrno>
@@ -2202,4 +2200,3 @@ bool timestamp_from_json_string(const std::string& json, Timestamp& out);
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_TIMESTAMP_H */

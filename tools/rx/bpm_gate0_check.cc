@@ -21,9 +21,9 @@
 //
 // Output: one JSON object on stdout.  Exit 0 when the frame decodes with FCS,
 // 2 on input errors, 1 when the frame does not decode (still prints JSON).
-#include <openuwb/phy/hrp/rx/demod_payload.h>
+#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/rx/demod_sfd.h>
+#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
 
 #include <complex>
 #include <cstdint>
@@ -106,25 +106,17 @@ try {
         throw std::runtime_error("only code 9 (bin) and 10 (cf32) templates exist");
     const auto tmpl = load_cf32_vec(tmpl_path);
 
-    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::Default();
-    p.code_index = code;
-    p.preamble_repetitions = preamble;
-    p.cir_repetitions = preamble > p.cir_skip_initial_repetitions
-        ? preamble - p.cir_skip_initial_repetitions
+    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    p.frame.code_index = code;
+    p.frame.sync_repetitions = preamble;
+    p.cir.repetitions = preamble > p.cir.skip_initial_repetitions
+        ? preamble - p.cir.skip_initial_repetitions
         : preamble;
-    static std::string sfd_storage;
-    sfd_storage = sfd_mode;
-    p.sfd_mode = sfd_storage.c_str();
-    p.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    p.rx_fast_sfd = true;
-    p.rx_fast_cfo_rotation = true;
-    p.rx_seed_refine_tail = true;
-    p.rx_softchip_on_demand = true;
-    p.rx_fused_payload_cmf = true;
-    p.rx_fused_phr_cmf = true;
+    p.frame.sfd_mode = sfd_mode;
+    p.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
 
-    openuwb::hrp::rx::core::DemodScratch scratch;
-    const auto res = openuwb::hrp::rx::core::demodulate_one(
+    openuwb::hrp::rx::DemodScratch scratch;
+    const auto res = openuwb::hrp::rx::demodulate_one(
         rx.data(), rx.size(), p, 0, predicted, 0, tmpl, scratch);
 
     const bool phr_ok = res.phr.ok && scratch.fused_phr.decisions_valid &&
@@ -142,19 +134,19 @@ try {
         const size_t tap_count = res.cir.cir_filter_taps.size();
         const int64_t chip_start =
             res.timing.preamble_start_sample + static_cast<int64_t>(tap_count) -
-            static_cast<int64_t>(p.cir_pre_samples) - 1;
+            static_cast<int64_t>(p.cir.pre_samples) - 1;
         const int64_t payload_start =
             res.ns_sfd.sfd_end_chip + 1 +
             static_cast<int64_t>(openuwb::hrp::rx::rxfusion::kPhrSymbols) *
                 static_cast<int64_t>(openuwb::hrp::rx::rxfusion::kPhrChipsPerSymbol);
         const int8_t pol = (res.ns_sfd.polarity < 0) ? -1 : 1;
         // payload PN (scrambler offset 1344) reuses the fused cache.
-        metrics_ok = openuwb::hrp::rx::core::prepare_fused_payload_pn(
-            scratch, p.code_index, symbols);
+        metrics_ok = openuwb::hrp::rx::prepare_fused_payload_pn(
+            scratch, p.frame.code_index, symbols);
         if (metrics_ok) {
             openuwb::hrp::rx::rxfusion::Metrics metrics;
             openuwb::hrp::rx::rxfusion::Scratch kernel;
-            const double cfo_w = 2.0 * M_PI * res.cfo.cfo_hz / p.sample_rate;
+            const double cfo_w = 2.0 * M_PI * res.cfo.cfo_hz / p.frame.sample_rate;
             metrics_ok = openuwb::hrp::rx::rxfusion::correlate_payload_fused_cfo(
                 rx.data(), rx.size(), res.cir.cir_filter_taps.data(), tap_count,
                 chip_start, openuwb::hrp::rx::rxfusion::kSamplesPerChip, payload_start,
@@ -191,7 +183,7 @@ try {
                     bits[2 * (s + 21) + 1] = g1[s];
                 }
                 std::vector<int8_t> decoded;
-                openuwb::hrp::rx::core::detail::vitdec_cl3(bits.data(), 21 + symbols,
+                openuwb::hrp::rx::detail::vitdec_cl3(bits.data(), 21 + symbols,
                                                 decoded);
                 if (decoded.size() == 21 + symbols) {
                     tail_checked = 2;

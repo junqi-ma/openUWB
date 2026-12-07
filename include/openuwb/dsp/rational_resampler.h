@@ -60,18 +60,15 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iostream>
 #include <memory>
-#include <mutex>
 #include <new>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <volk/volk.h>
@@ -204,10 +201,6 @@ public:
     /** Force kernel for A/B: scalar|scalar_legacy|volk|volk_legacy|avx2|avx512|default */
     void set_kernel(const std::string& name);
 
-    void set_num_workers(int n);
-
-    int num_workers() const;
-
     void enable_profiling(bool on);
 
     bool profiling_enabled() const;
@@ -298,8 +291,7 @@ public:
     ProcessResult process(const gr_complex* in,
                           size_t ninput,
                           gr_complex* out,
-                          size_t max_out,
-                          int nworkers_override = 0);
+                          size_t max_out);
 
     size_t process(const gr_complex* in, size_t ninput, gr_complex* out);
 
@@ -307,8 +299,7 @@ public:
                                size_t ninput,
                                float scale,
                                gr_complex* out,
-                               size_t max_out,
-                               int nworkers_override = 0);
+                               size_t max_out);
 
     size_t process_sc16(const std::complex<int16_t>* in_sc16,
                         size_t ninput,
@@ -491,33 +482,10 @@ private:
     // RS-5: optional one-shot transposed window kernel (explicit switch).
     bool transposed_enabled_ = false;
     std::unique_ptr<TransposedKernel> transposed_;
-    int nworkers_;
     bool profile_enabled_;
     ProfileStats profile_;
 
-    // Persistent worker pool (avoids per-call thread spawn).
-    // Epoch protocol: main bumps epoch and sets job; each worker runs once
-    // per epoch (tracked by pool_seen_[t]).
-    std::vector<std::thread> pool_;
-    std::vector<uint64_t> pool_seen_;
-    std::mutex pool_mu_;
-    std::condition_variable pool_cv_;
-    std::condition_variable pool_done_cv_;
-    std::function<void(size_t, size_t)> pool_job_;
-    std::atomic<uint64_t> pool_epoch_{ 0 };
-    std::atomic<int> pool_done_{ 0 };
-    std::atomic<bool> pool_stop_{ false };
-    int pool_size_ = 0;
-    size_t pool_job_n_ = 0;
-
     static double ns_since(Clock::time_point t0);
-
-    void start_pool(int n);
-
-    void stop_pool();
-
-    void pool_parallel_for(size_t n,
-                           const std::function<void(size_t, size_t)>& job);
 
     void enable_transposed(const std::string& kernel);
 
@@ -711,20 +679,6 @@ private:
                                  gr_complex* out,
                                  size_t max_out);
 
-    void fir_parallel(gr_complex* out,
-                      size_t n_out,
-                      int nworkers);
-
-    ProcessResult run_mt(size_t hist_n,
-                         size_t post_n,
-                         size_t post_i,
-                         bool started_held,
-                         size_t ninput,
-                         size_t total_w,
-                         gr_complex* out,
-                         size_t max_out,
-                         int nworkers);
-
     ProcessResult run_legacy_sc16(size_t hist_n,
                                   size_t post_n,
                                   size_t post_i,
@@ -839,20 +793,6 @@ private:
      */
     gr_complex filter_window_sc16_mt(uint32_t arm_idx,
                                      const std::complex<int16_t>* win) const;
-
-    void fir_parallel_sc16(gr_complex* out,
-                           size_t n_out,
-                           int nworkers);
-
-    ProcessResult run_mt_sc16(size_t hist_n,
-                              size_t post_n,
-                              size_t post_i,
-                              bool started_held,
-                              size_t ninput,
-                              size_t total_w,
-                              gr_complex* out,
-                              size_t max_out,
-                              int nworkers);
 
     size_t flush_sc16_internal(gr_complex* out,
                                size_t max_out,

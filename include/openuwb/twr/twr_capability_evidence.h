@@ -65,9 +65,7 @@
  * "assume-it-probably-works".
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_CAPABILITY_EVIDENCE_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_CAPABILITY_EVIDENCE_H
-
+#pragma once
 // <cstddef> MUST come before <array>/<vector>: libstdc++'s <array> uses the
 // unqualified `size_t` from <initializer_list>, which in turn needs
 // <cstddef> to have been included first.  Inside the OOT build some other
@@ -1010,4 +1008,3 @@ capture_git(const std::string& repo_dir, std::string& revision, std::string& tre
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_CAPABILITY_EVIDENCE_H */

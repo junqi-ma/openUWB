@@ -132,22 +132,22 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
         rx[lead + i] = tx[i];
 
     openuwb::hrp::rx::HrpDemodConfig prof;
-    prof.code_index = 10;
-    prof.preamble_repetitions = 64;
-    prof.cir_repetitions = 54;
-    prof.sfd_mode = "4z2";
-    prof.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
+    prof.frame.code_index = 10;
+    prof.frame.sync_repetitions = 64;
+    prof.cir.repetitions = 54;
+    prof.frame.sfd_mode = "4z2";
+    prof.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
 
-    openuwb::hrp::rx::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = openuwb::hrp::rx::core::demodulate_one(
+    const auto res = openuwb::hrp::rx::demodulate_one(
         rx.data(), rx.size(), prof, 42, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
     BOOST_REQUIRE(res.cir.ok);
     BOOST_CHECK_EQUAL(res.cir.cir_raw_taps.size(),
-                      prof.cir_pre_samples + prof.cir_post_samples);
+                      prof.cir.pre_samples + prof.cir.post_samples);
     BOOST_CHECK_EQUAL(res.cir.cir_norm_taps.size(), res.cir.cir_raw_taps.size());
     BOOST_CHECK_GT(res.cir.raw_l2_norm, 0.0f);
 
@@ -185,22 +185,21 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
         rx[lead + i] = tx[i] * rot;
 
     openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 9;
-    prof.preamble_repetitions = 64;
-    prof.cir_repetitions = 54;
-    prof.sfd_mode = "4z2";
-    prof.rx_cfo_locked_zero = true;
-    prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    prof.rx_timing_sparse = true;
-    prof.rx_softchip_on_demand = true;
-    prof.rx_fused_phr_cmf = true;
-    prof.rx_fused_payload_cmf = true;
+    prof.frame.code_index = 9;
+    prof.frame.sync_repetitions = 64;
+    prof.cir.repetitions = 54;
+    prof.frame.sfd_mode = "4z2";
+    prof.cfo.locked_zero = true;
+    prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    prof.timing.sparse = true;
+    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
+    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
-    openuwb::hrp::rx::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = openuwb::hrp::rx::core::demodulate_one(
+    const auto res = openuwb::hrp::rx::demodulate_one(
         rx.data(), rx.size(), prof, 99, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
 

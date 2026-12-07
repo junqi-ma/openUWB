@@ -19,7 +19,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <algorithm>
@@ -37,7 +37,7 @@
 
 using namespace openuwb::runtime::rx;
 using namespace openuwb::radio;
-namespace core = openuwb::dsp;
+namespace dsp = openuwb::dsp;
 
 namespace {
 
@@ -83,7 +83,7 @@ struct FakeOptions {
     bool paced = false;
 };
 
-class FakeToneSource : public ISc16StreamSource
+class FakeToneSource : public IRxStreamSource
 {
 public:
     explicit FakeToneSource(FakeOptions opts) : opts_(std::move(opts)) {}
@@ -221,7 +221,7 @@ openuwb::dsp::FixedToneCancelConfig tone_config(size_t training = kTraining,
     return cfg;
 }
 
-std::unique_ptr<FixedToneCancelSc16Source> make_stage(std::unique_ptr<ISc16StreamSource> inner,
+std::unique_ptr<FixedToneCancelSc16Source> make_stage(std::unique_ptr<IRxStreamSource> inner,
                                                       size_t block = 256,
                                                       size_t queue = 8,
                                                       size_t training = kTraining,

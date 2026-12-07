@@ -115,24 +115,31 @@ BOOST_AUTO_TEST_CASE(test_sic_perf_e0_cache_matches_uncached)
     const std::vector<Path> paths = { { 0.35, cplx(1.f, 0.f) },
                                       { 14.2, cplx(0.3f, -0.4f) } };
     auto once =
-        [&](const char* col, const char* rot, const char* recon, const char* self) {
-            EnvSet env;
-            env.set("UWB_SIC_COL_CACHE", col);
-            env.set("UWB_SIC_ROT_BASE_CACHE", rot);
-            env.set("UWB_SIC_RECON_CACHE", recon);
-            env.set("UWB_SIC_SELF_ENERGY", self);
-            env.set("UWB_SIC_INCR_RESID", "0");
-            env.set("UWB_SIC_FUSED_SCORE", "0");
-            env.set("UWB_SIC_REFINE_DIAG", "1");
+        [&](bool col, bool rot, bool recon, bool self) {
             Fixture f =
                 make_fixture(10, 32, static_cast<int64_t>(kPre), 64, 64, 4, 8, 8, 100);
+            f.cfg.perf.opt_column_cache = col;
+            f.cfg.perf.opt_rot_base_cache = rot;
+            f.cfg.perf.opt_recon_cache = recon;
+            f.cfg.perf.opt_self_energy = self;
+            f.cfg.perf.opt_incr_resid = false;
+            f.cfg.perf.opt_fused_score = false;
+            f.cfg.perf.refine_diag = true;
             Signal s =
                 build_signal(f.model, f.n, f.comm_start, paths, 25000.0, kQaNoise, 9101);
             f.cfg.observed_end_sample = f.comm_start + 8 * static_cast<int64_t>(kSps);
+            std::string err;
+            BOOST_REQUIRE(sic::prepare_sic_core(f.cfg,
+                                                f.model.sync.data(),
+                                                f.model.sync.size(),
+                                                f.model.preamble.data(),
+                                                f.model.preamble.size(),
+                                                f.scratch,
+                                                &err));
             return run_snap(f, s);
         };
-    const RunSnap off = once("0", "0", "0", "0");
-    const RunSnap on = once("1", "1", "1", "1");
+    const RunSnap off = once(false, false, false, false);
+    const RunSnap on = once(true, true, true, true);
     expect_same_snap(off, on, "all-caches");
     BOOST_REQUIRE_EQUAL(static_cast<int>(on.state),
                         static_cast<int>(SicState::Committed));
@@ -392,10 +399,17 @@ BOOST_AUTO_TEST_CASE(test_sic_perf_recon_cache_and_diag)
         diag_on = run_snap(fd, sd);
     }
     {
-        EnvSet env;
-        env.set("UWB_SIC_REFINE_DIAG", "0");
         Fixture fd =
             make_fixture(10, 32, static_cast<int64_t>(kPre), 64, 64, 2, 8, 8, 100);
+        fd.cfg.perf.refine_diag = false;
+        std::string err;
+        BOOST_REQUIRE(sic::prepare_sic_core(fd.cfg,
+                                            fd.model.sync.data(),
+                                            fd.model.sync.size(),
+                                            fd.model.preamble.data(),
+                                            fd.model.preamble.size(),
+                                            fd.scratch,
+                                            &err));
         Signal sd =
             build_signal(fd.model, fd.n, fd.comm_start, paths, 15000.0, kQaNoise, 9401);
         fd.cfg.observed_end_sample = oe;
@@ -579,8 +593,7 @@ BOOST_AUTO_TEST_CASE(test_sic_perf_r01_self_energy_geometry)
 
         RunSnap off;
         {
-            EnvSet env;
-            env.set("UWB_SIC_SELF_ENERGY", "0");
+            f.cfg.perf.opt_self_energy = false;
             BOOST_REQUIRE(sic::prepare_sic_core(f.cfg,
                                                 f.model.sync.data(),
                                                 f.model.sync.size(),
@@ -752,9 +765,16 @@ BOOST_AUTO_TEST_CASE(test_sic_perf_r01_self_energy_geometry)
         Fixture off_fx;
         RunSnap off;
         {
-            EnvSet env;
-            env.set("UWB_SIC_SELF_ENERGY", "0");
             make_far(off_fx);
+            off_fx.cfg.perf.opt_self_energy = false;
+            std::string err;
+            BOOST_REQUIRE(sic::prepare_sic_core(off_fx.cfg,
+                                                off_fx.model.sync.data(),
+                                                off_fx.model.sync.size(),
+                                                off_fx.model.preamble.data(),
+                                                off_fx.model.preamble.size(),
+                                                off_fx.scratch,
+                                                &err));
             off = run_snap(off_fx, s);
         }
         expect_same_snap(on, off, "r01-far-on-off");

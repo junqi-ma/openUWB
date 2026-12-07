@@ -14,18 +14,32 @@ from pathlib import Path
 ALLOWED_DAG: dict[str, set[str]] = {
     "support": set(),
     "dsp": {"support"},
-    "phy": {"support", "dsp"},
-    "sic": {"support", "dsp", "phy"},
-    "sensing": {"support", "dsp", "phy"},
-    "twr": {"support", "dsp", "phy"},
+    "phy/hrp/common": {"support", "dsp"},
+    "phy/hrp/tx": {"support", "dsp", "phy/hrp/common"},
+    "phy/hrp/rx": {"support", "dsp", "phy/hrp/common"},
+    "sic": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
+    "sensing": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
+    "twr": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
     "radio": {"support"},
     "runtime/core": {"support", "radio"},
-    "runtime/tx": {"support", "dsp", "phy", "radio", "runtime/core"},
-    "runtime/rx": {"support", "dsp", "phy", "sic", "sensing", "radio", "runtime/core"},
+    "runtime/tx": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "radio", "runtime/core"},
+    "runtime/rx": {
+        "support",
+        "dsp",
+        "phy/hrp/common",
+        "phy/hrp/tx",
+        "phy/hrp/rx",
+        "sic",
+        "sensing",
+        "radio",
+        "runtime/core",
+    },
     "runtime/sensing": {
         "support",
         "dsp",
-        "phy",
+        "phy/hrp/common",
+        "phy/hrp/tx",
+        "phy/hrp/rx",
         "sic",
         "sensing",
         "radio",
@@ -38,25 +52,24 @@ ALLOWED_UHD_INCLUDE_PREFIXES = ("lib/radio/",)
 ALLOWED_UHD_INCLUDE_FILES = {"tests/unit/radio/qa_uwb_uhd_backend_device.cc"}
 
 OPENUWB_INC_RE = re.compile(
-    r'#\s*include\s+[<"](openuwb/((?:runtime/[^/">]+)|(?:[^/">]+))/[^>"]+)[>"]'
+    r'#\s*include\s+[<"](openuwb/((?:runtime/[^/">]+)|(?:phy/hrp/(?:common|tx|rx))|(?:[^/">]+))/[^>"]+)[>"]'
 )
 UHD_INC_RE = re.compile(r'#\s*include\s+[<"]uhd/[^>"]+[>"]')
 LEGACY_INC_RE = re.compile(r'#\s*include\s+[<"](?:gnuradio/uwb|pmt)/[^>"]+[>"]')
-STALE_GUARD_RE = re.compile(r"INCLUDED_GNURADIO_UWB_")
+STALE_GUARD_RE = re.compile(r"#\s*ifndef\s+INCLUDED_|INCLUDED_GNURADIO_UWB_")
 
-# Phase 4: the historical flat namespaces are gone.  `core` is still allowed as
-# a nested implementation namespace (e.g. openuwb::hrp::rx::core), so only the
-# fully-qualified openuwb::core spelling is rejected.
+# Phase 4: historical flat/experimental namespaces are forbidden.
 LEGACY_NS_RE = re.compile(
-    r"\bopenuwb::(?:mod|demod|live|pipeline|uhd|echo|radar|radar_meta|core|codec)\b"
+    r"\bopenuwb::(?:mod|demod|rxopt|live|pipeline|experiment|uhd|echo|radar|radar_meta|core|codec)\b|"
+    r"\bhrp::rx::core\b"
 )
 LEGACY_NS_DECL_RE = re.compile(
-    r"\bnamespace\s+(?:mod|demod|live|pipeline|uhd|echo|radar|radar_meta|codec)\s*\{"
+    r"\bnamespace\s+(?:mod|demod|rxopt|live|pipeline|experiment|uhd|echo|radar|radar_meta|core|codec)\s*\{"
 )
 
-# Layer 1A is pure: no file, environment or filesystem access.
+# Layer 1A is pure: no file, environment, filesystem, or thread/mutex access.
 BASEBAND_IO_RE = re.compile(
-    r"#\s*include\s*<fstream>|\bstd::ifstream\b|\bstd::ofstream\b|"
+    r"#\s*include\s*<(?:fstream|thread|mutex|condition_variable)>|\bstd::ifstream\b|\bstd::ofstream\b|"
     r"\bstd::getenv\b|\bgetenv\s*\(|\bfopen\s*\(|\bstd::filesystem\b"
 )
 
@@ -83,6 +96,14 @@ TWR_CORE_FORBIDDEN_INC_RE = re.compile(
 
 def domain_of(rel_path: str) -> str:
     parts = rel_path.split("/")
+    if len(parts) >= 5 and parts[0] == "include" and parts[1] == "openuwb" and parts[2] == "phy" and parts[3] == "hrp":
+        if parts[4] in ("common", "tx", "rx"):
+            return f"phy/hrp/{parts[4]}"
+    if len(parts) >= 4 and parts[0] == "lib" and parts[1] == "phy" and parts[2] == "hrp":
+        if parts[3] in ("common", "tx", "rx"):
+            return f"phy/hrp/{parts[3]}"
+        if parts[3].startswith("uwb_demod_"):
+            return "phy/hrp/rx"
     if len(parts) >= 4 and parts[0] == "include" and parts[1] == "openuwb" and parts[2] == "runtime":
         return f"runtime/{parts[3]}"
     if len(parts) >= 3 and parts[0] == "lib" and parts[1] == "runtime":
@@ -163,13 +184,13 @@ def check_repo(root: Path) -> list[str]:
                     f"{line.strip()}"
                 )
 
-    # 4. No stale INCLUDED_GNURADIO_UWB_ guards in include/openuwb/radio/
-    for rel, path in iter_cpp_files(root, ("include/openuwb/radio",)):
+    # 4. No legacy #ifndef INCLUDED_* or INCLUDED_GNURADIO_UWB_ guards under include/openuwb/
+    for rel, path in iter_cpp_files(root, ("include/openuwb",)):
         text = path.read_text(encoding="utf-8", errors="ignore")
         for lineno, line in enumerate(text.splitlines(), 1):
             if STALE_GUARD_RE.search(line):
                 errors.append(
-                    f"[GUARD] {rel}:{lineno}: stale guard 'INCLUDED_GNURADIO_UWB_': "
+                    f"[GUARD] {rel}:{lineno}: legacy include guard (use #pragma once): "
                     f"{line.strip()}"
                 )
 
@@ -182,29 +203,38 @@ def check_repo(root: Path) -> list[str]:
                     f"[NAMESPACE] {rel}:{lineno}: legacy namespace: {line.strip()}"
                 )
 
-    # 4c. Layer 1A purity: dsp/phy must not read files or the environment.
+    # 4c. Layer 1A purity: dsp/phy/sic/sensing must not read files, env, or use threads/mutexes.
     for rel, path in iter_cpp_files(
-        root, ("include/openuwb/dsp", "lib/dsp", "include/openuwb/phy", "lib/phy")
+        root,
+        (
+            "include/openuwb/dsp",
+            "lib/dsp",
+            "include/openuwb/phy",
+            "lib/phy",
+            "include/openuwb/sic",
+            "lib/sic",
+            "include/openuwb/sensing",
+        ),
     ):
         text = path.read_text(encoding="utf-8", errors="ignore")
         for lineno, line in enumerate(text.splitlines(), 1):
             if BASEBAND_IO_RE.search(line):
                 errors.append(
-                    f"[PURE] {rel}:{lineno}: file/environment I/O in baseband: "
+                    f"[PURE] {rel}:{lineno}: file/environment/thread I/O in baseband: "
                     f"{line.strip()}"
                 )
 
     # 4d. Private RX detail headers must not leak across domains/apps.
     for rel, path in iter_cpp_files(root, ("include", "lib", "apps")):
         if rel.startswith("include/openuwb/phy/hrp/rx/") or rel.startswith(
-            "lib/phy/hrp/"
-        ):
+            "lib/phy/hrp/rx/"
+        ) or (rel.startswith("lib/phy/hrp/uwb_demod_")):
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         for lineno, line in enumerate(text.splitlines(), 1):
             if DETAIL_INC_RE.search(line):
                 errors.append(
-                    f"[DETAIL] {rel}:{lineno}: private RX detail include outside PHY: "
+                    f"[DETAIL] {rel}:{lineno}: private RX detail include outside PHY RX: "
                     f"{line.strip()}"
                 )
 
@@ -223,6 +253,20 @@ def check_repo(root: Path) -> list[str]:
         m_twr_core = re.search(r"target_link_libraries\s*\(\s*openuwb_twr_core\b([^)]*)\)", tc_text, re.S)
         if m_twr_core and "openuwb_phy_hrp" in m_twr_core.group(1):
             errors.append("[CMAKE] lib/twr/CMakeLists.txt: openuwb_twr_core must not link openuwb_phy_hrp")
+
+    runtime_cm = root / "lib/runtime/CMakeLists.txt"
+    if runtime_cm.exists():
+        rt_text = runtime_cm.read_text(encoding="utf-8", errors="ignore")
+        m_rt_sens = re.search(r"target_link_libraries\s*\(\s*openuwb_runtime_sensing\b([^)]*)\)", rt_text, re.S)
+        if m_rt_sens and "openuwb_runtime_tx" in m_rt_sens.group(1):
+            errors.append("[CMAKE] lib/runtime/CMakeLists.txt: openuwb_runtime_sensing must not link openuwb_runtime_tx")
+
+    apps_cm = root / "apps/CMakeLists.txt"
+    if apps_cm.exists():
+        ap_text = apps_cm.read_text(encoding="utf-8", errors="ignore")
+        m_radar = re.search(r"target_link_libraries\s*\(\s*openuwb_radar\b([^)]*)\)", ap_text, re.S)
+        if m_radar and "openuwb_runtime_tx" in m_radar.group(1):
+            errors.append("[CMAKE] apps/CMakeLists.txt: openuwb_radar must not link openuwb_runtime_tx")
 
     return errors
 

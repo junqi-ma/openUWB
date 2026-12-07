@@ -3,6 +3,7 @@
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
+#include <openuwb/support/simd_config.h>
 
 #include <complex>
 #include <cstddef>
@@ -11,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace openuwb::hrp::rx::core {
+namespace openuwb::hrp::rx {
 // Full-packet entry point. rx uses work-rate samples. predicted_start and
 // window_start are absolute work coordinates; stages use window-relative
 // coordinates internally. Published origin fields are rebased once; soft-chip
@@ -34,7 +35,7 @@ inline DemodResult demodulate_burst(
                           sync_template, scratch);
 }
 
-} // namespace openuwb::hrp::rx::core
+} // namespace openuwb::hrp::rx
 
 namespace openuwb {
 namespace hrp {
@@ -49,34 +50,20 @@ public:
         bool fast_sfd;
         bool fast_cfo_rotation;
         bool seed_refine_tail;
-        bool softchip_on_demand;
-        bool fused_payload_cmf;
-        bool fused_phr_cmf;
+        CmfPathMode cmf_path;
         bool diagnose_fir_segments;
 
         Options()
             : fast_sfd(false), fast_cfo_rotation(false), seed_refine_tail(false),
-              softchip_on_demand(false), fused_payload_cmf(false),
-              fused_phr_cmf(false), diagnose_fir_segments(false)
+              cmf_path(CmfPathMode::LegacyDense), diagnose_fir_segments(false)
         {
         }
-        Options(bool sfd, bool cfo, bool seed, bool soft,
-                bool fused_payload = false, bool fused_phr = false,
+        Options(bool sfd, bool cfo, bool seed,
+                CmfPathMode path = CmfPathMode::LegacyDense,
                 bool diagnose_fir = false)
             : fast_sfd(sfd), fast_cfo_rotation(cfo), seed_refine_tail(seed),
-              softchip_on_demand(soft), fused_payload_cmf(fused_payload),
-              fused_phr_cmf(fused_phr),
-              diagnose_fir_segments(diagnose_fir)
+              cmf_path(path), diagnose_fir_segments(diagnose_fir)
         {
-        }
-
-        Options normalized() const
-        {
-            Options out = *this;
-            out.softchip_on_demand = softchip_on_demand ||
-                                     fused_payload_cmf || fused_phr_cmf;
-            out.fused_payload_cmf = fused_payload_cmf || fused_phr_cmf;
-            return out;
         }
     };
 
@@ -87,17 +74,14 @@ public:
     {
         if (max_samples == 0 || code < 9 || code > 12)
             throw std::invalid_argument("unsupported RX capacity/code");
-        const Options effective = options.normalized();
-        profile_.code_index = code;
-        profile_.timing_search_margin = 256;
-        profile_.timing_coarse_stride = 1;
-        profile_.rx_fast_sfd = effective.fast_sfd;
-        profile_.rx_fast_cfo_rotation = effective.fast_cfo_rotation;
-        profile_.rx_seed_refine_tail = effective.seed_refine_tail;
-        profile_.rx_softchip_on_demand = effective.softchip_on_demand;
-        profile_.rx_fused_payload_cmf = effective.fused_payload_cmf;
-        profile_.rx_fused_phr_cmf = effective.fused_phr_cmf;
-        scratch_.diagnose_fir_segments = effective.diagnose_fir_segments;
+        profile_.frame.code_index = code;
+        profile_.timing.search_margin = 256;
+        profile_.timing.coarse_stride = 1;
+        profile_.decode.fast_sfd = options.fast_sfd;
+        profile_.cfo.fast_cfo_rotation = options.fast_cfo_rotation;
+        profile_.timing.seed_refine_tail = options.seed_refine_tail;
+        profile_.decode.cmf_path = options.cmf_path;
+        scratch_.diagnose_fir_segments = options.diagnose_fir_segments;
         scratch_.reserve(max_samples);
     }
 
@@ -109,7 +93,7 @@ public:
 
     const HrpDemodConfig& config() const { return profile_; }
     HrpDemodConfig& config() { return profile_; }
-    openuwb::hrp::rx::core::DemodScratch& scratch() { return scratch_; }
+    openuwb::hrp::rx::DemodScratch& scratch() { return scratch_; }
 
     openuwb::hrp::rx::DemodResult run(const std::complex<float>* iq, size_t n,
                            uint64_t packet_id, int64_t seed,
@@ -125,11 +109,11 @@ public:
             result.input_sample_count = n;
             return result;
         }
-        return openuwb::hrp::rx::core::demodulate_one(
+        return openuwb::hrp::rx::demodulate_one(
             iq, n, profile_, packet_id, seed, 0, sync, scratch_);
     }
 
-    static constexpr bool avx2_enabled() { return UWB_CIR_FIR_HAVE_AVX2 != 0; }
+    static constexpr bool avx2_enabled() { return UWB_SIMD_HAVE_AVX2 != 0; }
     static constexpr const char* pipeline_name()
     {
         return avx2_enabled() ? "mature_rx_avx2_fma" : "mature_rx_portable";
@@ -138,7 +122,7 @@ public:
 private:
     size_t capacity_;
     HrpDemodConfig profile_;
-    openuwb::hrp::rx::core::DemodScratch scratch_;
+    openuwb::hrp::rx::DemodScratch scratch_;
 };
 
 } // namespace rx

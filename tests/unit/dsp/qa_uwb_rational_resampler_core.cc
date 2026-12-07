@@ -451,38 +451,20 @@ BOOST_AUTO_TEST_CASE(test_core_kernel_name_and_scalar_match)
                         "legacy vs macroblock max_abs=" +
                             std::to_string(max_mb));
 
-    // Multi-worker vs single-thread — same outputs.
-    RationalResampler65_48Core core_w1(taps);
-    core_w1.set_num_workers(1);
-    RationalResampler65_48Core core_w4(taps);
-    core_w4.set_num_workers(4);
-    auto y_w1 = run_core_full(core_w1, x);
-    auto y_w4 = run_core_full(core_w4, x);
-    BOOST_REQUIRE_EQUAL(y_w1.size(), y_w4.size());
-    float max_w = 0.0f;
-    for (size_t i = 0; i < y_w1.size(); ++i)
-        max_w = std::max(max_w, std::abs(y_w1[i] - y_w4[i]));
-    BOOST_CHECK_MESSAGE(max_w == 0.0f,
-                        "workers1 vs workers4 max_abs=" +
-                            std::to_string(max_w));
-
     std::cout << "kernel_match default=" << kn << " max_abs(def,scalar)="
-              << max_e << " max_abs(leg,mb)=" << max_mb
-              << " max_abs(w1,w4)=" << max_w << "\n";
+              << max_e << " max_abs(leg,mb)=" << max_mb << "\n";
 }
 
-BOOST_AUTO_TEST_CASE(test_core_multiworker_chunked_and_profile)
+BOOST_AUTO_TEST_CASE(test_core_chunked_and_profile)
 {
     const auto& taps = quality_taps();
     const auto x = load_cf32(find_golden_base("random") + "_in.cf32");
 
     RationalResampler65_48Core ref(taps);
-    ref.set_num_workers(1);
     auto y_ref = run_core_full(ref, x);
 
-    // Chunked multi-worker
+    // Chunked single-core
     RationalResampler65_48Core mt(taps);
-    mt.set_num_workers(8);
     std::vector<gr_complex> y;
     y.reserve(y_ref.size());
     size_t off = 0;

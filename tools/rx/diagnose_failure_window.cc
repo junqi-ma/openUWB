@@ -8,7 +8,7 @@
 #include <complex>
 #include <cmath>
 #include "window_diag_state.h"
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/dsp/fixed_tone_canceller.h>
@@ -52,25 +52,24 @@ int main(int argc,char**argv) try {
     openuwb::dsp::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
     const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
-    openuwb::hrp::rx::HrpDemodConfig p;p.code_index=10;p.preamble_repetitions=256;p.cir_repetitions=246;
-    p.sfd_mode="4z2";p.cir_soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
-    p.rx_fast_sfd=true;p.rx_fast_cfo_rotation=true;p.rx_seed_refine_tail=true;
-    p.rx_softchip_on_demand=true;p.rx_fused_payload_cmf=true;p.rx_fused_phr_cmf=true;
-    p.fused_gate_ppm=openuwb::hrp::rx::core::kIntegerGridCeilingPpm;
-    p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.locked_roi_samples=256;
-    p.locked_allow_backtrack=false;p.timing_search_margin=0;p.timing_max_backtrack_symbols=0;
-    if(mode=="acquire") {p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Acquire;p.timing_search_margin=131072;p.timing_max_backtrack_symbols=128;}
-    if(mode=="timing020") p.radar_verification_threshold=.20f;
-    if(mode=="sfd025") p.sfd_detection_threshold=.25f;
-    if(mode=="both") {p.radar_verification_threshold=.20f;p.sfd_detection_threshold=.25f;}
+    openuwb::hrp::rx::HrpDemodConfig p = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    p.frame.code_index=10;p.frame.sync_repetitions=256;p.cir.repetitions=246;
+    p.frame.sfd_mode="4z2";p.cir.soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
+    p.decode.fused_gate_ppm=openuwb::hrp::rx::kIntegerGridCeilingPpm;
+    p.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.timing.locked_roi_samples=256;
+    p.timing.locked_allow_backtrack=false;p.timing.search_margin=0;p.timing.max_backtrack_symbols=0;
+    if(mode=="acquire") {p.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Acquire;p.timing.search_margin=131072;p.timing.max_backtrack_symbols=128;}
+    if(mode=="timing020") p.cir.radar_verification_threshold=.20f;
+    if(mode=="sfd025") p.cir.sfd_detection_threshold=.25f;
+    if(mode=="both") {p.cir.radar_verification_threshold=.20f;p.cir.sfd_detection_threshold=.25f;}
     if(mode.rfind("cfo=",0)==0) window_diag::force_cfo=std::stod(mode.substr(4));
     // Current SFD narrow search already evaluates every lag. Historical mode
     // remains a compatibility alias, with no injected algorithm change.
     if(mode=="dense") std::cerr << "dense: current SFD narrow scan is already dense\n";
     if(mode=="nominal") window_diag::nominal_period=true;
     const int64_t rel=std::llround((seed-ws)*65.0/48);
-    openuwb::hrp::rx::core::DemodScratch scratch;
-    auto r=openuwb::hrp::rx::core::demodulate_one(y.data(),made,p,0,rel,0,tmpl,scratch);
+    openuwb::hrp::rx::DemodScratch scratch;
+    auto r=openuwb::hrp::rx::demodulate_one(y.data(),made,p,0,rel,0,tmpl,scratch);
     std::ofstream local(out+".local.csv");local<<"call,want,radius,position,metric,threshold\n";
     for(auto &a:window_diag::locals) local<<a.call<<','<<a.want<<','<<a.radius<<','<<a.pos<<','<<a.metric<<','<<a.threshold<<'\n';
     std::ofstream sfd(out+".sfd.csv");sfd<<"call,expected,center,position,metric,threshold\n";
@@ -80,12 +79,12 @@ int main(int argc,char**argv) try {
     // Independent full-preamble inspection: probe every known symbol, including
     // after the production tracker's first miss. Zero threshold is DIAGNOSTIC
     // ONLY and is not used to declare packet success.
-    auto probe=p;probe.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;
-    probe.locked_inner_symbols=0;probe.locked_roi_samples=8;
-    probe.radar_verification_threshold=0;probe.timing_track_radius=8;
-    openuwb::hrp::rx::TimingResult timing;openuwb::hrp::rx::core::DemodScratch ps;
+    auto probe=p;probe.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;
+    probe.timing.locked_inner_symbols=0;probe.timing.locked_roi_samples=8;
+    probe.cir.radar_verification_threshold=0;probe.timing.track_radius=8;
+    openuwb::hrp::rx::TimingResult timing;openuwb::hrp::rx::DemodScratch ps;
     const int64_t probe_seed=rel+std::llround((taps.size()-1)*0.5/48.0);
-    openuwb::hrp::rx::core::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
+    openuwb::hrp::rx::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
     std::ofstream grid(out+".grid.csv");grid<<"symbol,position,metric,corr_re,corr_im\n";
     for(size_t k=0;k<timing.peak_samples.size();++k)
         grid<<k<<','<<timing.peak_samples[k]<<','<<timing.peak_metrics[k]<<','

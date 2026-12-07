@@ -8,9 +8,7 @@
  *
  */
 
-#ifndef INCLUDED_UWB_API_H
-#define INCLUDED_UWB_API_H
-
+#pragma once
 // Native libraries are static. Keep symbol visibility explicit on ELF/Mach-O.
 #if defined(_MSC_VER) || defined(__CYGWIN__)
 #    define UWB_API
@@ -20,4 +18,3 @@
 #    define UWB_API
 #endif
 
-#endif /* INCLUDED_UWB_API_H */

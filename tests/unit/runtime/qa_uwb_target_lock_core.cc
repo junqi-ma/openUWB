@@ -18,6 +18,7 @@
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
+#include <openuwb/runtime/rx/lock_feedback_queue.h>
 
 #include <cmath>
 #include <complex>
@@ -100,8 +101,7 @@ openuwb::hrp::rx::LockObservation good_obs(openuwb::hrp::rx::PeriodicLockTracker
 
 void feed(openuwb::hrp::rx::PeriodicLockTracker& lock, const openuwb::hrp::rx::LockObservation& o)
 {
-    BOOST_REQUIRE(lock.push_observation(o));
-    lock.drain_observations();
+    lock.apply_observation(o);
 }
 
 // ---------------------------------------------------------------------------
@@ -335,19 +335,19 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     const auto rx = make_preamble_window(tmpl, start, reps, n);
 
     openuwb::hrp::rx::HrpDemodConfig p;
-    p.code_index = 10;
-    p.preamble_repetitions = reps;
-    p.sfd_mode = "4z2";
-    p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    p.locked_roi_samples = 256;
-    p.locked_allow_backtrack = false;
+    p.frame.code_index = 10;
+    p.frame.sync_repetitions = reps;
+    p.frame.sfd_mode = "4z2";
+    p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    p.timing.locked_roi_samples = 256;
+    p.timing.locked_allow_backtrack = false;
 
-    openuwb::hrp::rx::core::DemodScratch scratch;
+    openuwb::hrp::rx::DemodScratch scratch;
     scratch.reserve(n);
 
     openuwb::hrp::rx::TimingResult ok;
     // Seed 200 samples off the true origin: inside the ±256 ROI.
-    BOOST_REQUIRE(openuwb::hrp::rx::core::stage_timing(
+    BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 200, ok, scratch));
     BOOST_CHECK_EQUAL(ok.bounded_attempts, 1u);
     BOOST_CHECK_EQUAL(ok.bounded_success, 1u);
@@ -361,7 +361,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     // Seed half a SYNC symbol away: no SYNC start lies inside the ±256 ROI, so
     // this is an explicit tracking failure, still with no wide scan.
     openuwb::hrp::rx::TimingResult miss;
-    BOOST_CHECK(!openuwb::hrp::rx::core::stage_timing(
+    BOOST_CHECK(!openuwb::hrp::rx::stage_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 508, miss, scratch));
     BOOST_CHECK_EQUAL(miss.bounded_attempts, 1u);
     BOOST_CHECK_EQUAL(miss.bounded_success, 0u);
@@ -372,11 +372,11 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     // which proves the bounded path is genuinely more restrictive rather than
     // broken.
     auto legacy = p;
-    legacy.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    legacy.timing_search_margin = 40960;
-    legacy.timing_max_backtrack_symbols = 40;
+    legacy.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
+    legacy.timing.search_margin = 40960;
+    legacy.timing.max_backtrack_symbols = 40;
     openuwb::hrp::rx::TimingResult acq;
-    BOOST_REQUIRE(openuwb::hrp::rx::core::stage_timing(
+    BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
         rx.data(), n, legacy, tmpl, int64_t(start) + 508, acq, scratch));
     BOOST_CHECK_EQUAL(acq.bounded_attempts, 0u);
     BOOST_CHECK_LE(std::abs(acq.preamble_start_sample - int64_t(start)), 2);
@@ -539,11 +539,12 @@ BOOST_AUTO_TEST_CASE(feedback_queue_is_bounded)
     auto cfg = make_config();
     cfg.feedback_queue_capacity = 4;
     openuwb::hrp::rx::PeriodicLockTracker lock(cfg);
+    openuwb::runtime::rx::LockFeedbackQueue queue(cfg.feedback_queue_capacity);
     for (int i = 0; i < 4; ++i)
-        BOOST_CHECK(lock.push_observation(good_obs(lock, 0, true_origin(0))));
-    BOOST_CHECK(!lock.push_observation(good_obs(lock, 0, true_origin(0))));
+        BOOST_CHECK(queue.push(good_obs(lock, 0, true_origin(0))));
+    BOOST_CHECK(!queue.push(good_obs(lock, 0, true_origin(0))));
+    BOOST_CHECK_EQUAL(queue.drain(lock), 1u); // only one can seed
     BOOST_CHECK_EQUAL(lock.stats().queue_full, 1u);
-    BOOST_CHECK_EQUAL(lock.drain_observations(), 1u); // only one can seed
 }
 
 // ===========================================================================

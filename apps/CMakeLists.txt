@@ -98,7 +98,7 @@ endif()
 
 ########################################################################
 # UHD SC16 direct capture + native-grid packet analysis.
-# Diagnostic counterpart of the GNU Radio capture flow: same UhdDeviceSc16Source
+# Diagnostic counterpart of the GNU Radio capture flow: same UhdRxStreamSource
 # the pipeline uses, then the native detector cores over the captured buffer.
 ########################################################################
 if(UWB_ENABLE_TX_APPS)

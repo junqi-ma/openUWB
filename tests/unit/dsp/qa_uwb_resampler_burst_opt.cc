@@ -207,8 +207,7 @@ std::vector<gr_complex> to_cf32(const std::vector<sc16>& in, float scale)
 template <typename Core>
 std::vector<gr_complex> run_oneshot_sc16(Core& core,
                                          const std::vector<sc16>& in,
-                                         float scale,
-                                         int nworkers_override = 0)
+                                         float scale)
 {
     const size_t expect =
         Core::expected_output_length(in.size(), core.tap_count());
@@ -216,7 +215,7 @@ std::vector<gr_complex> run_oneshot_sc16(Core& core,
     size_t produced = 0;
     if (!in.empty()) {
         auto r = core.process_sc16(in.data(), in.size(), scale, out.data(),
-                                   out.size(), nworkers_override);
+                                   out.size());
         BOOST_REQUIRE_EQUAL(r.consumed, in.size());
         produced = r.produced;
     }
@@ -236,16 +235,14 @@ std::vector<gr_complex> run_oneshot_sc16(Core& core,
 /** Same, for the FC32 process() path. */
 template <typename Core>
 std::vector<gr_complex> run_oneshot_cf32(Core& core,
-                                         const std::vector<gr_complex>& in,
-                                         int nworkers_override = 0)
+                                         const std::vector<gr_complex>& in)
 {
     const size_t expect =
         Core::expected_output_length(in.size(), core.tap_count());
     std::vector<gr_complex> out(expect + 8192, gr_complex(0.0f, 0.0f));
     size_t produced = 0;
     if (!in.empty()) {
-        auto r = core.process(in.data(), in.size(), out.data(), out.size(),
-                              nworkers_override);
+        auto r = core.process(in.data(), in.size(), out.data(), out.size());
         BOOST_REQUIRE_EQUAL(r.consumed, in.size());
         produced = r.produced;
     }
@@ -278,8 +275,7 @@ StreamResult run_stream_sc16(Core& core,
                              const std::vector<sc16>& in,
                              float scale,
                              size_t max_out,
-                             const std::vector<size_t>& chunks,
-                             int nworkers_override = 0)
+                             const std::vector<size_t>& chunks)
 {
     StreamResult res;
     std::vector<gr_complex> buf(std::max<size_t>(max_out, 1));
@@ -292,7 +288,7 @@ StreamResult run_stream_sc16(Core& core,
         ++ci;
         while (cur > 0) {
             auto r = core.process_sc16(in.data() + off, cur, scale, buf.data(),
-                                       buf.size(), nworkers_override);
+                                       buf.size());
             ++res.process_calls;
             res.out.insert(res.out.end(), buf.begin(),
                            buf.begin() + r.produced);
@@ -375,17 +371,12 @@ size_t tail_capacity(const Core& core)
 
 // ------------------------------------------------------------ test bodies --
 
-/** 1. Construction with nworkers == 1 allocates nothing (65/48 and 65/32). */
+/** 1. Construction allocates no schedule scratch (65/48 and 65/32). */
 template <typename Core>
 void check_construction(const std::vector<float>& taps, const std::string& tag)
 {
     Core core(taps);
-    BOOST_CHECK_EQUAL(core.num_workers(), 1);
     require_single_core_unallocated(core, tag + " ctor");
-
-    // set_num_workers(1) is the burst-worker setting; it must not allocate.
-    core.set_num_workers(1);
-    require_single_core_unallocated(core, tag + " set_num_workers(1)");
 
     // Nor must anything a single-core caller normally does.
     auto in = make_sc16_input(1024, 0x9e3779b9u);
@@ -432,15 +423,7 @@ void check_fc32_path(const std::vector<float>& taps, const std::string& tag)
     Core ref(taps);
     auto y_ref = run_oneshot_cf32(ref, in);
     require_single_core_unallocated(ref, tag + " FC32 single-core");
-
-    Core mt(taps);
-    require_single_core_unallocated(mt, tag + " FC32 before MT");
-    auto y_mt = run_oneshot_cf32(mt, in, /*nworkers_override=*/4);
-    BOOST_CHECK_MESSAGE(mt.schedule_scratch_allocated(),
-                        tag + " FC32 MT did not size the schedules");
-    require_scratch_geometry(mt.schedule_scratch_entries(),
-                             mt.schedule_scratch_bytes(), tag + " FC32 MT");
-    require_bit_identical(y_mt, y_ref, tag + " FC32 MT(4) vs single-core");
+    BOOST_CHECK_EQUAL(y_ref.size(), Core::expected_output_length(in.size(), taps.size()));
 }
 
 /** 4. First MT call: allocates, and matches the serial run bit for bit. */
@@ -671,22 +654,6 @@ void check_streaming_equivalence(const std::vector<float>& taps,
                                    << st.flush_calls << " flush calls");
             require_bit_identical(st.out, y_ref,
                                   tag + " tiny max_out=" + std::to_string(cap));
-
-            // A multi-worker grant that is too small to engage run_mt()
-            // (max_out < 64) must fall back to the serial schedule, produce
-            // the identical stream, and NOT allocate the schedule tables.
-            if (cap < 64) {
-                Core mt_fallback(taps);
-                auto sf = run_stream_sc16(mt_fallback, in, kUnitScale, cap, {},
-                                          /*nworkers_override=*/4);
-                require_bit_identical(
-                    sf.out, y_ref,
-                    tag + " tiny max_out=" + std::to_string(cap) + " w=4");
-                require_single_core_unallocated(
-                    mt_fallback,
-                    tag + " max_out=" + std::to_string(cap) +
-                        " below the MT entry threshold");
-            }
         }
     }
 
@@ -724,7 +691,6 @@ void check_48_65()
     using Core = RationalResampler48_65Core;
 
     Core core(taps);
-    BOOST_CHECK_EQUAL(core.num_workers(), 1);
     require_single_core_unallocated(core, "48/65 ctor");
 
     auto in = make_sc16_input(1024, 0x2468ace0u);
@@ -732,14 +698,6 @@ void check_48_65()
     BOOST_CHECK_EQUAL(y_single.size(),
                       Core::expected_output_length(in.size(), taps.size()));
     require_single_core_unallocated(core, "48/65 single-core run");
-
-    Core mt(taps);
-    auto y_mt = run_oneshot_sc16(mt, in, kUnitScale, /*nworkers_override=*/3);
-    BOOST_CHECK_MESSAGE(mt.schedule_scratch_allocated(),
-                        "48/65 MT did not size the schedules");
-    require_scratch_geometry(mt.schedule_scratch_entries(),
-                             mt.schedule_scratch_bytes(), "48/65 MT");
-    require_bit_identical(y_mt, y_single, "48/65 MT(3) vs single-core");
 
     // Short input and a tiny grant still match (Decim > Interp resume path).
     Core chunked(taps);
@@ -1219,29 +1177,12 @@ void check_candidate_phases(const std::vector<float>& taps, const std::string& t
     });
 }
 
-/** 13. The multi-worker schedule and the FC32 path are untouched by C1. */
+/** 13. The FC32 path is untouched by C1. */
 template <typename Core>
 void check_candidate_other_paths(const std::vector<float>& taps,
                                  const std::string& tag)
 {
     const size_t N = 4096;
-    auto in = make_sc16_input(N, 0x0d15ea5eu);
-
-    // run_mt_sc16 keeps the pre-existing per-output schedule; the candidate
-    // must not change it.
-    {
-        Core serial(taps);
-        apply_variant(serial, kVariantDefault);
-        auto y_ref = run_oneshot_sc16(serial, in, kUnitScale);
-
-        for (Variant v : { kVariantC1 }) {
-            Core mt(taps);
-            apply_variant(mt, v);
-            auto y = run_oneshot_sc16(mt, in, kUnitScale, /*nworkers=*/4);
-            require_bit_identical_counted(
-                y, y_ref, tag + " MT(4) [" + variant_switch_name(v) + "]");
-        }
-    }
 
     // FC32 process(): unchanged by the SC16-only candidates.
     {
@@ -1403,37 +1344,6 @@ BOOST_AUTO_TEST_CASE(test_lazy_tables_fc32_path)
                                                 "65/32 rt");
     check_fc32_path<RationalResampler65_32Core>(taps_65_32_quality(),
                                                 "65/32 q");
-}
-
-BOOST_AUTO_TEST_CASE(test_first_mt_call_allocates_and_matches_serial)
-{
-    check_first_mt_call<RationalResampler65_48Core>(taps_65_48_realtime(),
-                                                    "65/48 rt");
-    check_first_mt_call<RationalResampler65_48Core>(taps_65_48_quality(),
-                                                    "65/48 q");
-    check_first_mt_call<RationalResampler65_32Core>(taps_65_32_realtime(),
-                                                    "65/32 rt");
-    check_first_mt_call<RationalResampler65_32Core>(taps_65_32_quality(),
-                                                    "65/32 q");
-}
-
-BOOST_AUTO_TEST_CASE(test_mt_repeat_reuses_capacity)
-{
-    check_mt_reuse<RationalResampler65_48Core>(taps_65_48_realtime(),
-                                               "65/48 rt");
-    check_mt_reuse<RationalResampler65_32Core>(taps_65_32_quality(), "65/32 q");
-}
-
-BOOST_AUTO_TEST_CASE(test_worker_toggle_1_4_1_4)
-{
-    check_worker_toggle<RationalResampler65_48Core>(taps_65_48_realtime(),
-                                                    "65/48 rt");
-    check_worker_toggle<RationalResampler65_48Core>(taps_65_48_quality(),
-                                                    "65/48 q");
-    check_worker_toggle<RationalResampler65_32Core>(taps_65_32_realtime(),
-                                                    "65/32 rt");
-    check_worker_toggle<RationalResampler65_32Core>(taps_65_32_quality(),
-                                                    "65/32 q");
 }
 
 BOOST_AUTO_TEST_CASE(test_short_input_tiny_max_out_and_chunked)

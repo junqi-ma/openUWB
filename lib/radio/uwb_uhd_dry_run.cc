@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * uwb_uhd_burst_dry_run — pure-contract dry-run CLI for the UWB radar
- * UhdBurstBackend (Radar Step 11).
+ * UhdTrxEchoBackend (Radar Step 11).
  *
  * Prints the complete TX/RX/rate/window/PRI contract the backend would
  * execute — device-time tick grid, RX-before-TX geometry, fragment
@@ -54,7 +54,7 @@
 
 #include <openuwb/radio/echo_multitx.h>
 #include <openuwb/support/burst_schedule_grid.h>
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/uhd_config.h>
 
 #include <cmath>
 #include <cstdlib>

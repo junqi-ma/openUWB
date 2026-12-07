@@ -19,8 +19,9 @@
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/sensing/radar_meta.h>
 
@@ -45,33 +46,6 @@ using openuwb::runtime::rx::ICirSink;
 using openuwb::runtime::rx::PacketCost;
 using openuwb::runtime::rx::RxSubmissionSummary;
 
-namespace {
-
-bool load_txt_taps(const std::string& path,
-                   std::vector<float>& out,
-                   std::string& error)
-{
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) {
-        error = "cannot open RX resampler taps file: " + path;
-        return false;
-    }
-    const auto bytes = f.tellg();
-    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(float) != 0) {
-        error = "invalid RX resampler taps file size: " + path;
-        return false;
-    }
-    out.resize(static_cast<size_t>(bytes) / sizeof(float));
-    f.seekg(0);
-    if (!f.read(reinterpret_cast<char*>(out.data()), bytes)) {
-        error = "failed reading RX resampler taps file: " + path;
-        return false;
-    }
-    return true;
-}
-
-} // namespace
-
 BistaticRadarEngine::BistaticRadarEngine(const BistaticRxConfig& cfg,
                                          ICirSink* sink)
     : cfg_(cfg), sink_(sink)
@@ -92,7 +66,7 @@ bool BistaticRadarEngine::stop_requested() const
 
 bool BistaticRadarEngine::run(
     BistaticRxStats& stats_out, std::string& error,
-    std::unique_ptr<radio::ISc16StreamSource> custom_source)
+    std::unique_ptr<radio::IRxStreamSource> custom_source)
 {
     stats_out = BistaticRxStats{};
     error.clear();
@@ -117,7 +91,7 @@ bool BistaticRadarEngine::run(
         return false;
     }
     if (!custom_source && cfg_.replay_file.empty() &&
-        !radio::UhdDeviceSc16Source::is_supported()) {
+        !radio::UhdRxStreamSource::is_supported()) {
         error = "UHD disabled and replay_file is empty (fail-closed)";
         return false;
     }
@@ -130,7 +104,7 @@ bool BistaticRadarEngine::run(
         return false;
     }
     std::vector<float> rx_taps;
-    if (!load_txt_taps(taps_path, rx_taps, error))
+    if (!openuwb::runtime::load_binary_vector<float>(taps_path, rx_taps, error))
         return false;
     const double filter_delay_65x =
         rx_taps.empty() ? 0.0 : 0.5 * static_cast<double>(rx_taps.size() - 1);
@@ -340,30 +314,29 @@ bool BistaticRadarEngine::run(
     }
 
     openuwb::hrp::rx::HrpDemodConfig acq_prof =
-        openuwb::hrp::rx::HrpDemodConfig::Default();
-    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(acq_prof);
-    acq_prof.code_index = cfg_.radar_cfg.code_index;
-    acq_prof.preamble_repetitions = cfg_.radar_cfg.sync_repetitions;
-    acq_prof.sfd_mode = sfd_str.c_str();
-    acq_prof.carrier_freq_hz = cfg_.center_freq_hz;
-    acq_prof.cir_pre_samples = cfg_.decode_payload ? 8 : want_pre;
-    acq_prof.cir_post_samples = cfg_.decode_payload ? 30 : want_post;
-    acq_prof.cir_skip_initial_repetitions = cfg_.radar_cfg.cir_skip_initial;
-    acq_prof.cir_repetitions = cfg_.radar_cfg.cir_repetitions;
-    acq_prof.rx_cfo_locked_zero = false;
-    acq_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    acq_prof.rx_stop_after_sfd = false;
-    acq_prof.rx_stop_after_cir = !cfg_.decode_payload;
-    acq_prof.timing_search_margin = 131072;
-    acq_prof.timing_max_backtrack_symbols =
+        openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    acq_prof.frame.code_index = cfg_.radar_cfg.code_index;
+    acq_prof.frame.sync_repetitions = cfg_.radar_cfg.sync_repetitions;
+    acq_prof.frame.sfd_mode = sfd_str;
+    acq_prof.cfo.carrier_freq_hz = cfg_.center_freq_hz;
+    acq_prof.cir.pre_samples = cfg_.decode_payload ? 8 : want_pre;
+    acq_prof.cir.post_samples = cfg_.decode_payload ? 30 : want_post;
+    acq_prof.cir.skip_initial_repetitions = cfg_.radar_cfg.cir_skip_initial;
+    acq_prof.cir.repetitions = cfg_.radar_cfg.cir_repetitions;
+    acq_prof.cfo.locked_zero = false;
+    acq_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
+    acq_prof.decode.stop_after_sfd = false;
+    acq_prof.decode.stop_after_cir = !cfg_.decode_payload;
+    acq_prof.timing.search_margin = 131072;
+    acq_prof.timing.max_backtrack_symbols =
         std::max<size_t>(128, cfg_.radar_cfg.sync_repetitions);
 
     openuwb::hrp::rx::HrpDemodConfig locked_prof = acq_prof;
-    locked_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    locked_prof.locked_roi_samples = locked_roi_work;
-    locked_prof.locked_allow_backtrack = false;
-    locked_prof.timing_search_margin = 0;
-    locked_prof.timing_max_backtrack_symbols = 0;
+    locked_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    locked_prof.timing.locked_roi_samples = locked_roi_work;
+    locked_prof.timing.locked_allow_backtrack = false;
+    locked_prof.timing.search_margin = 0;
+    locked_prof.timing.max_backtrack_symbols = 0;
 
     // 5. Ordered commit & worker-pool statistics
     std::atomic<uint64_t> cir_ok_count{0};
@@ -543,8 +516,8 @@ bool BistaticRadarEngine::run(
                 static_cast<uint32_t>(d_res.cir.cir_estimate_us);
 
             bool cir_ok = false;
-            if (d_res.cir.ok && want_pre == prof.cir_pre_samples &&
-                want_post == prof.cir_post_samples &&
+            if (d_res.cir.ok && want_pre == prof.cir.pre_samples &&
+                want_post == prof.cir.post_samples &&
                 !d_res.cir.cir_raw_taps.empty() &&
                 d_res.cir.cir_raw_taps.size() ==
                     d_res.cir.cir_norm_taps.size()) {
@@ -558,7 +531,7 @@ bool BistaticRadarEngine::run(
                     : d_res.cir.cir_peak_metric;
                 rec.raw_l2_norm = d_res.cir.raw_l2_norm;
                 rec.valid_repetitions = d_res.cir.valid_repetitions;
-                rec.first_repetition = prof.cir_skip_initial_repetitions;
+                rec.first_repetition = prof.cir.skip_initial_repetitions;
                 rec.repetition_index = 0xFFFF;
                 rec.repetition_count =
                     static_cast<uint16_t>(d_res.cir.valid_repetitions);

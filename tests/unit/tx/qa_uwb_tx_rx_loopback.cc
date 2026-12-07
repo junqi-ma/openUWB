@@ -156,24 +156,24 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
         z *= inv;
 
     openuwb::hrp::rx::HrpDemodConfig prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = cfg.code_index;
-    prof.preamble_repetitions = cfg.sync_repetitions;
-    prof.sfd_mode = cfg.sfd_mode;
-    prof.max_psdu_bytes = 127;
-    prof.cir_skip_initial_repetitions =
+    prof.frame.code_index = cfg.code_index;
+    prof.frame.sync_repetitions = cfg.sync_repetitions;
+    prof.frame.sfd_mode = cfg.sfd_mode;
+    prof.frame.max_psdu_bytes = 127;
+    prof.cir.skip_initial_repetitions =
         std::min<size_t>(10, std::max<size_t>(1, cfg.sync_repetitions / 4));
-    prof.cir_repetitions = std::max<size_t>(
-        4, cfg.sync_repetitions - prof.cir_skip_initial_repetitions);
-    prof.cfo_skip_initial_repetitions =
+    prof.cir.repetitions = std::max<size_t>(
+        4, cfg.sync_repetitions - prof.cir.skip_initial_repetitions);
+    prof.cfo.skip_initial_repetitions =
         std::min<size_t>(24, std::max<size_t>(1, cfg.sync_repetitions / 2));
-    prof.cfo_min_fit_repetitions =
+    prof.cfo.min_fit_repetitions =
         std::max<size_t>(4, std::min<size_t>(32, cfg.sync_repetitions / 2));
 
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(work.size());
     const int64_t predicted = static_cast<int64_t>(
         std::llround(static_cast<double>(t0) * 65.0 / 48.0 + 28.0));
-    const auto dres = openuwb::hrp::rx::core::demodulate_one(
+    const auto dres = openuwb::hrp::rx::demodulate_one(
         work.data(), work.size(), prof, 1, predicted, 0, tmpl, dscratch);
 
     res.ok = dres.status == openuwb::hrp::rx::DemodStatus::Success;

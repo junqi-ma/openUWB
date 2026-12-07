@@ -28,7 +28,7 @@
 namespace {
 
 using openuwb::hrp::rx::HrpDemodConfig;
-using openuwb::hrp::rx::core::demodulate_one;
+using openuwb::hrp::rx::demodulate_one;
 using openuwb::hrp_mod_test::golden_dir;
 using openuwb::hrp_mod_test::load_cf32;
 using openuwb::hrp_mod_test::load_f32;
@@ -80,8 +80,8 @@ void run_external_live_template_demod(const std::string& rel_path,
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "4z2";
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    prof.frame.sfd_mode = "4z2";
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
     const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);
@@ -126,8 +126,8 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "4z2";
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    prof.frame.sfd_mode = "4z2";
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
     const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);
@@ -174,7 +174,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_rs_roundtrip_demod)
         scratch.psdu_bits.data(), scratch.psdu_bits.size(), scratch.rs_cw));
 
     std::vector<int8_t> decoded;
-    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::rs_decode_stream(
+    BOOST_REQUIRE(openuwb::hrp::rx::detail::rs_decode_stream(
         scratch.rs_cw, scratch.psdu_bits.size(), decoded));
     BOOST_CHECK_EQUAL_COLLECTIONS(decoded.begin(), decoded.end(),
                                   scratch.psdu_bits.begin(),
@@ -199,8 +199,8 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_one_fcs)
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
 
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    prof.frame.sfd_mode = "ieee";
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
     const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0,
@@ -232,8 +232,8 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "4z2";
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    prof.frame.sfd_mode = "4z2";
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
     const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0,
@@ -261,8 +261,8 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    prof.code_index = 10;
+    prof.frame.sfd_mode = "ieee";
+    prof.frame.code_index = 10;
     std::vector<gr_complex> tmpl;
     BOOST_REQUIRE(load_cf32(std::string(kTestdata) +
                                 "/reference_preamble.bin",
@@ -279,7 +279,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
-    openuwb::hrp::rx::core::DemodScratch dscratch;
+    openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());
     const auto res = demodulate_one(iq.data(), iq.size(), prof, 1,
                                     static_cast<int64_t>(t0), 0, tmpl, dscratch);

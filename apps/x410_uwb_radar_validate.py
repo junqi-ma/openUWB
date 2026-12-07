@@ -27,7 +27,7 @@ PDU/window geometry is recorded verbatim from explicit user parameters;
 this CLI never constructs or demodulates PDU metadata.  Adapters:
 builtin_uhd (PyUHD timed-burst backend, unverified on machines without
 UHD), external (documented subprocess JSON protocol - the stable Step-11
-UhdBurstBackend integration point), scripted (self-test only, requires
+UhdTrxEchoBackend integration point), scripted (self-test only, requires
 UWB_RADAR_VALIDATE_TEST_ADAPTER=1).
 """
 from __future__ import annotations
@@ -666,7 +666,7 @@ def build_plan(o, cfg):
             "config": o.adapter_config or "",
             "step11_note": "external adapter config/schema is the stable "
                            "subprocess integration point for a future "
-                           "Step-11 UhdBurstBackend runner; this CLI never "
+                           "Step-11 UhdTrxEchoBackend runner; this CLI never "
                            "guesses or modifies Step-11 files or interfaces",
         },
         "stage_ladder": ladder,

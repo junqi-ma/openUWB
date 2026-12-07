@@ -2,7 +2,7 @@
 // mixtures and scoring; the online SIC receives public templates and coarse ROI.
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <algorithm>
 #include <cmath>
@@ -47,16 +47,13 @@ struct Observation {
 };
 
 Observation observe(const std::vector<cf>& y, const Packet& target, int64_t predicted=q) {
-    auto profile = openuwb::hrp::rx::HrpDemodConfig::Default();
-    profile.code_index = target.cfg.code_index;
-    profile.preamble_repetitions = target.cfg.sync_repetitions;
-    profile.cir_repetitions=target.cfg.sync_repetitions-profile.cir_skip_initial_repetitions;
-    profile.timing_coarse_stride = 1;
-    profile.rx_fast_sfd = true; profile.rx_fast_cfo_rotation = true;
-    profile.rx_seed_refine_tail = true; profile.rx_softchip_on_demand = true;
-    profile.rx_fused_payload_cmf = true; profile.rx_fused_phr_cmf = true;
-    openuwb::hrp::rx::core::DemodScratch ds; ds.reserve(y.size());
-    auto d = openuwb::hrp::rx::core::demodulate_one(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
+    auto profile = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    profile.frame.code_index = target.cfg.code_index;
+    profile.frame.sync_repetitions = target.cfg.sync_repetitions;
+    profile.cir.repetitions=target.cfg.sync_repetitions-profile.cir.skip_initial_repetitions;
+    profile.timing.coarse_stride = 1;
+    openuwb::hrp::rx::DemodScratch ds; ds.reserve(y.size());
+    auto d = openuwb::hrp::rx::demodulate_one(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
     sensing::RadarCirConfig cfg; cfg.code_index = target.cfg.code_index;
     cfg.sync_repetitions=target.cfg.sync_repetitions;
     cfg.cir_repetitions=cfg.sync_repetitions-cfg.cir_skip_initial;
@@ -170,7 +167,7 @@ int main(int argc,char** argv) {
                     if(!file || count==0 || count>10000000 || !(scale>0))
                         throw std::runtime_error("invalid native header: "+stem);
                     openuwb::dsp::RationalResampler65_48Core resampler(taps);
-                    resampler.set_num_workers(1); resampler.set_fixed_phase_schedule(true);
+                    resampler.set_fixed_phase_schedule(true);
                     auto convert=[&](std::vector<cf>& output) {
                         std::vector<std::complex<int16_t>> input(count);
                         file.read(reinterpret_cast<char*>(input.data()),count*sizeof(input[0]));

@@ -880,12 +880,12 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_real_vs_complex_template_equivalence)
 
         cf dot_single[4];
         for (size_t j = 0; j < 4; ++j) {
-            dot_single[j] = openuwb::hrp::rx::rxopt::real_template_dot_single(
+            dot_single[j] = openuwb::hrp::rx::real_template_dot_single(
                 y.data() + lag + j, scratch_real.sync_real.taps_dup.data(), Ls);
         }
 
         cf dot_4lag[4];
-        openuwb::hrp::rx::rxopt::real_template_dot_4lag(
+        openuwb::hrp::rx::real_template_dot_4lag(
             y.data() + lag, scratch_real.sync_real.taps_dup.data(), Ls, dot_4lag);
 
         for (size_t j = 0; j < 4; ++j) {

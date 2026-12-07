@@ -123,8 +123,8 @@ struct SfdFixture {
 openuwb::hrp::rx::HrpDemodConfig make_profile(const SfdFixture& fix, const char* mode)
 {
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.preamble_repetitions = fix.reps;
-    prof.sfd_mode = mode;
+    prof.frame.sync_repetitions = fix.reps;
+    prof.frame.sfd_mode = mode;
     return prof;
 }
 
@@ -133,7 +133,7 @@ struct CapSnapshot {
     bool operator==(const CapSnapshot& o) const { return caps == o.caps; }
 };
 
-CapSnapshot capacities(const core::DemodScratch& s)
+CapSnapshot capacities(const DemodScratch& s)
 {
     CapSnapshot snap;
     const auto add = [&snap](size_t c) { snap.caps.push_back(c); };
@@ -184,10 +184,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
     const auto sfd_seq = fix.sfd_seq;
 
     const auto clean = fix.make_frame(-12.0, 1234u);
-    core::DemodScratch scratch_clean;
+    DemodScratch scratch_clean;
     scratch_clean.reserve(clean.size());
     SfdResult sr_clean;
-    BOOST_REQUIRE(core::stage_sfd(clean.data(), clean.size(), prof,
+    BOOST_REQUIRE(stage_sfd(clean.data(), clean.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr_clean, scratch_clean));
     BOOST_CHECK_LE(std::llabs(sr_clean.sfd_start_sample - fix.true_sfd), 1);
@@ -195,17 +195,17 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
     // Flip one non-zero 4z2 symbol (there are eight).  A hard all-symbol vote
     // rejects this; the coherent-weighted rule accepts 7/8 at 0.75 >= 0.65.
     const auto flipped = fix.make_frame(-12.0, 1234u, /*flip_symbol=*/0);
-    core::DemodScratch scratch_flip;
+    DemodScratch scratch_flip;
     scratch_flip.reserve(flipped.size());
     SfdResult sr_flip;
-    BOOST_REQUIRE(core::stage_sfd(flipped.data(), flipped.size(), prof,
+    BOOST_REQUIRE(stage_sfd(flipped.data(), flipped.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr_flip, scratch_flip));
     BOOST_CHECK_LE(std::llabs(sr_flip.sfd_start_sample - fix.true_sfd), 1);
     // The centre-window metric is below the 0.08 direct floor, so the decision
     // came through the soft polarity check rather than the >=0.08 bypass.
     BOOST_CHECK_LT(sr_flip.metric, 0.08f);
-    BOOST_CHECK_GE(sr_flip.metric, core::kSfdGridPeakFloor);
+    BOOST_CHECK_GE(sr_flip.metric, kSfdGridPeakFloor);
 }
 
 // ---------------------------------------------------------------------------
@@ -228,10 +228,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
         const int64_t start =
             fix.true_start + static_cast<int64_t>(shift) *
                                   static_cast<int64_t>(kSym);
-        core::DemodScratch scratch;
+        DemodScratch scratch;
         scratch.reserve(frame.size());
         SfdResult sr;
-        const bool ok = core::stage_sfd(
+        const bool ok = stage_sfd(
             frame.data(), frame.size(), prof, fix.make_tr(start), sfd_seq,
             fix.sync, sr, scratch);
         if (ok) {
@@ -251,10 +251,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
             v = gr_complex(g(rng), g(rng));
-        core::DemodScratch scratch;
+        DemodScratch scratch;
         scratch.reserve(noise.size());
         SfdResult sr;
-        if (core::stage_sfd(noise.data(), noise.size(), prof,
+        if (stage_sfd(noise.data(), noise.size(), prof,
                             fix.make_tr(fix.true_start), sfd_seq, fix.sync,
                             sr, scratch))
             ++false_alarms;
@@ -277,10 +277,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_low_floor_hits_center_window_without_offset_scan)
     // i.e. near the middle of the new [0.008, 0.02) band.
     const auto frame = fix.make_frame(-14.0, 2026u);
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(frame.size());
     SfdResult sr;
-    BOOST_REQUIRE(core::stage_sfd(frame.data(), frame.size(), prof,
+    BOOST_REQUIRE(stage_sfd(frame.data(), frame.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr, scratch));
     BOOST_CHECK_LE(std::llabs(sr.sfd_start_sample - fix.true_sfd), 2);
@@ -289,7 +289,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_low_floor_hits_center_window_without_offset_scan)
     // >= 0.02 would also have passed the old floor and would not prove the
     // S2 change; a value < 0.008 could not have passed at all.
     BOOST_TEST_MESSAGE("lowfloor metric=" << sr.metric);
-    BOOST_CHECK_GE(sr.metric, core::kSfdGridPeakFloor);
+    BOOST_CHECK_GE(sr.metric, kSfdGridPeakFloor);
     BOOST_CHECK_LT(sr.metric, 0.02f);
 }
 
@@ -308,19 +308,19 @@ BOOST_AUTO_TEST_CASE(test_sfd_incremental_derotate_matches_full_rotation)
         v = gr_complex(g(rng), g(rng));
 
     const double cfo_hz = 50000.0;
-    core::DemodScratch full;
+    DemodScratch full;
     full.reserve(n);
     uint64_t us = 0;
     uint32_t kernel = 0;
-    core::derotate_cfo_range(rx.data(), n, prof, cfo_hz, 0, n, full, us, kernel);
+    derotate_cfo_range(rx.data(), n, prof, cfo_hz, 0, n, full, us, kernel);
 
     // Same total interval, applied as middle -> left gap -> right gap.
-    core::DemodScratch inc;
+    DemodScratch inc;
     inc.reserve(n);
     const size_t lo = 4096, hi = 12288;
-    core::derotate_cfo_range(rx.data(), n, prof, cfo_hz, lo, hi, inc, us, kernel);
-    core::derotate_cfo_range(rx.data(), n, prof, cfo_hz, 0, lo, inc, us, kernel);
-    core::derotate_cfo_range(rx.data(), n, prof, cfo_hz, hi, n, inc, us, kernel);
+    derotate_cfo_range(rx.data(), n, prof, cfo_hz, lo, hi, inc, us, kernel);
+    derotate_cfo_range(rx.data(), n, prof, cfo_hz, 0, lo, inc, us, kernel);
+    derotate_cfo_range(rx.data(), n, prof, cfo_hz, hi, n, inc, us, kernel);
 
     BOOST_REQUIRE_EQUAL(full.derotated.size(), n);
     BOOST_REQUIRE_EQUAL(inc.derotated.size(), n);
@@ -342,18 +342,18 @@ BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        core::stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     tr.preamble_start_sample += static_cast<int64_t>(45 * openuwb::hrp::kHrpSamplesPerSymbol);
 
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     const auto no_rotate = [](size_t, size_t) {};
-    BOOST_REQUIRE(core::stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl,
+    BOOST_REQUIRE(stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl,
                                   sr, scratch, no_rotate));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
     BOOST_CHECK_GE(sr.metric, 0.95f);
@@ -374,10 +374,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
         fix.true_start + static_cast<int64_t>(6 * kSym));
     const auto frame = fix.make_frame(-12.0, 909u);
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(frame.size());
     SfdResult sr;
-    const bool first_ok = core::stage_sfd(frame.data(), frame.size(), prof, tr,
+    const bool first_ok = stage_sfd(frame.data(), frame.size(), prof, tr,
                                           sfd_seq, fix.sync, sr, scratch);
     BOOST_REQUIRE(first_ok);
     BOOST_CHECK_LE(std::llabs(sr.sfd_start_sample - fix.true_sfd), 2);
@@ -388,7 +388,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
     const CapSnapshot before = capacities(scratch);
 
     SfdResult sr2;
-    const bool second_ok = core::stage_sfd(frame.data(), frame.size(), prof, tr,
+    const bool second_ok = stage_sfd(frame.data(), frame.size(), prof, tr,
                                            sfd_seq, fix.sync, sr2, scratch);
     BOOST_REQUIRE(second_ok);
     BOOST_CHECK_EQUAL(sr2.sfd_start_sample, sr.sfd_start_sample);
@@ -437,10 +437,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_s
     for (auto& v : rx)
         v += gr_complex(sigma * g(rng), sigma * g(rng));
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(rx.size());
     SfdResult sr;
-    BOOST_CHECK(!core::stage_sfd(rx.data(), rx.size(), prof,
+    BOOST_CHECK(!stage_sfd(rx.data(), rx.size(), prof,
                                  fix.make_tr(fix.true_start), sfd_seq,
                                  fix.sync, sr, scratch));
 }

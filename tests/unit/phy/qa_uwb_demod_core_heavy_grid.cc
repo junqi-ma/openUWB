@@ -52,8 +52,8 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
 {
     const HeavyGridFixture fix;
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.preamble_repetitions = fix.reps;
-    prof.sfd_mode = "4z2";
+    prof.frame.sync_repetitions = fix.reps;
+    prof.frame.sfd_mode = "4z2";
 
     constexpr int kFrames = 50;
     const double snr_lin = std::pow(10.0, snr / 10.0);
@@ -61,7 +61,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
     const float sigma = static_cast<float>(std::sqrt(p_noise / 2.0));
 
     for (bool fast_sfd : { false, true }) {
-        prof.rx_fast_sfd = fast_sfd;
+        prof.decode.fast_sfd = fast_sfd;
         int passed = 0;
         int within2 = 0;
         int64_t worst = 0;
@@ -83,9 +83,9 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
                 auto shifted = fix.make_tr(
                     fix.true_start - 4 * static_cast<int64_t>(fix.sym) - 20);
                 shifted.metric = 0.04f;
-                core::DemodScratch shifted_scratch;
+                DemodScratch shifted_scratch;
                 SfdResult shifted_sfd;
-                BOOST_REQUIRE(core::stage_sfd(rx.data(),
+                BOOST_REQUIRE(stage_sfd(rx.data(),
                                               rx.size(),
                                               prof,
                                               shifted,
@@ -100,10 +100,10 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
                 static_cast<int64_t>(static_cast<int>(f % 21) - 10) *
                 static_cast<int64_t>(fix.sym);
             TimingResult tr = fix.make_tr(fix.true_start + off);
-            core::DemodScratch scratch;
+            DemodScratch scratch;
             scratch.reserve(rx.size());
             SfdResult sr;
-            if (!core::stage_sfd(rx.data(),
+            if (!stage_sfd(rx.data(),
                                  rx.size(),
                                  prof,
                                  tr,
@@ -135,9 +135,9 @@ void run_noise_sweep(bool fast_sfd)
 {
     const HeavyGridFixture fix;
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.preamble_repetitions = fix.reps;
-    prof.sfd_mode = "4z2";
-    prof.rx_fast_sfd = fast_sfd;
+    prof.frame.sync_repetitions = fix.reps;
+    prof.frame.sfd_mode = "4z2";
+    prof.decode.fast_sfd = fast_sfd;
 
     int false_alarms = 0;
     for (int w = 0; w < 200; ++w) {
@@ -147,10 +147,10 @@ void run_noise_sweep(bool fast_sfd)
         for (auto& v : rx)
             v = gr_complex(g(rng), g(rng));
         TimingResult tr = fix.make_tr(fix.true_start);
-        core::DemodScratch scratch;
+        DemodScratch scratch;
         scratch.reserve(rx.size());
         SfdResult sr;
-        if (core::stage_sfd(rx.data(),
+        if (stage_sfd(rx.data(),
                             rx.size(),
                             prof,
                             tr,

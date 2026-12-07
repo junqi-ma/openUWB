@@ -32,7 +32,6 @@ RationalResamplerLmCore<Interp, Decim>::RationalResamplerLmCore(const float* tap
       have_current_(false),
       current_(0.0f, 0.0f),
       flush_mode_(false),
-      nworkers_(1),
       profile_enabled_(false)
 {
     // Refuse loudly on a machine that cannot execute the compiled backend
@@ -139,10 +138,7 @@ RationalResamplerLmCore<Interp, Decim>::RationalResamplerLmCore(const std::vecto
 {
 }
 template <uint32_t Interp, uint32_t Decim>
-RationalResamplerLmCore<Interp, Decim>::~RationalResamplerLmCore()
-{
-    stop_pool();
-}
+RationalResamplerLmCore<Interp, Decim>::~RationalResamplerLmCore() = default;
 template <uint32_t Interp, uint32_t Decim>
 size_t RationalResamplerLmCore<Interp, Decim>::expected_output_length(uint64_t N, size_t T)
 {
@@ -249,19 +245,6 @@ void RationalResamplerLmCore<Interp, Decim>::set_kernel(const std::string& name)
     }
 }
 template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::set_num_workers(int n)
-{
-    n = (n < 1) ? 1 : n;
-    if (n == nworkers_)
-        return;
-    stop_pool();
-    nworkers_ = n;
-    if (nworkers_ > 1)
-        start_pool(nworkers_);
-}
-template <uint32_t Interp, uint32_t Decim>
-int RationalResamplerLmCore<Interp, Decim>::num_workers() const { return nworkers_; }
-template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::enable_profiling(bool on)
 {
     profile_enabled_ = on;
@@ -326,8 +309,7 @@ template <uint32_t Interp, uint32_t Decim>
 typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process(const gr_complex* in,
                       size_t ninput,
                       gr_complex* out,
-                      size_t max_out,
-                      int nworkers_override)
+                      size_t max_out)
 {
     const auto t_all0 =
         profile_enabled_ ? Clock::now() : Clock::time_point{};
@@ -407,16 +389,10 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     current_ = (post_i < post_n) ? work_[hist_n + post_i]
                                  : gr_complex(0.0f, 0.0f);
 
-    const int nw =
-        (nworkers_override > 0) ? nworkers_override : nworkers_;
-
     ProcessResult r;
     if (loop_kind_ == LoopKind::Legacy) {
         r = run_legacy(hist_n, post_n, post_i, started_held, ninput,
                        total_w, out, max_out);
-    } else if (nw > 1 && max_out >= 64 && post_n >= 64) {
-        r = run_mt(hist_n, post_n, post_i, started_held, ninput, total_w,
-                   out, max_out, nw);
     } else {
         r = run_macroblock(hist_n, post_n, post_i, started_held, ninput,
                            total_w, out, max_out);
@@ -442,8 +418,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                            size_t ninput,
                            float scale,
                            gr_complex* out,
-                           size_t max_out,
-                           int nworkers_override)
+                           size_t max_out)
 {
     const auto t_all0 =
         profile_enabled_ ? Clock::now() : Clock::time_point{};
@@ -517,16 +492,10 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     current_sc16_ = (post_i < post_n) ? work_sc16_[hist_n + post_i]
                                        : std::complex<int16_t>(0, 0);
 
-    const int nw =
-        (nworkers_override > 0) ? nworkers_override : nworkers_;
-
     ProcessResult r;
     if (loop_kind_ == LoopKind::Legacy) {
         r = run_legacy_sc16(hist_n, post_n, post_i, started_held, ninput,
                             total_w, out, max_out);
-    } else if (nw > 1 && max_out >= 64 && post_n >= 64) {
-        r = run_mt_sc16(hist_n, post_n, post_i, started_held, ninput,
-                        total_w, out, max_out, nw);
     } else {
         r = run_macroblock_sc16(hist_n, post_n, post_i, started_held, ninput,
                                 total_w, out, max_out);
@@ -965,100 +934,6 @@ double RationalResamplerLmCore<Interp, Decim>::ns_since(Clock::time_point t0)
 {
     return std::chrono::duration<double, std::nano>(Clock::now() - t0)
         .count();
-}
-template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::start_pool(int n)
-{
-    stop_pool();
-    pool_stop_.store(false, std::memory_order_relaxed);
-    pool_epoch_.store(0, std::memory_order_relaxed);
-    pool_size_ = n;
-    pool_seen_.assign(static_cast<size_t>(n), 0);
-    pool_.reserve(static_cast<size_t>(n));
-    for (int t = 0; t < n; ++t) {
-        pool_.emplace_back([this, t, n]() {
-            uint64_t local_seen = 0;
-            for (;;) {
-                std::function<void(size_t, size_t)> job;
-                size_t job_n = 0;
-                {
-                    std::unique_lock<std::mutex> lk(pool_mu_);
-                    pool_cv_.wait(lk, [this, &local_seen] {
-                        return pool_stop_.load(std::memory_order_relaxed) ||
-                               pool_epoch_.load(std::memory_order_acquire) >
-                                   local_seen;
-                    });
-                    if (pool_stop_.load(std::memory_order_relaxed) &&
-                        pool_epoch_.load(std::memory_order_acquire) <=
-                            local_seen)
-                        return;
-                    local_seen =
-                        pool_epoch_.load(std::memory_order_acquire);
-                    job = pool_job_;
-                    job_n = pool_job_n_;
-                }
-                if (job) {
-                    const size_t chunk =
-                        (job_n + static_cast<size_t>(n) - 1) /
-                        static_cast<size_t>(n);
-                    const size_t lo = static_cast<size_t>(t) * chunk;
-                    const size_t hi = std::min(job_n, lo + chunk);
-                    if (lo < hi)
-                        job(lo, hi);
-                }
-                if (pool_done_.fetch_add(1, std::memory_order_acq_rel) +
-                        1 >=
-                    n) {
-                    pool_done_cv_.notify_one();
-                }
-            }
-        });
-    }
-}
-template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::stop_pool()
-{
-    {
-        std::lock_guard<std::mutex> lk(pool_mu_);
-        pool_stop_.store(true, std::memory_order_relaxed);
-    }
-    pool_cv_.notify_all();
-    for (auto& th : pool_) {
-        if (th.joinable())
-            th.join();
-    }
-    pool_.clear();
-    pool_seen_.clear();
-    pool_size_ = 0;
-    pool_stop_.store(false, std::memory_order_relaxed);
-    pool_epoch_.store(0, std::memory_order_relaxed);
-}
-template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::pool_parallel_for(size_t n,
-                       const std::function<void(size_t, size_t)>& job)
-{
-    if (n == 0)
-        return;
-    if (pool_size_ <= 1 || pool_.empty()) {
-        job(0, n);
-        return;
-    }
-    {
-        std::lock_guard<std::mutex> lk(pool_mu_);
-        pool_job_ = job;
-        pool_job_n_ = n;
-        pool_done_.store(0, std::memory_order_relaxed);
-        pool_epoch_.fetch_add(1, std::memory_order_acq_rel);
-    }
-    pool_cv_.notify_all();
-    {
-        std::unique_lock<std::mutex> lk(pool_mu_);
-        pool_done_cv_.wait(lk, [this] {
-            return pool_done_.load(std::memory_order_acquire) >=
-                   pool_size_;
-        });
-        pool_job_ = nullptr;
-    }
 }
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::enable_transposed(const std::string& kernel)
@@ -2147,118 +2022,6 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     return r;
 }
 template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::fir_parallel(gr_complex* out,
-                  size_t n_out,
-                  int nworkers)
-{
-    const int nw = std::max(1, nworkers);
-    if (nw == 1 || n_out < 1024) {
-        for (size_t i = 0; i < n_out; ++i) {
-            out[i] = filter_window(sched_arm_buf_[i],
-                                   work_.data() + sched_win_buf_[i]);
-        }
-        return;
-    }
-    // Ensure pool matches requested worker count.
-    if (pool_size_ != nw)
-        start_pool(nw);
-    pool_parallel_for(n_out, [this, out](size_t lo, size_t hi) {
-        for (size_t i = lo; i < hi; ++i) {
-            out[i] = filter_window(sched_arm_buf_[i],
-                                   work_.data() + sched_win_buf_[i]);
-        }
-    });
-}
-template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::run_mt(size_t hist_n,
-                     size_t post_n,
-                     size_t post_i,
-                     bool started_held,
-                     size_t ninput,
-                     size_t total_w,
-                     gr_complex* out,
-                     size_t max_out,
-                     int nworkers)
-{
-    // Process in sub-batches bounded by schedule scratch capacity so large
-    // grants never truncate mid-call.
-    //
-    // Lazy sizing (2026-11-11 round 2, A1): this is the only consumer of
-    // the schedule tables, so guarantee capacity here — before the batch
-    // bound is read from it — and keep it for every later call.
-    ensure_schedule_scratch();
-    size_t produced_total = 0;
-    bool exhausted = false;
-    const size_t scratch = sched_arm_buf_.size();
-
-    while (produced_total < max_out && !exhausted) {
-        const auto t_s0 =
-            profile_enabled_ ? Clock::now() : Clock::time_point{};
-
-        size_t n_out = 0;
-        const size_t batch_cap =
-            std::min(scratch, max_out - produced_total);
-        while (n_out < batch_cap) {
-            sched_arm_buf_[n_out] = static_cast<uint8_t>(ctr_);
-            sched_win_buf_[n_out] =
-                static_cast<uint32_t>(hist_n + post_i + 1 - H_);
-            ++n_out;
-            ctr_ += kDecim;
-            while (ctr_ >= kInterp) {
-                ctr_ -= kInterp;
-                ++post_i;
-                if (post_i >= post_n) {
-                    exhausted = true;
-                    break;
-                }
-            }
-            if (exhausted)
-                break;
-        }
-        if (profile_enabled_)
-            profile_.ns_schedule += ns_since(t_s0);
-
-        if (n_out == 0)
-            break;
-
-        const auto t_f0 =
-            profile_enabled_ ? Clock::now() : Clock::time_point{};
-        fir_parallel(out + produced_total, n_out, nworkers);
-        if (profile_enabled_)
-            profile_.ns_fir += ns_since(t_f0);
-
-        produced_total += n_out;
-        output_items_ += n_out;
-    }
-
-    const auto t_st =
-        profile_enabled_ ? Clock::now() : Clock::time_point{};
-    size_t consumed;
-    if (exhausted) {
-        update_hist_from_work(total_w);
-        have_current_ = false;
-        consumed = ninput;
-    } else {
-        if (hist_n > 0) {
-            const size_t cur = hist_n + post_i;
-            std::memcpy(hist_.data(),
-                        work_.data() + (cur - hist_n),
-                        hist_n * sizeof(gr_complex));
-        }
-        have_current_ = true;
-        current_ = work_[hist_n + post_i];
-        consumed = consumed_from_posts(started_held, post_i + 1, ninput,
-                                       /*exhausted=*/false);
-    }
-    if (profile_enabled_)
-        profile_.ns_state += ns_since(t_st);
-
-    ProcessResult r;
-    r.produced = produced_total;
-    r.consumed = consumed;
-    return r;
-}
-template <uint32_t Interp, uint32_t Decim>
 typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::run_legacy_sc16(size_t hist_n,
                               size_t post_n,
                               size_t post_i,
@@ -2857,115 +2620,6 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
     }
 #endif
     return filter_window_sc16(arm_idx, win);
-}
-template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::fir_parallel_sc16(gr_complex* out,
-                       size_t n_out,
-                       int nworkers)
-{
-    const int nw = std::max(1, nworkers);
-    if (nw == 1 || n_out < 1024) {
-        for (size_t i = 0; i < n_out; ++i) {
-            out[i] = filter_window_sc16_mt(
-                sched_arm_buf_[i],
-                work_sc16_.data() + sched_win_buf_[i]);
-        }
-        return;
-    }
-    if (pool_size_ != nw)
-        start_pool(nw);
-    pool_parallel_for(n_out, [this, out](size_t lo, size_t hi) {
-        for (size_t i = lo; i < hi; ++i) {
-            out[i] = filter_window_sc16_mt(
-                sched_arm_buf_[i],
-                work_sc16_.data() + sched_win_buf_[i]);
-        }
-    });
-}
-template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::run_mt_sc16(size_t hist_n,
-                          size_t post_n,
-                          size_t post_i,
-                          bool started_held,
-                          size_t ninput,
-                          size_t total_w,
-                          gr_complex* out,
-                          size_t max_out,
-                          int nworkers)
-{
-    // Lazy sizing (2026-11-11 round 2, A1) — see run_mt().  The batch bound
-    // must never be 0, hence the ensure before it is read.
-    ensure_schedule_scratch();
-    size_t produced_total = 0;
-    bool exhausted = false;
-    const size_t scratch = sched_arm_buf_.size();
-
-    while (produced_total < max_out && !exhausted) {
-        const auto t_s0 =
-            profile_enabled_ ? Clock::now() : Clock::time_point{};
-
-        size_t n_out = 0;
-        const size_t batch_cap =
-            std::min(scratch, max_out - produced_total);
-        while (n_out < batch_cap) {
-            sched_arm_buf_[n_out] = static_cast<uint8_t>(ctr_);
-            sched_win_buf_[n_out] =
-                static_cast<uint32_t>(hist_n + post_i + 1 - H_);
-            ++n_out;
-            ctr_ += kDecim;
-            while (ctr_ >= kInterp) {
-                ctr_ -= kInterp;
-                ++post_i;
-                if (post_i >= post_n) {
-                    exhausted = true;
-                    break;
-                }
-            }
-            if (exhausted)
-                break;
-        }
-        if (profile_enabled_)
-            profile_.ns_schedule += ns_since(t_s0);
-
-        if (n_out == 0)
-            break;
-
-        const auto t_f0 =
-            profile_enabled_ ? Clock::now() : Clock::time_point{};
-        fir_parallel_sc16(out + produced_total, n_out, nworkers);
-        if (profile_enabled_)
-            profile_.ns_fir += ns_since(t_f0);
-
-        produced_total += n_out;
-        output_items_ += n_out;
-    }
-
-    const auto t_st =
-        profile_enabled_ ? Clock::now() : Clock::time_point{};
-    size_t consumed;
-    if (exhausted) {
-        update_hist_from_work_sc16(total_w);
-        have_current_ = false;
-        consumed = ninput;
-    } else {
-        if (hist_n > 0) {
-            const size_t cur = hist_n + post_i;
-            std::memcpy(hist_sc16_.data(),
-                        work_sc16_.data() + (cur - hist_n),
-                        hist_n * sizeof(std::complex<int16_t>));
-        }
-        have_current_ = true;
-        current_sc16_ = work_sc16_[hist_n + post_i];
-        consumed = consumed_from_posts(started_held, post_i + 1, ninput,
-                                       /*exhausted=*/false);
-    }
-    if (profile_enabled_)
-        profile_.ns_state += ns_since(t_st);
-
-    ProcessResult r;
-    r.produced = produced_total;
-    r.consumed = consumed;
-    return r;
 }
 template <uint32_t Interp, uint32_t Decim>
 size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16_internal(gr_complex* out,

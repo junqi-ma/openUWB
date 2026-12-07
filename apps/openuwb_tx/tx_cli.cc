@@ -265,7 +265,7 @@ void print_openuwb_tx_usage(const char* prog)
         << "  --arm-delay-s SEC   Initial timed arm lead in seconds (default: 0.05)\n"
         << "  --untimed           Send bursts immediately without device time_spec\n"
         << "  --sink-file PATH    Write continuous SC16 output to file instead of UHD\n"
-        << "  --fake-backend      Use deterministic FakeTxBackend (no hardware)\n"
+        << "  --fake-backend      Use deterministic FakeTxBurstSink (no hardware)\n"
         << "  --dry-run           Validate config, print JSON plan, and exit 0\n"
         << "  --res-dir PATH      Override resource directory for TX resampler taps\n"
         << "\nReal-time frame generation:\n"

@@ -114,9 +114,7 @@
  *               are all covered by qa_uwb_twr_frame.cc
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_FRAME_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_FRAME_H
-
+#pragma once
 #include <openuwb/twr/twr_types.h>
 
 #include <cstddef>
@@ -1432,4 +1430,3 @@ bool hex_to_bytes(const std::string& hex, std::vector<uint8_t>& out);
 
 } // namespace openuwb::twr
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_FRAME_H */

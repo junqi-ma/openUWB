@@ -7,7 +7,7 @@
  * Offline replay driver for the fixed-frequency CW cancellation stage.
  *
  * This is the real production decorator (uwb_fixed_tone_cancel_source.h) over
- * the real ReplaySc16Source, so the 40 ms capture verification exercises the
+ * the real ReplayRxStreamSource, so the 40 ms capture verification exercises the
  * same reader thread, bounded raw ring, training/estimate/apply state machine
  * and fused copy-and-cancel path as the UHD pipeline.  It writes the clean
  * SC16 stream so an independent fixed-frequency reference can be compared
@@ -16,7 +16,7 @@
  * Not a GNU Radio block, no device, no install.
  */
 
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <atomic>
@@ -34,7 +34,7 @@
 
 using namespace openuwb::runtime::rx;
 using namespace openuwb::radio;
-namespace core = openuwb::dsp;
+namespace dsp = openuwb::dsp;
 
 namespace {
 
@@ -128,7 +128,7 @@ int main(int argc, char** argv)
     cfg.training_s = training_ms * 1e-3;
     cfg.crossfade_samples = crossfade;
 
-    auto inner = std::make_unique<ReplaySc16Source>(file, rate, paced);
+    auto inner = std::make_unique<ReplayRxStreamSource>(file, rate, paced);
     FixedToneCancelSc16Source stage(std::move(inner), cfg, block, queue);
     if (!stage.open()) {
         std::cerr << "Error: cannot open '" << file << "' or the tone configuration "

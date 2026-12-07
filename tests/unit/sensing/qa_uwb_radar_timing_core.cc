@@ -43,14 +43,14 @@ using openuwb::sensing::refine_sync_origin;
 using openuwb::sensing::TimingStatus;
 using openuwb::hrp::rx::SyncStrategy;
 using openuwb::hrp::rx::TimingResult;
-using openuwb::hrp::rx::core::DemodScratch;
-using openuwb::hrp::rx::core::stage_timing;
+using openuwb::hrp::rx::DemodScratch;
+using openuwb::hrp::rx::stage_timing;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "../../../testdata"
 #endif
 
-constexpr float kTimingThreshold = openuwb::hrp::rx::HrpDemodConfig{}.sfd_detection_threshold;
+constexpr float kTimingThreshold = openuwb::hrp::rx::CirConfig{}.sfd_detection_threshold;
 constexpr int64_t kDefaultMargin = 8; // demod timing_track_radius
 constexpr int64_t kWideMargin = 64;
 constexpr int64_t kPre = 256;
@@ -262,7 +262,7 @@ void assert_exhaustive_offsets(const std::vector<gr_complex>& rx,
 
 // ---------------------------------------------------------------------------
 // Low-SNR acquisition QA: PAR fallback in the narrow seed searches and the
-// on-demand K=64 periodic-fold fallback of `openuwb::hrp::rx::core::stage_timing`.
+// on-demand K=64 periodic-fold fallback of `openuwb::hrp::rx::stage_timing`.
 //
 // Fixtures are 256-SYNC preambles tiled from testdata/reference_preamble.bin on
 // the 998.4 MS/s WORK grid (where one SYNC is exactly 1016 samples), plus white
@@ -317,10 +317,10 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
 openuwb::hrp::rx::HrpDemodConfig low_snr_profile(size_t margin, size_t narrow_radius)
 {
     auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
-    p.preamble_repetitions = kLowSnrSyncReps;
-    p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    p.timing_search_margin = margin;
-    p.timing_seed_refine_radius = narrow_radius;
+    p.frame.sync_repetitions = kLowSnrSyncReps;
+    p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
+    p.timing.search_margin = margin;
+    p.timing.seed_refine_radius = narrow_radius;
     return p;
 }
 
@@ -371,7 +371,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
                                                             << " dB in-band");
         // The accepted peak is BELOW the absolute threshold: the PAR gate, not
         // the absolute gate, is what acquired it.
-        BOOST_CHECK_LT(tr.metric, prof.radar_verification_threshold);
+        BOOST_CHECK_LT(tr.metric, prof.cir.radar_verification_threshold);
         BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start), 2);
         BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, kLowSnrSyncReps);
         BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
@@ -451,7 +451,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_resolves_sparse_anchor_cfo_alias)
         BOOST_CHECK(timing.sync_peaks_folded);
         BOOST_CHECK_LE(std::llabs(timing.preamble_start_sample - frame.start), 2);
         openuwb::hrp::rx::CfoResult cfo;
-        BOOST_REQUIRE(openuwb::hrp::rx::core::fit_cfo(
+        BOOST_REQUIRE(openuwb::hrp::rx::fit_cfo(
             frame.rx.data(), frame.rx.size(), profile, timing, cfo, scratch));
         BOOST_CHECK_SMALL(cfo.cfo_hz - cfo_hz, 150.0);
     }
@@ -469,14 +469,14 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_rejects_pure_noise)
     constexpr int kWindows = 100;
     int false_alarms = 0;
     float worst_metric = 0.0f;
+    std::vector<gr_complex> noise(200000);
+    DemodScratch scratch;
+    scratch.reserve(noise.size());
     for (int w = 0; w < kWindows; ++w) {
-        std::vector<gr_complex> noise(200000);
         std::mt19937 rng(777000u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
             v = gr_complex(g(rng), g(rng));
-        DemodScratch scratch;
-        scratch.reserve(noise.size());
         TimingResult tr;
         if (stage_timing(noise.data(), noise.size(), prof, tmpl, 8192, tr,
                          scratch)) {
@@ -995,7 +995,7 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     scratch.work = tmpl;
     openuwb::dsp::uwb_l2_normalize(scratch.work);
     const float Et = openuwb::dsp::uwb_template_energy(scratch.work);
-    openuwb::hrp::rx::rxopt::build_real_sync_template(scratch.work, scratch.real_sync_template);
+    openuwb::hrp::rx::build_real_sync_template(scratch.work, scratch.real_sync_template);
     BOOST_REQUIRE(scratch.real_sync_template.is_real);
 
     const int64_t period = static_cast<int64_t>(sym);
@@ -1003,10 +1003,10 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     // that a wrong absolute grid phase would be visible.
     const int64_t centre = frame.start + 3 * period;
     const int64_t radius = 8192;
-    const auto res = openuwb::hrp::rx::core::detail::fold_acquire(
+    const auto res = openuwb::hrp::rx::detail::fold_acquire(
         frame.rx.data(), frame.rx.size(), centre, centre - radius,
         centre + radius, scratch.work.data(), scratch.work.size(), Et,
-        scratch.real_sync_template, openuwb::hrp::rx::core::detail::kFoldMaxSymbols,
+        scratch.real_sync_template, openuwb::hrp::rx::detail::kFoldMaxSymbols,
         kLowSnrSyncReps, 0.0f);
     BOOST_REQUIRE(res.ok);
     // Clamped window: at most P + 1 lags, not 2*radius + 1.
@@ -1031,7 +1031,7 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
             folded[i] += frame.rx[static_cast<size_t>(res.start) +
                                   k * static_cast<size_t>(period) + i];
     const std::complex<float> acc =
-        openuwb::hrp::rx::rxopt::real_template_dot_single(
+        openuwb::hrp::rx::real_template_dot_single(
             folded.data(), scratch.real_sync_template.taps_dup.data(),
             folded.size());
     float pw = 0.0f;
@@ -1044,10 +1044,10 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     // nearest legal lag (the fold is P-periodic, so this is the documented
     // ambiguity, not an error).
     const int64_t far_centre = frame.start + 40 * period;
-    const auto far = openuwb::hrp::rx::core::detail::fold_acquire(
+    const auto far = openuwb::hrp::rx::detail::fold_acquire(
         frame.rx.data(), frame.rx.size(), far_centre, far_centre - radius,
         far_centre + radius, scratch.work.data(), scratch.work.size(), Et,
-        scratch.real_sync_template, openuwb::hrp::rx::core::detail::kFoldMaxSymbols,
+        scratch.real_sync_template, openuwb::hrp::rx::detail::kFoldMaxSymbols,
         kLowSnrSyncReps, 0.0f);
     BOOST_REQUIRE(far.ok);
     BOOST_CHECK_LE(far.window_lags, static_cast<size_t>(period + 1));

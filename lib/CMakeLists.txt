@@ -55,7 +55,7 @@ if(UWB_ENABLE_PCH)
 endif()
 
 foreach(_lib IN ITEMS openuwb_dsp openuwb_phy_hrp
-        openuwb_sic openuwb_twr_core openuwb_twr_phy
+        openuwb_sic openuwb_twr_phy
         openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     uwb_apply_stl_pch(${_lib})
 endforeach()

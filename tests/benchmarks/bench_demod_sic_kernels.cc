@@ -469,7 +469,7 @@ int main(int argc, char** argv)
             [&] {
                 for (int i = 0; i < 8; ++i) {
                     cf o[4];
-                    openuwb::hrp::rx::rxopt::real_template_dot_4lag(
+                    openuwb::hrp::rx::real_template_dot_4lag(
                         rx.data() + i, taps_dup.data(), kSym, o);
                     g_sink += o[0].real();
                 }
@@ -517,7 +517,7 @@ int main(int argc, char** argv)
         bool same = true;
         for (int half = 0; half < 2; ++half) {
             cf ref4[4];
-            openuwb::hrp::rx::rxopt::real_template_dot_4lag(
+            openuwb::hrp::rx::real_template_dot_4lag(
                 rx.data() + 4 * half, taps_dup.data(), kSym, ref4);
             for (int m = 0; m < 4; ++m)
                 if (std::memcmp(&got[4 * half + m], &ref4[m], sizeof(cf)) != 0)
@@ -555,7 +555,7 @@ int main(int argc, char** argv)
             };
             check("accumulate",
                   [&](std::vector<cf>& d) {
-                      openuwb::hrp::rx::rxopt::vector_accumulate_complex(
+                      openuwb::hrp::rx::vector_accumulate_complex(
                           d.data(), b.data(), n);
                   },
                   [&](std::vector<cf>& d) {
@@ -563,7 +563,7 @@ int main(int argc, char** argv)
                   });
             check("sub",
                   [&](std::vector<cf>& d) {
-                      openuwb::hrp::rx::rxopt::vector_sub_complex(d.data(),
+                      openuwb::hrp::rx::vector_sub_complex(d.data(),
                                                                 b.data(), n);
                   },
                   [&](std::vector<cf>& d) {
@@ -571,7 +571,7 @@ int main(int argc, char** argv)
                   });
             check("scale",
                   [&](std::vector<cf>& d) {
-                      openuwb::hrp::rx::rxopt::vector_scale_complex(d.data(),
+                      openuwb::hrp::rx::vector_scale_complex(d.data(),
                                                                   0.5f, n);
                   },
                   [&](std::vector<cf>& d) {
@@ -596,7 +596,7 @@ int main(int argc, char** argv)
 
         header("K3  fold_sfd_window (8 SFD symbols, fold_len=700)");
         auto fold_avx2 = [&] {
-            openuwb::hrp::rx::rxopt::fold_sfd_window(
+            openuwb::hrp::rx::fold_sfd_window(
                 rx.data(), kSym, seq.data(), kSfdLen, kFoldLen, out_a.data());
         };
         const double t2 = bench_ns(fold_avx2, rounds, iters);

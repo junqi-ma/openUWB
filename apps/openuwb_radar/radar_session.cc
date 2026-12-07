@@ -7,13 +7,13 @@
 
 #include "radar_session.h"
 
-#include <openuwb/radio/fake_burst_backend.h>
+#include <openuwb/radio/fake_trx_echo_backend.h>
 #include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #ifdef UWB_HAVE_UHD
-#include <openuwb/radio/uhd_burst_backend.h>
+#include <openuwb/radio/uhd_trx_echo_backend.h>
 #endif
 
 #include <algorithm>
@@ -275,15 +275,15 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         echo_cfg.rx_window_samples = min_rx_window;
     }
 
-    std::unique_ptr<radio::IRadioBurstBackend> backend;
+    std::unique_ptr<radio::ITrxEchoBackend> backend;
     if (opts.use_fake_backend) {
-        radio::FakeBurstBackend::Config fcfg;
+        radio::FakeTrxEchoBackend::Config fcfg;
         fcfg.device_time_start = 0;
         fcfg.device_time_auto_advance = opts.echo_cfg.scheduler.pri_num;
-        backend = std::make_unique<radio::FakeBurstBackend>(fcfg);
+        backend = std::make_unique<radio::FakeTrxEchoBackend>(fcfg);
     } else {
 #ifdef UWB_HAVE_UHD
-        backend = std::make_unique<radio::UhdBurstBackend>(opts.uhd_cfg);
+        backend = std::make_unique<radio::UhdTrxEchoBackend>(opts.uhd_cfg);
 #else
         std::cerr << "openuwb_radar: UHD disabled in this build; use --fake-backend or --dry-run.\n";
         return 2;
@@ -305,7 +305,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
     if (opts.freq_plan.mode != "fixed" || opts.jam_plan.enable ||
         opts.peak_align.enable) {
         pipeline.set_boundary_hook([&](uint64_t schedule_index,
-                                       radio::IRadioBurstBackend& bkend,
+                                       radio::ITrxEchoBackend& bkend,
                                        runtime::sensing::RadarBurstMeta& meta,
                                        radio::TxCommand& tx_cmd,
                                        std::string& hook_err) -> bool {

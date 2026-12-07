@@ -17,8 +17,8 @@
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/radio/sc16_stream_source.h>
-#include <openuwb/radio/uhd_device_source.h>
+#include <openuwb/radio/rx_stream_source.h>
+#include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <atomic>
@@ -35,20 +35,14 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
-using openuwb::sensing::RadarCirConfig;
-}
-}
-
-namespace openuwb {
 namespace runtime { namespace rx {
 
-using openuwb::radio::ISc16StreamSource;
+using openuwb::radio::IRxStreamSource;
 using openuwb::radio::StreamReadMeta;
 using openuwb::radio::UhdDeviceSourceConfig;
 
 // Defined in uwb_fixed_tone_cancel_source.h.  The pipeline owns the stage
-// through source_ (as an ISc16StreamSource) and exposes a non-owning pointer
+// through source_ (as an IRxStreamSource) and exposes a non-owning pointer
 // for diagnostics only.
 class FixedToneCancelSc16Source;
 
@@ -142,7 +136,7 @@ struct CommitDiagnostics {
     double callback_us = 0.0;           // user result callback
 };
 
-// StreamReadMeta and ISc16StreamSource live in uwb_sc16_stream_source.h so
+// StreamReadMeta and IRxStreamSource live in uwb_sc16_stream_source.h so
 // the tone-cancel decorator can consume the source contract without this
 // whole pipeline header.
 
@@ -484,12 +478,12 @@ private:
 // ---------------------------------------------------------------------------
 // Data Sources
 // ---------------------------------------------------------------------------
-class UWB_API ReplaySc16Source : public ISc16StreamSource {
+class UWB_API ReplayRxStreamSource : public IRxStreamSource {
 public:
-    ReplaySc16Source(const std::string& filepath,
+    ReplayRxStreamSource(const std::string& filepath,
                      double sample_rate,
                      bool paced = false);
-    ~ReplaySc16Source() override;
+    ~ReplayRxStreamSource() override;
 
     bool open() override;
     // Re-anchors the paced-replay time base.  open() must not start acquisition,
@@ -514,7 +508,7 @@ private:
     std::chrono::steady_clock::time_point start_time_;
 };
 
-// UhdDeviceSc16Source is declared in <openuwb/radio/uhd_device_source.h>.
+// UhdRxStreamSource is declared in <openuwb/radio/uhd_rx_stream_source.h>.
 
 // ---------------------------------------------------------------------------
 // Pipeline Manager
@@ -526,7 +520,7 @@ public:
     explicit ScheduledRxEngine(const PipelineConfig& cfg);
     ~ScheduledRxEngine();
 
-    bool initialize(std::unique_ptr<ISc16StreamSource> custom_source = nullptr);
+    bool initialize(std::unique_ptr<IRxStreamSource> custom_source = nullptr);
     void start();
     void stop();
     void wait();
@@ -636,7 +630,7 @@ private:
                        size_t n) const;
 
     PipelineConfig cfg_;
-    std::unique_ptr<ISc16StreamSource> source_;
+    std::unique_ptr<IRxStreamSource> source_;
     // Non-owning: points at source_ when the fixed-tone stage wrapped it.
     FixedToneCancelSc16Source* fixed_tone_source_ = nullptr;
     // One lock-free SPSC ring pool per DSP worker.  The RX producer thread is

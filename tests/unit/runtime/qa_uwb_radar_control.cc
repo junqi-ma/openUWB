@@ -7,7 +7,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/radio/fake_burst_backend.h>
+#include <openuwb/radio/fake_trx_echo_backend.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/sensing/radar_control.h>
@@ -93,10 +93,10 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     runtime::sensing::JamPlanController jam(jcfg, sense_wave, jam_wave);
     BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
 
-    radio::FakeBurstBackend::Config bcfg;
+    radio::FakeTrxEchoBackend::Config bcfg;
     bcfg.device_time_start = 0;
     bcfg.device_time_auto_advance = 3686400;
-    radio::FakeBurstBackend backend(bcfg);
+    radio::FakeTrxEchoBackend backend(bcfg);
     BOOST_REQUIRE(backend.prepare(err));
 
     std::vector<std::complex<int16_t>> rx_buf(sense_wave.size() + 4096);
@@ -164,10 +164,10 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     BOOST_CHECK_GT(jam.sense_begin_native(), 0u);
     BOOST_CHECK_GT(jam.phys_tx_len_native(), sense_wave.size());
 
-    radio::FakeBurstBackend::Config bcfg;
+    radio::FakeTrxEchoBackend::Config bcfg;
     bcfg.device_time_start = 0;
     bcfg.device_time_auto_advance = 3686400;
-    radio::FakeBurstBackend backend(bcfg);
+    radio::FakeTrxEchoBackend backend(bcfg);
     BOOST_REQUIRE(backend.prepare(err));
 
     runtime::sensing::RadarBurstMeta meta;

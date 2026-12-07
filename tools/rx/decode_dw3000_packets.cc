@@ -1,7 +1,7 @@
 // Offline DW3000 SC16 windows -> existing 65/48 resampler -> full C++ demod.
 // No UHD device, GNU Radio scheduler, or CFO skip workaround.
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/rx/demod_sfd.h>
+#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include "../../apps/bpm_ablation_env.h"
@@ -41,16 +41,16 @@ try {
     std::ifstream iq(argv[1], std::ios::binary), starts(argv[2]);
     if (!iq || !starts) throw std::runtime_error("Cannot open IQ or starts file");
     openuwb::hrp::rx::HrpDemodConfig p;
-    p.code_index = 10;
-    p.preamble_repetitions = std::stoul(argv[5]);
-    p.cir_repetitions = p.preamble_repetitions > p.cir_skip_initial_repetitions
-        ? p.preamble_repetitions - p.cir_skip_initial_repetitions : p.preamble_repetitions;
-    p.sfd_mode = argv[6];
-    p.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    p.rx_fast_sfd = true;
-    p.rx_fast_cfo_rotation = true;
-    p.rx_seed_refine_tail = true;
-    p.rx_softchip_on_demand = true;
+    p.frame.code_index = 10;
+    p.frame.sync_repetitions = std::stoul(argv[5]);
+    p.cir.repetitions = p.frame.sync_repetitions > p.cir.skip_initial_repetitions
+        ? p.frame.sync_repetitions - p.cir.skip_initial_repetitions : p.frame.sync_repetitions;
+    p.frame.sfd_mode = argv[6];
+    p.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
+    p.decode.fast_sfd = true;
+    p.cfo.fast_cfo_rotation = true;
+    p.timing.seed_refine_tail = true;
+    p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     bool sfd_probe = false;
     if (par_experiment) {
         const std::string par = argv[9];
@@ -60,21 +60,21 @@ try {
             (strategy != "acquire" && strategy != "locked" && strategy != "sfd-probe"))
             throw std::runtime_error("Invalid PAR mode or synchronization strategy");
         // Use the same detection and decode settings as the live replay.
-        p.rx_timing_sparse = true;
-        p.rx_fused_payload_cmf = p.rx_fused_phr_cmf = true;
-        p.rx_sync_par_three_samples = par == "window3";
-        p.rx_sfd_par_three_samples = p.rx_sync_par_three_samples || par == "window3-sfd";
-        p.rx_par_confirm = par == "guarded" || p.rx_sfd_par_three_samples;
-        p.rx_sync_par_only = par == "sync" || par == "both" || p.rx_par_confirm;
-        p.rx_sfd_par_only = par == "sfd" || par == "both" || p.rx_par_confirm;
+        p.timing.sparse = true;
+        p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
+        p.timing.sync_par_three_samples = par == "window3";
+        p.timing.sfd_par_three_samples = p.timing.sync_par_three_samples || par == "window3-sfd";
+        p.timing.par_confirm = par == "guarded" || p.timing.sfd_par_three_samples;
+        p.timing.sync_par_only = par == "sync" || par == "both" || p.timing.par_confirm;
+        p.timing.sfd_par_only = par == "sfd" || par == "both" || p.timing.par_confirm;
         sfd_probe = strategy == "sfd-probe";
         if (strategy == "locked") {
-            p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-            p.timing_search_margin = 0;
-            p.timing_max_backtrack_symbols = 0;
+            p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+            p.timing.search_margin = 0;
+            p.timing.max_backtrack_symbols = 0;
         } else {
-            p.timing_search_margin = 131072;
-            p.timing_max_backtrack_symbols = 128;
+            p.timing.search_margin = 131072;
+            p.timing.max_backtrack_symbols = 128;
         }
     }
     // Runtime ablation level (UWB_BPM_LEVEL=0..4).  Unset keeps the legacy
@@ -82,11 +82,11 @@ try {
     apps::apply_bpm_ablation(p, true);
     const int64_t pre = std::stoll(argv[7]);
     const size_t n = std::stoull(argv[8]);
-    if (pre < 0 || n == 0 || n > 10000000 || p.preamble_repetitions == 0)
+    if (pre < 0 || n == 0 || n > 10000000 || p.frame.sync_repetitions == 0)
         throw std::runtime_error("Invalid window or preamble size");
     std::vector<std::complex<int16_t>> x(n);
     std::vector<std::complex<float>> y(rs.expected_output_length(n));
-    openuwb::hrp::rx::core::DemodScratch scratch;
+    openuwb::hrp::rx::DemodScratch scratch;
     int64_t seed;
     size_t id = 0;
     while (starts >> seed) {
@@ -114,15 +114,15 @@ try {
                 timing.preamble_start_sample + openuwb::hrp::kHrpSamplesPerSymbol - 1);
             timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
             openuwb::hrp::rx::SfdResult sfd;
-            openuwb::hrp::rx::core::stage_sfd(y.data(), made, p, timing,
-                                  openuwb::hrp::GetSfdSequence(p.sfd_mode), tmpl, sfd, scratch);
+            openuwb::hrp::rx::stage_sfd(y.data(), made, p, timing,
+                                  openuwb::hrp::GetSfdSequence(p.frame.sfd_mode.c_str()), tmpl, sfd, scratch);
             std::cout << "{\"id\":" << id++ << ",\"seed\":" << seed
                       << ",\"sfd_ok\":" << sfd.ok
                       << ",\"sfd_start\":" << sfd.sfd_start_sample
                       << ",\"sfd_metric\":" << sfd.metric << "}\n";
             continue;
         }
-        const auto r = openuwb::hrp::rx::core::demodulate_one(
+        const auto r = openuwb::hrp::rx::demodulate_one(
             y.data(), made, p, id, work_seed, 0, tmpl, scratch);
         std::cout << std::setprecision(12)
                   << "{\"id\":" << id++ << ",\"seed\":" << seed

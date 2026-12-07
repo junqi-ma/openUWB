@@ -420,17 +420,13 @@ public:
     }
 
     /**
-     * Worker-thread safe: enqueue one observation.  Returns false when the
-     * bounded queue is full (counted, never silently dropped).
+     * Scheduler thread: apply one observation in arrival order.
+     * Returns true when the observation updated the tracker (false for stale/duplicate).
      */
-    bool push_observation(const LockObservation& obs);
+    bool apply_observation(const LockObservation& obs);
 
-    /**
-     * Scheduler thread: apply every queued observation in arrival order.
-     * Returns the number applied.  Stale/duplicate records are counted and
-     * ignored without touching the lock.
-     */
-    size_t drain_observations();
+    /** Record one dropped worker-feedback observation due to queue overflow. */
+    void note_feedback_dropped() { ++stats_.queue_full; }
 
     /** Unexpected RX gap / time-base change invalidates the grid. */
     void note_time_discontinuity();
@@ -512,7 +508,6 @@ private:
     size_t current_guard_growth() const;
 
     bool identity_matches(const LockObservation& obs) const;
-    bool apply_observation(const LockObservation& obs);
     bool fit_period_ok(double& out_t0, double& out_period) const;
 
     PeriodicLockConfig cfg_{};
@@ -542,13 +537,6 @@ private:
 
     TargetSlotPlan last_plan_{};
     bool has_last_plan_ = false;
-
-    // Cross-thread worker feedback queue.  It lives behind a pimpl so the PHY
-    // baseband header stays free of <mutex>/<deque>; the scheduler-thread-only
-    // state machine above never touches it.
-    struct FeedbackQueue;
-    void ensure_feedback();
-    std::unique_ptr<FeedbackQueue> feedback_;
 
     PeriodicLockStats stats_{};
 };

@@ -7,10 +7,10 @@
 
 #include "tx_session.h"
 
-#include <openuwb/radio/fake_tx_backend.h>
-#include <openuwb/radio/file_tx_sink_backend.h>
+#include <openuwb/radio/fake_tx_burst_sink.h>
+#include <openuwb/radio/file_tx_burst_sink.h>
 #ifdef UWB_HAVE_UHD
-#include <openuwb/radio/uhd_tx_backend.h>
+#include <openuwb/radio/uhd_tx_burst_sink.h>
 #endif
 
 #include <atomic>
@@ -83,26 +83,26 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
         return print_dry_run_json(opts);
     }
 
-    std::unique_ptr<openuwb::radio::ITxBurstBackend> backend_owner;
-    openuwb::radio::FileTxSinkBackend* file_sink = nullptr;
+    std::unique_ptr<openuwb::radio::ITxBurstSink> backend_owner;
+    openuwb::radio::FileTxBurstSink* file_sink = nullptr;
 
     if (!opts.sink_file.empty()) {
-        openuwb::radio::FileTxSinkBackend::Config fcfg;
+        openuwb::radio::FileTxBurstSink::Config fcfg;
         fcfg.output_sc16_path = opts.sink_file;
         fcfg.rate_hz = opts.pipeline.burst.rate_hz;
         fcfg.center_freq_hz = opts.pipeline.burst.channels[0].center_freq_hz;
-        auto fsink = std::make_unique<openuwb::radio::FileTxSinkBackend>(fcfg);
+        auto fsink = std::make_unique<openuwb::radio::FileTxBurstSink>(fcfg);
         file_sink = fsink.get();
         backend_owner = std::move(fsink);
     } else if (opts.use_fake_backend) {
-        openuwb::radio::FakeTxBackend::Config fcfg;
+        openuwb::radio::FakeTxBurstSink::Config fcfg;
         fcfg.device_time_start = 0;
         fcfg.device_time_auto_advance = opts.pipeline.scheduler.pri_num;
         fcfg.channel_count = opts.pipeline.burst.channels.size();
-        backend_owner = std::make_unique<openuwb::radio::FakeTxBackend>(fcfg);
+        backend_owner = std::make_unique<openuwb::radio::FakeTxBurstSink>(fcfg);
     } else {
 #ifdef UWB_HAVE_UHD
-        backend_owner = std::make_unique<openuwb::radio::UhdTxBackend>(opts.pipeline.burst);
+        backend_owner = std::make_unique<openuwb::radio::UhdTxBurstSink>(opts.pipeline.burst);
 #else
         std::cerr << "openuwb_tx: UHD support is disabled in this build; "
                   << "use --sink-file, --fake-backend, or --dry-run.\n";

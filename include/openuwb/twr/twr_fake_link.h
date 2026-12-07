@@ -68,9 +68,7 @@
  * identity, so arrival == air_ticks + latency + propagation exactly.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_FAKE_LINK_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_FAKE_LINK_H
-
+#pragma once
 #include <openuwb/twr/twr_frame.h>     // kMaxFrameBytes
 #include <openuwb/twr/twr_tof_input.h> // FirstPathQuality, ClockDomain
 
@@ -325,4 +323,3 @@ private:
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_FAKE_LINK_H */

@@ -8,9 +8,7 @@
  * The aggregate entry point is <openuwb/twr/twr_config.h>; these pieces are
  * ordered, not independent: each one includes its predecessor.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_FIELDS_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_FIELDS_H
-
+#pragma once
 #include <openuwb/twr/twr_config_types.h>
 namespace openuwb {
 namespace twr {
@@ -590,4 +588,3 @@ inline bool role_is_known(Role v)
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_FIELDS_H */

@@ -7,8 +7,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/radio/fake_burst_backend.h>
+#include <openuwb/radio/trx_echo_backend.h>
+#include <openuwb/radio/fake_trx_echo_backend.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 #include <openuwb/runtime/rx/cir_sink.h>
@@ -41,7 +41,7 @@ static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
 }
 
 
-class LoopbackEchoBackend : public radio::IRadioBurstBackend {
+class LoopbackEchoBackend : public radio::ITrxEchoBackend {
 public:
     LoopbackEchoBackend(size_t delay_native, float phase_rad)
         : delay_native_(delay_native), phase_rad_(phase_rad)
@@ -415,12 +415,12 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     ecfg.max_pulses = 3;
     ecfg.arm_delay_s = 0.001;
 
-    // 1. Default fail-open: FakeBurstBackend returns non-UWB data; demod fails
+    // 1. Default fail-open: FakeTrxEchoBackend returns non-UWB data; demod fails
     //    but fixed TX zero-point CIR still succeeds.
     {
-        radio::FakeBurstBackend::Config fcfg;
+        radio::FakeTrxEchoBackend::Config fcfg;
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
-        radio::FakeBurstBackend backend(fcfg);
+        radio::FakeTrxEchoBackend backend(fcfg);
         ecfg.require_sfd = false;
         runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::sensing::MonostaticEchoStats stats;
@@ -432,9 +432,9 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 
     // 2. Gate enabled: require_sfd=true rejects non-UWB bursts.
     {
-        radio::FakeBurstBackend::Config fcfg;
+        radio::FakeTrxEchoBackend::Config fcfg;
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
-        radio::FakeBurstBackend backend(fcfg);
+        radio::FakeTrxEchoBackend backend(fcfg);
         ecfg.require_sfd = true;
         runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::sensing::MonostaticEchoStats stats;
@@ -553,16 +553,14 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.radar_cfg.cir_skip_initial = 10;
     pcfg.radar_cfg.cir_repetitions = 54;
     pcfg.demod_profile = openuwb::hrp::rx::HrpDemodConfig::Default();
-    pcfg.demod_profile.code_index = 9;
-    pcfg.demod_profile.preamble_repetitions = 64;
-    pcfg.demod_profile.sfd_mode = "4z2";
-    pcfg.demod_profile.cir_pre_samples = 8;
-    pcfg.demod_profile.cir_post_samples = 30;
-    pcfg.demod_profile.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    pcfg.demod_profile.rx_timing_sparse = true;
-    pcfg.demod_profile.rx_softchip_on_demand = true;
-    pcfg.demod_profile.rx_fused_phr_cmf = true;
-    pcfg.demod_profile.rx_fused_payload_cmf = true;
+    pcfg.demod_profile.frame.code_index = 9;
+    pcfg.demod_profile.frame.sync_repetitions = 64;
+    pcfg.demod_profile.frame.sfd_mode = "4z2";
+    pcfg.demod_profile.cir.pre_samples = 8;
+    pcfg.demod_profile.cir.post_samples = 30;
+    pcfg.demod_profile.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
+    pcfg.demod_profile.timing.sparse = true;
+    pcfg.demod_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     pcfg.cir_sink = &sink;
     pcfg.cir_source_mode = cir::CirSourceMode::BistaticSensing;
 
@@ -649,7 +647,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     CaptureCirSink sink;
     runtime::sensing::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     pipe.set_boundary_hook([&](uint64_t schedule_index,
-                               radio::IRadioBurstBackend& bkend,
+                               radio::ITrxEchoBackend& bkend,
                                runtime::sensing::RadarBurstMeta& meta,
                                radio::TxCommand& tx_cmd,
                                std::string& hook_err) -> bool {

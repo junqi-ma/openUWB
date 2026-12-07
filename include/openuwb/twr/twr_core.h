@@ -67,9 +67,7 @@
  * failed action/terminal result, never thrown and never reasoned about.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_CORE_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_CORE_H
-
+#pragma once
 #include <openuwb/twr/twr_config.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_protocol_time.h>
@@ -677,4 +675,3 @@ private:
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_CORE_H */

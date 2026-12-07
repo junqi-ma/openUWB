@@ -372,7 +372,6 @@ public:
         if (handle == kInvalidRegion)
             return;
         d_region_pool_[handle].samples.clear();
-        std::lock_guard<std::mutex> lock(d_pool_mutex_);
         d_free_regions_[d_free_count_++] = handle;
     }
 
@@ -419,7 +418,6 @@ public:
         d_active_region_ = kInvalidRegion;
         capture_end_abs_ = 0;
         d_dropped_regions_ = 0;
-        std::lock_guard<std::mutex> lock(d_pool_mutex_);
         d_free_count_ = 0;
         for (size_t i = 0; i < kRegionPoolSize; ++i) {
             d_region_pool_[i].samples.clear();
@@ -570,7 +568,6 @@ private:
 
     RegionHandle acquire_region()
     {
-        std::lock_guard<std::mutex> lock(d_pool_mutex_);
         if (d_free_count_ == 0)
             return kInvalidRegion;
         return d_free_regions_[--d_free_count_];
@@ -605,7 +602,6 @@ private:
     std::array<Region, kRegionPoolSize> d_region_pool_;
     std::array<RegionHandle, kRegionPoolSize> d_free_regions_{};
     std::array<RegionHandle, kRegionPoolSize> d_ready_regions_{};
-    mutable std::mutex d_pool_mutex_;
     size_t d_free_count_ = 0;
     size_t d_ready_head_ = 0;
     size_t d_ready_tail_ = 0;

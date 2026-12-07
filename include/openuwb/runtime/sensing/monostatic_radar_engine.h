@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Monostatic timed echo radar pipeline:
- *   Radio/Echo thread (BurstScheduleGrid + IRadioBurstBackend)
+ *   Radio/Echo thread (BurstScheduleGrid + ITrxEchoBackend)
  *     -> bounded RadarBurstPool (zero-alloc hot path)
  *     -> N DSP workers (65/48 or 65/32 resample -> radar_cir_one -> CirRecord)
  *     -> ICirSink (UCR5 UDP / FileCirSink)
@@ -20,8 +20,8 @@
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
-#include <openuwb/radio/echo_burst_backend.h>
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/trx_echo_backend.h>
+#include <openuwb/radio/uhd_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/sensing/radar_cir_core.h>
@@ -195,7 +195,7 @@ private:
 
     openuwb::hrp::rx::HrpDemodConfig demod_profile_;
     std::vector<std::complex<float>> demod_tmpl_;
-    openuwb::hrp::rx::core::DemodScratch demod_scratch_;
+    openuwb::hrp::rx::DemodScratch demod_scratch_;
     cir::PreparedSyncCode sync_code_;
     cir::SyncCirScratch sync_cir_scratch_;
 };
@@ -232,7 +232,7 @@ private:
 /// Optional burst-boundary control hook (used by Phase 4 FreqPlan / JamPlan).
 using BurstBoundaryHook = std::function<bool(
     uint64_t schedule_index,
-    radio::IRadioBurstBackend& backend,
+    radio::ITrxEchoBackend& backend,
     RadarBurstMeta& meta_inout,
     radio::TxCommand& tx_cmd_inout,
     std::string& error)>;
@@ -240,7 +240,7 @@ using BurstBoundaryHook = std::function<bool(
 class UWB_API MonostaticRadarEngine {
 public:
     MonostaticRadarEngine(const MonostaticEchoConfig& cfg,
-                           radio::IRadioBurstBackend& backend,
+                           radio::ITrxEchoBackend& backend,
                            ICirSink* sink);
 
     void set_boundary_hook(BurstBoundaryHook hook)
@@ -261,7 +261,7 @@ public:
 
 private:
     MonostaticEchoConfig cfg_;
-    radio::IRadioBurstBackend& backend_;
+    radio::ITrxEchoBackend& backend_;
     ICirSink* sink_ = nullptr;
     BurstBoundaryHook boundary_hook_;
     BurstOutputCallback output_cb_;

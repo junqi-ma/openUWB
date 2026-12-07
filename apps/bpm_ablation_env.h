@@ -59,43 +59,27 @@ inline void apply_bpm_ablation(openuwb::hrp::rx::HrpDemodConfig& p, bool fused_b
     const bool level_explicit = bpm_ablation_level_explicit();
     const int level = bpm_ablation_level();
     if (fused_baseline && level_explicit) {
-        p.rx_softchip_on_demand = true;
-        p.rx_fused_payload_cmf = true;
-        p.rx_fused_phr_cmf = true;
+        p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     }
-    p.rx_bpm_known_hop = level >= 1;
-    p.rx_bpm_joint_ml = level >= 2;
-    p.rx_bpm_terminated_viterbi = level >= 2;
-    // DD-PLL is implemented and QA-verified, but it costs ~40 us/packet in the
-    // 1208-symbol kernel and gave no FER gain on the 6x40 fixtures or the
-    // -13 dB sweep, so it stays opt-in (UWB_BPM_DDPLL=1).
-    p.rx_bpm_ddpll = false;
-    // The PHR pilot refine is part of the M3 ablation, but has no measured FER
-    // gain.  Keep it off on the default (unset) path; an explicit
-    // UWB_BPM_LEVEL=3/4 or UWB_BPM_PHR_REFINE=1 can still turn it on.
-    p.rx_phr_phase_refine = level_explicit && level >= 3;
-    p.rx_fused_sfo_track = level >= 4;
-    // Adaptive CIR-tap noise-floor shrinkage for the fused PHR/payload kernels.
-    // TODO(openuwb-cir-denoise): A/B validate UWB_BPM_CIR_DENOISE=1 vs 0 on
-    // real-capture and dense-multipath recordings (confirm no regression when
-    // multipath energy spans > 50% of the 38-tap window) before enabling by
-    // default.
-    p.rx_cir_tap_denoise = env_flag("UWB_BPM_CIR_DENOISE", false);
-    // Per-switch overrides for switch isolation during the ablation.
-    p.rx_bpm_known_hop = env_flag("UWB_BPM_KNOWN_HOP", p.rx_bpm_known_hop);
-    p.rx_bpm_joint_ml = env_flag("UWB_BPM_JOINT_ML", p.rx_bpm_joint_ml);
-    p.rx_bpm_terminated_viterbi =
-        env_flag("UWB_BPM_TERMINATED", p.rx_bpm_terminated_viterbi);
-    p.rx_bpm_ddpll = env_flag("UWB_BPM_DDPLL", p.rx_bpm_ddpll);
-    p.rx_phr_phase_refine =
-        env_flag("UWB_BPM_PHR_REFINE", p.rx_phr_phase_refine);
-    p.rx_fused_sfo_track = env_flag("UWB_BPM_SFO", p.rx_fused_sfo_track);
-    // PHR pilot-refine coherence gates (app-level ablation only; the baseband
-    // layer receives these as plain HrpDemodConfig fields).
+    p.decode.bpm_known_hop = level >= 1;
+    p.decode.bpm_joint_ml = level >= 2;
+    p.decode.bpm_terminated_viterbi = level >= 2;
+    p.decode.bpm_ddpll = false;
+    p.decode.phr_phase_refine = level_explicit && level >= 3;
+    p.decode.fused_sfo_track = level >= 4;
+    p.cir.tap_denoise = env_flag("UWB_BPM_CIR_DENOISE", false);
+    p.decode.bpm_known_hop = env_flag("UWB_BPM_KNOWN_HOP", p.decode.bpm_known_hop);
+    p.decode.bpm_joint_ml = env_flag("UWB_BPM_JOINT_ML", p.decode.bpm_joint_ml);
+    p.decode.bpm_terminated_viterbi =
+        env_flag("UWB_BPM_TERMINATED", p.decode.bpm_terminated_viterbi);
+    p.decode.bpm_ddpll = env_flag("UWB_BPM_DDPLL", p.decode.bpm_ddpll);
+    p.decode.phr_phase_refine =
+        env_flag("UWB_BPM_PHR_REFINE", p.decode.phr_phase_refine);
+    p.decode.fused_sfo_track = env_flag("UWB_BPM_SFO", p.decode.fused_sfo_track);
     if (const char* g = std::getenv("UWB_BPM_REFINE_PROD"); g && *g)
-        p.bpm_refine_prod_gate = std::atof(g);
+        p.decode.bpm_refine_prod_gate = std::atof(g);
     if (const char* g = std::getenv("UWB_BPM_REFINE_PHASE_PROD"); g && *g)
-        p.bpm_refine_phase_gate = std::atof(g);
+        p.decode.bpm_refine_phase_gate = std::atof(g);
 }
 
 } // namespace openuwb::apps

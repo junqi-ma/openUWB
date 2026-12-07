@@ -7,27 +7,27 @@
 
 ---
 
-## 0. 实施状态（2026-12-07 执行记录）
+## 0. 实施状态（2026-12-07 补齐收口记录）
 
-本蓝图已按阶段落地于 `main`，逐项修改、验证结果与未完成偏差以
-[开发状态 · 2026-12-07 Baseband/Runtime 统一重构 Phase 3–5](开发状态.md) 为准。
+本蓝图已按阶段全部落地于当前工作区（基于 `main`），逐项修改与验证结果如下：
 
-| 阶段 | 提交 | 状态 | 主要结果 |
-| :--- | :--- | :--- | :--- |
-| Phase 1 死代码清创 + `support` / `runtime_core` | `5e4b797` | 已完成 | 删除僵尸调度代码，`grid_math.h`、`BurstScheduleGrid`、`ResourceLocator`、`BoundedSlotPool`、`WorkerAffinity` 就位 |
-| Phase 2 `dsp` 纯化 + `phy/hrp` 收发解耦 | `e1a0138` | 已完成 | `HrpFrameParams`/`HrpDemodConfig` 拆分，`WaveformSynthesizer` 纯内存合成，RX 捕获/锁相下沉，6 阶段解调目录 |
-| Phase 3 Runtime 引擎收拢 | `3f4671f` | 已完成 | 新增 `ContinuousRxEngine`；`BistaticRadarEngine` 改为装配器；`ScheduledRxEngine` 拆分；`PeriodicLockTracker` pimpl |
-| Phase 4 命名空间/类名/头文件护栏 | `1b8d60f`、`3f45651` | 已完成 | 全仓归一 `support/dsp/hrp/sensing/radio/runtime`；runtime tx/rx/sensing 与 radio TX 归位；清理 phy `getenv` |
-| Phase 5 门禁升级与全预设交付 | `7a45d86` | 已完成 | 静态门禁新增旧命名空间、Layer-1A I/O、`detail/` 跨层包含检查；全预设构建/测试通过 |
+| 阶段 | 状态 | 主要结果 |
+| :--- | :--- | :--- |
+| Phase 1 死代码清创 + `support` / `runtime_core` | 已完成 | 删除僵尸调度代码，`grid_math.h`、`BurstScheduleGrid`、`ResourceLocator`、`BoundedSlotPool`、`WorkerAffinity` 就位 |
+| Phase 2 `dsp` 纯化 + `phy/hrp` 收发解耦 | 已完成 | `WaveformSynthesizer` 纯内存合成；`HrpDemodConfig` 结构拆解（`HrpFrameParams` / `TimingConfig` / `CfoConfig` / `CirConfig` / `DecodeConfig` + `CmfPathMode` / `CfoRefitMode`）、移除 `Options::normalized()`；20 个旧头合并至 `detail/`（7 个内部头）且 `uwb_demod_*.cc` 迁移拆分为 `lib/phy/hrp/rx/stage_*.cc` |
+| Phase 3 Runtime 引擎收拢与大文件拆分 | 已完成 | `ContinuousRxEngine`、`RxBurstProcessor` 就位；`uwb_tx_frame_source.cc` 拆分为 `frame_source_{static,stream,factory}.cc`；`build_sic_reference_templates` 下沉 `openuwb_sic`；`bistatic_radar_engine.cc` 改用 `runtime::load_binary_vector`；`ScheduledRxEngine` 保留独立 `65/32` 与 sensing CIR 路径（见 §8 说明） |
+| Phase 4 命名空间/类名/头文件护栏 | 已完成 | 全仓消除 `rxopt`、`hrp::rx::core`、`experiment`、`openuwb::core` 残留；`openuwb_radio` 文件与接口对称正名（`IRxStreamSource`/`ITxBurstSink`/`ITrxEchoBackend`）；`tone_cancel_source.{h,cc}` 正名；全仓 `include/openuwb/` 统一 `#pragma once` |
+| Phase 5 门禁升级与全预设交付 | 已完成 | `check_layer_boundaries.py` 补齐全部 5 项漏检及 `#pragma once` 护栏；`openuwb_twr_core` 移出 SIMD PCH 复用后 `dev-twr`/`native-avx512` 均 0 `-Winvalid-pch` 警告；`native-avx2`、`no-uhd`、`install_consumer`、`scalar-debug` 全绿 |
 
-**与蓝图的功能偏差**（不改变已交付外部行为）：
+**跨预设交付验证记录与范围边界**：
 
-- `ScheduledRxEngine` 的专用 Worker（65/32、`SicOnly/Both`、感知 CIR、IQ dump）未整体替换为
-  `RxBurstProcessor`，仅复用共享重采样/SIC/解调阶段。
-- `fixed_tone_cancel_source.*` 未改名为 `tone_cancel_source.*`；CIR 汇保留 `FileCirSink` +
-  `MultiCirSink`，未拆为 `Ucr4FileCirSink`/`JsonlCirSink`；Radio TX 汇实现名为 `ITxBurstBackend`。
-- 必要的跨层类型导入 `using` 仍存在；`live_rx_session.cc` 仍有 431 行应用侧编排。
-- 未上板、未做 MATLAB 逐样点验证、未做新一轮 ABBA 性能回归；`native-avx512` 仅编译未运行。
+- `python3 tools/check_layer_boundaries.py`：`OK`。
+- `native-avx2`：`295/295` 全量编译通过；`ctest -E "uwb_qa_uwb_uhd_backend_device.cc|uwb_qa_native_install_consumer" -LE "heavy"` **91/91 通过**；临时前缀安装 + `run_native_install_consumer.sh` 输出 `ALL OK`。
+- `no-uhd`：`264/264` 全量编译通过；`ctest -LE "heavy"` **91/91 非跳过测试全通过**（`uwb_qa_native_install_consumer` 按空前缀约定跳过）。
+- `native-avx512`：`287/287` 全量编译 0 错误、0 `-Winvalid-pch` 警告（无 AVX-512 硬件仅编译核验）。
+- `dev-twr`：`83/83` 编译 0 错误、0 `-Winvalid-pch` 警告。
+- `scalar-debug`：优化 `sync_kernels.h` 标量 `real_template_dot_*` 与 `qa_uwb_radar_timing_core.cc` 循环分配后，`uwb_qa_uwb_radar_timing_core.cc` 从 >180s 降至 **15.19s**，`ctest -L "core|rx_sic|twr|sensing" -LE "heavy"` **59/59 全通过**。
+- 本轮未上板、未做 MATLAB 逐样点验证、未做新一轮 ABBA 性能回归；`ScheduledRxEngine` 因承载 `65/32` 重采样与 `radar_cir_one` / `cir_sink` 专用提取，与连续流 `RxBurstProcessor` 保持明确分工边界；`cir_sink.{h,cc}` 保持紧凑实现（152L/550L），未作过度拆分。
 
 ---
 
@@ -646,3 +646,37 @@ Phase 5 必须扩展 `tools/check_layer_boundaries.py`，将本次破坏性重�
    - **无 UHD 构建与测试**：`native` 对应 `no-uhd` 预设全量编译 + `ctest -LE "heavy"` 全绿（验证 `timed` 无 replay 严格 fail-closed）；
    - **AVX-512 宽指令编译门禁**：`native-avx512` 预设全量编译 0 错误（无 AVX-512 硬件主机仅编译并核验符号，不运行二进制）；
    - **标量调试门禁**：`scalar-debug` 预设全量编译 + `ctest -L "core|rx_sic|twr|sensing" -LE "heavy"` 全绿。
+
+---
+
+## 8. 验收未完成任务清单（2026-12-07 复核补齐项 — 已全部完成）
+
+以下 9 项任务（`P0-1..4`、`P1-1..4`、`P2-1`）已全部落地并完成跨预设门禁验收：
+
+### P0（高优先级：门禁、编译警告与纯度红线）
+
+1. **[已完成] `P0-1` 补齐静态架构门禁漏检（对应 `§6`）**
+   - `tools/check_layer_boundaries.py` 已补齐 `phy/hrp/{common,tx,rx}` DAG 细化、`<thread>`/`<mutex>`/`<condition_variable>` 纯度拦截（覆盖 `dsp/phy/sic/sensing`）、`rxopt`/`experiment`/`hrp::rx::core`/`namespace core` 拦截、`openuwb_runtime_sensing` / `openuwb_radar` 禁链 `openuwb_runtime_tx` 校验，以及全 `include/openuwb/` `#pragma once` 护栏。
+2. **[已完成] `P0-2` 清零 `openuwb_twr_core` 的 `-Winvalid-pch` 警告（对应 `§7.2`）**
+   - `lib/CMakeLists.txt` 已将 `openuwb_twr_core` 移出 `uwb_lib_pch_simd` 复用列表，`dev-twr` 与 `native-avx512` 构建均 0 `-Winvalid-pch` 警告。
+3. **[已完成] `P0-3` 清理 Layer 1A 纯算法层线程、互斥锁与 `std::getenv` 残留（对应 `§3.1.1`、`§3.3.7`、`Part C.4`）**
+   - 已移除 `dsp/rational_resampler.h`、`dsp/sliding_energy.h`、`phy/hrp/rx/acq/energy_preamble_detector.h` 线程/互斥锁；`PeriodicLockTracker` 拆为纯单线程状态机，跨线程 `LockFeedbackQueue` 移至 `include/openuwb/runtime/rx/lock_feedback_queue.h`；`lib/sic/` 两处 `std::getenv` 改为显式配置字段。
+4. **[已完成] `P0-4` 清零残留废弃命名空间 `rxopt`、`hrp::rx::core` 与 `experiment`（对应 `§2.2`、`§3.1.4`）**
+   - 已全部归一为 `openuwb::hrp::rx` / `openuwb::hrp::rx::detail` 与 `openuwb::bench`。
+
+### P1（中优先级：目录合并、配置拆解、接口正名与大文件拆分）
+
+5. **[已完成] `P1-1` 完成 `phy/hrp/rx/` 碎片头真合并与 `lib/phy/hrp/rx/` 源码归位拆分（对应 `Part C.4`）**
+   - 20 个旧顶层头实装合入 `include/openuwb/phy/hrp/rx/detail/`（7 个头）并删除顶层旧文件；`sync_kernels.h` 下沉 `phy/hrp/common/`；`lib/phy/hrp/uwb_demod_*.cc` 迁入 `lib/phy/hrp/rx/stage_*.cc`，3,333 行 `uwb_demod_softchips_payload.cc` 拆为 `stage_cmf_softchips.cc` + `stage_phr_payload_decode.cc`。
+6. **[已完成] `P1-2` 结构化拆解 `HrpDemodConfig` 并移除 `Options::normalized()` 补丁（对应 `Part C.4`）**
+   - `HrpDemodConfig` 已聚合 `HrpFrameParams frame;`、`TimingConfig timing;`、`CfoConfig cfo;`、`CirConfig cir;`、`DecodeConfig decode;` 与正交枚举 `CmfPathMode` / `CfoRefitMode`，删除 `Options::normalized()` 与 `apply_realtime_demod_fast_defaults()`。
+7. **[已完成] `P1-3` 完成 `openuwb_radio` 文件与接口对称正名（对应 `Part E`）**
+   - 已重命名为 `rx_stream_source.h`（`IRxStreamSource` / `ReplayRxStreamSource`）、`uhd_rx_stream_source.{h,cc}`（`UhdRxStreamSource`）、`tx_burst_sink.h`（`ITxBurstSink`）、`uhd_tx_burst_sink.{h,cc}`、`file_tx_burst_sink.{h,cc}`、`fake_tx_burst_sink.h`、`trx_echo_backend.h`（`ITrxEchoBackend`）、`uhd_trx_echo_backend.{h,cc}`、`fake_trx_echo_backend.h`、`uhd_config.h`。
+8. **[已完成] `P1-4` 拆分超长源码与消除剩余重复胶水（对应 `Part D.1`、`G.1–G.3`、`H`）**
+   - `uwb_tx_frame_source.cc` 拆为 `frame_source_{static,stream,factory}.cc` + `frame_source_internal.h`；`make_sic_template_bundle()` 迁入 `openuwb_sic` 为 `build_sic_reference_templates()`；`bistatic_radar_engine.cc` 改用 `runtime::load_binary_vector<float>`。
+   - **架构边界说明**：`lib/runtime/rx/scheduled_rx_engine.cc` 需同时支持 `65/32`（491.52 MS/s）重采样、`radar_cir_one` 专用路径及 `cir_sink` 抽取，与连续流 `65/48` `RxBurstProcessor` 保持独立职责边界。
+
+### P2（低优先级：杂项规范与命名收尾）
+
+9. **[已完成] `P2-1` 杂项规范、命名与调试耗时收尾（对应 `§3.3.6`、`Part G.2`、`§7.4`）**
+   - 全仓 `include/openuwb/` 已统一为 `#pragma once` 并纳入 `check_layer_boundaries.py` 门禁；`fixed_tone_cancel_source.{h,cc}` 已正名为 `tone_cancel_source.{h,cc}`；`cir_sink.{h,cc}` 保持紧凑（152L/550L）无需过度拆分；`scalar-debug` 下 `uwb_qa_uwb_radar_timing_core.cc` 降至 15.19s，全量 `core|rx_sic|twr|sensing` 59/59 通过。

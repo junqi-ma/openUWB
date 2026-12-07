@@ -46,7 +46,7 @@ using openuwb::sensing::SfdStatus;
 #define UWB_TESTDATA_DIR "../../../testdata"
 #endif
 
-constexpr float kSfdThreshold = openuwb::hrp::rx::HrpDemodConfig{}.sfd_detection_threshold;
+constexpr float kSfdThreshold = openuwb::hrp::rx::CirConfig{}.sfd_detection_threshold;
 constexpr int64_t kMargin = 64;
 constexpr int64_t kPre = 256;
 constexpr int64_t kTail = 256;

@@ -20,19 +20,6 @@
 
 namespace openuwb::runtime::rx {
 
-inline void apply_realtime_demod_fast_defaults(openuwb::hrp::rx::HrpDemodConfig& prof)
-{
-    prof.rx_fast_sfd = true;
-    prof.rx_fast_cfo_rotation = true;
-    prof.rx_seed_refine_tail = true;
-    prof.rx_timing_sparse = true;
-    prof.rx_softchip_on_demand = true;
-    prof.rx_fused_phr_cmf = true;
-    prof.rx_fused_payload_cmf = true;
-    prof.rx_sfo_from_cfo = true;
-    prof.cfo_refit_mode = 1; // auto
-}
-
 inline void apply_realtime_sic_fast_defaults(sic::SicUnifiedConfig& sc)
 {
     sc.rx_timing_sparse = true;
@@ -73,7 +60,7 @@ inline bool verify_packet_crc(const std::vector<uint8_t>& b) {
 
 inline bool should_retry_full_cir(const openuwb::hrp::rx::DemodResult& decoded,
     const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
-    return !profile.rx_stop_after_sfd && !profile.rx_stop_after_cir &&
+    return !profile.decode.stop_after_sfd && !profile.decode.stop_after_cir &&
         auto_cir &&
         decoded.timing.ok && decoded.sfd.ok &&
         (decoded.status != openuwb::hrp::rx::DemodStatus::Success ||
@@ -131,7 +118,7 @@ private:
     // it is always the buffer handed to demodulate_one (fail-open contract).
     std::vector<std::complex<float>> work_;
     size_t last_work_len_ = 0;
-    openuwb::hrp::rx::core::DemodScratch scratch_;
+    openuwb::hrp::rx::DemodScratch scratch_;
     PacketSicOptions sic_;
     sic::SicUnifiedScratch sic_scratch_;
     bool sic_prepared_ = false;

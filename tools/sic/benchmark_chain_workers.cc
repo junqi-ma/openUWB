@@ -3,7 +3,7 @@
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/dsp/rational_resampler.h>
-#include <openuwb/phy/hrp/rx/demod_core.h>
+#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -91,7 +91,7 @@ struct Worker {
     sensing::RadarCirConfig radar_cfg;
     sensing::RadarCirCoreScratch radar_scratch;
     openuwb::hrp::rx::HrpDemodConfig profile=openuwb::hrp::rx::HrpDemodConfig::Default();
-    openuwb::hrp::rx::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<cf> target_sync,interferer_sync,preamble,work,out,ihat;
     size_t expected;
     std::string task;
@@ -99,7 +99,7 @@ struct Worker {
         :resampler(taps),task(requested) {
         expected=resampler.expected_output_length(native_count);
         work.resize(expected);out.resize(expected);ihat.resize(expected);
-        resampler.set_num_workers(1);resampler.set_fixed_phase_schedule(true);
+        resampler.set_fixed_phase_schedule(true);
         target_sync=load<cf>(directory+"/sync_9.bin");
         if(target_sync.size()!=1016) throw std::runtime_error("invalid sync");
         size_t target_reps=64,interference_reps=64;
@@ -126,12 +126,10 @@ struct Worker {
             if(!sensing::prepare_radar_cir_core(radar_cfg,target_sync.data(),1016,16,100,radar_scratch))
                 throw std::runtime_error("radar preparation failed");
         }
-        profile.code_index=9;profile.timing_coarse_stride=1;
-        profile.preamble_repetitions=target_reps;
-        profile.cir_repetitions=target_reps-profile.cir_skip_initial_repetitions;
-        profile.rx_fast_sfd=true;profile.rx_fast_cfo_rotation=true;
-        profile.rx_seed_refine_tail=true;profile.rx_softchip_on_demand=true;
-        profile.rx_fused_payload_cmf=true;profile.rx_fused_phr_cmf=true;
+        profile = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+        profile.frame.code_index=9;profile.timing.coarse_stride=1;
+        profile.frame.sync_repetitions=target_reps;
+        profile.cir.repetitions=target_reps-profile.cir.skip_initial_repetitions;
         demod_scratch.reserve(expected+512);
     }
     Record run(const sc16* input,size_t count,const std::vector<uint8_t>& psdu,bool check_reference=false) {
@@ -162,7 +160,7 @@ struct Worker {
         else if(task!="comm" && task!="clean_comm") sensing::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,radar_result);
         auto t3=Clock::now();
         openuwb::hrp::rx::DemodResult decoded;
-        if(task=="all"||task=="comm"||task=="clean_comm") decoded=openuwb::hrp::rx::core::demodulate_one(data,expected,profile,0,542,0,target_sync,demod_scratch);
+        if(task=="all"||task=="comm"||task=="clean_comm") decoded=openuwb::hrp::rx::demodulate_one(data,expected,profile,0,542,0,target_sync,demod_scratch);
         auto t4=Clock::now();
         r.start=elapsed(Clock::time_point{},t0);r.end=elapsed(Clock::time_point{},t4);
         r.resample=elapsed(t0,t1);r.sic=elapsed(t1,t2);r.sensing=elapsed(t2,t3);

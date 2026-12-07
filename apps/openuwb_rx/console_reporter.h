@@ -33,7 +33,7 @@
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 
 namespace openuwb {

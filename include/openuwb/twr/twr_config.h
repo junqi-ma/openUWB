@@ -22,9 +22,7 @@
  * The dependency is still ONE WAY: this file is header-only, stdlib-only and
  * includes no GNU Radio, UHD or pmt header.
  */
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_CONFIG_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_CONFIG_H
-
+#pragma once
 #include <openuwb/twr/twr_config_util.h>
 #include <openuwb/twr/twr_config_reasons.h>
 #include <openuwb/twr/twr_config_timed.h>
@@ -34,4 +32,3 @@
 #include <openuwb/twr/twr_config_validator.h>
 #include <openuwb/twr/twr_config_effective.h>
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_CONFIG_H */

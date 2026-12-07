@@ -12,7 +12,7 @@
 
 #include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
 #include <openuwb/runtime/core/resource_locator.h>
-#include <openuwb/radio/fake_tx_backend.h>
+#include <openuwb/radio/fake_tx_burst_sink.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/runtime/tx/tx_engine.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -98,10 +98,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
     cfg.max_pulses = 4;
     cfg.frame_source = std::make_shared<openuwb::runtime::tx::ScheduleFrameSource>(sc);
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
     bcfg.device_time_start = 1000;
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -143,8 +143,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
     cfg.synth_workers = 1;
     cfg.frame_source = std::make_shared<openuwb::runtime::tx::DynamicSeqFrameSource>(dc);
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -171,8 +171,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_skip_and_eos)
     cfg.max_pulses = 0;
     cfg.frame_source = std::make_shared<SkipSource>();
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -198,10 +198,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
     cfg.max_pulses = 2;
     cfg.frame_source = std::make_shared<openuwb::runtime::tx::StaticFrameSource>(sc);
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
     bcfg.device_time_start = 500;
     bcfg.device_time_auto_advance = cfg.scheduler.pri_num;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -300,7 +300,7 @@ struct CapturedBurst {
 
 /// Minimal TX backend that validates the burst fragment contract and optionally
 /// keeps the channel-0 SC16 stream of selected bursts.
-class FragmentCaptureBackend : public openuwb::radio::ITxBurstBackend {
+class FragmentCaptureBackend : public openuwb::radio::ITxBurstSink {
 public:
     explicit FragmentCaptureBackend(std::vector<uint64_t> capture_indices)
         : capture_(std::move(capture_indices))
@@ -735,9 +735,9 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     cfg.frame_source = std::make_shared<CyclingCodeFrameSource>(
         codes, kSync, psdu, kFrames);
 
-    openuwb::radio::FakeTxBackend::Config bcfg;
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
     bcfg.device_time_start = 0;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
 
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
@@ -801,8 +801,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
         cfg.max_pulses = 2;
         cfg.frame_source = std::make_shared<CyclingCodeFrameSource>(
             std::vector<size_t>{10}, 16, std::vector<uint8_t>{1, 2, 3, 4}, 2);
-        openuwb::radio::FakeTxBackend::Config bcfg;
-        openuwb::radio::FakeTxBackend backend(bcfg);
+        openuwb::radio::FakeTxBurstSink::Config bcfg;
+        openuwb::radio::FakeTxBurstSink backend(bcfg);
         openuwb::runtime::tx::TxEngine pipe(cfg, backend);
         openuwb::runtime::tx::TxEngineStats stats;
         std::string err;
@@ -829,8 +829,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
     cfg.synth_workers = 1;
     cfg.max_pulses = 4;
     cfg.frame_source = std::make_shared<FailingFrameSource>();
-    openuwb::radio::FakeTxBackend::Config bcfg;
-    openuwb::radio::FakeTxBackend backend(bcfg);
+    openuwb::radio::FakeTxBurstSink::Config bcfg;
+    openuwb::radio::FakeTxBurstSink backend(bcfg);
     openuwb::runtime::tx::TxEngine pipe(cfg, backend);
     openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
@@ -842,7 +842,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
 {
     // Regression #2a: when tune_channel advances device time, tx_ticks must be
     // recomputed after tuning so it stays in the future (no LateCommand).
-    class RetuneAdvancingBackend : public openuwb::radio::ITxBurstBackend {
+    class RetuneAdvancingBackend : public openuwb::radio::ITxBurstSink {
     public:
         bool prepare(std::string&) override { return true; }
         radio::BurstStatus send_burst(const openuwb::radio::TxSendRequest& req,

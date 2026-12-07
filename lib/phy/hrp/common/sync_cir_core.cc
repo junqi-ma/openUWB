@@ -9,8 +9,7 @@
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/support/checked_math.h>
 #ifdef UWB_PHY_HRP_HAVE_RX_SIMD
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/common/sync_kernels.h>
 #endif
 
 #include <algorithm>
@@ -127,8 +126,8 @@ inline bool sparse_correlate_and_normalize(const std::complex<float>* avg,
     bool used_fast_ternary = false;
 
 #ifdef UWB_PHY_HRP_HAVE_RX_SIMD
-    if (active_n <= openuwb::hrp::rx::rxopt::kMaxSparseCirOffsets) {
-        openuwb::hrp::rx::rxopt::SparseCirTemplate tmpl;
+    if (active_n <= openuwb::hrp::rx::kMaxSparseCirOffsets) {
+        openuwb::hrp::rx::SparseCirTemplate tmpl;
         bool ternary_ok = true;
         for (size_t j = 0; j < active_n; ++j) {
             const size_t m = code.active_code_indices[j];
@@ -149,28 +148,28 @@ inline bool sparse_correlate_and_normalize(const std::complex<float>* avg,
             used_fast_ternary = true;
             bool use_simd = false;
 #if UWB_SIMD_HAVE_AVX2
-            use_simd = openuwb::hrp::rx::rxopt::has_avx2_fma();
+            use_simd = openuwb::hrp::rx::has_avx2_fma();
 #endif
 #if UWB_SIMD_HAVE_AVX512
             use_simd = use_simd ||
-                openuwb::hrp::rx::rxopt::use_avx512(openuwb::support::simd::KernelGroup::Sync);
+                openuwb::hrp::rx::use_avx512(openuwb::support::simd::KernelGroup::Sync);
 #endif
             size_t lag = 0;
             if (use_simd) {
                 for (; lag + 32 <= tap_count; lag += 32) {
-                    openuwb::hrp::rx::rxopt::sparse_ternary_dot_32lag(
+                    openuwb::hrp::rx::sparse_ternary_dot_32lag(
                         avg + lag, tmpl, bufs.raw_taps + lag);
                 }
                 for (; lag + 16 <= tap_count; lag += 16) {
-                    openuwb::hrp::rx::rxopt::sparse_ternary_dot_16lag(
+                    openuwb::hrp::rx::sparse_ternary_dot_16lag(
                         avg + lag, tmpl, bufs.raw_taps + lag);
                 }
                 for (; lag + 8 <= tap_count; lag += 8) {
-                    openuwb::hrp::rx::rxopt::sparse_ternary_dot_8lag(
+                    openuwb::hrp::rx::sparse_ternary_dot_8lag(
                         avg + lag, tmpl, bufs.raw_taps + lag);
                 }
                 for (; lag + 4 <= tap_count; lag += 4) {
-                    openuwb::hrp::rx::rxopt::sparse_ternary_dot_4lag(
+                    openuwb::hrp::rx::sparse_ternary_dot_4lag(
                         avg + lag, tmpl, bufs.raw_taps + lag);
                 }
             }
@@ -350,11 +349,11 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
             constexpr size_t kRotChunk = 1024;
             std::array<std::complex<float>, kRotChunk> rot_buf{};
             const size_t ramp_n = std::min(wlen, kRotChunk);
-            openuwb::hrp::rx::rxopt::build_rotation_ramp(w, ramp_n, rot_buf.data());
+            openuwb::hrp::rx::build_rotation_ramp(w, ramp_n, rot_buf.data());
             for (size_t b0 = 0; b0 < wlen; b0 += kRotChunk) {
                 const size_t cnt = std::min(kRotChunk, wlen - b0);
                 std::memcpy(bufs.avg + b0, src + b0, cnt * sizeof(std::complex<float>));
-                openuwb::hrp::rx::rxopt::vector_mul_complex(bufs.avg + b0, rot_buf.data(), cnt);
+                openuwb::hrp::rx::vector_mul_complex(bufs.avg + b0, rot_buf.data(), cnt);
                 const double ph0 = -w * static_cast<double>(lo + static_cast<int64_t>(b0));
                 const std::complex<float> anchor(
                     static_cast<float>(std::cos(ph0)),
@@ -404,14 +403,14 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
                 static_cast<float>(std::cos(ph)),
                 static_cast<float>(std::sin(ph)));
 #ifdef UWB_PHY_HRP_HAVE_RX_SIMD
-            openuwb::hrp::rx::rxopt::vector_accumulate_scaled_complex(bufs.avg, src, alpha, wlen);
+            openuwb::hrp::rx::vector_accumulate_scaled_complex(bufs.avg, src, alpha, wlen);
 #else
             for (size_t m = 0; m < wlen; ++m)
                 bufs.avg[m] += src[m] * alpha;
 #endif
         } else {
 #ifdef UWB_PHY_HRP_HAVE_RX_SIMD
-            openuwb::hrp::rx::rxopt::vector_accumulate_complex(bufs.avg, src, wlen);
+            openuwb::hrp::rx::vector_accumulate_complex(bufs.avg, src, wlen);
 #else
             for (size_t m = 0; m < wlen; ++m)
                 bufs.avg[m] += src[m];
@@ -431,12 +430,12 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
         constexpr size_t kRotChunk = 1024;
         std::array<std::complex<float>, kRotChunk> rot_buf{};
         const size_t ramp_n = std::min(wlen, kRotChunk);
-        openuwb::hrp::rx::rxopt::build_rotation_ramp(w, ramp_n, rot_buf.data());
+        openuwb::hrp::rx::build_rotation_ramp(w, ramp_n, rot_buf.data());
         for (size_t b0 = 0; b0 < wlen; b0 += kRotChunk) {
             const size_t cnt = std::min(kRotChunk, wlen - b0);
-            openuwb::hrp::rx::rxopt::vector_mul_complex(bufs.avg + b0, rot_buf.data(), cnt);
+            openuwb::hrp::rx::vector_mul_complex(bufs.avg + b0, rot_buf.data(), cnt);
             if (b0 == 0) {
-                openuwb::hrp::rx::rxopt::vector_scale_complex(bufs.avg, inv_valid, cnt);
+                openuwb::hrp::rx::vector_scale_complex(bufs.avg, inv_valid, cnt);
             } else {
                 const double ph0 = -w * static_cast<double>(b0);
                 const std::complex<float> anchor(
@@ -458,7 +457,7 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
 #endif
     } else {
 #ifdef UWB_PHY_HRP_HAVE_RX_SIMD
-        openuwb::hrp::rx::rxopt::vector_scale_complex(bufs.avg, inv_valid, wlen);
+        openuwb::hrp::rx::vector_scale_complex(bufs.avg, inv_valid, wlen);
 #else
         for (size_t m = 0; m < wlen; ++m)
             bufs.avg[m] *= inv_valid;

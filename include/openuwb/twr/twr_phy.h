@@ -67,9 +67,7 @@
  * switch that consumes the value.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_PHY_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_PHY_H
-
+#pragma once
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/dsp/rational_resampler.h>
@@ -371,9 +369,9 @@ struct M2aConfig {
     {
         openuwb::hrp::rx::HrpDemodConfig p;
         p.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
-        p.code_index = code_index;
-        p.preamble_repetitions = sync_repetitions;
-        p.sfd_mode = sfd_mode.c_str();
+        p.frame.code_index = code_index;
+        p.frame.sync_repetitions = sync_repetitions;
+        p.frame.sfd_mode = sfd_mode;
         return p;
     }
 
@@ -670,4 +668,3 @@ bool m2a_native_roundtrip(const Frame& frame, const FrameProfile& profile,
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_PHY_H */

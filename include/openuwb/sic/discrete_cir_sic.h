@@ -42,8 +42,7 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
-#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
+#include <openuwb/phy/hrp/common/sync_kernels.h>
 
 #include <array>
 #include <complex>
@@ -175,7 +174,7 @@ struct DiscreteCirScratch {
     size_t active_radius = 1;
 
     std::vector<std::complex<float>> sync_norm;
-    openuwb::hrp::rx::rxopt::RealSyncTemplate sync_real;
+    openuwb::hrp::rx::RealSyncTemplate sync_real;
     std::vector<std::complex<float>> train;
     std::vector<std::complex<double>> gram;   // full max-support Gram
     std::vector<DiscreteCirActiveFactor> factor_cache;
@@ -197,7 +196,7 @@ struct DiscreteCirScratch {
     bool sparse_pulse_reconstruct = false;
     std::vector<std::complex<float>> impulse_sync;
     openuwb::hrp::tx::HrpModConfig impulse_profile;
-    openuwb::hrp::rx::rxopt::SparseCirTemplate cir_sparse_tmpl;
+    openuwb::hrp::rx::SparseCirTemplate cir_sparse_tmpl;
     std::vector<std::complex<float>> cir_avg_cf;
     std::vector<std::complex<float>> cir_corr_vals;
 
@@ -406,8 +405,7 @@ UWB_API DiscreteCirResult fullpacket_cancel_discrete_ex(
     DiscreteCirScratch& scratch,
     std::complex<float>* out,
     std::complex<float>* ihat);
-// Default (-1) evaluates environment variable UWB_SIC_DISABLE_B3 on query.
-// Setting 0 forces enabled; setting 1 forces disabled.
+// Default (-1) or 0 keeps B3 SIMD enabled; setting 1 forces disabled.
 UWB_API void set_b3_simd_disabled(int disabled);
 UWB_API bool is_b3_simd_disabled();
 

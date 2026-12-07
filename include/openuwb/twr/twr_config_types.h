@@ -8,9 +8,7 @@
  * The aggregate entry point is <openuwb/twr/twr_config.h>; these pieces are
  * ordered, not independent: each one includes its predecessor.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_TYPES_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_TYPES_H
-
+#pragma once
 #include <openuwb/twr/twr_config_capabilities.h>
 namespace openuwb {
 namespace twr {
@@ -480,4 +478,3 @@ struct TwrConfig {
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_TYPES_H */

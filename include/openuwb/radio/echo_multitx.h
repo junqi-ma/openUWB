@@ -23,9 +23,7 @@
  *     never a (2, L) fill+copy.
  */
 
-#ifndef INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
-#define INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H
-
+#pragma once
 #include <openuwb/support/burst_schedule_grid.h>
 
 #include <array>
@@ -748,4 +746,3 @@ multitx_jam_ptr(const MultiTxWindowBank& bank, int64_t delta,
 } // namespace radio
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H */

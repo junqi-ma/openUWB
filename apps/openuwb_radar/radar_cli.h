@@ -6,7 +6,7 @@
  */
 #pragma once
 
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/uhd_config.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/sensing/radar_control.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>

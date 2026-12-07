@@ -1556,24 +1556,29 @@ bool sic_process_unified(
     const std::vector<std::complex<float>>& sync_vec = scratch.cached_sync_vec;
 
     auto demod_prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    demod_prof.code_index = cfg.comm_code;
-    demod_prof.preamble_repetitions = cfg.sync_reps;
-    if (cfg.sync_reps > demod_prof.cir_skip_initial_repetitions)
-        demod_prof.cir_repetitions = cfg.sync_reps - demod_prof.cir_skip_initial_repetitions;
-    demod_prof.sfd_mode = cfg.sfd_mode;
-    demod_prof.rx_fast_sfd = cfg.rx_fast_sfd;
-    demod_prof.rx_fast_cfo_rotation = cfg.rx_fast_cfo;
-    demod_prof.rx_seed_refine_tail = cfg.rx_seed_refine_tail;
-    demod_prof.rx_softchip_on_demand = cfg.rx_softchip_on_demand;
-    demod_prof.rx_fused_payload_cmf = cfg.rx_fused_payload_cmf;
-    demod_prof.rx_fused_phr_cmf = cfg.rx_fused_phr_cmf;
-    demod_prof.rx_timing_sparse = cfg.rx_timing_sparse;
-    demod_prof.rx_timing_shaped_sparse = cfg.rx_timing_shaped_sparse;
-    demod_prof.cfo_refit_mode = cfg.cfo_refit_mode;
-    demod_prof.rx_wide_interval_probe = cfg.rx_wide_interval_probe;
-    demod_prof.rx_wide_probe_step_symbols = cfg.rx_wide_probe_step_symbols;
-    demod_prof.rx_wide_probe_fold_symbols = cfg.rx_wide_probe_fold_symbols;
-    demod_prof.rx_wide_probe_fallback = cfg.rx_wide_probe_fallback;
+    demod_prof.frame.code_index = cfg.comm_code;
+    demod_prof.frame.sync_repetitions = cfg.sync_reps;
+    if (cfg.sync_reps > demod_prof.cir.skip_initial_repetitions)
+        demod_prof.cir.repetitions = cfg.sync_reps - demod_prof.cir.skip_initial_repetitions;
+    demod_prof.frame.sfd_mode = cfg.sfd_mode ? cfg.sfd_mode : "4z2";
+    demod_prof.decode.fast_sfd = cfg.rx_fast_sfd;
+    demod_prof.cfo.fast_cfo_rotation = cfg.rx_fast_cfo;
+    demod_prof.timing.seed_refine_tail = cfg.rx_seed_refine_tail;
+    demod_prof.decode.cmf_path = cfg.rx_fused_phr_cmf
+        ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload
+        : cfg.rx_fused_payload_cmf
+            ? openuwb::hrp::rx::CmfPathMode::FusedPayload
+            : cfg.rx_softchip_on_demand
+                ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix
+                : openuwb::hrp::rx::CmfPathMode::LegacyDense;
+    demod_prof.timing.sparse = cfg.rx_timing_sparse;
+    demod_prof.timing.shaped_sparse = cfg.rx_timing_shaped_sparse;
+    demod_prof.cfo.refit_mode =
+        static_cast<openuwb::hrp::rx::CfoRefitMode>(cfg.cfo_refit_mode);
+    demod_prof.timing.wide_interval_probe = cfg.rx_wide_interval_probe;
+    demod_prof.timing.wide_probe_step_symbols = cfg.rx_wide_probe_step_symbols;
+    demod_prof.timing.wide_probe_fold_symbols = cfg.rx_wide_probe_fold_symbols;
+    demod_prof.timing.wide_probe_fallback = cfg.rx_wide_probe_fallback;
 
     SicUnifiedChannel channel;
 
@@ -1586,24 +1591,24 @@ bool sic_process_unified(
         if (cfg.roi_hi > cfg.roi_lo) {
             predicted_start = cfg.roi_lo + (cfg.roi_hi - cfg.roi_lo) / 2;
             const size_t half_roi = static_cast<size_t>((cfg.roi_hi - cfg.roi_lo + 1) / 2);
-            demod_prof.timing_search_margin = std::max<size_t>(256, half_roi + 64);
+            demod_prof.timing.search_margin = std::max<size_t>(256, half_roi + 64);
         }
 
         const bool preamble_only = (cfg.policy == SicPolicy::PreambleOnly);
-        demod_prof.rx_stop_after_sfd = preamble_only;
+        demod_prof.decode.stop_after_sfd = preamble_only;
         // A blind / whole-window SIC search can acquire a later SYNC of a long
         // interferer preamble (the stride-14 coarse scan is intentionally
         // cheap).  The default 40-symbol backtrack cannot reach the true first
         // SYNC of a 128/256-SYNC DW1000-style preamble, which would then place
         // the SFD 128 symbols too late and fail detection.  The SIC knows the
         // configured repetition count, so allow the walk-back to cover it.
-        demod_prof.timing_max_backtrack_symbols = std::max(
-            demod_prof.timing_max_backtrack_symbols,
+        demod_prof.timing.max_backtrack_symbols = std::max(
+            demod_prof.timing.max_backtrack_symbols,
             static_cast<size_t>(cfg.sync_reps));
         const size_t demod_len = preamble_only ? static_cast<size_t>(obs) : n;
 
         const auto t_rx = Clock::now();
-        openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
+        openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
             y, demod_len, demod_prof, 0, predicted_start, 0, sync_vec, scratch.demod);
         result.timings.comm_rx_us = us(t_rx);
         result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1765,14 +1770,14 @@ bool sic_process_unified(
         }
 
         // 2. Cancellation Policy & Comm RX Demodulation
-        demod_prof.timing_search_margin = 256;
-        demod_prof.timing_coarse_stride = 1;
-        demod_prof.timing_seed_refine_radius = 16;
+        demod_prof.timing.search_margin = 256;
+        demod_prof.timing.coarse_stride = 1;
+        demod_prof.timing.seed_refine_radius = 16;
 
         if (cfg.policy == SicPolicy::PreambleOnly) {
-            demod_prof.rx_stop_after_sfd = true;
+            demod_prof.decode.stop_after_sfd = true;
             const auto t_rx = Clock::now();
-            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1805,9 +1810,9 @@ bool sic_process_unified(
                 return fail_closed_before_recon("sfd_detect_failed");
             }
         } else {
-            demod_prof.rx_stop_after_sfd = false;
+            demod_prof.decode.stop_after_sfd = false;
             const auto t_rx = Clock::now();
-            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::demodulate_one(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1942,6 +1947,50 @@ bool sic_process_unified(
     }
 
     result.timings.core_total_us = us(t_core_start);
+    return true;
+}
+
+bool build_sic_reference_templates(size_t code_index,
+                                   size_t sync_reps,
+                                   const std::string& sfd_mode,
+                                   SicReferenceTemplates& out,
+                                   std::string* error)
+{
+    out.sync.clear();
+    out.preamble.clear();
+    out.templates = SicUnifiedTemplates{};
+
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    mod_cfg.code_index = code_index;
+    mod_cfg.sync_repetitions = 1;
+    mod_cfg.sfd_mode = sfd_mode.empty() ? "4z2" : sfd_mode.c_str();
+    mod_cfg.peak_amplitude = 0.8f;
+
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    constexpr size_t kSymbolSamples = 1016;
+    const size_t prefix_cap = 64 * kSymbolSamples;
+    mod_scratch.reserve(1, prefix_cap);
+    std::vector<std::complex<float>> prefix(prefix_cap);
+    size_t prefix_n = 0;
+    if (!openuwb::hrp::tx::modulate_prefix_waveform(
+            mod_cfg, mod_scratch, prefix.data(), prefix.size(), prefix_n) ||
+        prefix_n < kSymbolSamples) {
+        if (error) {
+            *error = "cannot build SIC interferer SYNC template";
+        }
+        return false;
+    }
+
+    out.sync.assign(prefix.begin(), prefix.begin() + kSymbolSamples);
+    out.preamble.reserve(sync_reps * out.sync.size());
+    for (size_t rep = 0; rep < sync_reps; ++rep) {
+        out.preamble.insert(out.preamble.end(), out.sync.begin(), out.sync.end());
+    }
+
+    out.templates.sync = out.sync.data();
+    out.templates.sync_len = out.sync.size();
+    out.templates.preamble = out.preamble.data();
+    out.templates.preamble_len = out.preamble.size();
     return true;
 }
 

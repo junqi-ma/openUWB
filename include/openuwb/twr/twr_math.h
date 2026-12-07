@@ -87,9 +87,7 @@
  * about.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_MATH_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_MATH_H
-
+#pragma once
 #include <openuwb/twr/twr_tof_input.h>
 
 #include <cmath>
@@ -976,4 +974,3 @@ inline bool tof_distance_m(const TofResult& r, double propagation_speed_mps, dou
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_MATH_H */

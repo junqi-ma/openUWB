@@ -290,7 +290,7 @@ void validate_live_rx_config(LiveRxConfig& o)
     // 127 B payload = 6.5 ppm) the integer grid cannot stay on the correlation
     // peak, so accepting it would produce silently wrong soft chips.
     if (!(o.fused_gate_ppm > 0.0) || !std::isfinite(o.fused_gate_ppm) ||
-        o.fused_gate_ppm > openuwb::hrp::rx::core::kIntegerGridCeilingPpm)
+        o.fused_gate_ppm > openuwb::hrp::rx::kIntegerGridCeilingPpm)
         throw std::runtime_error("--fused-gate-ppm must be in (0, 6.468] "
                                  "(1 sample of drift over the 127 B payload)");
     if (!o.fused) {

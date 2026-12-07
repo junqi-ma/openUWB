@@ -7,7 +7,7 @@
  * UHD SC16 direct capture + native-grid packet analysis.
  *
  * This tool is the C++ counterpart of the GNU Radio capture flow: it uses the
- * pipeline's own UhdDeviceSc16Source (UHD -> SC16, no GNU Radio scheduler, no
+ * pipeline's own UhdRxStreamSource (UHD -> SC16, no GNU Radio scheduler, no
  * PMT/PDU) to acquire a contiguous block of samples, and then runs the native
  * detector cores (DetectorEnergyGate + UwbPreambleVerifierSc16, the same code
  * UwbDetectorSc16 wraps) directly over the captured buffer.
@@ -50,7 +50,7 @@ using openuwb::hrp::rx::UwbPreambleVerifierSc16;
 using openuwb::runtime::rx::PipelineConfig;
 using openuwb::radio::StreamReadMeta;
 using openuwb::runtime::rx::StreamSourceType;
-using openuwb::radio::UhdDeviceSc16Source;
+using openuwb::radio::UhdRxStreamSource;
 
 namespace {
 
@@ -298,7 +298,7 @@ int main(int argc, char* argv[])
     cfg.uhd_center_freq = opt.uhd_freq;
     cfg.uhd_gain = opt.uhd_gain;
 
-    UhdDeviceSc16Source source(cfg);
+    UhdRxStreamSource source(cfg);
     if (!source.open()) {
         std::cerr << "Error: UHD open failed (args='" << opt.uhd_args << "', subdev='"
                   << opt.uhd_subdev << "'). Check uhd_find_devices.\n";

@@ -6,7 +6,7 @@
  *
  * Header-only monostatic-radar SFD search at 998.4 MS/s.
  *
- * Unlike openuwb::hrp::rx::core::stage_sfd this does not take TimingResult, does not
+ * Unlike openuwb::hrp::rx::stage_sfd this does not take TimingResult, does not
  * hunt ±1..±4 extra symbols, and does not realloc a correlation buffer.
  * The caller supplies a predicted SFD start (known TX time) and a margin;
  * only integer starts in the clipped [predicted-margin, predicted+margin]

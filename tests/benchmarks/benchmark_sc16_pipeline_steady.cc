@@ -128,7 +128,7 @@ PhaseStats compute_phase_stats(std::vector<double>& v)
 // ---------------------------------------------------------------------------
 // Looping replay feeder with optional window-level flow control.
 // ---------------------------------------------------------------------------
-class LoopingReplaySc16Source : public ISc16StreamSource {
+class LoopingReplaySc16Source : public IRxStreamSource {
 public:
     LoopingReplaySc16Source(std::string path, double rate, bool loop)
         : path_(std::move(path)), rate_(rate), loop_(loop), start_(Clock::now())

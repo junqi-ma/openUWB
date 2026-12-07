@@ -13,7 +13,7 @@ using std::isinf;
 using std::isnan;
 
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 
 #include "pipeline_bench_setup.h"
 #include "pipeline_result_json.h"

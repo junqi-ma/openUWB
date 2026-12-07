@@ -118,12 +118,10 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     size_t max_work = 0;
     if (cg400) {
         rs_65_32_ = std::make_unique<openuwb::dsp::RationalResampler65_32Core>(rx_taps);
-        rs_65_32_->set_num_workers(1);
         rs_65_32_->set_kernel("transposed");
         max_work = rs_65_32_->expected_output_length(cfg.rx_window_samples) + 64;
     } else {
         rs_65_48_ = std::make_unique<openuwb::dsp::RationalResampler65_48Core>(rx_taps);
-        rs_65_48_->set_num_workers(1);
         rs_65_48_->set_kernel("transposed");
         max_work = rs_65_48_->expected_output_length(cfg.rx_window_samples) + 64;
     }
@@ -150,39 +148,38 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::dsp::uwb_l2_normalize(demod_tmpl_);
 
-    demod_profile_ = openuwb::hrp::rx::HrpDemodConfig::Default();
-    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(demod_profile_);
-    demod_profile_.code_index = radar_cfg_.code_index;
-    demod_profile_.preamble_repetitions = radar_cfg_.sync_repetitions;
-    demod_profile_.sfd_mode = mod_cfg.sfd_mode;
-    demod_profile_.carrier_freq_hz = cfg.center_freq_hz;
+    demod_profile_ = openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    demod_profile_.frame.code_index = radar_cfg_.code_index;
+    demod_profile_.frame.sync_repetitions = radar_cfg_.sync_repetitions;
+    demod_profile_.frame.sfd_mode = mod_cfg.sfd_mode;
+    demod_profile_.cfo.carrier_freq_hz = cfg.center_freq_hz;
     if (cir_origin_ == MonostaticCirOrigin::FirstPath && !cfg.decode_payload) {
-        demod_profile_.cir_pre_samples = radar_cfg_.cir_pre;
-        demod_profile_.cir_post_samples = radar_cfg_.cir_post;
-        demod_profile_.rx_stop_after_sfd = false;
-        demod_profile_.rx_stop_after_cir = true;
+        demod_profile_.cir.pre_samples = radar_cfg_.cir_pre;
+        demod_profile_.cir.post_samples = radar_cfg_.cir_post;
+        demod_profile_.decode.stop_after_sfd = false;
+        demod_profile_.decode.stop_after_cir = true;
         reuse_demod_cir_ = true;
     } else if (cir_origin_ == MonostaticCirOrigin::FirstPath &&
                cfg.decode_payload &&
                radar_cfg_.cir_pre == 8 &&
                radar_cfg_.cir_post == 30) {
-        demod_profile_.cir_pre_samples = 8;
-        demod_profile_.cir_post_samples = 30;
-        demod_profile_.rx_stop_after_sfd = false;
-        demod_profile_.rx_stop_after_cir = false;
+        demod_profile_.cir.pre_samples = 8;
+        demod_profile_.cir.post_samples = 30;
+        demod_profile_.decode.stop_after_sfd = false;
+        demod_profile_.decode.stop_after_cir = false;
         reuse_demod_cir_ = true;
     } else {
-        demod_profile_.cir_pre_samples = 8;
-        demod_profile_.cir_post_samples = 30;
-        demod_profile_.rx_stop_after_sfd = !cfg.decode_payload;
-        demod_profile_.rx_stop_after_cir = false;
+        demod_profile_.cir.pre_samples = 8;
+        demod_profile_.cir.post_samples = 30;
+        demod_profile_.decode.stop_after_sfd = !cfg.decode_payload;
+        demod_profile_.decode.stop_after_cir = false;
         reuse_demod_cir_ = false;
     }
-    demod_profile_.cir_skip_initial_repetitions = radar_cfg_.cir_skip_initial;
-    demod_profile_.cir_repetitions = radar_cfg_.cir_repetitions;
-    demod_profile_.rx_cfo_locked_zero = true;
-    demod_profile_.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    demod_profile_.locked_roi_samples = std::clamp<size_t>(
+    demod_profile_.cir.skip_initial_repetitions = radar_cfg_.cir_skip_initial;
+    demod_profile_.cir.repetitions = radar_cfg_.cir_repetitions;
+    demod_profile_.cfo.locked_zero = true;
+    demod_profile_.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    demod_profile_.timing.locked_roi_samples = std::clamp<size_t>(
         std::max<size_t>(256, radar_cfg_.cir_post + 128), 64, 480);
 
     demod_scratch_.reserve(work_.size());
@@ -325,7 +322,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
         resampler_group_delay_work + cal_work;
     const int64_t tx_origin_work = std::llround(tx_work_d);
 
-    const openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::core::demodulate_one(
+    const openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_one(
         work_.data(), work_n, demod_profile_, meta.schedule_index,
         tx_origin_work, 0, demod_tmpl_, demod_scratch_);
 
@@ -374,7 +371,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
                 : d_res.cir.cir_peak_metric;
             rec.raw_l2_norm = d_res.cir.raw_l2_norm;
             rec.valid_repetitions = d_res.cir.valid_repetitions;
-            rec.first_repetition = demod_profile_.cir_skip_initial_repetitions;
+            rec.first_repetition = demod_profile_.cir.skip_initial_repetitions;
             rec.repetition_index = 0xFFFF;
             rec.repetition_count = static_cast<uint16_t>(d_res.cir.valid_repetitions);
             out.raw_taps = d_res.cir.cir_raw_taps;
@@ -501,7 +498,7 @@ void RadarBurstPool::request_stop()
 
 MonostaticRadarEngine::MonostaticRadarEngine(
     const MonostaticEchoConfig& cfg,
-    radio::IRadioBurstBackend& backend,
+    radio::ITrxEchoBackend& backend,
     ICirSink* sink)
     : cfg_(cfg), backend_(backend), sink_(sink)
 {

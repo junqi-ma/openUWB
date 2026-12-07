@@ -180,11 +180,11 @@ std::vector<sc16> to_native_sc16(const std::vector<cf>& work)
 openuwb::hrp::rx::HrpDemodConfig target_profile()
 {
     openuwb::hrp::rx::HrpDemodConfig p;
-    p.code_index = 9;
-    p.preamble_repetitions = 64;
-    p.sfd_mode = "4z2";
-    p.cir_repetitions = 54;
-    p.rx_timing_sparse = false;
+    p.frame.code_index = 9;
+    p.frame.sync_repetitions = 64;
+    p.frame.sfd_mode = "4z2";
+    p.cir.repetitions = 54;
+    p.timing.sparse = false;
     return p;
 }
 

@@ -112,7 +112,7 @@ void print_openuwb_radar_usage(const char* prog)
         << "  --replay PATH         Bistatic replay .sc16 file\n"
         << "  --pulses N            Stop after N bursts (0 = unlimited)\n"
         << "  --duration-s SEC      Stop after SEC seconds (0 = unlimited)\n"
-        << "  --fake-backend        Use deterministic FakeBurstBackend (no hardware)\n"
+        << "  --fake-backend        Use deterministic FakeTrxEchoBackend (no hardware)\n"
         << "  --freq-mode MODE      fixed | scan | manual (default: fixed)\n"
         << "  --freq-start HZ       Scan start Hz\n"
         << "  --freq-stop HZ        Scan stop Hz\n"

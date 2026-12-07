@@ -322,6 +322,24 @@ struct SicUnifiedTemplates {
     UWB_API DiscreteCirTemplates to_discrete_cir_templates() const;
 };
 
+/**
+ * @brief Owning bundle of shaped SYNC + full preamble templates for SIC.
+ */
+struct SicReferenceTemplates {
+    std::vector<std::complex<float>> sync;
+    std::vector<std::complex<float>> preamble;
+    SicUnifiedTemplates templates;
+};
+
+/**
+ * @brief Build one shaped SYNC symbol and tile it into a full preamble template.
+ */
+UWB_API bool build_sic_reference_templates(size_t code_index,
+                                           size_t sync_reps,
+                                           const std::string& sfd_mode,
+                                           SicReferenceTemplates& out,
+                                           std::string* error = nullptr);
+
 // ---------------------------------------------------------------------------
 // 5. Unified Timings
 // ---------------------------------------------------------------------------
@@ -444,7 +462,7 @@ struct SicUnifiedScratch {
     SicScratch fractional;
     FullPacketScratch fullpacket;
     openuwb::hrp::tx::HrpModScratch modulator;
-    openuwb::hrp::rx::core::DemodScratch demod;
+    openuwb::hrp::rx::DemodScratch demod;
 
     // Unified working vectors (pre-reserved to capacity)
     std::vector<std::complex<float>> work_waveform;

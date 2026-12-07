@@ -117,6 +117,17 @@ constexpr size_t kSicMaxPaths = 16;
 // max|R_kk|/min|R_kk| diagonal ratio was NOT cond(A) and has been removed; see
 // `SicResult::gain_condition`.  VOLK is already a link dependency of
 // gnuradio-uwb, so this adds no new wiring.  The fractional-refine seed solve
+// Performance/cache toggles (not part of the frozen model hash).
+struct SicPerfOptions {
+    bool refine_diag = true;
+    bool opt_column_cache = true;
+    bool opt_rot_base_cache = true;
+    bool opt_recon_cache = true;
+    bool opt_self_energy = true;
+    bool opt_incr_resid = false;
+    bool opt_fused_score = false;
+};
+
 // uses the same Householder QR in the .cc.
 struct SicConfig {
     SicMode mode = SicMode::Off;
@@ -178,6 +189,7 @@ struct SicConfig {
     // residual).  Calibration-fixed at 0.8 per the S0/S1 profile review; it must
     // be re-calibrated per profile, never tuned on acceptance windows.
     double fit_residual_max = 0.8;
+    SicPerfOptions perf{};
 };
 
 // Both templates are supplied by the caller and live in the INDEPENDENT comm
@@ -455,17 +467,8 @@ struct SicScratch {
     std::vector<double> energy_prefix;
 
     // ---------------------------------------------------------------------
-    // feature/sic-perf.  These are NOT part of the frozen model hash.  They
-    // are fixed when prepare_sic_core() runs, from the environment below, so
-    // a paired benchmark can toggle one item without a second binary.
-    //   UWB_SIC_REFINE_DIAG     default 1  (sub-clocks inside fractional_refine)
-    //   UWB_SIC_COL_CACHE       default 1  (E0 path-column cache)
-    //   UWB_SIC_ROT_BASE_CACHE  default 1  (E0 CFO base-table cache)
-    //   UWB_SIC_RECON_CACHE     default 1  (E0 absolute reconstruction block)
-    //   UWB_SIC_SELF_ENERGY     default 1  (E0 geometry self-energy table)
-    //   UWB_SIC_INCR_RESID      default 0  (E1 incremental residual)
-    //   UWB_SIC_FUSED_SCORE     default 0  (E1 fused candidate score)
-    // A value starting with 0/n/N/f/F disables the item.
+    // Performance/cache toggles copied from SicConfig::perf when prepare_sic_core()
+    // runs (NOT part of the frozen model hash).
     // ---------------------------------------------------------------------
     bool refine_diag = true;
     bool opt_column_cache = true;

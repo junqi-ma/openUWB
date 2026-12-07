@@ -12,7 +12,7 @@
  * It exercises, on synthetic data only:
  *   - the pure resampler core (length formula + process_sc16 round trip),
  *   - the native pipeline ledger conservation contract,
- *   - the minimal SC16 stream-source contract (ReplaySc16Source over a
+ *   - the minimal SC16 stream-source contract (ReplayRxStreamSource over a
  *     temporary file) through the bounded pipeline with a fake result,
  *   - the fixed-tone-cancel core + decorator header inclusion,
  *   - the target-lock core state machine entry.
@@ -23,9 +23,9 @@
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/dsp/fixed_tone_canceller.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/dsp/rational_resampler.h>
-#include <openuwb/radio/sc16_stream_source.h>
+#include <openuwb/radio/rx_stream_source.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
@@ -66,15 +66,15 @@ bool replay_source_roundtrip()
         f.write(reinterpret_cast<const char*>(v.data()),
                 static_cast<std::streamsize>(v.size() * sizeof(v[0])));
     }
-    runtime::rx::ReplaySc16Source src(path, 737.28e6, /*paced=*/false);
-    check(src.open(), "ReplaySc16Source::open");
-    check(src.start_stream(), "ReplaySc16Source::start_stream");
+    runtime::rx::ReplayRxStreamSource src(path, 737.28e6, /*paced=*/false);
+    check(src.open(), "ReplayRxStreamSource::open");
+    check(src.start_stream(), "ReplayRxStreamSource::start_stream");
     std::vector<std::complex<int16_t>> buf(4096);
     radio::StreamReadMeta meta;
     const size_t n = src.read_samples(buf.data(), buf.size(), meta);
-    check(n == 4096, "ReplaySc16Source reads 4096 samples");
+    check(n == 4096, "ReplayRxStreamSource reads 4096 samples");
     const size_t n2 = src.read_samples(buf.data(), buf.size(), meta);
-    check(n2 == 0 && src.is_eof(), "ReplaySc16Source reaches EOF after drain");
+    check(n2 == 0 && src.is_eof(), "ReplayRxStreamSource reaches EOF after drain");
     src.close();
     std::remove(path.c_str());
     return n == 4096;
@@ -140,7 +140,7 @@ int main()
             f.write(reinterpret_cast<const char*>(v.data()),
                     static_cast<std::streamsize>(v.size() * sizeof(v[0])));
         }
-        auto inner = std::make_unique<runtime::rx::ReplaySc16Source>(path, 737.28e6);
+        auto inner = std::make_unique<runtime::rx::ReplayRxStreamSource>(path, 737.28e6);
         openuwb::dsp::FixedToneCancelConfig cfg;
         cfg.enable = true;
         cfg.sample_rate = 737.28e6;
@@ -173,15 +173,15 @@ int main()
     {
         const uint8_t known[] = {'1','2','3','4','5','6','7','8','9'};
         check(hrp::codec::crc16_802154(known, 9) == 0x2189, "shared codec known CRC");
-        openuwb::hrp::rx::core::DemodScratch scratch;
+        openuwb::hrp::rx::DemodScratch scratch;
         const std::vector<std::complex<float>> input(64), tmpl(1016);
-        const auto decoded = openuwb::hrp::rx::core::demodulate_one(input.data(), input.size(),
+        const auto decoded = openuwb::hrp::rx::demodulate_one(input.data(), input.size(),
             openuwb::hrp::rx::HrpDemodConfig::Default(), 1, 0, 0, tmpl, scratch);
         check(decoded.status == openuwb::hrp::rx::DemodStatus::TimingFailed,
               "installed compiled packet API links and rejects short input");
     }
 
-    // ---- replay source over temp file (ISc16StreamSource contract) -------
+    // ---- replay source over temp file (IRxStreamSource contract) -------
     check(replay_source_roundtrip(), "replay source round trip");
 
     if (failures == 0) {

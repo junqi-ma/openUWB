@@ -6,7 +6,7 @@
  *
  * IEEE 802.15.4a HRP BPRF modulator (work grid 998.4 MS/s).
  *
- * Inverse of openuwb::hrp::rx::core for the frozen P1 profile: no STS, BPM-BPSK
+ * Inverse of openuwb::hrp::rx for the frozen P1 profile: no STS, BPM-BPSK
  * 0.85 Mb/s PHR + 6.81 Mb/s payload.  MATLAB lrwpanWaveformGenerator is
  * the sample-level golden (testdata/realtime_demod_golden/window.cfile).
  *
@@ -28,9 +28,7 @@
 
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
-#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/tx_pulse_event.h>
-#include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <complex>
 #include <cstddef>

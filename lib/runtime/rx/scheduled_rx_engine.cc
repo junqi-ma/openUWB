@@ -9,7 +9,7 @@
  */
 
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
@@ -54,7 +54,7 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
-using openuwb::radio::UhdDeviceSc16Source;
+using openuwb::radio::UhdRxStreamSource;
 
 namespace {
 
@@ -344,9 +344,9 @@ bool PipelineLedger::verify_invariants(std::string* err) const
 }
 
 // ---------------------------------------------------------------------------
-// ReplaySc16Source
+// ReplayRxStreamSource
 // ---------------------------------------------------------------------------
-ReplaySc16Source::ReplaySc16Source(const std::string& filepath,
+ReplayRxStreamSource::ReplayRxStreamSource(const std::string& filepath,
                                    double sample_rate,
                                    bool paced)
     : filepath_(filepath),
@@ -358,12 +358,12 @@ ReplaySc16Source::ReplaySc16Source(const std::string& filepath,
 {
 }
 
-ReplaySc16Source::~ReplaySc16Source()
+ReplayRxStreamSource::~ReplayRxStreamSource()
 {
     close();
 }
 
-bool ReplaySc16Source::open()
+bool ReplayRxStreamSource::open()
 {
     close();
     fd_ = ::open(filepath_.c_str(), O_RDONLY);
@@ -376,7 +376,7 @@ bool ReplaySc16Source::open()
     return true;
 }
 
-bool ReplaySc16Source::start_stream()
+bool ReplayRxStreamSource::start_stream()
 {
     // Paced replay is relative to the instant streaming starts, never to
     // open(): the pipeline opens the source before its worker-ready barrier,
@@ -386,7 +386,7 @@ bool ReplaySc16Source::start_stream()
     return true;
 }
 
-void ReplaySc16Source::close()
+void ReplayRxStreamSource::close()
 {
     if (fd_ >= 0) {
         ::close(fd_);
@@ -395,7 +395,7 @@ void ReplaySc16Source::close()
     eof_ = true;
 }
 
-size_t ReplaySc16Source::read_samples(std::complex<int16_t>* dest,
+size_t ReplayRxStreamSource::read_samples(std::complex<int16_t>* dest,
                                       size_t max_samples,
                                       StreamReadMeta& meta)
 {
@@ -474,7 +474,7 @@ int ScheduledRxEngine::effective_dsp_workers() const
     return cfg_.dsp_workers > 1 ? cfg_.dsp_workers : 1;
 }
 
-bool ScheduledRxEngine::initialize(std::unique_ptr<ISc16StreamSource> custom_source)
+bool ScheduledRxEngine::initialize(std::unique_ptr<IRxStreamSource> custom_source)
 {
     // Ensure VOLK alignment mask is initialized when running outside GNU Radio scheduler
     (void)volk_get_alignment();
@@ -517,10 +517,10 @@ bool ScheduledRxEngine::initialize(std::unique_ptr<ISc16StreamSource> custom_sou
         source_ = std::move(custom_source);
     } else {
         if (cfg_.source_type == StreamSourceType::Replay) {
-            source_ = std::make_unique<ReplaySc16Source>(
+            source_ = std::make_unique<ReplayRxStreamSource>(
                 cfg_.replay_file, cfg_.native_rate, cfg_.paced_replay);
         } else if (cfg_.source_type == StreamSourceType::UhdDevice) {
-            source_ = std::make_unique<UhdDeviceSc16Source>(cfg_);
+            source_ = std::make_unique<UhdRxStreamSource>(cfg_);
         } else {
             return false;
         }
@@ -1189,7 +1189,7 @@ void ScheduledRxEngine::rx_producer_loop()
         while (read_end_abs < win_end && !stop_requested_) {
             // R1: release again on entry to every read iteration.  Without this
             // the gap samples pile up until `room` hits 0 and `to_read` becomes
-            // 0, which ReplaySc16Source reports as EOF (permanent, wrong) and
+            // 0, which ReplayRxStreamSource reports as EOF (permanent, wrong) and
             // which makes a zero-progress fake source spin forever.
             release_before(win_start);
 
@@ -1223,7 +1223,7 @@ void ScheduledRxEngine::rx_producer_loop()
                 to_read = room;
             }
             if (to_read == 0) {
-                // R1: never ask the source for zero samples.  ReplaySc16Source
+                // R1: never ask the source for zero samples.  ReplayRxStreamSource
                 // treats max_samples == 0 as EOF and latches eof_ forever, so a
                 // zero-length "probe" silently truncates a run that still has
                 // data.  Reaching this point with the release helper above means
@@ -1640,7 +1640,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     std::vector<std::complex<float>> radar_sync_tmpl;
 
     openuwb::hrp::rx::HrpDemodConfig demod_prof = cfg_.demod_profile;
-    openuwb::hrp::rx::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<std::complex<float>> demod_tmpl;
     cir::PreparedSyncCode sync_code;
     cir::SyncCirScratch sync_cir_scratch;
@@ -1683,10 +1683,6 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     taps.resize(65 * 64, 1.0f / 48.0f);
                 }
                 resamp_65_48 = std::make_unique<openuwb::dsp::RationalResampler65_48Core>(taps);
-                // Contract C3: a burst worker must never nest the resampler
-                // thread pool.  num_workers == 1 forces the flat
-                // run_macroblock_sc16 + fir_avx2_sc16_4x path on this core.
-                resamp_65_48->set_num_workers(1);
                 // Phase-C experiment switch (default "none" => no call).
                 apply_resampler_experiment(*resamp_65_48, exp_fixed_phase);
                 if (exp_fixed_phase) {
@@ -1701,7 +1697,6 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     taps.resize(65 * 64, 1.0f / 32.0f);
                 }
                 resamp_65_32 = std::make_unique<openuwb::dsp::RationalResampler65_32Core>(taps);
-                resamp_65_32->set_num_workers(1);
                 // Phase-C experiment switch (default "none" => no call).
                 apply_resampler_experiment(*resamp_65_32, exp_fixed_phase);
                 if (exp_fixed_phase) {
@@ -1780,24 +1775,24 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
 
         if (run_demod) {
             demod_tmpl = build_normalized_sync_template(
-                demod_prof.code_index, demod_prof.sfd_mode);
+                demod_prof.frame.code_index, demod_prof.frame.sfd_mode.c_str());
             demod_scratch.reserve(work_capacity);
-            if (demod_prof.cir_pre_samples + demod_prof.cir_post_samples > 64) {
-                demod_prof.cir_pre_samples = 8;
-                demod_prof.cir_post_samples = 30;
+            if (demod_prof.cir.pre_samples + demod_prof.cir.post_samples > 64) {
+                demod_prof.cir.pre_samples = 8;
+                demod_prof.cir.post_samples = 30;
             }
             if (cfg_.cir_sink != nullptr) {
-                const int8_t* pcode = openuwb::hrp::GetPreambleCode(demod_prof.code_index);
+                const int8_t* pcode = openuwb::hrp::GetPreambleCode(demod_prof.frame.code_index);
                 if (pcode && cir::prepare_sync_cir_code(
                                  pcode, openuwb::hrp::kHrpIpatovLength, sync_code)) {
                     const size_t want_pre =
                         (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
                             ? cfg_.radar_cfg.cir_pre
-                            : demod_prof.cir_pre_samples;
+                            : demod_prof.cir.pre_samples;
                     const size_t want_post =
                         (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
                             ? cfg_.radar_cfg.cir_post
-                            : demod_prof.cir_post_samples;
+                            : demod_prof.cir.post_samples;
                     sync_cir_scratch.reserve(
                         openuwb::hrp::kHrpSamplesPerSymbol, want_pre + want_post);
                     has_sync_code = true;
@@ -2053,13 +2048,13 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
             res.demod_executed = true;
 
             const int64_t pred_start =
-                (demod_prof.sync_strategy == openuwb::hrp::rx::SyncStrategy::Locked)
+                (demod_prof.timing.sync_strategy == openuwb::hrp::rx::SyncStrategy::Locked)
                     ? static_cast<int64_t>(std::llround(
                           static_cast<double>(cfg_.pre_guard_samples) *
                           (cfg_.work_rate / cfg_.native_rate)))
                     : -1;
 
-            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_one(
                 dsp_in, dsp_n, demod_prof, res.window_id,
                 pred_start, 0, demod_tmpl, demod_scratch);
 
@@ -2087,17 +2082,17 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                 const size_t want_pre =
                     (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
                         ? cfg_.radar_cfg.cir_pre
-                        : demod_prof.cir_pre_samples;
+                        : demod_prof.cir.pre_samples;
                 const size_t want_post =
                     (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
                         ? cfg_.radar_cfg.cir_post
-                        : demod_prof.cir_post_samples;
+                        : demod_prof.cir.post_samples;
                 res.cir_pre_samples = want_pre;
                 res.cir_post_samples = want_post;
 
                 if (d_res.cir.ok &&
-                    want_pre == demod_prof.cir_pre_samples &&
-                    want_post == demod_prof.cir_post_samples &&
+                    want_pre == demod_prof.cir.pre_samples &&
+                    want_post == demod_prof.cir.post_samples &&
                     !d_res.cir.cir_raw_taps.empty() &&
                     d_res.cir.cir_raw_taps.size() == d_res.cir.cir_norm_taps.size()) {
                     res.cir_status = cir::CirStatus::Ok;
@@ -2114,7 +2109,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     cir::SyncCirRequest req;
                     req.cir_axis_origin = d_res.timing.preamble_start_sample;
                     req.samples_per_symbol = res.cir_samples_per_symbol;
-                    req.total_repetitions = demod_prof.preamble_repetitions;
+                    req.total_repetitions = demod_prof.frame.sync_repetitions;
                     req.skip_initial = cfg_.radar_cfg.cir_skip_initial;
                     req.max_repetitions = cfg_.radar_cfg.cir_repetitions;
                     req.pre = want_pre;

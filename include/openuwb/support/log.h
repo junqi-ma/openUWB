@@ -24,9 +24,7 @@
  * therefore never log recursively and must never block.
  */
 
-#ifndef INCLUDED_GR_UWB_LOG_H
-#define INCLUDED_GR_UWB_LOG_H
-
+#pragma once
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -257,4 +255,3 @@ inline void emit(Level level, std::string_view tag, std::string_view message)
 #define OPENUWB_LOG_INFO(tag, ...) UWB_LOG_INFO(tag, __VA_ARGS__)
 #define OPENUWB_LOG_DEBUG(tag, ...) UWB_LOG_DEBUG(tag, __VA_ARGS__)
 
-#endif /* INCLUDED_GR_UWB_LOG_H */

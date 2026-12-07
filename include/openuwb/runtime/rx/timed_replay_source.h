@@ -15,7 +15,7 @@
 #define OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H
 
 #include <openuwb/runtime/core/timed_rx_plan.h>
-#include <openuwb/radio/sc16_stream_source.h>
+#include <openuwb/radio/rx_stream_source.h>
 #include <openuwb/support/timing.h>
 
 #include <algorithm>
@@ -29,7 +29,7 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
-class TimedReplaySc16Source : public radio::ISc16StreamSource {
+class TimedReplaySc16Source : public radio::IRxStreamSource {
 public:
     TimedReplaySc16Source(const std::string& file, double rate,
                           const openuwb::runtime::TimedRxPlanConfig& cfg, bool paced = true)

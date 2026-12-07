@@ -37,7 +37,6 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
     : rs_(taps), template_(tmpl),
       work_(rs_.expected_output_length(max_native_samples)),
       sic_(std::move(sic)) {
-    rs_.set_num_workers(1);
     rs_.set_kernel("transposed");
     scratch_.reserve(work_.size());
     if (sic_.enabled) {
@@ -135,14 +134,14 @@ PacketProcessingResult RxBurstProcessor::process(
         // transaction never modifies it (fail-open).
     }
 
-    out.decoded = openuwb::hrp::rx::core::demodulate_one(demod_in, made, profile,
+    out.decoded = openuwb::hrp::rx::demodulate_one(demod_in, made, profile,
         request.id, request.predicted_rel_work, 0, template_, scratch_);
     out.retried = should_retry_full_cir(out.decoded, profile, auto_cir);
     out.demod_end = std::chrono::steady_clock::now();
     if (out.retried) {
         auto full = profile;
-        full.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-        out.decoded = openuwb::hrp::rx::core::demodulate_one(demod_in, made, full,
+        full.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
+        out.decoded = openuwb::hrp::rx::demodulate_one(demod_in, made, full,
             request.id, request.predicted_rel_work, 0, template_, scratch_);
     }
     out.compute_end = std::chrono::steady_clock::now();

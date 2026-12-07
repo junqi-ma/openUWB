@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Continuous bistatic radar RX pipeline modeled on openuwb_rx:
- *   ISc16StreamSource (Replay / UHD / optional FixedToneCancel)
+ *   IRxStreamSource (Replay / UHD / optional FixedToneCancel)
  *     -> power-of-two SC16 ring
  *     -> FoldedPreambleAcquirer + openuwb::hrp::rx::PeriodicLockTracker + AutocorrGate
  *     -> PacketSlotPool (N DSP workers: 65/48 resample -> optional SIC
@@ -16,7 +16,7 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/uhd_config.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
@@ -119,7 +119,7 @@ public:
 
     bool run(BistaticRxStats& stats_out,
              std::string& error,
-             std::unique_ptr<radio::ISc16StreamSource> custom_source = nullptr);
+             std::unique_ptr<radio::IRxStreamSource> custom_source = nullptr);
 
     void request_stop();
     bool stop_requested() const;

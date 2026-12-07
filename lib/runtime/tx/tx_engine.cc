@@ -117,7 +117,7 @@ bool load_waveform_file(const std::string& path,
 
 } // namespace
 
-TxEngine::TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstBackend& backend)
+TxEngine::TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstSink& backend)
     : cfg_(cfg), backend_(backend)
 {
 }

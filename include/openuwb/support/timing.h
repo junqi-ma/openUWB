@@ -36,9 +36,7 @@
  * no Volk): openuwb_support refuses uwb_simd_apply() and timing must not
  * change that.
  */
-#ifndef INCLUDED_OPENUWB_SUPPORT_TIMING_H
-#define INCLUDED_OPENUWB_SUPPORT_TIMING_H
-
+#pragma once
 #include <openuwb/support/timing_config.h>
 
 #include <atomic>
@@ -143,4 +141,3 @@ private:
 } // namespace timing
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_SUPPORT_TIMING_H */

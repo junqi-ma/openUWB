@@ -12,7 +12,7 @@
 #include <limits>
 #include <vector>
 
-namespace openuwb { namespace experiment { namespace cfo_diag {
+namespace openuwb { namespace bench { namespace cfo_diag {
 using cf = std::complex<float>;
 using cd = std::complex<double>;
 

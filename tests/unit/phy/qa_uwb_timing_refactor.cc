@@ -25,8 +25,8 @@
 namespace {
 
 using namespace openuwb::hrp::rx;
-using openuwb::hrp::rx::core::DemodScratch;
-using openuwb::hrp::rx::core::stage_timing;
+using openuwb::hrp::rx::DemodScratch;
+using openuwb::hrp::rx::stage_timing;
 
 constexpr size_t kReps = 256;
 constexpr double kWorkBandHz = 998.4e6;
@@ -95,11 +95,11 @@ void apply_cfo(std::vector<gr_complex>& rx, double cfo_hz)
 openuwb::hrp::rx::HrpDemodConfig low_snr_profile(size_t margin, bool sparse)
 {
     auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
-    p.preamble_repetitions = kReps;
-    p.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    p.timing_search_margin = margin;
-    p.timing_seed_refine_radius = 0;
-    p.rx_timing_sparse = sparse;
+    p.frame.sync_repetitions = kReps;
+    p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
+    p.timing.search_margin = margin;
+    p.timing.seed_refine_radius = 0;
+    p.timing.sparse = sparse;
     return p;
 }
 
@@ -269,13 +269,13 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
     // lag ROI search, so on the old implementation this count doubles.
     const auto sync = load_normalized_sync();
     auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
-    prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    prof.locked_roi_samples = 256;
-    prof.locked_inner_symbols = 4;
-    prof.locked_tail_probe = true;
-    prof.locked_tail_probe_step = 8;
-    prof.locked_tail_probe_confirm = 2;
-    prof.locked_allow_backtrack = false;
+    prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    prof.timing.locked_roi_samples = 256;
+    prof.timing.locked_inner_symbols = 4;
+    prof.timing.locked_tail_probe = true;
+    prof.timing.locked_tail_probe_step = 8;
+    prof.timing.locked_tail_probe_confirm = 2;
+    prof.timing.locked_allow_backtrack = false;
 
     constexpr int64_t kSeed = 9992;
     std::vector<gr_complex> noise(300000);
@@ -287,8 +287,8 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
     // The narrow sweep probes one SYNC per `locked_tail_probe_step`, starting
     // after the inner symbols, as long as the template fits in the buffer.
     size_t expected_narrow = 0;
-    for (size_t m = prof.locked_inner_symbols + 1; m < kReps;
-         m += prof.locked_tail_probe_step) {
+    for (size_t m = prof.timing.locked_inner_symbols + 1; m < kReps;
+         m += prof.timing.locked_tail_probe_step) {
         const int64_t want =
             kSeed + static_cast<int64_t>(m) * static_cast<int64_t>(kSym);
         if (want + static_cast<int64_t>(kSym) >
@@ -361,10 +361,10 @@ BOOST_AUTO_TEST_CASE(test_timing_wide_interval_probe_keeps_k64_fallback)
     // and asserts the target is rejected without the full wide acquisition.)
     const auto sync = load_normalized_sync();
     auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
-    prof.rx_wide_interval_probe = true;
-    prof.rx_wide_probe_step_symbols = 42;
-    prof.rx_wide_probe_fold_symbols = 4;
-    prof.rx_wide_probe_fallback = true;
+    prof.timing.wide_interval_probe = true;
+    prof.timing.wide_probe_step_symbols = 42;
+    prof.timing.wide_probe_fold_symbols = 4;
+    prof.timing.wide_probe_fallback = true;
     auto frame = make_low_snr_frame(sync, 8192, 4096, -12.0, 6006u);
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
@@ -397,8 +397,8 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
                 int64_t(2));
 
             auto lck_prof = acq_prof;
-            lck_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-            lck_prof.locked_roi_samples = 256;
+            lck_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+            lck_prof.timing.locked_roi_samples = 256;
             TimingResult tr_lck;
             BOOST_REQUIRE_MESSAGE(
                 stage_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
@@ -454,8 +454,8 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
             int64_t(4));
 
         auto lck_prof = acq_prof;
-        lck_prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-        lck_prof.locked_roi_samples = 256;
+        lck_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+        lck_prof.timing.locked_roi_samples = 256;
         TimingResult tr_lck;
         BOOST_REQUIRE_MESSAGE(
             stage_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
@@ -478,8 +478,8 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_acquire_locked_consistency)
     auto run_mode = [&](openuwb::hrp::rx::SyncStrategy strat, size_t margin, size_t roi,
                         int64_t seed) {
         auto prof = low_snr_profile(margin, /*sparse=*/true);
-        prof.sync_strategy = strat;
-        prof.locked_roi_samples = roi;
+        prof.timing.sync_strategy = strat;
+        prof.timing.locked_roi_samples = roi;
         TimingResult tr;
         BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                    seed, tr, scratch));
@@ -532,8 +532,8 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
 {
     const auto sync = load_normalized_sync();
     auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
-    prof.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    prof.locked_roi_samples = 32;
+    prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    prof.timing.locked_roi_samples = 32;
 
     constexpr int kWindows = 50;
     int false_alarms = 0;

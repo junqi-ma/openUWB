@@ -15,9 +15,7 @@
  *
  * The dependency is one way and trivial: stdlib only.
  */
-#ifndef INCLUDED_OPENUWB_PHY_HRP_COMMON_STANDARD_REV_H
-#define INCLUDED_OPENUWB_PHY_HRP_COMMON_STANDARD_REV_H
-
+#pragma once
 #include <cstdint>
 #include <string_view>
 
@@ -75,4 +73,3 @@ constexpr bool is_known(HrpStandardRev rev) noexcept
 } // namespace phy
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_PHY_HRP_COMMON_STANDARD_REV_H */

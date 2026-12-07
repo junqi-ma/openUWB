@@ -25,9 +25,7 @@
  *   REQ-TIME-03   a scheduled TX is not a hardware-measured TX
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_TYPES_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_TYPES_H
-
+#pragma once
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -592,4 +590,3 @@ inline constexpr int64_t kTwrWorkSamplesPerSymbol = 1016;
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_TYPES_H */

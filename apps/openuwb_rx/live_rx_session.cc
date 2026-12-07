@@ -19,11 +19,10 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>
@@ -65,51 +64,6 @@ sic::SicEstimatorBackend sic_backend_from_cli(const std::string& s)
     return sic::SicEstimatorBackend::Ipatov; // "ipatov"
 }
 
-// Immutable SIC waveform templates shared by every worker.  Each worker copies
-// the raw pointer view (SicUnifiedTemplates) but the shared_ptr keeps the
-// backing vectors alive for the whole worker lifetime.
-struct SicTemplateBundle {
-    std::vector<std::complex<float>> sync;
-    std::vector<std::complex<float>> preamble;
-    sic::SicUnifiedTemplates templates;
-};
-
-// Build one shaped SYNC symbol for the configured interferer code and tile it
-// into a full preamble template.  This mirrors the TX modulator, so the SIC
-// waveform-scale check and the Ipatov unit-impulse cache stay consistent.
-std::shared_ptr<SicTemplateBundle> make_sic_template_bundle(const LiveRxConfig& o)
-{
-    auto bundle = std::make_shared<SicTemplateBundle>();
-
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
-    mod_cfg.code_index = o.sic_code;
-    mod_cfg.sync_repetitions = 1;
-    mod_cfg.sfd_mode = o.sic_sfd.c_str();
-    mod_cfg.peak_amplitude = 0.8f;
-
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
-    const size_t prefix_cap = 64 * 1016;
-    mod_scratch.reserve(1, prefix_cap);
-    std::vector<std::complex<float>> prefix(prefix_cap);
-    size_t prefix_n = 0;
-    if (!openuwb::hrp::tx::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
-                                       prefix.size(), prefix_n) ||
-        prefix_n < 1016)
-        throw std::runtime_error("cannot build SIC interferer SYNC template");
-
-    bundle->sync.assign(prefix.begin(), prefix.begin() + 1016);
-    bundle->preamble.reserve(o.sic_reps * bundle->sync.size());
-    for (size_t rep = 0; rep < o.sic_reps; ++rep)
-        bundle->preamble.insert(bundle->preamble.end(), bundle->sync.begin(),
-                                bundle->sync.end());
-
-    bundle->templates.sync = bundle->sync.data();
-    bundle->templates.sync_len = bundle->sync.size();
-    bundle->templates.preamble = bundle->preamble.data();
-    bundle->templates.preamble_len = bundle->preamble.size();
-    return bundle;
-}
-
 std::string taps_file_for(const std::string& taps)
 {
     if (taps == "quality")    return "taps_quality_minorder.txt";
@@ -148,12 +102,12 @@ int run_live_rx(const LiveRxConfig& o)
 
     // ---- PHY-derived target window geometry ------------------------------
     openuwb::hrp::rx::HrpDemodConfig geom;
-    geom.code_index = 10;
-    geom.preamble_repetitions = 256;
-    geom.sfd_mode = "4z2";
-    geom.max_psdu_bytes = 127;
+    geom.frame.code_index = 10;
+    geom.frame.sync_repetitions = 256;
+    geom.frame.sfd_mode = "4z2";
+    geom.frame.max_psdu_bytes = 127;
     const size_t work_span = openuwb::hrp::tx::packet_samples_998p4(
-        geom.preamble_repetitions, 8, geom.max_psdu_bytes);
+        geom.frame.sync_repetitions, 8, geom.frame.max_psdu_bytes);
     const size_t native_span =
         size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
     const size_t pre_guard = pre;
@@ -178,50 +132,53 @@ int run_live_rx(const LiveRxConfig& o)
             "locked target window geometry exceeds the job buffer");
 
     // ---- demodulation profiles ------------------------------------------
-    openuwb::hrp::rx::HrpDemodConfig acq;
-    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(acq);
-    acq.code_index = 10;
-    acq.preamble_repetitions = 256;
-    acq.cir_repetitions = 246;
-    acq.sfd_mode = "4z2";
-    acq.cir_soft_chip_mode = o.cir == "full"
+    openuwb::hrp::rx::HrpDemodConfig acq =
+        openuwb::hrp::rx::HrpDemodConfig::RealtimeFastDefault();
+    acq.frame.code_index = 10;
+    acq.frame.sync_repetitions = 256;
+    acq.cir.repetitions = 246;
+    acq.frame.sfd_mode = "4z2";
+    acq.cir.soft_chip_mode = o.cir == "full"
         ? openuwb::hrp::rx::CirSoftChipMode::Full
         : openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    acq.rx_softchip_on_demand = o.ondemand_resolved;
-    acq.rx_fused_payload_cmf = o.fused;
-    acq.rx_fused_phr_cmf = o.fused;
-    acq.rx_sfo_from_cfo = o.sfo_from_cfo;
-    acq.carrier_freq_hz = o.freq;
+    acq.decode.cmf_path = o.fused
+        ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload
+        : (o.ondemand_resolved
+            ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix
+            : openuwb::hrp::rx::CmfPathMode::LegacyDense);
+    acq.cfo.sfo_from_cfo = o.sfo_from_cfo;
+    acq.cfo.carrier_freq_hz = o.freq;
     apps::apply_bpm_ablation(acq, true);
-    acq.fused_gate_ppm = o.fused_gate_ppm;
-    acq.cfo_refit_mode = (o.cfo_refit == "auto") ? 1
-                       : (o.cfo_refit == "skip") ? 2 : 0;
-    acq.cfo_refit_skip_rad = o.cfo_refit_skip_rad;
-    acq.cfo_refit_min_peaks = o.cfo_refit_min_peaks;
-    acq.rx_stop_after_sfd = (o.stop_after_sfd == "on");
-    acq.rx_stop_after_cir = (o.stop_after_cir == "on");
-    acq.rx_timing_sparse = (o.timing_sparse == "on");
-    acq.rx_timing_shaped_sparse =
+    acq.decode.fused_gate_ppm = o.fused_gate_ppm;
+    acq.cfo.refit_mode = (o.cfo_refit == "auto") ? openuwb::hrp::rx::CfoRefitMode::Auto
+                       : (o.cfo_refit == "skip") ? openuwb::hrp::rx::CfoRefitMode::Skip
+                                                 : openuwb::hrp::rx::CfoRefitMode::Always;
+    acq.cfo.refit_skip_rad = o.cfo_refit_skip_rad;
+    acq.cfo.refit_min_peaks = o.cfo_refit_min_peaks;
+    acq.decode.stop_after_sfd = (o.stop_after_sfd == "on");
+    acq.decode.stop_after_cir = (o.stop_after_cir == "on");
+    acq.timing.sparse = (o.timing_sparse == "on");
+    acq.timing.shaped_sparse =
         (o.timing_shaped == "on") ||
         (o.timing_shaped == "auto" && o.timing_sparse == "off");
-    acq.rx_sync_par_three_samples = o.par_only == "window3";
-    acq.rx_sfd_par_three_samples = acq.rx_sync_par_three_samples ||
-                                   o.par_only == "window3-sfd";
-    acq.rx_par_confirm = o.par_only == "guarded" || acq.rx_sfd_par_three_samples;
-    acq.rx_sync_par_only = o.par_only == "sync" || o.par_only == "both" ||
-                           acq.rx_par_confirm;
-    acq.rx_sfd_par_only = o.par_only == "sfd" || o.par_only == "both" ||
-                          acq.rx_par_confirm;
-    acq.timing_search_margin = 131072;
-    acq.timing_max_backtrack_symbols = 128;
+    acq.timing.sync_par_three_samples = o.par_only == "window3";
+    acq.timing.sfd_par_three_samples = acq.timing.sync_par_three_samples ||
+                                       o.par_only == "window3-sfd";
+    acq.timing.par_confirm = o.par_only == "guarded" || acq.timing.sfd_par_three_samples;
+    acq.timing.sync_par_only = o.par_only == "sync" || o.par_only == "both" ||
+                               acq.timing.par_confirm;
+    acq.timing.sfd_par_only = o.par_only == "sfd" || o.par_only == "both" ||
+                              acq.timing.par_confirm;
+    acq.timing.search_margin = 131072;
+    acq.timing.max_backtrack_symbols = 128;
 
     openuwb::hrp::rx::HrpDemodConfig locked = acq;
-    locked.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    locked.locked_roi_samples = o.locked_roi;
-    locked.locked_allow_backtrack = false;
-    locked.locked_grid_timing = (o.locked_timing == "grid");
-    locked.timing_search_margin = 0;
-    locked.timing_max_backtrack_symbols = 0;
+    locked.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
+    locked.timing.locked_roi_samples = o.locked_roi;
+    locked.timing.locked_allow_backtrack = false;
+    locked.timing.locked_grid_timing = (o.locked_timing == "grid");
+    locked.timing.search_margin = 0;
+    locked.timing.max_backtrack_symbols = 0;
 
     // ---- lock configuration ---------------------------------------------
     openuwb::hrp::rx::PeriodicLockConfig lock_cfg;
@@ -315,9 +272,15 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.catch_worker_exceptions = true;
 
     // ---- optional SIC stage ---------------------------------------------
-    std::shared_ptr<SicTemplateBundle> sic_templates;
+    std::shared_ptr<sic::SicReferenceTemplates> sic_templates;
     if (o.sic != "off") {
-        sic_templates = make_sic_template_bundle(o);
+        sic_templates = std::make_shared<sic::SicReferenceTemplates>();
+        std::string tmpl_err;
+        if (!sic::build_sic_reference_templates(o.sic_code, o.sic_reps, o.sic_sfd,
+                                                *sic_templates, &tmpl_err)) {
+            throw std::runtime_error(
+                tmpl_err.empty() ? "cannot build SIC interferer SYNC template" : tmpl_err);
+        }
         auto& sc = cfg.sic_options.config;
         cfg.sic_options.enabled = true;
         cfg.sic_options.templates = sic_templates->templates;

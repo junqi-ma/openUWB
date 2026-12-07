@@ -47,7 +47,7 @@ namespace {
 
 using cf = std::complex<float>;
 namespace simd = openuwb::support::simd;
-namespace rxopt = openuwb::hrp::rx::rxopt;
+namespace hrp_rx = openuwb::hrp::rx;
 
 /** RAII: force one group for the duration of a scope, then restore. */
 struct ScopedBackend {
@@ -92,8 +92,8 @@ std::vector<float> make_taps_dup(size_t L, uint32_t seed)
 void dot_8lag_reference(const cf* rx, const float* taps_dup, size_t L,
                         cf out[8])
 {
-    rxopt::real_template_dot_4lag(rx, taps_dup, L, out);
-    rxopt::real_template_dot_4lag(rx + 4, taps_dup, L, out + 4);
+    hrp_rx::real_template_dot_4lag(rx, taps_dup, L, out);
+    hrp_rx::real_template_dot_4lag(rx + 4, taps_dup, L, out + 4);
 }
 
 // Independent scalar reference for the 8-lag dot.
@@ -271,7 +271,7 @@ BOOST_AUTO_TEST_CASE(dot_8lag_matches_avx2_reference_for_all_lengths)
 
         cf ref[8], got[8];
         dot_8lag_reference(rx.data(), taps.data(), L, ref);
-        rxopt::real_template_dot_8lag(rx.data(), taps.data(), L, got);
+        hrp_rx::real_template_dot_8lag(rx.data(), taps.data(), L, got);
         for (int m = 0; m < 8; ++m)
             BOOST_CHECK_MESSAGE(
                 std::memcmp(&ref[m], &got[m], sizeof(cf)) == 0,
@@ -287,7 +287,7 @@ BOOST_AUTO_TEST_CASE(dot_8lag_length_guard_matches_avx2)
     for (size_t L : { size_t(0), size_t(65537) }) {
         cf ref[8], got[8];
         dot_8lag_reference(rx.data(), taps.data(), L, ref);
-        rxopt::real_template_dot_8lag(rx.data(), taps.data(), L, got);
+        hrp_rx::real_template_dot_8lag(rx.data(), taps.data(), L, got);
         for (int m = 0; m < 8; ++m) {
             BOOST_CHECK(ref[m] == cf(0.f, 0.f));
             BOOST_CHECK(got[m] == cf(0.f, 0.f));
@@ -303,7 +303,7 @@ BOOST_AUTO_TEST_CASE(dot_8lag_handles_unaligned_addresses)
     for (size_t off = 0; off < 8; ++off) {
         cf ref[8], got[8];
         dot_8lag_reference(rx.data() + off, taps.data(), L, ref);
-        rxopt::real_template_dot_8lag(rx.data() + off, taps.data(), L, got);
+        hrp_rx::real_template_dot_8lag(rx.data() + off, taps.data(), L, got);
         for (int m = 0; m < 8; ++m)
             BOOST_CHECK_MESSAGE(
                 std::memcmp(&ref[m], &got[m], sizeof(cf)) == 0,
@@ -339,7 +339,7 @@ BOOST_AUTO_TEST_CASE(dot_8lag_high_dynamic_range_and_special_values)
         }
         cf ref[8], got[8];
         dot_8lag_reference(rx.data(), taps.data(), L, ref);
-        rxopt::real_template_dot_8lag(rx.data(), taps.data(), L, got);
+        hrp_rx::real_template_dot_8lag(rx.data(), taps.data(), L, got);
         for (int m = 0; m < 8; ++m)
             BOOST_CHECK_MESSAGE(
                 std::memcmp(&ref[m], &got[m], sizeof(cf)) == 0,
@@ -356,7 +356,7 @@ BOOST_AUTO_TEST_CASE(dot_8lag_matches_independent_scalar_reference)
     std::vector<float> taps = make_taps_dup(L, 556u);
     cf ref[8], got[8];
     dot_8lag_scalar(rx.data(), taps.data(), L, ref);
-    rxopt::real_template_dot_8lag(rx.data(), taps.data(), L, got);
+    hrp_rx::real_template_dot_8lag(rx.data(), taps.data(), L, got);
     for (int m = 0; m < 8; ++m) {
         const float tol = 1e-4f * (1.0f + std::abs(ref[m]));
         BOOST_CHECK_MESSAGE(std::abs(ref[m] - got[m]) <= tol,
@@ -381,7 +381,7 @@ BOOST_AUTO_TEST_CASE(element_wise_ops_match_scalar_for_all_counts)
             {
                 std::vector<cf> got(a.begin() + off, a.begin() + off + n);
                 std::vector<cf> ref = got;
-                rxopt::vector_accumulate_complex(got.data(), b.data() + off, n);
+                hrp_rx::vector_accumulate_complex(got.data(), b.data() + off, n);
                 for (size_t m = 0; m < n; ++m)
                     ref[m] = ref[m] + b[off + m];
                 BOOST_CHECK_MESSAGE(
@@ -392,7 +392,7 @@ BOOST_AUTO_TEST_CASE(element_wise_ops_match_scalar_for_all_counts)
             {
                 std::vector<cf> got(a.begin() + off, a.begin() + off + n);
                 std::vector<cf> ref = got;
-                rxopt::vector_sub_complex(got.data(), b.data() + off, n);
+                hrp_rx::vector_sub_complex(got.data(), b.data() + off, n);
                 for (size_t m = 0; m < n; ++m)
                     ref[m] = ref[m] - b[off + m];
                 BOOST_CHECK_MESSAGE(
@@ -403,7 +403,7 @@ BOOST_AUTO_TEST_CASE(element_wise_ops_match_scalar_for_all_counts)
             {
                 std::vector<cf> got(n + 8);
                 std::vector<cf> ref(n + 8);
-                rxopt::vector_sub3_complex(got.data() + off, a.data() + off,
+                hrp_rx::vector_sub3_complex(got.data() + off, a.data() + off,
                                            b.data() + off, n);
                 for (size_t m = 0; m < n; ++m)
                     ref[off + m] = a[off + m] - b[off + m];
@@ -416,7 +416,7 @@ BOOST_AUTO_TEST_CASE(element_wise_ops_match_scalar_for_all_counts)
             {
                 std::vector<cf> got(a.begin() + off, a.begin() + off + n);
                 std::vector<cf> ref = got;
-                rxopt::vector_scale_complex(got.data(), 0.375f, n);
+                hrp_rx::vector_scale_complex(got.data(), 0.375f, n);
                 for (size_t m = 0; m < n; ++m)
                     ref[m] = ref[m] * 0.375f;
                 BOOST_CHECK_MESSAGE(
@@ -439,7 +439,7 @@ BOOST_AUTO_TEST_CASE(element_wise_ops_propagate_non_finite_identically)
     }
     std::vector<cf> got = a;
     std::vector<cf> ref = a;
-    rxopt::vector_sub_complex(got.data(), b.data(), n);
+    hrp_rx::vector_sub_complex(got.data(), b.data(), n);
     for (size_t m = 0; m < n; ++m)
         ref[m] = ref[m] - b[m];
     // Bit patterns must agree, including NaN payloads produced by the same
@@ -483,7 +483,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_matches_double_reference_for_all_counts)
 
             double e_a = -1.0;
             double e_dst = -1.0;
-            rxopt::vector_sub3_energy_complex(dst, src_a, b.data(), n, e_a,
+            hrp_rx::vector_sub3_energy_complex(dst, src_a, b.data(), n, e_a,
                                               e_dst);
 
             if (n > 0) {
@@ -520,7 +520,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_backend_parity)
             dst = a;
             e_a = -1.0;
             e_dst = -1.0;
-            rxopt::vector_sub3_energy_complex(dst.data(), dst.data(),
+            hrp_rx::vector_sub3_energy_complex(dst.data(), dst.data(),
                                               b.data(), n, e_a, e_dst);
         };
 
@@ -584,7 +584,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_propagates_non_finite)
             std::vector<cf> dst = a;
             double e_a = 0.0;
             double e_dst = 0.0;
-            rxopt::vector_sub3_energy_complex(dst.data(), dst.data(), b.data(),
+            hrp_rx::vector_sub3_energy_complex(dst.data(), dst.data(), b.data(),
                                               n, e_a, e_dst);
             BOOST_CHECK_MESSAGE(
                 !std::isfinite(e_a),
@@ -618,7 +618,7 @@ BOOST_AUTO_TEST_CASE(sub3_energy_propagates_non_finite)
         std::vector<cf> dst = a;
         double e_a = 0.0;
         double e_dst = 0.0;
-        rxopt::vector_sub3_energy_complex(dst.data(), dst.data(), b_nan.data(),
+        hrp_rx::vector_sub3_energy_complex(dst.data(), dst.data(), b_nan.data(),
                                           n, e_a, e_dst);
         BOOST_CHECK_MESSAGE(std::isfinite(e_a),
                             "e_a poisoned by a NaN that only exists in b, n="
@@ -671,7 +671,7 @@ BOOST_AUTO_TEST_CASE(fold_sfd_window_matches_symbol_by_symbol_reference)
                         ref[k] = ref[k] - rx[i * sym + k];
             }
         }
-        rxopt::fold_sfd_window(rx.data(), sym, seq.data(), sfd_len, fold_len,
+        hrp_rx::fold_sfd_window(rx.data(), sym, seq.data(), sfd_len, fold_len,
                                got.data());
         BOOST_CHECK_MESSAGE(std::memcmp(got.data(), ref.data(),
                                         fold_len * sizeof(cf)) == 0,
@@ -686,12 +686,12 @@ BOOST_AUTO_TEST_CASE(fold_sfd_window_rejects_degenerate_arguments)
     const std::vector<int8_t> seq = { 1, -1 };
     // Every degenerate argument must leave `out` untouched (same contract as
     // the AVX2 path).
-    rxopt::fold_sfd_window(nullptr, 8, seq.data(), 2, 16, out.data());
-    rxopt::fold_sfd_window(rx.data(), 0, seq.data(), 2, 16, out.data());
-    rxopt::fold_sfd_window(rx.data(), 8, nullptr, 2, 16, out.data());
-    rxopt::fold_sfd_window(rx.data(), 8, seq.data(), 0, 16, out.data());
-    rxopt::fold_sfd_window(rx.data(), 8, seq.data(), 2, 0, out.data());
-    rxopt::fold_sfd_window(rx.data(), 8, seq.data(), 2, 16, nullptr);
+    hrp_rx::fold_sfd_window(nullptr, 8, seq.data(), 2, 16, out.data());
+    hrp_rx::fold_sfd_window(rx.data(), 0, seq.data(), 2, 16, out.data());
+    hrp_rx::fold_sfd_window(rx.data(), 8, nullptr, 2, 16, out.data());
+    hrp_rx::fold_sfd_window(rx.data(), 8, seq.data(), 0, 16, out.data());
+    hrp_rx::fold_sfd_window(rx.data(), 8, seq.data(), 2, 0, out.data());
+    hrp_rx::fold_sfd_window(rx.data(), 8, seq.data(), 2, 16, nullptr);
     for (const auto& v : out)
         BOOST_CHECK(v == cf(7.f, 7.f));
 }
@@ -718,15 +718,15 @@ BOOST_AUTO_TEST_CASE(forced_backends_produce_identical_output)
                         std::vector<cf>& sub, std::vector<cf>& scl,
                         std::vector<cf>& fold) {
         dot.assign(8, cf(0.f, 0.f));
-        rxopt::real_template_dot_8lag(rx.data(), taps.data(), L, dot.data());
+        hrp_rx::real_template_dot_8lag(rx.data(), taps.data(), L, dot.data());
         acc = a;
-        rxopt::vector_accumulate_complex(acc.data(), b.data(), n);
+        hrp_rx::vector_accumulate_complex(acc.data(), b.data(), n);
         sub = a;
-        rxopt::vector_sub_complex(sub.data(), b.data(), n);
+        hrp_rx::vector_sub_complex(sub.data(), b.data(), n);
         scl = a;
-        rxopt::vector_scale_complex(scl.data(), 0.5f, n);
+        hrp_rx::vector_scale_complex(scl.data(), 0.5f, n);
         fold.assign(fold_len, cf(0.f, 0.f));
-        rxopt::fold_sfd_window(fold_rx.data(), 1016, seq.data(), sfd_len,
+        hrp_rx::fold_sfd_window(fold_rx.data(), 1016, seq.data(), sfd_len,
                                fold_len, fold.data());
     };
 
@@ -819,14 +819,14 @@ BOOST_AUTO_TEST_CASE(sparse_ternary_wide_batches_match_8lag_reference)
         const auto code = openuwb::hrp::kPreambleCode9;
         (void)code;
         const int8_t* pc = openuwb::hrp::GetPreambleCode(code_index);
-        rxopt::SparseCirTemplate tmpl;
-        rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength,
+        hrp_rx::SparseCirTemplate tmpl;
+        hrp_rx::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength,
                                          tmpl);
         BOOST_REQUIRE_GT(tmpl.entries.size(), 0u);
         BOOST_CHECK_EQUAL(size_t(tmpl.pos_count + tmpl.neg_count),
                           tmpl.entries.size());
-        BOOST_REQUIRE_LE(tmpl.pos_count, rxopt::kMaxSparseCirOffsets);
-        BOOST_REQUIRE_LE(tmpl.neg_count, rxopt::kMaxSparseCirOffsets);
+        BOOST_REQUIRE_LE(tmpl.pos_count, hrp_rx::kMaxSparseCirOffsets);
+        BOOST_REQUIRE_LE(tmpl.neg_count, hrp_rx::kMaxSparseCirOffsets);
 
         const size_t len = 1016;
         const size_t pad = len + 64;
@@ -834,21 +834,21 @@ BOOST_AUTO_TEST_CASE(sparse_ternary_wide_batches_match_8lag_reference)
 
         cf ref8[32];
         for (size_t m = 0; m < 32; m += 8)
-            rxopt::sparse_ternary_dot_8lag(rx.data() + m, tmpl, ref8 + m);
+            hrp_rx::sparse_ternary_dot_8lag(rx.data() + m, tmpl, ref8 + m);
         cf got32[32];
-        rxopt::sparse_ternary_dot_32lag(rx.data(), tmpl, got32);
+        hrp_rx::sparse_ternary_dot_32lag(rx.data(), tmpl, got32);
         BOOST_CHECK_MESSAGE(
             std::memcmp(got32, ref8, sizeof(got32)) == 0,
             "32-lag sparse dot differs from the 8-lag reference");
 
         cf got16[16];
-        rxopt::sparse_ternary_dot_16lag(rx.data(), tmpl, got16);
+        hrp_rx::sparse_ternary_dot_16lag(rx.data(), tmpl, got16);
         BOOST_CHECK_MESSAGE(
             std::memcmp(got16, ref8, sizeof(got16)) == 0,
             "16-lag sparse dot differs from the 8-lag reference");
 
         cf got4[4];
-        rxopt::sparse_ternary_dot_4lag(rx.data(), tmpl, got4);
+        hrp_rx::sparse_ternary_dot_4lag(rx.data(), tmpl, got4);
         BOOST_CHECK_MESSAGE(
             std::memcmp(got4, ref8, sizeof(got4)) == 0,
             "4-lag sparse dot differs from the 8-lag reference");
@@ -856,7 +856,7 @@ BOOST_AUTO_TEST_CASE(sparse_ternary_wide_batches_match_8lag_reference)
         // Single lag keeps the legacy entry order.
         for (size_t lag = 0; lag < 8; ++lag) {
             const auto single =
-                rxopt::sparse_ternary_dot_single(rx.data() + lag, tmpl);
+                hrp_rx::sparse_ternary_dot_single(rx.data() + lag, tmpl);
             BOOST_CHECK_SMALL(std::abs(single - ref8[lag]), 1e-3f);
         }
     }
@@ -868,7 +868,7 @@ BOOST_AUTO_TEST_CASE(pack_even_complex_matches_scalar)
                       size_t(16), size_t(33), size_t(1016) }) {
         const std::vector<cf> src = make_random(2 * n + 8, 31u + uint32_t(n));
         std::vector<cf> got(n + 4, cf(9.f, 9.f));
-        rxopt::pack_even_complex(src.data(), n, got.data());
+        hrp_rx::pack_even_complex(src.data(), n, got.data());
         for (size_t i = 0; i < n; ++i)
             BOOST_CHECK_MESSAGE(got[i] == src[2 * i],
                                 "pack_even n=" << n << " i=" << i);
@@ -886,9 +886,9 @@ BOOST_AUTO_TEST_CASE(scan_normalized_sync_fast_and_metrics_paths_agree)
     std::vector<cf> taps_c(L);
     for (size_t k = 0; k < L; ++k)
         taps_c[k] = cf(std::cos(0.011f * float(k)), 0.0f);
-    rxopt::RealSyncTemplate real;
-    rxopt::build_real_sync_template(taps_c, real);
-    const rxopt::SyncMatchedFilter filter(taps_c.data(), L, real.taps_dup.data(),
+    hrp_rx::RealSyncTemplate real;
+    hrp_rx::build_real_sync_template(taps_c, real);
+    const hrp_rx::SyncMatchedFilter filter(taps_c.data(), L, real.taps_dup.data(),
                                           nullptr);
 
     const size_t lags = 257;
@@ -897,9 +897,9 @@ BOOST_AUTO_TEST_CASE(scan_normalized_sync_fast_and_metrics_paths_agree)
     float p0 = 0.0f;
     for (size_t k = 0; k < L; ++k)
         p0 += std::norm(rx[k]);
-    const auto slow = rxopt::scan_normalized_sync(filter, rx.data(), lags, p0,
+    const auto slow = hrp_rx::scan_normalized_sync(filter, rx.data(), lags, p0,
                                                   real.energy, metrics.data());
-    const auto fast = rxopt::scan_normalized_sync(filter, rx.data(), lags, p0,
+    const auto fast = hrp_rx::scan_normalized_sync(filter, rx.data(), lags, p0,
                                                   real.energy, nullptr);
     BOOST_CHECK_EQUAL(fast.lag, slow.lag);
     BOOST_CHECK_SMALL(std::abs(fast.metric - slow.metric), 1e-6f);
@@ -934,7 +934,7 @@ BOOST_AUTO_TEST_CASE(fold_sfd_window_single_pass_tail_and_zeros)
                 for (size_t k = 0; k < fold_len; ++k)
                     ref[k] = ref[k] - rx[i * sym + k];
         }
-        rxopt::fold_sfd_window(rx.data(), sym, seq.data(), sfd_len, fold_len,
+        hrp_rx::fold_sfd_window(rx.data(), sym, seq.data(), sfd_len, fold_len,
                                got.data());
         BOOST_CHECK_MESSAGE(
             std::memcmp(got.data(), ref.data(), fold_len * sizeof(cf)) == 0,
@@ -955,8 +955,8 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
     const float p[8] = { 0.10f, 0.35f, 0.55f, 0.40f, 0.20f, -0.10f, 0.05f,
                          -0.02f };
     const int8_t* pc = openuwb::hrp::GetPreambleCode(10);
-    rxopt::SparseCirTemplate code;
-    rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, code);
+    hrp_rx::SparseCirTemplate code;
+    hrp_rx::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, code);
     BOOST_REQUIRE(!code.entries.empty());
 
     std::vector<cf> tmpl(L, cf(0.f, 0.f));
@@ -971,16 +971,16 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
     for (auto& v : tmpl)
         v /= std::sqrt(energy);
 
-    rxopt::ShapedSparseTemplate shaped;
-    BOOST_REQUIRE(rxopt::build_shaped_sparse_template(tmpl.data(), L, code,
+    hrp_rx::ShapedSparseTemplate shaped;
+    BOOST_REQUIRE(hrp_rx::build_shaped_sparse_template(tmpl.data(), L, code,
                                                       shaped));
     BOOST_CHECK_EQUAL(static_cast<size_t>(shaped.nt), 8u);
 
-    rxopt::RealSyncTemplate real;
-    rxopt::build_real_sync_template(tmpl, real);
-    const rxopt::SyncMatchedFilter dense(tmpl.data(), L, real.taps_dup.data(),
+    hrp_rx::RealSyncTemplate real;
+    hrp_rx::build_real_sync_template(tmpl, real);
+    const hrp_rx::SyncMatchedFilter dense(tmpl.data(), L, real.taps_dup.data(),
                                          nullptr);
-    const rxopt::SyncMatchedFilter fast(tmpl.data(), L, nullptr, &code, true,
+    const hrp_rx::SyncMatchedFilter fast(tmpl.data(), L, nullptr, &code, true,
                                         &shaped);
 
     const size_t lags = L;
@@ -1016,8 +1016,8 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
     // Normalized metric and winner: the shaped path must not lower the peak.
     const float pw = openuwb::dsp::sample_power_sum(rx.data(), L);
     const float Et = shaped.energy;
-    const auto pd = rxopt::scan_normalized_sync(dense, rx.data(), lags, pw, Et);
-    const auto pf = rxopt::scan_normalized_sync(fast, rx.data(), lags, pw, Et);
+    const auto pd = hrp_rx::scan_normalized_sync(dense, rx.data(), lags, pw, Et);
+    const auto pf = hrp_rx::scan_normalized_sync(fast, rx.data(), lags, pw, Et);
     BOOST_CHECK_EQUAL(pd.lag, pf.lag);
     BOOST_CHECK_SMALL(std::abs(pd.metric - pf.metric), 1e-6f);
 
@@ -1027,8 +1027,8 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
     for (size_t k = 0; k < L; ++k)
         not_factored[k] = cf(0.01f * std::sin(0.37f * float(k)),
                              0.01f * std::cos(0.11f * float(k)));
-    rxopt::ShapedSparseTemplate rejected;
-    BOOST_CHECK(!rxopt::build_shaped_sparse_template(not_factored.data(), L,
+    hrp_rx::ShapedSparseTemplate rejected;
+    BOOST_CHECK(!hrp_rx::build_shaped_sparse_template(not_factored.data(), L,
                                                      code, rejected));
     BOOST_CHECK(!rejected.valid);
 }

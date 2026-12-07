@@ -14,7 +14,8 @@
 #include <openuwb/phy/hrp/rx/acq/delay_autocorr_acquirer.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
-#include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
+#include <openuwb/runtime/rx/tone_cancel_source.h>
+#include <openuwb/runtime/rx/lock_feedback_queue.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/runtime/rx/timed_replay_source.h>
 #include <openuwb/support/timing.h>
@@ -133,8 +134,8 @@ class Workers
 public:
     Workers(const ContinuousRxConfig& cfg, ContinuousRxEventSink& sink,
             const std::vector<std::complex<float>>& tmpl,
-            hrp::rx::PeriodicLockTracker& lock)
-        : cfg_(cfg), sink_(sink), lock_(lock), tmpl_(tmpl),
+            LockFeedbackQueue& feedback_queue)
+        : cfg_(cfg), sink_(sink), feedback_queue_(feedback_queue), tmpl_(tmpl),
           pool_(cfg.pool_capacity, [cap = cfg.window_capacity] {
               return PacketJob(cap);
           })
@@ -221,7 +222,7 @@ private:
             const auto obs = build_lock_observation(
                 cfg_, job, r, resample_group_delay_);
             if (job.feeds_lock)
-                lock_.push_observation(obs);
+                feedback_queue_.push(obs);
 
             if (cfg_.packet_callback)
                 cfg_.packet_callback(job, processed, processor.last_work_data(),
@@ -276,7 +277,7 @@ private:
 public:
     const ContinuousRxConfig& cfg_;
     ContinuousRxEventSink& sink_;
-    hrp::rx::PeriodicLockTracker& lock_;
+    LockFeedbackQueue& feedback_queue_;
     const std::vector<std::complex<float>>& tmpl_;
     BoundedSlotPool<PacketJob> pool_;
     double resample_group_delay_ = 0.0;
@@ -883,7 +884,7 @@ bool interrupted(const ContinuousRxConfig& cfg,
 } // namespace
 
 bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
-                             std::unique_ptr<radio::ISc16StreamSource> custom_source)
+                             std::unique_ptr<radio::IRxStreamSource> custom_source)
 {
     stats_ = ContinuousRxStats{};
     error_.clear();
@@ -903,7 +904,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         throw std::runtime_error("ContinuousRxEngine window/block must be non-zero");
 
     // ---- source ----------------------------------------------------------
-    std::unique_ptr<radio::ISc16StreamSource> inner;
+    std::unique_ptr<radio::IRxStreamSource> inner;
     TimedReplaySc16Source* timed = nullptr;
     if (custom_source) {
         inner = std::move(custom_source);
@@ -915,19 +916,19 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             timed = ts.get();
             inner = std::move(ts);
         } else {
-            inner = std::make_unique<runtime::rx::ReplaySc16Source>(
+            inner = std::make_unique<runtime::rx::ReplayRxStreamSource>(
                 cfg_.replay_file, fs, cfg_.paced_replay);
         }
     } else {
         auto uhd = cfg_.uhd;
         uhd.native_rate = fs;
-        inner = std::make_unique<radio::UhdDeviceSc16Source>(uhd);
+        inner = std::make_unique<radio::UhdRxStreamSource>(uhd);
     }
 
     // ---- fixed-tone cancellation -----------------------------------------
-    std::unique_ptr<radio::ISc16StreamSource> source_owner;
+    std::unique_ptr<radio::IRxStreamSource> source_owner;
     runtime::rx::FixedToneCancelSc16Source* decorator = nullptr;
-    radio::ISc16StreamSource* src = nullptr;
+    radio::IRxStreamSource* src = nullptr;
     if (!cfg_.tone_enable) {
         source_owner = std::move(inner);
         src = source_owner.get();
@@ -983,9 +984,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
     // ---- lock ------------------------------------------------------------
     hrp::rx::PeriodicLockTracker lock(cfg_.lock_config);
+    LockFeedbackQueue feedback_queue(cfg_.lock_config.feedback_queue_capacity);
     hrp::rx::LockState last_state = lock.state();
 
-    Workers workers(cfg_, sink, cfg_.sync_template, lock);
+    Workers workers(cfg_, sink, cfg_.sync_template, feedback_queue);
     WindowSubmissionTracker submissions(cfg_, sink, stats_, lock, workers,
                                         [this] {
                                             return interrupted(cfg_, stop_requested_);
@@ -1034,7 +1036,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             return;
         while (workers.backlog() > 0 && !interrupted(cfg_, stop_requested_))
             workers.wait_drained_or_timeout(std::chrono::milliseconds(5));
-        lock.drain_observations();
+        feedback_queue.drain(lock);
         submissions.sync_cursor_after_drain();
         sync_pre_guard();
     };
@@ -1255,7 +1257,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
         if (!cfg_.timed_mode) {
             if (cfg_.sync_lock_on_unpaced_replay) {
-                lock.drain_observations();
+                feedback_queue.drain(lock);
                 submissions.sync_cursor_after_drain();
             }
             sync_pre_guard();
@@ -1267,7 +1269,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             queue_timed_windows();
         }
 
-        lock.drain_observations();
+        feedback_queue.drain(lock);
         submissions.resolve_deferred_associations();
         if (lock.state() != last_state) {
             emit_lock(lock.state() == hrp::rx::LockState::Locked ? "converged"
@@ -1312,7 +1314,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
     submissions.flush_pending_at_eof();
     workers.stop();
-    lock.drain_observations();
+    feedback_queue.drain(lock);
     sink.snapshot(source_stats(), stats_.gaps, workers.backlog());
 
     const auto st = source_stats();

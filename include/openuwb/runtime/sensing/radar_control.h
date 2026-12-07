@@ -88,7 +88,7 @@ public:
 
     /// Build multi-TX fragments and retune jammer channel on dwell boundaries.
     bool on_burst_boundary(uint64_t schedule_index,
-                           radio::IRadioBurstBackend& backend,
+                           radio::ITrxEchoBackend& backend,
                            RadarBurstMeta& meta_inout,
                            radio::TxCommand& tx_cmd_inout,
                            std::string& error);

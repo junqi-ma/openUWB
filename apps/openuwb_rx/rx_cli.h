@@ -20,7 +20,7 @@
 #include <string>
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/phy/hrp/rx/demod_grid.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 
 #include <stdexcept>
@@ -146,7 +146,7 @@ struct LiveRxConfig {
     // Integer chip-grid admission tolerance in ppm.  Defaults to the physical
     // ceiling (1 sample of drift over the 127 B payload); see
     // openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm for why a tighter gate is counterproductive.
-    double fused_gate_ppm = openuwb::hrp::rx::core::kIntegerGridCeilingPpm;
+    double fused_gate_ppm = openuwb::hrp::rx::kIntegerGridCeilingPpm;
     // On-demand soft-chip prefix.  Tri-state: "auto" follows --fused, because
     // the short prefix only pays off together with the fused CMF.  Measured on
     // the X410 1 s capture with fused=off, the on-demand prefix always failed

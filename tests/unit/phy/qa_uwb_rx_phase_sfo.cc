@@ -32,11 +32,11 @@
 
 namespace {
 
-using openuwb::hrp::rx::rxopt::PhrPhaseRefineResult;
-using openuwb::hrp::rx::rxopt::build_fractional_cir_bank;
-using openuwb::hrp::rx::rxopt::decompose_sfo_position;
-using openuwb::hrp::rx::rxopt::kSfoPhaseBins;
-using openuwb::hrp::rx::rxopt::refine_phase_cfo_from_phr;
+using openuwb::hrp::rx::PhrPhaseRefineResult;
+using openuwb::hrp::rx::build_fractional_cir_bank;
+using openuwb::hrp::rx::decompose_sfo_position;
+using openuwb::hrp::rx::kSfoPhaseBins;
+using openuwb::hrp::rx::refine_phase_cfo_from_phr;
 using cf = std::complex<float>;
 using cd = std::complex<double>;
 

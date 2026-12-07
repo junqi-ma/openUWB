@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Native TX burst pipeline driving openuwb::radio::ITxBurstBackend over BurstScheduleGrid.
+ * Native TX burst pipeline driving openuwb::radio::ITxBurstSink over BurstScheduleGrid.
  *
  * Two execution paths:
  *   - static: frame_source == null or is_static() == true.  The legacy
@@ -17,7 +17,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/radio/tx_burst_backend.h>
+#include <openuwb/radio/tx_burst_sink.h>
 #include <openuwb/support/domain_config.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
@@ -101,14 +101,14 @@ struct TxEngineStats {
 
 class UWB_API TxEngine {
 public:
-    TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstBackend& backend);
+    TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstSink& backend);
 
     bool run(TxEngineStats& stats_out, std::string& error);
     void request_stop();
 
 private:
     TxEngineConfig cfg_;
-    openuwb::radio::ITxBurstBackend& backend_;
+    openuwb::radio::ITxBurstSink& backend_;
     std::atomic<bool> stop_requested_{ false };
 };
 

@@ -18,10 +18,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace openuwb {
 namespace hrp {
 namespace rx {
+
+inline constexpr double kMaxFramePayloadSamples = 154624.0; // 127 B BPRF
+inline constexpr double kIntegerGridCeilingPpm =
+    1.0 / kMaxFramePayloadSamples * 1e6;
 
 enum class CirSoftChipMode : uint8_t {
     Auto = 0,   // full for K=0, sparse RAKE for K>0 (legacy behavior)
@@ -30,9 +35,6 @@ enum class CirSoftChipMode : uint8_t {
     Bypass = 3, // strongest-path chip sampling, no channel matched filter
 };
 
-// ---------------------------------------------------------------------------
-// First-SYNC search strategy (see HrpDemodConfig::sync_strategy).
-// ---------------------------------------------------------------------------
 enum class SyncStrategy : int {
     Acquire = 0, // wide/blind acquisition (full-period CIR accumulation + Boxcar leading-edge)
     Locked = 1   // bounded ROI around the predicted origin only; an ROI
@@ -50,283 +52,150 @@ inline const char* sync_strategy_name(SyncStrategy s)
     return "unknown";
 }
 
+/// Orthogonal CMF/soft-chip execution path selector (replaces overlapping bools).
+enum class CmfPathMode : uint8_t {
+    LegacyDense = 0,       // full-stream soft-chip CMF
+    OnDemandPrefix = 1,    // prefix soft-chips + PHR-length extend
+    FusedPayload = 2,      // on-demand PHR + fused payload CMF
+    FusedPhrAndPayload = 3 // fused PHR + fused payload CMF
+};
+
+inline bool cmf_uses_on_demand(CmfPathMode m)
+{
+    return m != CmfPathMode::LegacyDense;
+}
+
+inline bool cmf_uses_fused_payload(CmfPathMode m)
+{
+    return m == CmfPathMode::FusedPayload || m == CmfPathMode::FusedPhrAndPayload;
+}
+
+inline bool cmf_uses_fused_phr(CmfPathMode m)
+{
+    return m == CmfPathMode::FusedPhrAndPayload;
+}
+
+/// SFD-anchored CFO refit policy.
+enum class CfoRefitMode : int {
+    Always = 0, // Legacy: always refit and run the second derotation
+    Auto = 1,   // Skip second derotation when Stage-2 fit agrees within refit_skip_rad
+    Skip = 2    // Skip second derotation (range containment check still enforced)
+};
+
+struct TimingConfig {
+    SyncStrategy sync_strategy = SyncStrategy::Acquire;
+    double period_tolerance_pct = 2.0; // SYNC period deviation tolerance
+    size_t min_valid_peaks = 8;        // min SYNC peaks to accept timing
+    size_t search_margin = 40960;      // ~41 us @ 998.4e6
+    size_t coarse_stride = 14;         // coarse preamble acquisition stride
+    size_t max_backtrack_symbols = 40; // timing backtrack limit (SYNC grid)
+    size_t track_radius = 8;           // +/-sample half-width of per-SYNC local refine
+    size_t post_guard_samples = 4096;
+    size_t seed_refine_radius = 0;     // 0 => legacy max(256, coarse_stride)
+
+    // LockedBounded parameters
+    size_t locked_roi_samples = 256;
+    size_t locked_inner_symbols = 4;
+    bool locked_allow_backtrack = false;
+    bool locked_grid_timing = true;
+    size_t locked_grid_anchor_count = 16;
+    size_t locked_grid_min_anchors = 4;
+    bool locked_tail_probe = true;
+    size_t locked_tail_probe_step = 8;
+    size_t locked_tail_probe_confirm = 2;
+
+    // Matched-filter & PAR gates
+    bool sparse = false;
+    bool shaped_sparse = false;
+    bool seed_refine_tail = false;
+    bool sync_par_only = false;
+    bool sfd_par_only = false;
+    bool par_confirm = false;
+    bool sync_par_three_samples = false;
+    bool sfd_par_three_samples = false;
+
+    // Wide-window interval probe (blind acquisition only)
+    bool wide_interval_probe = false;
+    size_t wide_probe_step_symbols = 42;
+    size_t wide_probe_fold_symbols = 4;
+    bool wide_probe_fallback = false;
+};
+
+struct CfoConfig {
+    size_t skip_initial_repetitions = 24;
+    size_t min_fit_repetitions = 32;
+    bool fast_cfo_rotation = false;
+    CfoRefitMode refit_mode = CfoRefitMode::Always;
+    double refit_skip_rad = 0.10;
+    size_t refit_min_peaks = 64;
+    bool sfo_from_cfo = true;
+    double carrier_freq_hz = 6489.6e6; // IEEE 802.15.4a/z CH5 default (Hz)
+    bool locked_zero = false;          // monostatic slow-time phase lock
+};
+
+struct CirConfig {
+    size_t pre_samples = 8;
+    size_t post_samples = 30;
+    size_t skip_initial_repetitions = 10;
+    size_t repetitions = 54;
+    size_t rake_top_k = 0;
+    CirSoftChipMode soft_chip_mode = CirSoftChipMode::Auto;
+    float detection_threshold = 0.3f;
+    float sfd_detection_threshold = 0.3f;
+    float radar_verification_threshold = 0.25f;
+    bool tap_denoise = false;
+};
+
+struct DecodeConfig {
+    CmfPathMode cmf_path = CmfPathMode::LegacyDense;
+    bool fast_sfd = false;
+    bool bpm_known_hop = false;
+    bool bpm_joint_ml = false;
+    bool bpm_terminated_viterbi = false;
+    bool bpm_ddpll = false;
+    bool phr_phase_refine = false;
+    double bpm_refine_prod_gate = 0.997;
+    double bpm_refine_phase_gate = 0.90;
+    bool fused_sfo_track = false;
+    double fused_gate_ppm = 6.468;
+    bool stop_after_sfd = false;
+    bool stop_after_cir = false;
+};
+
 struct HrpDemodConfig {
     double sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
     double mean_prf_mhz = openuwb::hrp::kHrpMeanPrfMHz;
-    size_t code_index = 9;
-    size_t preamble_repetitions = 64;
-    const char* sfd_mode = "4z2";
-    double data_rate_mbps = 6.81;
-    size_t max_psdu_bytes = 127;
+    openuwb::hrp::HrpFrameParams frame{};
 
-    // CIR estimation window (from defaultOptions)
-    size_t cir_pre_samples = 8;
-    size_t cir_post_samples = 30;
-    size_t cir_skip_initial_repetitions = 10; // skip the first N SYNC for CIR
-    size_t cir_repetitions = 54;              // preamble - skip
-    // Match MATLAB compensateCarrierOffset: discard the startup transient in
-    // at most the first 24 SYNCs, while retaining at least 32 phase samples.
-    // This is intentionally separate from the CIR skip policy above.
-    // Applies to the initial acquisition fit.  The SFD-anchored refit uses
-    // all measured tail peaks directly, independent of preamble length.
-    size_t cfo_skip_initial_repetitions = 24;
-    size_t cfo_min_fit_repetitions = 32;
-    // Sparse RAKE policy: 0 keeps the full CIR matched filter; otherwise use
-    // only the K strongest complex CIR taps (clamped to the tap count).
-    size_t cir_rake_top_k = 0;
-    CirSoftChipMode cir_soft_chip_mode = CirSoftChipMode::Auto;
-
-    // timing validation
-    double period_tolerance_pct = 2.0; // SYNC period deviation tolerance
-    size_t min_valid_peaks = 8;        // min SYNC peaks to accept timing
-
-    // soft-chip / CIR threshold
-    float cir_detection_threshold = 0.3f;
-    float sfd_detection_threshold = 0.3f;
-    float radar_verification_threshold = 0.25f;
-    // Experimental raw correlation PAR gates for the dual-metric searches.
-    bool rx_sync_par_only = false;
-    bool rx_sfd_par_only = false;
-    // Validate short PAR-acquired SYNC trains and discrete-grid SFD candidates.
-    bool rx_par_confirm = false;
-    // Integrate the peak and its two adjacent sample lags for raw PAR.
-    bool rx_sync_par_three_samples = false;
-    bool rx_sfd_par_three_samples = false;
-
-    // timing
-    // Seed (schedule t0+kT or detector) can sit hundreds–thousands of samples
-    // off the true SYNC grid when the nominal period has ~ppm-level SFO.  A
-    // ±10 us margin is not enough for a 0.5 s capture; ~40 us (~40k samples)
-    // covers the residual after schedule lock and still fits typical pre_guard.
-    size_t timing_search_margin = 40960; // ~41 us @ 998.4e6
-    // Coarse preamble acquisition stride (samples).  Fine refine uses ±stride.
-    // QM35 SC16 stride sweep: 14 was the fastest tested zero-miss setting;
-    // 16 missed 13/99 scheduled packets due to phase aliasing.
-    size_t timing_coarse_stride = 14;
-    // Timing backtrack limit (SYNC grid).  SFD itself now probes ±4 symbols
-    // around preamble_start + 64×period with a ±64-sample narrow window.
-    // Real QM35825 captures seed from an energy/schedule detector that can land
-    // several SYNCs into the preamble (5-8 common); the previous 3 was too tight
-    // and made otherwise-valid packets fail SFD.
-    size_t timing_max_backtrack_symbols = 40;
-    // ±sample half-width of the per-SYNC local refine in the track loop.
-    size_t timing_track_radius = 8;
-    size_t post_guard_samples = 4096;
-
-    // ---- Explicit synchronization strategy -------------------------------
-    // AcquireLegacy keeps the full acquisition behaviour: narrow seed refine,
-    // then a stride coarse scan, whole-SYNC grid probes, and per-symbol
-    // backtracking.  That is what a blind autocorrelation seed needs.
-    //
-    // LockedBounded is the locked-tracking contract: the packet origin is
-    // already predicted by the target lock, so the first SYNC is searched only
-    // inside ±locked_roi_samples of the seed.  It NEVER escalates to a wide
-    // scan or a long backtrack; an ROI miss returns a tracking failure so the
-    // lock state machine can widen the next window or reacquire.  The full
-    // per-SYNC tracking train still runs, because CFO and CIR need valid
-    // peaks.
-    //
-    // The default stays AcquireLegacy so every existing caller is unchanged.
-    SyncStrategy sync_strategy = SyncStrategy::Acquire;
-    // ± half-width (samples) of the locked ROI around the predicted origin.
-    // 256 is the conservative first value; 64/128 are only valid after the
-    // residual distribution has been measured on real captures.
-    size_t locked_roi_samples = 256;
-    // LockedBounded only: number of consecutive SYNC positions to probe inside
-    // the ROI (seed + m*symbol, m = 0..n-1).  A real QM35825 has a startup
-    // transient that can put SYNC #0 below the verification threshold; probing
-    // a few inner SYNCs and converting back on the known grid keeps the packet
-    // without ever running a wide scan.  0 disables the inner probes.
-    size_t locked_inner_symbols = 4;
-    // LockedBounded only: allow the per-symbol backtrack walk.  Default false:
-    // backtracking is exactly how a lock can silently drift onto SYNC #2/#3.
-    bool locked_allow_backtrack = false;
-    // LockedBounded only: SYNC-train tracking strategy.
-    //   true  (grid)   -- measure a sparse set of SYNC anchors with the normal
-    //                     +/-track_radius search, fit the period from the
-    //                     anchors, then evaluate every remaining SYNC with ONE
-    //                     correlation at start + round(k*period).  The legacy
-    //                     per-symbol search is 17 lags x 1016 taps per SYNC;
-    //                     this is 1 lag x 1016 taps plus a local power sum.
-    //   false (legacy) -- the original per-SYNC +/-track_radius search.
-    // measured_period always comes from the anchor least-squares fit (never
-    // from the nominal grid), because it feeds integer_chip_grid()/spc_ppm and
-    // the fused-CMF admission.  A degenerate fit falls back to the legacy path.
-    bool locked_grid_timing = true;
-    // Anchor count for the grid fit (clamped to 4..32).  Anchors are spread
-    // from the first confirmed SYNC to the last SYNC of the train.
-    size_t locked_grid_anchor_count = 16;
-    // Minimum anchors that must be found before the grid fit is trusted.
-    size_t locked_grid_min_anchors = 4;
-    // LockedBounded failure path only: when every inner-SYNC probe (m =
-    // 0..locked_inner_symbols) misses, keep probing sparse SYNC anchors on the
-    // known symbol grid before declaring a tracking failure.  A burst
-    // interferer can sit on the first few SYNCs while the tail is clean; the
-    // old code failed the packet without ever looking at the tail.  Normal
-    // packets never execute this path.
-    bool locked_tail_probe = true;
-    // Symbol stride between tail probes (8 -> 32 probes over 256 SYNCs).
-    size_t locked_tail_probe_step = 8;
-    // A tail-probe hit must be confirmed by at least this many neighbouring
-    // grid symbols (m-1, m+1, m+2) at the same threshold, otherwise it is a
-    // +/-locked_roi_samples false alarm and probing continues.
-    size_t locked_tail_probe_confirm = 2;
-
-    // ---- Experimental RX fast paths (explicit opt-in) --------------------
-    // Defaults keep the legacy algorithms so existing callers are unchanged.
-    // The full-packet experiment wrapper selects these per run, allowing the
-    // old and new paths to be timed from the same binary.
-    bool rx_fast_sfd = false;            // cached SFD template + VOLK dot
-    bool rx_fast_cfo_rotation = false;   // block-anchored vector derotation
-    // Retired: the SFD-anchored refit tolerates no tail re-tracking, so this
-    // flag no longer changes the demodulator.  Kept for public ABI / caller
-    // compatibility.
-    bool rx_seed_refine_tail = false;
-    bool rx_softchip_on_demand = false;  // prefix chips + PHR-length extend
-    // Experimental fused payload CMF + PN despread.  Requires the on-demand
-    // prefix (SYNC/SFD/PHR) and the full integer-grid CMF; unsupported grids
-    // keep the legacy path.  Default off.
-    // Fused payload/PHR CMF switches.  Production RX (`openuwb_rx`) runs with
-    // both enabled (`--fused on`); running with `--fused off` as a primary mode
-    // is deprecated, though the underlying full-stream soft-chip path remains
-    // retained as the internal fallback/ablation path.
-    bool rx_fused_payload_cmf = false;
-    bool rx_fused_phr_cmf = false;
-    // ---- BPM-BPSK algorithm switches (ablation levels M1..M4) ------------
-    // All default off so existing callers and the M0 baseline are unchanged.
-    // Every switch has a safe fallback: a failed fused attempt still returns
-    // to the legacy four-candidate + full-stream retry.
-    bool rx_bpm_known_hop = false;        // 2 candidates from pn[8*s] sign
-    bool rx_bpm_joint_ml = false;         // bi-orthogonal ML CL-3 Viterbi
-    bool rx_bpm_terminated_viterbi = false; // force CL-3 final state 0
-    bool rx_bpm_ddpll = false;            // symbol-level DD-PLL phase track
-    bool rx_phr_phase_refine = false;     // PHR 21-symbol pilot refine
-    // PHR pilot refinements are only trusted when the winning pilot products
-    // are collinear.  These are explicit config fields (no environment probe in
-    // the baseband layer); the app-level ablation harness may override them.
-    double bpm_refine_prod_gate = 0.997;
-    double bpm_refine_phase_gate = 0.90;
-    bool rx_fused_sfo_track = false;      // fractional CIR bank SFO tracking
-    bool rx_cir_tap_denoise = false;      // adaptive noise-floor shrinkage for fused taps
-    // Admission tolerance for the integer chip grid, in ppm of the sample
-    // clock.  Both the AVX2 soft-chip kernel and the fused CMF index samples
-    // on an exact kSamplesPerChip grid, so a clock offset that accumulates more
-    // than this much drift across the longest frame (127 B = 154,624 samples)
-    // is refused and the fractional/legacy path is used instead.
-    //
-    // The default is the physical ceiling, 1 sample of drift = 6.468 ppm
-    // (openuwb::hrp::rx::core::kIntegerGridCeilingPpm).  It is deliberately NOT tighter:
-    // the 256-peak period estimator quantises samples_per_chip in ~2 ppm steps
-    // (measured stdev 1.5-2.2 ppm), so a tight gate rejects packets whose true
-    // clock is fine and pushes them onto the scalar fractional soft-chip
-    // kernel, which is ~10x slower.  Measured on the X410 capture: a 1.5 ppm
-    // gate refused 16% of packets and cost 15.3 ms/packet on the refused ones
-    // (demod 1171 -> 3554 us).  Tighten it only when a better clock estimate
-    // than the period fit is available.
-    double fused_gate_ppm = 6.468;
-    // NOTE: the diagnostic-only segmented soft-chip FIR replay
-    // (rx_diagnose_fir_segments) is NOT part of this public production
-    // profile any more; it moved to openuwb::hrp::rx::core::DemodScratch and is driven
-    // only by the experiment wrappers (include/openuwb/phy/hrp/rx/demodulator.h).
-    // First seeded SYNC refine half-width.  0 keeps the legacy
-    // max(256, timing_coarse_stride) radius.  A nonzero value is used only
-    // when the caller explicitly supplies it (the SFD-anchored tail profile)
-    // and always falls back to the legacy radius if the narrow search misses.
-    size_t timing_seed_refine_radius = 0;
-
-    // ---- SFD-anchored CFO refit policy -----------------------------------
-    // `demodulate_one` estimates the carrier offset twice: once from the
-    // Stage-1 SYNC peak train (all repetitions, minus the startup exclusion)
-    // and once from the 40-SYNC tail that the SFD anchor re-tracks.  The second
-    // fit is followed by a full-frame derotation of the whole downstream span,
-    // which is one of the largest single costs in the demodulator (measured
-    // ~200 us/packet on the X410 1 ms captures).
-    //   0 = Legacy: always refit and always run the second rotation.  This is
-    //       the default and is byte-identical to the pre-existing behaviour.
-    //   1 = Auto:   keep the Stage-2 estimate and skip the second rotation when
-    //       (a) the two fits disagree by less than `cfo_refit_skip_rad` of
-    //       accumulated phase over the downstream span, (b) the Stage-2 fit
-    //       used at least `cfo_refit_min_peaks` peaks, and (c) the predicted
-    //       single-pass rotation range provably covers the actual one.  Any
-    //       failed condition falls back to the legacy path (fail-closed).
-    //   2 = Skip:   same as Auto without (a)/(b); the range containment check
-    //       is still enforced.
-    int cfo_refit_mode = 0;
-    // Auto only: maximum |2*pi*delta_f*span/fs| (rad) accepted for the skip.
-    double cfo_refit_skip_rad = 0.10;
-    // Auto only: minimum Stage-2 peaks for the skip.
-    size_t cfo_refit_min_peaks = 64;
-
-    // Early termination: stop receiver processing right after Final SFD is verified
-    // and preamble_start_sample / CFO are anchored. Skips CIR, PHR, and Payload.
-    bool rx_stop_after_sfd = false;
-
-    // Early termination: stop receiver processing right after standalone CIR
-    // estimation completes (after Final SFD). Skips soft-chip CMF, PHR, and Payload.
-    bool rx_stop_after_cir = false;
-
-    // Use the 64-entry sparse ternary preamble code (same template as CIR
-    // estimation) for timing/SFD/fold matched filtering instead of the dense
-    // pulse-shaped template (~7x faster demod on wide ROIs).
-    // TODO(matlab-verify): UWB_demodulation/+uwbdecoder/detectRepeatedPreamble.m
-    // uses the pulse-shaped dense preamble_waveform for low-SNR (-12/-14 dB)
-    // detection and MATLAB golden QA expects dense metric >= 0.95 and its
-    // 2-sample group-delay alignment, so HrpDemodConfig keeps false by default
-    // while uwb_dw3000_live defaults --timing-sparse on. Cross-check sparse
-    // vs dense SNR threshold and group-delay offset in MATLAB before any
-    // global switch or dense-path removal.
-    bool rx_timing_sparse = false;
-
-    // MF-4: additionally replace the 64-entry sparse timing correlation with
-    // its exact (r * code) * p factorization (short real FIR). Recovers the
-    // dense pulse-matched gain (~2.7 dB over pure sparse) at the sparse
-    // kernel's throughput, on contiguous lag blocks. Rejected automatically
-    // (falls back to the sparse/dense path) when the supplied template is not
-    // code*p. Experimental: opt-in, not yet cross-checked against MATLAB
-    // detectRepeatedPreamble.m, so it must not replace the dense default.
-    bool rx_timing_shaped_sparse = false;
-
-    // ---- Wide-window interval probe (blind acquisition only) -------------
-    // AcquireLegacy normally scans every stride-14 lag across the whole search
-    // margin.  A whole-window SIC blind search spans hundreds of thousands of
-    // samples, so that scan dominates the stage.  When this switch is on AND
-    // the search span is at least 16 SYMBOL periods, stage_timing probes the
-    // window on a coarse symbol grid instead: at each probe origin it folds
-    // `rx_wide_probe_fold_symbols` SYNC periods coherently (K=2 gives +3 dB,
-    // K=4 +6 dB) and correlates over one symbol period.  A probe anywhere
-    // inside a long preamble sees the same P-periodic code, so the coarse grid
-    // cannot skip a preamble; the recovered absolute symbol start goes through
-    // the normal
-    // backtrack / SYNC-train / SFD path.  Default off: LockedBounded and any
-    // narrow ROI keep the historical behaviour exactly.
-    bool rx_wide_interval_probe = false;
-    // Probe stride in SYMBOL periods.  Upper-bounded by
-    // max(8, preamble_repetitions / 3), by (preamble_repetitions - K) and by
-    // timing_max_backtrack_symbols, so a short preamble still gets a probe
-    // inside it and the normal backtrack can reach the true first SYNC.
-    size_t rx_wide_probe_step_symbols = 42;
-    // Symbols coherently folded at each probe (2 = +3 dB, 4 = +6 dB but needs
-    // a low CFO; 4 is the current default, with 2 retained as the
-    // CFO-robust option for +/-100 kHz-class offsets).
-    size_t rx_wide_probe_fold_symbols = 4;
-    // On an all-probe miss, keep the legacy coarse / grid / fold fallbacks
-    // instead of failing fast.  Default false is the wide-search fast path.
-    bool rx_wide_probe_fallback = false;
-
-    // Derive the chip/symbol period (SFO) from the Stage-2 carrier frequency
-    // offset estimate (-cfo_hz / carrier_freq_hz) instead of the integer-peak
-    // OLS timing slope. On co-sourced crystal hardware (DW3000/QM35825 <-> X410),
-    // carrier phase rotation is orders of magnitude more precise than +/-1-sample
-    // SYNC peak quantization and eliminates 7-9 ppm outlier period fits.
-    // Disabled automatically if carrier_freq_hz <= 0 or non-finite.
-    bool rx_sfo_from_cfo = true;
-    double carrier_freq_hz = 6489.6e6; // IEEE 802.15.4a/z CH5 default (Hz)
-
-    // Monostatic / co-sourced crystal mode: lock CFO to 0 Hz and skip Stage-2/3
-    // carrier offset estimation so slow-time phase across bursts is preserved.
-    bool rx_cfo_locked_zero = false;
+    TimingConfig timing{};
+    CfoConfig cfo{};
+    CirConfig cir{};
+    DecodeConfig decode{};
 
     static HrpDemodConfig Default() { return HrpDemodConfig{}; }
+
+    static HrpDemodConfig ReferenceMatlabDefault(
+        openuwb::hrp::HrpFrameParams frame_params = {})
+    {
+        HrpDemodConfig cfg;
+        cfg.frame = std::move(frame_params);
+        return cfg;
+    }
+
+    static HrpDemodConfig RealtimeFastDefault(
+        openuwb::hrp::HrpFrameParams frame_params = {})
+    {
+        HrpDemodConfig cfg;
+        cfg.frame = std::move(frame_params);
+        cfg.decode.fast_sfd = true;
+        cfg.decode.cmf_path = CmfPathMode::FusedPhrAndPayload;
+        cfg.timing.sparse = true;
+        cfg.timing.seed_refine_tail = true;
+        cfg.cfo.fast_cfo_rotation = true;
+        cfg.cfo.sfo_from_cfo = true;
+        cfg.cfo.refit_mode = CfoRefitMode::Auto;
+        return cfg;
+    }
 };
 
 struct Dw1000Profile {
@@ -356,43 +225,40 @@ struct Dw1000Profile {
     size_t timing_search_margin = 40960;
     size_t timing_coarse_stride = 16;
     size_t timing_max_backtrack_symbols = 40;
-    // ±sample half-width of the per-SYNC local refine in the track loop.
     size_t timing_track_radius = 8;
     size_t post_guard_samples = 4096;
 
     static Dw1000Profile Default() { return Dw1000Profile{}; }
 
-    // Convert to the HrpDemodConfig layout used by demodulate_one / stages.
     HrpDemodConfig as_qm35825() const
     {
         HrpDemodConfig p;
         p.sample_rate = sample_rate;
         p.mean_prf_mhz = mean_prf_mhz;
-        p.code_index = code_index;
-        p.preamble_repetitions = preamble_repetitions;
-        p.sfd_mode = sfd_mode;
-        p.data_rate_mbps = data_rate_mbps;
-        p.max_psdu_bytes = max_psdu_bytes;
-        p.cir_pre_samples = cir_pre_samples;
-        p.cir_post_samples = cir_post_samples;
-        p.cir_skip_initial_repetitions = cir_skip_initial_repetitions;
-        p.cir_repetitions = cir_repetitions;
-        p.cfo_skip_initial_repetitions = cfo_skip_initial_repetitions;
-        p.cfo_min_fit_repetitions = cfo_min_fit_repetitions;
-        p.period_tolerance_pct = period_tolerance_pct;
-        p.min_valid_peaks = min_valid_peaks;
-        p.cir_detection_threshold = cir_detection_threshold;
-        p.sfd_detection_threshold = sfd_detection_threshold;
-        p.radar_verification_threshold = radar_verification_threshold;
-        p.timing_search_margin = timing_search_margin;
-        p.timing_coarse_stride = timing_coarse_stride;
-        p.timing_max_backtrack_symbols = timing_max_backtrack_symbols;
-        p.timing_track_radius = timing_track_radius;
-        p.post_guard_samples = post_guard_samples;
+        p.frame.code_index = code_index;
+        p.frame.sync_repetitions = preamble_repetitions;
+        p.frame.sfd_mode = sfd_mode ? sfd_mode : "4z2";
+        p.frame.data_rate_mbps = data_rate_mbps;
+        p.frame.max_psdu_bytes = max_psdu_bytes;
+        p.cir.pre_samples = cir_pre_samples;
+        p.cir.post_samples = cir_post_samples;
+        p.cir.skip_initial_repetitions = cir_skip_initial_repetitions;
+        p.cir.repetitions = cir_repetitions;
+        p.cfo.skip_initial_repetitions = cfo_skip_initial_repetitions;
+        p.cfo.min_fit_repetitions = cfo_min_fit_repetitions;
+        p.timing.period_tolerance_pct = period_tolerance_pct;
+        p.timing.min_valid_peaks = min_valid_peaks;
+        p.cir.detection_threshold = cir_detection_threshold;
+        p.cir.sfd_detection_threshold = sfd_detection_threshold;
+        p.cir.radar_verification_threshold = radar_verification_threshold;
+        p.timing.search_margin = timing_search_margin;
+        p.timing.coarse_stride = timing_coarse_stride;
+        p.timing.max_backtrack_symbols = timing_max_backtrack_symbols;
+        p.timing.track_radius = timing_track_radius;
+        p.timing.post_guard_samples = post_guard_samples;
         return p;
     }
 };
-
 
 } // namespace rx
 } // namespace hrp

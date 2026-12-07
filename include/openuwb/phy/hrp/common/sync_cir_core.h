@@ -13,7 +13,6 @@
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
-#include <openuwb/phy/hrp/rx/demod_config.h>
 
 #include <complex>
 #include <cstddef>

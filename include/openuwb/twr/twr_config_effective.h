@@ -8,9 +8,7 @@
  * The aggregate entry point is <openuwb/twr/twr_config.h>; these pieces are
  * ordered, not independent: each one includes its predecessor.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_EFFECTIVE_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_EFFECTIVE_H
-
+#pragma once
 #include <openuwb/twr/twr_config_validator.h>
 namespace openuwb {
 namespace twr {
@@ -1462,4 +1460,3 @@ ValidationReport from_json_string(const std::string& text, TwrConfig& out);
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_EFFECTIVE_H */

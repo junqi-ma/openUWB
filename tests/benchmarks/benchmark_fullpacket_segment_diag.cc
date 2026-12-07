@@ -21,7 +21,7 @@
 
 namespace fs = std::filesystem;
 using namespace openuwb;
-namespace diag = openuwb::experiment::segment_diag;
+namespace diag = openuwb::bench::segment_diag;
 using cf = std::complex<float>;
 using cd = std::complex<double>;
 
@@ -79,9 +79,9 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     templates.sync = sync.data(); templates.sync_len = sync.size();
     templates.preamble = preamble.data(); templates.preamble_len = preamble.size();
     openuwb::hrp::rx::HrpDemodConfig profile;
-    profile.code_index = 10; profile.timing_search_margin = 256;
-    profile.timing_coarse_stride = 1;
-    openuwb::hrp::rx::core::DemodScratch decode_scratch; decode_scratch.reserve(n);
+    profile.frame.code_index = 10; profile.timing.search_margin = 256;
+    profile.timing.coarse_stride = 1;
+    openuwb::hrp::rx::DemodScratch decode_scratch; decode_scratch.reserve(n);
     openuwb::hrp::tx::HrpModConfig tx;
     tx.code_index = 10; tx.sync_repetitions = 64; tx.sfd_mode = "4z2";
     tx.peak_amplitude = .8f;
@@ -103,7 +103,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
         if (!sic::estimate_model(iq.data(), n, cfg.observed_end_sample, templates,
                                  cfg, estimator, model) || !model.valid)
             throw std::runtime_error("source model failed: " + windows[index].string());
-        const auto decoded = openuwb::hrp::rx::core::demodulate_one(
+        const auto decoded = openuwb::hrp::rx::demodulate_one(
             iq.data(), n, profile, index, model.origin, 0, sync, decode_scratch);
         if (!decoded.payload.fcs_pass)
             throw std::runtime_error("source FCS failed: " + windows[index].string());

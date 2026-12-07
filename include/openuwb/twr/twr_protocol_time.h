@@ -49,9 +49,7 @@
  * and every consumer tests the domain BEFORE switching on the value.
  */
 
-#ifndef INCLUDED_GNURADIO_UWB_UWB_TWR_PROTOCOL_TIME_H
-#define INCLUDED_GNURADIO_UWB_UWB_TWR_PROTOCOL_TIME_H
-
+#pragma once
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_math.h>
 
@@ -692,4 +690,3 @@ ProtocolTofEstimate compute_protocol_ds_tof(const ProtocolInterval& ra,
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_GNURADIO_UWB_UWB_TWR_PROTOCOL_TIME_H */

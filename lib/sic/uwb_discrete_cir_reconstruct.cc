@@ -86,11 +86,7 @@ void set_b3_simd_disabled(int disabled)
 
 bool is_b3_simd_disabled()
 {
-    const int forced = s_force_disable_b3.load(std::memory_order_relaxed);
-    if (forced >= 0)
-        return forced != 0;
-    const char* env = std::getenv("UWB_SIC_DISABLE_B3");
-    return (env != nullptr && *env != '\0' && *env != '0');
+    return s_force_disable_b3.load(std::memory_order_relaxed) > 0;
 }
 
 namespace {
@@ -722,14 +718,14 @@ static bool apply_discrete_cir_impl(
     const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
     if (opts.compute_roi_energy) {
         double e_y = 0.0, e_out = 0.0;
-        openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(out + sub_lo, y + sub_lo,
+        openuwb::hrp::rx::vector_sub3_energy_complex(out + sub_lo, y + sub_lo,
                                                  recon + sub_lo, sub_count,
                                                  e_y, e_out);
         r.roi_energy_valid = true;
         r.roi_e_y = e_y;
         r.roi_e_out = e_out;
     } else {
-        openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+        openuwb::hrp::rx::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                           recon + sub_lo, sub_count);
     }
     r.subtract_us = us(t_subtract);
@@ -979,14 +975,14 @@ static bool apply_discrete_cir_pulses_impl(
         }
         const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
         if (opts.compute_roi_energy) {
-            openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
+            openuwb::hrp::rx::vector_sub3_energy_complex(
                 out + sub_lo, y + sub_lo, ihat + sub_lo, sub_count, total_ey,
                 total_eout);
             r.roi_energy_valid = true;
             r.roi_e_y = total_ey;
             r.roi_e_out = total_eout;
         } else {
-            openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+            openuwb::hrp::rx::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                               ihat + sub_lo, sub_count);
         }
         r.subtract_us = us(t_subtract);
@@ -1059,7 +1055,7 @@ static bool apply_discrete_cir_pulses_impl(
             const int64_t s1 = std::min(tile_lo + int64_t(tile_len), sub_hi);
             if (s1 > s0) {
                 double tile_ey = 0.0, tile_eout = 0.0;
-                openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
+                openuwb::hrp::rx::vector_sub3_energy_complex(
                     out + s0, y + s0, tile_buf + (s0 - tile_lo),
                     static_cast<size_t>(s1 - s0), tile_ey, tile_eout);
                 total_ey += tile_ey;
@@ -1143,14 +1139,14 @@ static bool apply_discrete_cir_pulses_impl(
         const cf* const sub_recon = recon + (sub_lo - clip_lo);
         const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
         if (opts.compute_roi_energy) {
-            openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
+            openuwb::hrp::rx::vector_sub3_energy_complex(
                 out + sub_lo, y + sub_lo, sub_recon, sub_count, total_ey,
                 total_eout);
             r.roi_energy_valid = true;
             r.roi_e_y = total_ey;
             r.roi_e_out = total_eout;
         } else {
-            openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+            openuwb::hrp::rx::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                               sub_recon, sub_count);
         }
         r.subtract_us = us(t_subtract);

@@ -8,9 +8,7 @@
  * The aggregate entry point is <openuwb/twr/twr_config.h>; these pieces are
  * ordered, not independent: each one includes its predecessor.
  */
-#ifndef INCLUDED_OPENUWB_TWR_CONFIG_VALIDATOR_H
-#define INCLUDED_OPENUWB_TWR_CONFIG_VALIDATOR_H
-
+#pragma once
 #include <openuwb/twr/twr_config_fields.h>
 namespace openuwb {
 namespace twr {
@@ -236,4 +234,3 @@ inline ValidationReport validate(const TwrConfig& cfg) { return validate(cfg,
 } // namespace twr
 } // namespace openuwb
 
-#endif /* INCLUDED_OPENUWB_TWR_CONFIG_VALIDATOR_H */

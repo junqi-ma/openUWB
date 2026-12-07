@@ -185,12 +185,12 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
 DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
 {
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    auto iqc = apply_cfo_sfo_constraint(iq, f_hz, prof.sample_rate, prof.carrier_freq_hz);
-    core::DemodScratch scratch;
+    prof.frame.sfd_mode = "ieee";
+    auto iqc = apply_cfo_sfo_constraint(iq, f_hz, prof.sample_rate, prof.cfo.carrier_freq_hz);
+    DemodScratch scratch;
     scratch.reserve(iq.size());
     auto tmpl = load_reference_template();
-    return core::demodulate_one(iqc.data(), iqc.size(), prof, 1, 9984, 0, tmpl, scratch);
+    return demodulate_one(iqc.data(), iqc.size(), prof, 1, 9984, 0, tmpl, scratch);
 }
 
 } // namespace
@@ -200,7 +200,7 @@ DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz
 // ---------------------------------------------------------------------------
 // Run timing + CFO + CIR/soft chips on `iq` and return the CIR + soft chips.
 static bool run_cir_softchips(const std::vector<gr_complex>& iq,
-                              core::DemodScratch& scratch,
+                              DemodScratch& scratch,
                               openuwb::hrp::rx::HrpDemodConfig& prof,
                               TimingResult& tr,
                               CfoResult& cf,
@@ -209,12 +209,12 @@ static bool run_cir_softchips(const std::vector<gr_complex>& iq,
     std::vector<gr_complex> tmpl;
     if (!load_cf32(testdata_path("reference_preamble.bin"), tmpl))
         return false;
-    if (!core::stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))
+    if (!stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))
         return false;
-    if (!core::stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch))
+    if (!stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch))
         return false;
     std::vector<int8_t> code9(openuwb::hrp::kPreambleCode9.begin(), openuwb::hrp::kPreambleCode9.end());
-    return core::stage_cir_softchips(
+    return stage_cir_softchips(
         scratch.derotated.data(), iq.size(), prof, tr, code9, cir, scratch);
 }
 

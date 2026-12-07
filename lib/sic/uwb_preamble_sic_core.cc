@@ -785,16 +785,6 @@ bool self_energy_geometry_matches(int64_t fit_lo, double rel0, double tau_abs,
 
 namespace {
 
-bool env_enabled(const char* name, bool def)
-{
-    const char* v = std::getenv(name);
-    if (!v || !v[0])
-        return def;
-    if (v[0] == '0' || v[0] == 'n' || v[0] == 'N' || v[0] == 'f' || v[0] == 'F')
-        return false;
-    return true;
-}
-
 // ||shifted template||^2 of the w0=0 column on the 0.05 grid.  This is NOT
 // assumed equal to build_shifted_f(w0=fit_lo, tau=fit_lo+rel+delta): a large
 // integer origin can change select_phase's float blend.  The search applies
@@ -1067,13 +1057,13 @@ bool prepare_sic_core(const SicConfig& cfg,
     scratch.sync_conj_d.resize(sync_len);
     for (size_t i = 0; i < sync_len; ++i)
         scratch.sync_conj_d[i] = dcp(std::conj(scratch.sync_norm[i]));
-    scratch.refine_diag = env_enabled("UWB_SIC_REFINE_DIAG", true);
-    scratch.opt_column_cache = env_enabled("UWB_SIC_COL_CACHE", true);
-    scratch.opt_rot_base_cache = env_enabled("UWB_SIC_ROT_BASE_CACHE", true);
-    scratch.opt_recon_cache = env_enabled("UWB_SIC_RECON_CACHE", true);
-    scratch.opt_self_energy = env_enabled("UWB_SIC_SELF_ENERGY", true);
-    scratch.opt_incr_resid = env_enabled("UWB_SIC_INCR_RESID", false);
-    scratch.opt_fused_score = env_enabled("UWB_SIC_FUSED_SCORE", false);
+    scratch.refine_diag = cfg.perf.refine_diag;
+    scratch.opt_column_cache = cfg.perf.opt_column_cache;
+    scratch.opt_rot_base_cache = cfg.perf.opt_rot_base_cache;
+    scratch.opt_recon_cache = cfg.perf.opt_recon_cache;
+    scratch.opt_self_energy = cfg.perf.opt_self_energy;
+    scratch.opt_incr_resid = cfg.perf.opt_incr_resid;
+    scratch.opt_fused_score = cfg.perf.opt_fused_score;
     // CIR delays live in [-kCirPre, post_tail + kCirPre).  One extra bin on
     // the low side covers a -0.5 grid step that floors below the integer tap.
     scratch.self_energy_rel_min = -kCirPre - 1;

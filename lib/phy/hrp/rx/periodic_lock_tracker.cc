@@ -22,9 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <deque>
 #include <limits>
-#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -32,26 +30,14 @@ namespace openuwb {
 namespace hrp {
 namespace rx {
 
-struct PeriodicLockTracker::FeedbackQueue {
-    mutable std::mutex mutex;
-    std::deque<LockObservation> queue;
-};
-
 PeriodicLockTracker::PeriodicLockTracker(const PeriodicLockConfig& cfg)
     : cfg_(cfg)
 {
-    ensure_feedback();
     sanitize_config();
     reset_acquire(/*new_generation=*/true);
 }
 
 PeriodicLockTracker::~PeriodicLockTracker() = default;
-
-void PeriodicLockTracker::ensure_feedback()
-{
-    if (!feedback_)
-        feedback_ = std::make_unique<FeedbackQueue>();
-}
 
 const char* lock_state_name(LockState s)
 {
@@ -128,10 +114,6 @@ void PeriodicLockTracker::reset_acquire(bool new_generation)
     slots_.clear();
     has_last_plan_ = false;
     last_plan_ = TargetSlotPlan{};
-    {
-        std::lock_guard<std::mutex> lock(feedback_->mutex);
-        feedback_->queue.clear();
-    }
 }
 
 bool PeriodicLockTracker::identity_matches(const LockObservation& obs) const
@@ -260,32 +242,6 @@ void PeriodicLockTracker::note_slot_outcome(uint64_t slot_index,
     default:
         break;
     }
-}
-
-bool PeriodicLockTracker::push_observation(const LockObservation& obs)
-{
-    std::lock_guard<std::mutex> lock(feedback_->mutex);
-    if (feedback_->queue.size() >= cfg_.feedback_queue_capacity) {
-        ++stats_.queue_full;
-        return false;
-    }
-    feedback_->queue.push_back(obs);
-    return true;
-}
-
-size_t PeriodicLockTracker::drain_observations()
-{
-    std::deque<LockObservation> local;
-    {
-        std::lock_guard<std::mutex> lock(feedback_->mutex);
-        local.swap(feedback_->queue);
-    }
-    size_t applied = 0;
-    for (const auto& obs : local) {
-        if (apply_observation(obs))
-            ++applied;
-    }
-    return applied;
 }
 
 bool PeriodicLockTracker::apply_observation(const LockObservation& obs)

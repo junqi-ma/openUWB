@@ -70,8 +70,8 @@ for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
     fi
 done
 for h in openuwb/twr/twr_test_output.h openuwb/twr/twr_fake_link.h \
-         openuwb/radio/fake_burst_backend.h openuwb/radio/fake_tx_backend.h \
-         openuwb/phy/hrp/rx/softchip_fir_diag.h; do
+         openuwb/radio/fake_trx_echo_backend.h openuwb/radio/fake_tx_burst_sink.h \
+         openuwb/phy/hrp/rx/detail/stage_cir_cmf.h; do
     if [ -e "$INCDIR/$h" ]; then
         echo "FAIL: QA/internal header must not be installed: $INCDIR/$h" >&2
         exit 1

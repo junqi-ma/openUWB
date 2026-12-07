@@ -38,12 +38,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
             std::vector<gr_complex> dst_scalar(n, sentinel);
             std::vector<gr_complex> ref(n, sentinel);
 
-            rxopt::derotate_range_block(dst_block.data(), src.data(), n, iv.lo, iv.hi, w);
-            rxopt::derotate_range_recurrence(
+            derotate_range_block(dst_block.data(), src.data(), n, iv.lo, iv.hi, w);
+            derotate_range_recurrence(
                 dst_recurrence.data(), src.data(), n, iv.lo, iv.hi, w);
-            rxopt::derotate_range_scalar(
+            derotate_range_scalar(
                 dst_scalar.data(), src.data(), n, iv.lo, iv.hi, w);
-            rxopt::derotate_range_reference(ref.data(), src.data(), n, iv.lo, iv.hi, w);
+            derotate_range_reference(ref.data(), src.data(), n, iv.lo, iv.hi, w);
 
             // 1. Outside [lo, hi), sentinel must be strictly preserved
             for (size_t i = 0; i < iv.lo; ++i) {
@@ -96,7 +96,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
 BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dense)
 {
     // Task A2: CIR ternary template sparse correlation.
-    // Verify that rxopt::correlate_cir_sparse matches dense correlation
+    // Verify that correlate_cir_sparse matches dense correlation
     // across all HRP codes (9, 10, 11, 12).
     const size_t tap_count = 38;
     const size_t code_len = 2 * openuwb::hrp::kHrpChipsPerSymbol; // 1016
@@ -129,15 +129,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
         }
 
         // Sparse implementation
-        rxopt::SparseCirTemplate sparse_tmpl;
-        rxopt::build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, sparse_tmpl);
+        SparseCirTemplate sparse_tmpl;
+        build_sparse_cir_template(pc, openuwb::hrp::kHrpIpatovLength, sparse_tmpl);
         BOOST_CHECK_EQUAL(sparse_tmpl.code_energy, dense_energy);
         BOOST_CHECK_GT(sparse_tmpl.entries.size(), 0u);
         BOOST_CHECK_LE(sparse_tmpl.entries.size(),
                        127u); // ternary code length <= 127 (e.g. 64 non-zeros)
 
         std::vector<gr_complex> sparse_values;
-        rxopt::correlate_cir_sparse(corr.data(), sparse_tmpl, tap_count, sparse_values);
+        correlate_cir_sparse(corr.data(), sparse_tmpl, tap_count, sparse_values);
 
         BOOST_REQUIRE_EQUAL(sparse_values.size(), dense_values.size());
         double max_diff = 0.0;
@@ -169,16 +169,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
         }
 
         auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-        prof.sfd_mode = "ieee";
-        prof.rx_fast_sfd = true;
-        prof.rx_fast_cfo_rotation = true;
-        prof.rx_softchip_on_demand = true;
-        prof.rx_fused_payload_cmf = true;
-        prof.rx_fused_phr_cmf = true;
+        prof.frame.sfd_mode = "ieee";
+        prof.decode.fast_sfd = true;
+        prof.cfo.fast_cfo_rotation = true;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
-        core::DemodScratch scratch;
+        DemodScratch scratch;
         scratch.reserve(rx.size());
-        auto res = core::demodulate_one(
+        auto res = demodulate_one(
             rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         BOOST_CHECK(res.status == DemodStatus::Success);
         BOOST_CHECK(res.payload.fcs_pass);
@@ -207,13 +206,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
     }
 
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    prof.rx_fast_cfo_rotation = false; // test recurrence path
-    prof.rx_fast_sfd = true;
+    prof.frame.sfd_mode = "ieee";
+    prof.cfo.fast_cfo_rotation = false; // test recurrence path
+    prof.decode.fast_sfd = true;
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(rx.size());
-    auto res = core::demodulate_one(
+    auto res = demodulate_one(
         rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
@@ -238,16 +237,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
     }
 
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.sfd_mode = "ieee";
-    prof.rx_fast_sfd = true;
-    prof.rx_fast_cfo_rotation = true;
-    prof.rx_softchip_on_demand = true;
-    prof.rx_fused_payload_cmf = true;
-    prof.rx_fused_phr_cmf = true;
+    prof.frame.sfd_mode = "ieee";
+    prof.decode.fast_sfd = true;
+    prof.cfo.fast_cfo_rotation = true;
+    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
+    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     scratch.reserve(rx.size());
-    auto res = core::demodulate_one(
+    auto res = demodulate_one(
         rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     // Fused failure returns directly without full-stream softchip fallback.
     BOOST_CHECK(res.status != DemodStatus::Success);
@@ -301,14 +299,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
     // Legacy payload backend.
     {
         auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-        prof.sfd_mode = "ieee";
-        prof.rx_fast_sfd = true;
-        prof.rx_fused_payload_cmf = false;
-        prof.rx_fused_phr_cmf = false;
-        prof.rx_softchip_on_demand = false;
-        core::DemodScratch scratch;
+        prof.frame.sfd_mode = "ieee";
+        prof.decode.fast_sfd = true;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
+        DemodScratch scratch;
         scratch.reserve(iq.size());
-        auto res = core::demodulate_one(
+        auto res = demodulate_one(
             iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         check_partition(res, "legacy");
         BOOST_CHECK_GE(res.stage_payload_legacy_calls, 1u);
@@ -318,15 +315,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
     // Fused CMF payload backend (the live default).
     {
         auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-        prof.sfd_mode = "ieee";
-        prof.rx_fast_sfd = true;
-        prof.rx_fast_cfo_rotation = true;
-        prof.rx_softchip_on_demand = true;
-        prof.rx_fused_payload_cmf = true;
-        prof.rx_fused_phr_cmf = true;
-        core::DemodScratch scratch;
+        prof.frame.sfd_mode = "ieee";
+        prof.decode.fast_sfd = true;
+        prof.cfo.fast_cfo_rotation = true;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
+        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
+        DemodScratch scratch;
         scratch.reserve(iq.size());
-        auto res = core::demodulate_one(
+        auto res = demodulate_one(
             iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
         check_partition(res, "fused");
         BOOST_CHECK_EQUAL(res.stage_softchip_fallbacks, 0u);
@@ -340,8 +336,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
     std::vector<gr_complex> tmpl = load_reference_template();
     BOOST_REQUIRE_EQUAL(tmpl.size(), L);
 
-    rxopt::RealSyncTemplate real_tmpl;
-    rxopt::build_real_sync_template(tmpl, real_tmpl);
+    RealSyncTemplate real_tmpl;
+    build_real_sync_template(tmpl, real_tmpl);
     BOOST_CHECK(real_tmpl.is_real);
     BOOST_CHECK_EQUAL(real_tmpl.length, L);
     BOOST_CHECK_GT(real_tmpl.energy, 0.0f);
@@ -359,11 +355,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
     for (size_t lag = 0; lag < 64; lag += 4) {
         gr_complex v_out[4];
         for (size_t j = 0; j < 4; ++j) {
-            v_out[j] = rxopt::conjugate_dot(rx.data() + lag + j, tmpl.data(), L);
+            v_out[j] = conjugate_dot(rx.data() + lag + j, tmpl.data(), L);
         }
 
         gr_complex a_out[4];
-        rxopt::real_template_dot_4lag(
+        real_template_dot_4lag(
             rx.data() + lag, real_tmpl.taps_dup.data(), L, a_out);
 
         for (size_t j = 0; j < 4; ++j) {
@@ -371,7 +367,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
             BOOST_CHECK_LT(diff, 1e-5f);
 
             // Also test single lag dot
-            const gr_complex s_out = rxopt::real_template_dot_single(
+            const gr_complex s_out = real_template_dot_single(
                 rx.data() + lag + j, real_tmpl.taps_dup.data(), L);
             const float s_diff = std::abs(v_out[j] - s_out);
             BOOST_CHECK_LT(s_diff, 1e-5f);
@@ -385,8 +381,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
     std::vector<gr_complex> tmpl = load_reference_template();
     BOOST_REQUIRE_EQUAL(tmpl.size(), sym);
 
-    rxopt::RealSyncTemplate real_tmpl;
-    rxopt::build_real_sync_template(tmpl, real_tmpl);
+    RealSyncTemplate real_tmpl;
+    build_real_sync_template(tmpl, real_tmpl);
     BOOST_REQUIRE(real_tmpl.is_real);
 
     // Test with IEEE SFD and SFD 4z2
@@ -415,7 +411,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
         // Test over 64 candidate offsets, testing both 4-lag batch and single-lag
         for (size_t lag = 0; lag < 64; lag += 4) {
             gr_complex a4[4];
-            rxopt::sfd_real_dot_4lag(rx.data() + lag,
+            sfd_real_dot_4lag(rx.data() + lag,
                                      real_tmpl.taps_dup.data(),
                                      sym,
                                      sfd_seq.data(),
@@ -425,7 +421,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 
             for (size_t j = 0; j < 4; ++j) {
                 const gr_complex s_out =
-                    rxopt::sfd_real_dot_single(rx.data() + lag + j,
+                    sfd_real_dot_single(rx.data() + lag + j,
                                                real_tmpl.taps_dup.data(),
                                                sym,
                                                sfd_seq.data(),
@@ -444,7 +440,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cached_sequence_invalidation)
 {
-    core::DemodScratch scratch;
+    DemodScratch scratch;
     // Initially invalid
     BOOST_CHECK_EQUAL(scratch.cached_seq.code_index, std::numeric_limits<size_t>::max());
     BOOST_CHECK(scratch.cached_seq.pcode.empty());
@@ -516,7 +512,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_vector_accumulate_scale)
                                 std::cos(static_cast<float>(b * N + i) * 0.17f));
             dst_scalar[i] += src[i];
         }
-        rxopt::vector_accumulate_complex(dst_simd.data(), src.data(), N);
+        vector_accumulate_complex(dst_simd.data(), src.data(), N);
     }
 
     for (size_t i = 0; i < N; ++i) {
@@ -527,7 +523,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_vector_accumulate_scale)
     const float scale = 1.0f / 16.0f;
     for (size_t i = 0; i < N; ++i)
         dst_scalar[i] *= scale;
-    rxopt::vector_scale_complex(dst_simd.data(), scale, N);
+    vector_scale_complex(dst_simd.data(), scale, N);
 
     for (size_t i = 0; i < N; ++i) {
         BOOST_CHECK_CLOSE(dst_simd[i].real(), dst_scalar[i].real(), 1e-4f);
@@ -545,8 +541,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
     for (size_t i = 0; i < sym; ++i) {
         tmpl[i] = gr_complex(std::cos(static_cast<float>(i) * 0.12f), 0.0f);
     }
-    rxopt::RealSyncTemplate real_tmpl;
-    rxopt::build_real_sync_template(tmpl, real_tmpl);
+    RealSyncTemplate real_tmpl;
+    build_real_sync_template(tmpl, real_tmpl);
 
     float sfd_norm_sq = 0.0f;
     for (int8_t s : sfd_seq)
@@ -565,19 +561,19 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
     const size_t j_end = 228;
     const size_t fold_len = (j_end - j_lo) + sym;
     std::vector<gr_complex> folded(fold_len);
-    rxopt::fold_sfd_window(
+    fold_sfd_window(
         rx.data() + j_lo, sym, sfd_seq.data(), len, fold_len, folded.data());
 
     for (size_t j = j_lo; j <= j_end; j += 7) {
         const gr_complex dot_direct =
-            rxopt::sfd_real_dot_single(rx.data() + j,
+            sfd_real_dot_single(rx.data() + j,
                                        real_tmpl.taps_dup.data(),
                                        sym,
                                        sfd_seq.data(),
                                        len,
                                        sfd_scale);
         const gr_complex dot_folded =
-            rxopt::real_template_dot_single(
+            real_template_dot_single(
                 folded.data() + (j - j_lo), real_tmpl.taps_dup.data(), sym) *
             sfd_scale;
 
@@ -589,17 +585,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 {
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 10;
-    prof.sfd_mode = "4z2";
+    prof.frame.code_index = 10;
+    prof.frame.sfd_mode = "4z2";
 
-    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.sfd_mode);
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.frame.sfd_mode.c_str());
     const size_t total_chips = 80 * openuwb::hrp::kHrpChipsPerSymbol;
 
     std::vector<float> soft_chips(total_chips, 0.0f);
     const int64_t target_start = 64 * openuwb::hrp::kHrpChipsPerSymbol + 2;
 
-    core::DemodScratch scratch;
-    scratch.cached_seq.update(prof.code_index, prof.sfd_mode);
+    DemodScratch scratch;
+    scratch.cached_seq.update(prof.frame.code_index, prof.frame.sfd_mode.c_str());
     const auto& sc = scratch.cached_seq.sampled_pcode;
 
     // Inject target NS-SFD pattern with polarity +1
@@ -612,7 +608,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 
     NsSfdResult res;
     BOOST_REQUIRE(
-        core::stage_ns_sfd(soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, res, scratch));
+        stage_ns_sfd(soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, res, scratch));
     BOOST_CHECK(res.ok);
     BOOST_CHECK_EQUAL(res.sfd_start_chip, target_start);
     BOOST_CHECK_EQUAL(res.polarity, 1);
@@ -622,15 +618,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
 {
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof.code_index = 10;
-    prof.sfd_mode = "4z2";
+    prof.frame.code_index = 10;
+    prof.frame.sfd_mode = "4z2";
 
-    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.sfd_mode);
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(prof.frame.sfd_mode.c_str());
     const size_t total_chips = 80 * openuwb::hrp::kHrpChipsPerSymbol;
     const int64_t target_start = 64 * openuwb::hrp::kHrpChipsPerSymbol - 3;
 
-    core::DemodScratch scratch;
-    scratch.cached_seq.update(prof.code_index, prof.sfd_mode);
+    DemodScratch scratch;
+    scratch.cached_seq.update(prof.frame.code_index, prof.frame.sfd_mode.c_str());
     const auto& sc = scratch.cached_seq.sampled_pcode;
 
     // 1. Low-SNR SFD whose normalized correlation falls below the legacy 0.30
@@ -650,18 +646,18 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
     }
 
     NsSfdResult low_res;
-    BOOST_REQUIRE(core::stage_ns_sfd(
+    BOOST_REQUIRE(stage_ns_sfd(
         low_snr_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, low_res, scratch));
     BOOST_CHECK(low_res.ok);
     BOOST_CHECK_EQUAL(low_res.sfd_start_chip, target_start);
     BOOST_CHECK_EQUAL(low_res.polarity, -1);
-    BOOST_CHECK_LT(low_res.metric, prof.sfd_detection_threshold);
+    BOOST_CHECK_LT(low_res.metric, prof.cir.sfd_detection_threshold);
     BOOST_CHECK_GT(low_res.metric, 0.10f);
 
     // 2. All-zero stream must be rejected.
     std::vector<float> zeros(total_chips, 0.0f);
     NsSfdResult zero_res;
-    BOOST_CHECK(!core::stage_ns_sfd(
+    BOOST_CHECK(!stage_ns_sfd(
         zeros, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, zero_res, scratch));
 
     // 3. Pure white noise must be overwhelmingly rejected by the PAR gate.
@@ -672,7 +668,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
         for (float& v : pure_noise)
             v = noise(rng);
         NsSfdResult nres;
-        if (core::stage_ns_sfd(
+        if (stage_ns_sfd(
                 pure_noise, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, nres, scratch))
             ++false_alarms;
     }
@@ -688,24 +684,24 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     // 1. Nominal reuse run: default profile with rx_seed_refine_tail = true (narrow
     // search = 8). All 5 admission conditions are satisfied, so run_tail_and_cfo_refit
     // executes tail reuse.
-    core::DemodScratch scratch_reuse;
+    DemodScratch scratch_reuse;
     scratch_reuse.reserve(iq.size());
     auto prof_reuse = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof_reuse.sfd_mode = "ieee";
-    prof_reuse.rx_seed_refine_tail = true;
-    auto res_reuse = core::demodulate_one(
+    prof_reuse.frame.sfd_mode = "ieee";
+    prof_reuse.timing.seed_refine_tail = true;
+    auto res_reuse = demodulate_one(
         iq.data(), iq.size(), prof_reuse, 1, 9984, 0, tmpl, scratch_reuse);
     BOOST_CHECK(res_reuse.status == DemodStatus::Success);
 
     // 2. Explicit full re-search reference run: set rx_seed_refine_tail = false
     // (seed_radius = 0). This forces run_tail_and_cfo_refit to bypass can_reuse and
     // execute full stage_timing.
-    core::DemodScratch scratch_legacy;
+    DemodScratch scratch_legacy;
     scratch_legacy.reserve(iq.size());
     auto prof_legacy = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof_legacy.sfd_mode = "ieee";
-    prof_legacy.rx_seed_refine_tail = false;
-    auto res_legacy = core::demodulate_one(
+    prof_legacy.frame.sfd_mode = "ieee";
+    prof_legacy.timing.seed_refine_tail = false;
+    auto res_legacy = demodulate_one(
         iq.data(), iq.size(), prof_legacy, 1, 9984, 0, tmpl, scratch_legacy);
     BOOST_CHECK(res_legacy.status == DemodStatus::Success);
 
@@ -725,14 +721,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
 
     // 3. Fallback test: violate an admission condition.
     // Setting timing_track_radius = 12 (not 8) causes can_reuse == false.
-    core::DemodScratch scratch_fb;
+    DemodScratch scratch_fb;
     scratch_fb.reserve(iq.size());
     auto prof_fb = openuwb::hrp::rx::HrpDemodConfig::Default();
-    prof_fb.sfd_mode = "ieee";
-    prof_fb.rx_seed_refine_tail = true;
-    prof_fb.timing_track_radius = 12; // Incompatible with radius 8 reuse condition
+    prof_fb.frame.sfd_mode = "ieee";
+    prof_fb.timing.seed_refine_tail = true;
+    prof_fb.timing.track_radius = 12; // Incompatible with radius 8 reuse condition
     auto res_fb =
-        core::demodulate_one(iq.data(), iq.size(), prof_fb, 1, 9984, 0, tmpl, scratch_fb);
+        demodulate_one(iq.data(), iq.size(), prof_fb, 1, 9984, 0, tmpl, scratch_fb);
     BOOST_CHECK(res_fb.status == DemodStatus::Success);
     BOOST_CHECK_EQUAL(res_fb.timing.cir_grid_repetitions, size_t(64));
     BOOST_CHECK_GE(res_fb.timing.detected_peaks, size_t(8));
@@ -767,7 +763,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
             base.insert(base.end(), golden.begin() + sfd - reps * sym, golden.end());
         }
         for (double hz : { 0.0, -25000.0, 25000.0, -175000.0, 175000.0 }) {
-            const double rate = 1.0 + hz / openuwb::hrp::rx::HrpDemodConfig::Default().carrier_freq_hz;
+            const double rate = 1.0 + hz / openuwb::hrp::rx::HrpDemodConfig::Default().cfo.carrier_freq_hz;
             std::vector<gr_complex> rx(base.size(), gr_complex(0.0f, 0.0f));
             for (size_t k = 0; k < base.size(); ++k) {
                 const double x = static_cast<double>(k) * rate;
@@ -788,12 +784,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                 BOOST_TEST_CONTEXT("reps=" << reps << " hz=" << hz << " reuse=" << reuse)
                 {
                     auto p = openuwb::hrp::rx::HrpDemodConfig::Default();
-                    p.preamble_repetitions = reps;
-                    p.cir_repetitions = reps - p.cir_skip_initial_repetitions;
-                    p.sfd_mode = "ieee";
-                    p.rx_seed_refine_tail = reuse;
-                    core::DemodScratch scratch;
-                    auto r = core::demodulate_one(
+                    p.frame.sync_repetitions = reps;
+                    p.cir.repetitions = reps - p.cir.skip_initial_repetitions;
+                    p.frame.sfd_mode = "ieee";
+                    p.timing.seed_refine_tail = reuse;
+                    DemodScratch scratch;
+                    auto r = demodulate_one(
                         rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch);
                     BOOST_REQUIRE(r.status == DemodStatus::Success);
                     BOOST_REQUIRE(r.payload.fcs_pass);
@@ -801,11 +797,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                     // Full-preamble SFD-anchored fit: skip the startup
                     // transient but keep a 32-SYMBOL floor.
                     const size_t min_fit =
-                        std::max<size_t>(8, p.cfo_min_fit_repetitions);
+                        std::max<size_t>(8, p.cfo.min_fit_repetitions);
                     const size_t avail_skip =
                         (reps > min_fit) ? (reps - min_fit) : 0;
                     const size_t first =
-                        std::min(p.cfo_skip_initial_repetitions, avail_skip);
+                        std::min(p.cfo.skip_initial_repetitions, avail_skip);
                     const size_t measured = reps - first;
                     BOOST_CHECK_EQUAL(r.cfo.peaks_used, measured);
                     BOOST_CHECK_EQUAL(r.cfo.skipped_peaks, first);
@@ -841,9 +837,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_soft_trace_viterbi_matches_plain)
             l1[i] = nd(rng);
         }
         std::vector<int8_t> plain;
-        openuwb::hrp::rx::core::detail::vitdec_cl3_soft(l0.data(), l1.data(), n, plain);
-        openuwb::hrp::rx::core::detail::Cl3TrellisTrace tr;
-        openuwb::hrp::rx::core::detail::vitdec_cl3_soft_trace(l0.data(), l1.data(), n, tr);
+        openuwb::hrp::rx::detail::vitdec_cl3_soft(l0.data(), l1.data(), n, plain);
+        openuwb::hrp::rx::detail::Cl3TrellisTrace tr;
+        openuwb::hrp::rx::detail::vitdec_cl3_soft_trace(l0.data(), l1.data(), n, tr);
         BOOST_REQUIRE_EQUAL(tr.bits.size(), n);
         BOOST_REQUIRE_EQUAL(plain.size(), n);
         BOOST_CHECK(std::equal(plain.begin(), plain.end(), tr.bits.begin()));
@@ -1389,7 +1385,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_bit_packing_matches_reference)
         for (auto& b : psdu)
             b = static_cast<int8_t>(bit(rng));
         std::vector<uint8_t> new_bytes, ref_bytes;
-        openuwb::hrp::rx::core::detail::pack_psdu_bytes(psdu, new_bytes);
+        openuwb::hrp::rx::detail::pack_psdu_bytes(psdu, new_bytes);
         fec_opt_ref::pack_psdu_bytes(psdu, ref_bytes);
         BOOST_REQUIRE(new_bytes == ref_bytes);
         BOOST_REQUIRE_EQUAL(new_bytes.size(), 37u);
@@ -1398,7 +1394,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_bit_packing_matches_reference)
         // shifted term keeps only its low 8 bits).
         for (auto& b : psdu)
             b = static_cast<int8_t>(static_cast<int>(rng() % 8) - 2);
-        openuwb::hrp::rx::core::detail::pack_psdu_bytes(psdu, new_bytes);
+        openuwb::hrp::rx::detail::pack_psdu_bytes(psdu, new_bytes);
         fec_opt_ref::pack_psdu_bytes(psdu, ref_bytes);
         BOOST_REQUIRE(new_bytes == ref_bytes);
     }
@@ -1406,7 +1402,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_bit_packing_matches_reference)
 
 BOOST_AUTO_TEST_CASE(test_fec_opt_rs_decode_block_matches_reference)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
     std::mt19937 rng(20261121u);
     std::uniform_int_distribution<int> sym(0, 63);
     std::uniform_int_distribution<int> pos(0, 62);
@@ -1469,7 +1465,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_rs_decode_block_matches_reference)
 
 BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_hard_matches_reference)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
     std::mt19937 rng(20261122u);
     std::uniform_int_distribution<int> bit(0, 1);
     const size_t lengths[] = { 1, 2, 3, 7, 64, 1229, 2048, 2049 };
@@ -1512,7 +1508,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_hard_matches_reference)
 
 BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_soft_matches_reference)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
     std::mt19937 rng(20261123u);
     std::normal_distribution<float> nd(0.0f, 2.0f);
     const size_t lengths[] = { 1, 2, 3, 7, 64, 1229, 2048, 2049 };
@@ -1568,7 +1564,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_soft_matches_reference)
 
 BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_soft_trace_matches_reference)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
     std::mt19937 rng(20261124u);
     std::normal_distribution<float> nd(0.0f, 1.5f);
     const size_t lengths[] = { 1, 2, 3, 7, 64, 257, 1229, 2048, 2049 };
@@ -1612,7 +1608,7 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_rs_kernels_match_reference)
     // Direct bit-exactness of the individually rewritten RS kernels, including
     // the degrees the errors-and-erasures rescue path reaches (Forney with
     // L = Le + v up to 8), which rs_decode_block alone never exercises.
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
     std::mt19937 rng(20261125u);
     std::uniform_int_distribution<int> sym(0, 63);
     std::uniform_int_distribution<int> pos(0, 62);
@@ -2052,7 +2048,7 @@ void qa_add_noise(std::vector<float>& m0,
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_exact_counterexample)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // The documented coupling: a +1.0 half and a -0.8 half make (1,1) the true
     // runner-up (cost -0.8), while the split LLRs score (1,1) as the worst
@@ -2111,7 +2107,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_exact_counterexample)
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_awgn_gain_over_split_llr)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // 600 frames x 128 coded bits at sigma = 0.4 places the split-LLR FER in
     // the requested 20-40% band while the joint ML decoder is far below it.
@@ -2181,7 +2177,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_awgn_gain_over_split_llr)
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_terminated_tail_beats_truncated)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // 400 frames with the standard two zero tail bits.  Only the last eight
     // symbols carry noise, so the endpoint decision is what matters.
@@ -2237,7 +2233,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_terminated_tail_beats_truncated)
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_pulse_clipping_recovers_fcs)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // Direct clipping contract: median one, 50x spikes clamped to 4x.
     {
@@ -2323,8 +2319,8 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_pulse_clipping_recovers_fcs)
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
 {
-    using namespace openuwb::hrp::rx::core::detail;
-    using openuwb::hrp::rx::core::decode_phr_decisions;
+    using namespace openuwb::hrp::rx::detail;
+    using openuwb::hrp::rx::decode_phr_decisions;
 
     // ---- Payload: biorth must agree with decode_payload_soft() ------------
     QaFrame frame;
@@ -2500,7 +2496,7 @@ void qa_ref_local_flip(const std::vector<float>& m0,
 
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_local_flip_and_rescue_phase1)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     QaFrame frame;
     BOOST_REQUIRE(qa_build_frame(24, 4242u, frame));
@@ -2583,7 +2579,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_local_flip_and_rescue_phase1)
 
 BOOST_AUTO_TEST_CASE(test_w1_rs_erasures_full_v8_and_over_capacity)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // 330-bit systematic data block -> 378-bit RS(63,55) codeword.
     std::vector<int8_t> data330(330);
@@ -2652,7 +2648,7 @@ BOOST_AUTO_TEST_CASE(test_w1_rs_erasures_full_v8_and_over_capacity)
 
 BOOST_AUTO_TEST_CASE(test_w1_rescue_phase1_full_v8_erasures)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // 41 bytes -> 328 coded data bits: exactly one shortened RS block with
     // data_start = 2, so all 63 RS symbols are exercised.
@@ -2734,7 +2730,7 @@ BOOST_AUTO_TEST_CASE(test_w1_rescue_phase1_full_v8_erasures)
 
 BOOST_AUTO_TEST_CASE(test_w1_phr_payload_independent_clipping)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     QaFrame frame;
     BOOST_REQUIRE(qa_build_frame(24, 8086u, frame));
@@ -2804,7 +2800,7 @@ BOOST_AUTO_TEST_CASE(test_w1_phr_payload_independent_clipping)
 
 BOOST_AUTO_TEST_CASE(test_w1_rescue_phase2_flip_plus_erasure)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     // 41 bytes -> one shortened RS block (328 data bits, data_start = 2).
     QaFrame frame;
@@ -2935,7 +2931,7 @@ BOOST_AUTO_TEST_CASE(test_w1_rescue_phase2_flip_plus_erasure)
 // Monte-Carlo sweep: 20 frames, well under 0.5 s.
 BOOST_AUTO_TEST_CASE(test_w4_payload_low_snr_deterministic_regression_guard)
 {
-    using namespace openuwb::hrp::rx::core::detail;
+    using namespace openuwb::hrp::rx::detail;
 
     constexpr size_t kFrames = 20;
     constexpr float kSigma = 0.60f; // 8-16/20 FCS passes on this seed set

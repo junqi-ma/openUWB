@@ -44,7 +44,7 @@
 // included HERE and never in uwb_twr_config.h itself, which must stay
 // buildable without a radio.
 #include <openuwb/phy/hrp/common/frame_params.h>
-#include <openuwb/radio/uhd_backend_config.h>
+#include <openuwb/radio/uhd_config.h>
 
 #include <algorithm>
 #include <cmath>

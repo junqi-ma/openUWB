@@ -55,7 +55,7 @@ You can also build and test inside Docker using [docker/Dockerfile](docker/Docke
 
 ## Architecture & Build Presets
 
-OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full DAG, public/internal header boundary, and Radio HAL extension guide.
+OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`). Layer-1A (`dsp`, `phy/hrp/{common,tx,rx}`, `sic`, `sensing`) is strictly pure (no file, environment, or thread/mutex I/O), `openuwb_radio` exposes symmetric HAL interfaces (`IRxStreamSource` / `ITxBurstSink` / `ITrxEchoBackend`), and `python3 tools/check_layer_boundaries.py` enforces the full DAG and namespace boundaries. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full DAG, public/internal header boundary, and Radio HAL extension guide.
 
 ```text
 Layer 0   support
@@ -106,6 +106,10 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 - **2026-12-05 ~ 2026-12-06 — Native TX / Radar Pipelines, Unified Sparse Synthesis Framework & Hardening (Software Loopback)**
   - Built native C++17 TX (`openuwb_tx` + `openuwb_tx_runtime`) and Radar (`openuwb_radar`, monostatic echo and bistatic RX) pipelines over unified complex CIR (`SyncCirCore` / `CirRecord`) and UCR4/UCR5/JSONL sinks, while enforcing strict unidirectional domain layering across `support`, `dsp`, `phy_hrp`, `sic`, `sensing`, `radio`, `tx_runtime`, and `runtime`.
   - Implemented per-frame real-time TX synthesis (`mod::generate_pulse_events()`, `dsp::TxSparseSynth` with 65-phase L1D-tiled AVX2 kernels, fused SC16 quantization, prefix snapshots, digital CFO NCO, dynamic frame sources, and preallocated `TxSlotPool` multi-worker scheduling), unified TX and discrete-CIR SIC on shared `dsp::sparse_pulse_kernels`, and landed core correctness fixes with targeted regression tests (all software/loopback verified; live USRP X410 hardware validation pending).
+- **2026-12-07 — Unified Baseband/Runtime Refactor, Pure Layer-1A & Architectural Hardening (Software/Replay Verified)**
+  - Consolidated continuous RX into `runtime::rx::ContinuousRxEngine` (shared by thin-shell `openuwb_rx` and `BistaticRadarEngine`), split `ScheduledRxEngine` (`Sc16WindowRingPool`) and TX frame sources (`frame_source_{static,stream,factory}.cc`), and unified SIC template generation in `openuwb_sic`.
+  - Purified Layer-1A baseband (`dsp`/`phy`/`sic`/`sensing`): removed internal thread pools/mutexes from `RationalResamplerLmCore` and `PeriodicLockTracker` (moving `LockFeedbackQueue` to `runtime::rx`), eliminated baseband file/`getenv` I/O, structured `HrpDemodConfig` (`frame`/`timing`/`cfo`/`cir`/`decode` with orthogonal `CmfPathMode`/`CfoRefitMode`), and consolidated 20 legacy RX headers into `phy/hrp/rx/detail/stage_*.h` + `lib/phy/hrp/rx/stage_*.cc`.
+  - Normalized namespaces (`support`, `dsp`, `hrp::{tx,rx,codec}`, `sic`, `sensing`, `radio`, `runtime::{tx,rx,sensing}`), symmetrically renamed `openuwb_radio` interfaces (`IRxStreamSource`/`ITxBurstSink`/`ITrxEchoBackend`), unified `#pragma once` guards, cleared PCH warnings, and upgraded `tools/check_layer_boundaries.py` to enforce the full DAG, Layer-1A purity, and detail-header isolation (bit-exact DSP kernels; software/replay verified, live hardware and MATLAB sample-by-sample validation pending).
 
 ## Repository Navigation
 

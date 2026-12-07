@@ -55,7 +55,7 @@ env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --outp
 
 ## 架构与预设概览
 
-OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`），完整模块 DAG、公开/内部头文件边界及 Radio HAL 扩展说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domain>/`、`lib/<domain>/`）。Layer-1A（`dsp`、`phy/hrp/{common,tx,rx}`、`sic`、`sensing`）保持绝对纯净（禁止文件、环境变量及线程/互斥锁 I/O），`openuwb_radio` 提供对称 HAL 接口（`IRxStreamSource` / `ITxBurstSink` / `ITrxEchoBackend`），并由 `python3 tools/check_layer_boundaries.py` 强制校验完整 DAG 与命名空间边界。完整模块 DAG、公开/内部头文件边界及 Radio HAL 扩展说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ```text
 Layer 0   support
@@ -106,6 +106,10 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 - **2026-12-05 ~ 2026-12-06 — 原生 TX / Radar 流水线、统一稀疏波形合成框架与主干加固（软件回环）**
   - 基于统一复数 CIR（`SyncCirCore` / `CirRecord`）与 UCR4/UCR5/JSONL 输出落地原生 C++17 `openuwb_tx`（含 `openuwb_tx_runtime`）与 `openuwb_radar`（单站回波与双站接收）应用，并收口 `support`、`dsp`、`phy_hrp`、`sic`、`sensing`、`radio`、`tx_runtime`、`runtime` 单向分层依赖。
   - 实现独立发射机每帧实时生成（`mod::generate_pulse_events()`、`dsp::TxSparseSynth` 65 相位 L1D 分块 AVX2 核、融合 SC16 量化、前缀快照、数字 CFO NCO、多模式动态帧源及预分配 `TxSlotPool` 多 worker 调度），将 TX 与离散 CIR SIC 统一至共享 `dsp::sparse_pulse_kernels`，并完成一轮核心缺陷修复与回归单测补齐（均为软件/回环验证，尚未上板）。
+- **2026-12-07 — Baseband/Runtime 统一重构、Layer-1A 纯化与架构门禁加固（软件/回放验证）**
+  - 将连续流接收主循环收拢至 `runtime::rx::ContinuousRxEngine`（供薄壳 `openuwb_rx` 与 `BistaticRadarEngine` 复用），拆分 `ScheduledRxEngine`（`Sc16WindowRingPool`）与 TX 帧源（`frame_source_{static,stream,factory}.cc`），并在 `openuwb_sic` 中统一参考模板构建。
+  - 彻底纯化 Layer-1A 基带层（`dsp`/`phy`/`sic`/`sensing`）：移除 `RationalResamplerLmCore` 与 `PeriodicLockTracker` 内部线程池与互斥锁（`LockFeedbackQueue` 上移至 `runtime::rx`），清零基带文件/`getenv` I/O，结构化拆解 `HrpDemodConfig`（`frame`/`timing`/`cfo`/`cir`/`decode` 及正交枚举 `CmfPathMode`/`CfoRefitMode`），并将 20 个旧 RX 头合并至 `phy/hrp/rx/detail/stage_*.h` + `lib/phy/hrp/rx/stage_*.cc`。
+  - 全仓命名空间归一为 `support`、`dsp`、`hrp::{tx,rx,codec}`、`sic`、`sensing`、`radio`、`runtime::{tx,rx,sensing}`，对称正名 `openuwb_radio` 接口（`IRxStreamSource`/`ITxBurstSink`/`ITrxEchoBackend`），统一 `#pragma once` 守卫并清零 PCH 警告，同时升级 `tools/check_layer_boundaries.py` 强制校验完整 DAG、Layer-1A 纯度与 `detail/` 隔离（DSP 数学核逐位等价；软件/回放验证通过，尚未上板及逐样点 MATLAB 验证）。
 
 ## 当前仓库导航
 

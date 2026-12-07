@@ -62,6 +62,8 @@ for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
          openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/scheduled_rx_engine.h \
          openuwb/runtime/rx/replay_rx_stream_source.h openuwb/runtime/rx/window_ring_pool.h \
          openuwb/runtime/tx/tx_engine.h openuwb/runtime/sensing/monostatic_radar_engine.h \
+         openuwb/runtime/sensing/bistatic_radar_engine.h openuwb/runtime/sensing/radar_control.h \
+         openuwb/runtime/tx/tx_frame_source.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
          openuwb/support/timing_config.h openuwb/support/domain_config.h \
          openuwb/dsp/rational_resampler.h; do
@@ -93,6 +95,7 @@ fi
 mkdir -p "$WORK/primary"
 cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
 #include <openuwb/runtime/tx/tx_engine.h>
+#include <openuwb/runtime/tx/tx_frame_source.h>
 
 int main()
 {

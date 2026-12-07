@@ -55,7 +55,7 @@ You can also build and test inside Docker using [docker/Dockerfile](docker/Docke
 
 ## Architecture & Build Presets
 
-OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`). Layer-1A (`dsp`, `phy/hrp/{common,tx,rx}`, `sic`, `sensing`) is strictly pure (no file, environment, or thread/mutex I/O), `openuwb_radio` exposes symmetric HAL interfaces (`IRxStreamSource` / `ITxBurstSink` / `ITrxEchoBackend`), and `python3 tools/check_layer_boundaries.py` enforces the full DAG and namespace boundaries. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full DAG, public/internal header boundary, and Radio HAL extension guide.
+OpenUWB is organized into unidirectional C++17 domain libraries (`include/openuwb/<domain>/`, `lib/<domain>/`). Layer-1A (`dsp`, `phy/hrp/{common,tx,rx}`, `sic`, `sensing`) is strictly pure (no file, environment, or thread/mutex I/O), `openuwb_radio` exposes symmetric HAL interfaces (`IRxStreamSource` / `ITxBurstSink` / `ITrxEchoBackend`) with multi-USRP `RadioDeviceCapabilities` reporting (accepting any finite positive sample rate with strict hardware read-back), and `python3 tools/check_layer_boundaries.py` enforces the full DAG and namespace boundaries. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full DAG, public/internal header boundary, and Radio HAL extension guide.
 
 ```text
 Layer 0   support
@@ -80,38 +80,12 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 
 ## Development Timeline (Core Milestones)
 
-- **2026-08 — Real-Time Demodulation, Commercial Interop & Windowed Resampling**
-  - Established the windowed native-rate capture (`737.28 MS/s`) + per-window `65/48` polyphase resampling (`998.4 MS/s` working rate) architecture for blind acquisition, periodic slot locking, and decoding of real QM35825 and DW1000 captures.
-  - Aligned HRP BPRF demodulation (preamble codes, SFD search, CFO compensation) with MATLAB references.
-- **2026-09 — X410 Timed Echo CIR Sensing, Dual-TX Interference & DPDK**
-  - Built timed echo-CIR sensing on USRP X410 (CG400/CG600) with per-repetition CIR output, runtime frequency sweep/hopping, and UHD DPDK support.
-  - Implemented C++ dual-TX timed transmission (sensing + synchronized interference generation) with continuous multi-TX buffer scheduling.
-- **2026-09 ~ 2026-10 — SS-TWR / DS-TWR Protocol Core & Offline Native PHY Loopback**
-  - Delivered the UHD-free TWR configuration contract, ToF math library (verified against a MATLAB oracle), SS/DS-TWR protocol FSM, and offline native PHY loopback (hardware ToA/ranging is not yet implemented).
-- **2026-11 (Mid) — Low-SNR Demodulation, SIMD Sparse Correlation & Unified SIC**
-  - Enhanced low-SNR acquisition and decoding (folded sync, discrete SFD grid rescue, BPM soft decisions) and added AVX2 / AVX-512 sparse ternary correlation kernels.
-  - Unified single-packet Successive Interference Cancellation (SIC: decode → CIR estimation → waveform reconstruction → cancellation) with the standard demodulation pipeline (runtime integration pending).
-- **2026-11-20 — Native C++17 Refactor & Rename to OpenUWB (Phase 0–4)**
-  - Removed the runtime dependency on GNU Radio (archived under `archive/gnuradio-adapter`) and promoted the native C++17 / UHD codebase to the repository root.
-  - Renamed the project to **OpenUWB**, introducing the `openuwb` namespace, unidirectional domain libraries (`support → dsp → phy_hrp → {sic, sensing, twr_core}`, with `openuwb_radio` isolating UHD and `openuwb_runtime` assembling the pipeline), and unified `openuwb_*` applications.
-- **2026-11-21 — `openuwb_rx` SIC Integration & Build System Overhaul**
-  - Wired preamble/Ipatov SIC into `openuwb_rx` (`--sic`, fail-open, zero overhead when disabled) with empirical steady-state L1 vectorization and truncated-SFD rescue (offline replay verified).
-  - Migrated all presets to Ninja with PCH, `ccache`/`mold` support, heavy-header implementation decoupling, and domain-scoped dev presets (`dev-rx`, `dev-tx`, `dev-twr`, `dev-radar`).
-- **2026-11-24 — RX Frontend & Demodulation Pipeline Refactor (Offline Replay)**
-  - Refactored the HRP demodulation stages: Stage-1 Timing (local `K=4` folded fast path and sparse anchor fitting), Stage-2 CFO (decoupled SIMD symbol sampler and complex ML estimator), and Stage-3 SFD (soft polarity, low-threshold search, and incremental derotation).
-  - Added 250 MHz channel-selective `65/48` resampler filters (`--taps ch250_eq16/24/32/48`), a folded preamble cross-correlation acquisition frontend (`--acq-mode xcorr`), and whole-region AVX2 + opt-in locked-idle on-demand fixed-tone cancellation (`skip_samples` + `--tone-when-locked window`, paired with `--autocorr-when-locked suspend`), all validated via offline DW3000 file replay (live hardware validation pending).
-- **2026-11-25 — Demodulation Fallback Cleanup & Unified Stage-1 Timing CIR Pipeline (Offline Replay)**
-  - Cleaned up dead and redundant fallback branches across SFD, Payload, and Timing, and retired the shadow dense CFO grid after adding SFD physical consistency gating (`sync_before_sfd_ok`) and `TargetLockCore::Verify` reacquire recovery.
-  - Unified Stage-1 Timing (`uwb_demod_timing.cc`) into a single 4-stage zero-allocation CIR accumulation pipeline (overlap-core `K_g=2` coherent folding, per-group normalized non-coherent CIR accumulation, SFO-safe progressive early exit, O(M) hard-sign boxcar leading-edge localization, and robust anchor fitting), verified via offline ABBA replay (live hardware and MATLAB sample-by-sample validation pending).
-- **2026-12-05 ~ 2026-12-06 — Native TX / Radar Pipelines, Unified Sparse Synthesis Framework & Hardening (Software Loopback)**
-  - Built native C++17 TX (`openuwb_tx` + `openuwb_tx_runtime`) and Radar (`openuwb_radar`, monostatic echo and bistatic RX) pipelines over unified complex CIR (`SyncCirCore` / `CirRecord`) and UCR4/UCR5/JSONL sinks, while enforcing strict unidirectional domain layering across `support`, `dsp`, `phy_hrp`, `sic`, `sensing`, `radio`, `tx_runtime`, and `runtime`.
-  - Implemented per-frame real-time TX synthesis (`hrp::tx::encode_pulse_events()`, `hrp::tx::detail::SparseSynth` with 65-phase L1D-tiled AVX2 kernels, fused SC16 quantization, prefix snapshots, digital CFO NCO, dynamic frame sources, and preallocated `TxSlotPool` multi-worker scheduling), unified TX and discrete-CIR SIC on the split `phy/hrp/tx/detail/sparse_kernels` (TX real kernels) and `sic/sparse_complex_kernels` (complex CFO kernels), and landed core correctness fixes with targeted regression tests (all software/loopback verified; live USRP X410 hardware validation pending).
-- **2026-12-07 — Unified Baseband/Runtime Refactor, Pure Layer-1A & Architectural Hardening (Software/Replay Verified)**
-  - Consolidated continuous RX into `runtime::rx::ContinuousRxEngine` (shared by thin-shell `openuwb_rx` and `BistaticRadarEngine`), split `ScheduledRxEngine` (`Sc16WindowRingPool`) and TX frame sources (`frame_source_{static,stream,factory}.cc`), and unified SIC template generation in `openuwb_sic`.
-  - Purified Layer-1A baseband (`dsp`/`phy`/`sic`/`sensing`): removed internal thread pools/mutexes from `RationalResamplerLmCore` and `PeriodicLockTracker` (moving `LockFeedbackQueue` to `runtime::rx`), eliminated baseband file/`getenv` I/O, structured `HrpDemodConfig` (`frame`/`timing`/`cfo`/`cir`/`decode` with orthogonal `CmfPathMode`/`CfoRefitMode`), and consolidated 20 legacy RX headers into `phy/hrp/rx/detail/stage_*.h` + `lib/phy/hrp/rx/stage_*.cc`.
-  - Normalized namespaces (`support`, `dsp`, `hrp::{tx,rx,codec}`, `sic`, `sensing`, `radio`, `runtime::{tx,rx,sensing}`), symmetrically renamed `openuwb_radio` interfaces (`IRxStreamSource`/`ITxBurstSink`/`ITrxEchoBackend`), unified `#pragma once` guards, cleared PCH warnings, and upgraded `tools/check_layer_boundaries.py` to enforce the full DAG, Layer-1A purity, and detail-header isolation (bit-exact DSP kernels; software/replay verified, live hardware and MATLAB sample-by-sample validation pending).
-- **2026-12-07 — PHY HRP TX Layer Refactor (Software Loopback)**
-  - Split `phy/hrp/tx` into three orthogonal stages with a stable public API: `pulse.h` (pulse specs, geometry, FCS), `pulse_event.h` (sparse events), `modulator.h` (Stage A `encode_pulse_events`/`encode_split_pulse_events`/`encode_prefix_events` + Stage B `modulate_waveform`), and `waveform_synthesizer.h` (Stage C `synthesize`/`synthesize_split` over `SynthConfig`/`FrameSynthSpec` with `GainMode`, `PrefixSnapshot` and `SynthDiagnostics`). Added `ImpulseMode` to replace the old boolean unit-impulse switches, moved the TX real kernels to the private `phy/hrp/tx/detail/` headers, migrated the SIC complex CFO accumulators to `sic/sparse_complex_kernels.h`, and introduced `runtime::tx::TxFrameScheduleSpec` for the Layer-2 scheduling/RF overrides (`seq`, PRI, centre frequency). All DSP/encoding/quantization math stays bit-exact.
+- **2026-08 — Real-Time Demodulation & Commercial Interop**: Windowed `737.28 MS/s` capture + `65/48` polyphase resampling (`998.4 MS/s`), blind acquisition, periodic slot locking, and QM35825/DW1000 demodulation aligned with MATLAB references.
+- **2026-09 ~ 2026-10 — X410 CIR Sensing, Dual-TX & Offline TWR Core**: Timed echo-CIR sensing on USRP X410 with DPDK and dual-TX synchronized interference; UHD-free SS/DS-TWR protocol FSM, ToF math (MATLAB oracle verified), and offline PHY loopback (hardware ranging pending).
+- **2026-11 — Native C++17 Refactor (OpenUWB), SIC Integration & RX Pipeline Acceleration**: Dropped GNU Radio (archived under `archive/gnuradio-adapter`), introduced unidirectional `openuwb::*` domain libraries and Ninja+PCH builds; wired fail-open preamble/Ipatov SIC into `openuwb_rx`, unified Stage-1 Timing CIR accumulation, and added folded xcorr acquisition + on-demand fixed-tone cancellation (offline replay verified).
+- **2026-12-05 ~ 2026-12-06 — Native TX/Radar Pipelines & Real-Time Sparse Synthesis**: Delivered native `openuwb_tx` and `openuwb_radar` (monostatic/bistatic) over unified `CirRecord`/UCR5 sinks, plus per-frame real-time TX sparse synthesis (65-phase L1D-tiled AVX2 kernels, fused SC16 quantization, prefix snapshots, `TxSlotPool`) (software loopback verified).
+- **2026-12-07 — Pure Layer-1A Baseband & Unified Runtime Architecture**: Purified Layer-1A (`dsp`/`phy`/`sic`/`sensing`, zero I/O or internal threads), refactored `phy/hrp/tx` (3-stage API) and `phy/hrp/rx` (`DemodConfig`, pruned `detail/`), and unified `runtime/{core,rx,sensing,tx}` (`ContinuousRxEngine`, `ScheduledRxEngine`, `MonostaticRadarEngine`, `BistaticRadarEngine`, `TxEngine`, `BoundedSlotPool`) with automated DAG/CLI boundary gates (software/replay verified; hardware & MATLAB sample-by-sample validation pending).
+- **2026-12-08 — Multi-USRP Radio Layer Refactor**: Added `RadioDeviceCapabilities` / `RadioDeviceModel` / `RadioTransportTuning`, decoupled `openuwb_radio` from X410-only rate whitelists (any positive rate with strict read-back), extracted private `UhdDeviceSession` & `UhdTxAsyncMonitor`, split Fake test backends into `.cc`, and added `[UHDNS]` static guards (software/no-UHD verified; live UHD compilation & hardware validation pending).
 
 ## Repository Navigation
 
@@ -120,6 +94,7 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 - Contributing guide: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
 - Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md)
 - Containerized build: [docker/Dockerfile](docker/Dockerfile)
+- Runtime architecture spec (Chinese): [docs/Runtime架构设计原理与开发规范.md](docs/Runtime架构设计原理与开发规范.md)
 - Build & usage guide (Chinese): [docs/原生UHD与C++构建使用说明.md](docs/原生UHD与C++构建使用说明.md)
 - Detailed development status (Chinese): [docs/开发状态.md](docs/开发状态.md)
 - Documentation index: [docs/README.md](docs/README.md)

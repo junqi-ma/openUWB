@@ -4,34 +4,36 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unified sparse-pulse kernels for the TX sparse synthesizer (openuwb_dsp) and
- * the SIC discrete-CIR reconstruction (openuwb_sic).
+ * TX real sparse-pulse kernels for the sparse synthesizer.
  *
- * Both consumers accumulate +/-1 sparse impulses with a per-phase composite
+ * Each consumer accumulates +/-1 sparse impulses with a per-phase composite
  * kernel.  The historical implementations each had a 100% store-to-load
  * forwarding stall (the next impulse's window overlaps the previous 32-byte
  * store), a data-dependent sign branch and one vzeroupper per impulse.  The
  * kernels below keep the sliding window in registers, fold the sign into an
  * xor mask and are bit-identical to the scalar reference.
  *
- * This header must stay free of openuwb/phy headers: the dependency chain is
- * support -> dsp -> phy_hrp.
+ * SIC's complex CFO accumulators live in openuwb/sic/sparse_complex_kernels.h;
+ * they are not part of this TX-only header.
+ *
+ * This is a private implementation header: only phy/hrp/tx internals and
+ * dedicated single-module QA may include it.
  */
 #pragma once
 
 #include <openuwb/support/api.h>
-#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
+#include <openuwb/phy/hrp/tx/pulse_event.h>
 
-#include <complex>
 #include <cstddef>
 #include <cstdint>
 
 namespace openuwb {
 namespace hrp { namespace tx {
+namespace detail {
 
-/// Fast (q, r) decomposition of n*L = q*M + r, shared by both consumers.
-/// For M == 65 the reciprocal magic 66076420 is exact for n*L < 2^28, which
-/// covers every supported packet (n < 2^22, L <= 48).
+/// Fast (q, r) decomposition of n*L = q*M + r.  For M == 65 the reciprocal
+/// magic 66076420 is exact for n*L < 2^28, which covers every supported packet
+/// (n < 2^22, L <= 48).
 inline void event_qr(uint32_t n, uint32_t L, uint32_t M, int64_t& q_out,
                      uint32_t& r_out) noexcept
 {
@@ -78,36 +80,9 @@ UWB_API size_t accumulate_real_polyphase_tile(float* tile,
                                               size_t tile_len,
                                               int64_t tile_q,
                                               const SparseRealKernel& kernel,
-                                              const TxPulseEvent* events,
+                                              const PulseEvent* events,
                                               size_t count,
                                               bool use_simd) noexcept;
-
-/// Complex sparse accumulation for SIC (zero digital CFO).  An event at
-/// `events[i].sample_offset` contributes `sign * taps[d]` to
-/// `dst[delta + sample_offset + d]` for d in [0, tap_count).
-UWB_API void accumulate_complex_zero_cfo(std::complex<float>* dst,
-                                         int64_t delta,
-                                         const TxPulseEvent* events,
-                                         size_t count,
-                                         const std::complex<float>* taps,
-                                         size_t tap_count,
-                                         bool disable_simd) noexcept;
-
-/// Complex sparse accumulation with a block-anchored CFO.  The per-event
-/// phase is exp(j * omega * (block*1024 + (offset & 1023))) combined with the
-/// sign; `rot_1024[k] = exp(j*omega*k)` and `(block_step_r, block_step_i)` is
-/// exp(j*omega*1024) for the recurrence.
-UWB_API void accumulate_complex_cfo(std::complex<float>* dst,
-                                    int64_t delta,
-                                    const TxPulseEvent* events,
-                                    size_t count,
-                                    const std::complex<float>* taps,
-                                    size_t tap_count,
-                                    const std::complex<float>* rot_1024,
-                                    double omega,
-                                    double block_step_r,
-                                    double block_step_i,
-                                    bool disable_simd) noexcept;
 
 /// Saturating SC16 accumulator shared by the TX quantizers.  `saturated`
 /// counts every sample (I and Q separately) clamped to [-32768, 32767];
@@ -155,5 +130,6 @@ UWB_API void quantize_cfo_nco_sc16(const float* src,
                                    Sc16QuantAccum& qa,
                                    bool use_simd) noexcept;
 
+} // namespace detail
 } } // namespace hrp::tx
 } // namespace openuwb

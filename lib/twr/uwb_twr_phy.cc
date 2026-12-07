@@ -12,7 +12,7 @@
  * is the ONE production pipeline; it never re-implements a core.  Each stage
  * calls the repository's existing header-only core:
  *
- *   hrp_mod      : openuwb::hrp::tx::modulate_one (+ append_ieee_fcs exactly once)
+ *   hrp_mod      : openuwb::hrp::tx::modulate_waveform (+ append_ieee_fcs exactly once)
  *   tx_resample  : openuwb::dsp::RationalResampler48_65Core / <32,65>
  *   rx_resample  : openuwb::dsp::RationalResampler65_48Core / <65,32>
  *   demod        : openuwb::hrp::rx::demodulate_one
@@ -61,7 +61,7 @@
 
 #include <openuwb/twr/twr_phy.h>
 
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
@@ -250,7 +250,7 @@ bool resample_causal(const std::complex<float>* in,
 
 // The known preamble shape used as the demod matched-filter template: the first
 // SYNC symbol of a modulated (preamble + PHR) waveform.  A zero-length PSDU is
-// valid for modulate_one and yields the same SYNC/SFD preamble as any frame, so
+// valid for modulate_waveform and yields the same SYNC/SFD preamble as any frame, so
 // the template is derived from the frozen modulator, not from the received
 // buffer (task §3: "first SYNC symbol of the modulated work waveform").
 bool build_sync_template(const M2aConfig& cfg,
@@ -279,7 +279,7 @@ bool build_sync_template(const M2aConfig& cfg,
         return false;
     }
 
-    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
+    openuwb::hrp::tx::ModConfig mc = cfg.hrp_config();
     const size_t n_out = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, 0, cfg.insert_sts, &mc.pulse);
     if (n_out < openuwb::hrp::kHrpSamplesPerSymbol) {
@@ -291,13 +291,13 @@ bool build_sync_template(const M2aConfig& cfg,
         return false;
     }
 
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(0, n_out);
     std::vector<std::complex<float>> wf(n_out);
     size_t got = 0;
-    if (!openuwb::hrp::tx::modulate_one(nullptr, 0, mc, scratch, wf.data(), wf.size(), got) ||
+    if (!openuwb::hrp::tx::modulate_waveform(nullptr, 0, mc, scratch, wf.data(), wf.size(), got) ||
         got < openuwb::hrp::kHrpSamplesPerSymbol) {
-        why = "modulate_one refused the template preamble";
+        why = "modulate_waveform refused the template preamble";
         return false;
     }
     tmpl.assign(wf.begin(),
@@ -345,7 +345,7 @@ int demod_progress(openuwb::hrp::rx::DemodStatus s)
 bool modulate_with_scratch(const uint8_t* mac_bytes,
                            size_t mac_len,
                            const M2aConfig& cfg,
-                           openuwb::hrp::tx::HrpModScratch& scratch,
+                           openuwb::hrp::tx::ModScratch& scratch,
                            std::vector<std::complex<float>>& out,
                            M2aStageTrace& trace,
                            std::string& why)
@@ -391,7 +391,7 @@ bool modulate_with_scratch(const uint8_t* mac_bytes,
     // The HRP layer appends the ONE FCS.  The codec never writes it (G0 §4).
     const std::vector<uint8_t> psdu = m2a_psdu_with_fcs(mac_bytes, mac_len);
 
-    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
+    openuwb::hrp::tx::ModConfig mc = cfg.hrp_config();
     const size_t n_out = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, psdu.size(), cfg.insert_sts, &mc.pulse);
     if (n_out == 0) {
@@ -409,11 +409,11 @@ bool modulate_with_scratch(const uint8_t* mac_bytes,
     scratch.reserve(psdu.size(), n_out);
     out.resize(n_out);
     size_t got = 0;
-    if (!openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), mc, scratch, out.data(),
+    if (!openuwb::hrp::tx::modulate_waveform(psdu.data(), psdu.size(), mc, scratch, out.data(),
                            out.size(), got) ||
         got != n_out) {
         out.clear();
-        why = "modulate_one refused the frame";
+        why = "modulate_waveform refused the frame";
         return false;
     }
     out.resize(got);
@@ -647,7 +647,7 @@ std::string M2aResult::to_string() const
 // The ONE FCS append site in this file (G0 §4).
 // ===========================================================================
 
-// `modulate_one` consumes a complete PSDU and never appends the FCS itself, so
+// `modulate_waveform` consumes a complete PSDU and never appends the FCS itself, so
 // the HRP layer owns it -- and it must be appended exactly once per buffer.
 // Both the modulated PSDU and the PSDU recorded in the report are built here,
 // so the structural guard in qa_uwb_twr_frame.cc still sees a single
@@ -660,7 +660,7 @@ static std::vector<uint8_t> m2a_psdu_with_fcs(const uint8_t* mac, size_t mac_len
 }
 
 // ===========================================================================
-// Stage: codec MAC bytes -> append FCS once -> modulate_one -> work IQ
+// Stage: codec MAC bytes -> append FCS once -> modulate_waveform -> work IQ
 // ===========================================================================
 
 bool m2a_modulate_to_work(const uint8_t* mac_bytes,
@@ -670,7 +670,7 @@ bool m2a_modulate_to_work(const uint8_t* mac_bytes,
                           M2aStageTrace& trace,
                           std::string& why)
 {
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     return modulate_with_scratch(mac_bytes, mac_len, cfg, scratch, out, trace,
                                  why);
 }
@@ -945,7 +945,7 @@ struct M2aContext::Impl {
     std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rx_cg;
 
     // Owned scratch + template, built once.
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     openuwb::hrp::rx::DemodScratch demod_scratch;
     std::vector<std::complex<float>> tmpl;
 

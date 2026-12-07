@@ -14,7 +14,7 @@
  *   sic::reconstruct_and_subtract_unified
  *   sic::compute_roi_energies
  *   sic::estimate_discrete_cir / apply_discrete_cir / apply_discrete_cir_pulses
- *   openuwb::hrp::tx::modulate_one / modulate_pulse_list / make_random_psdu
+ *   openuwb::hrp::tx::modulate_waveform / encode_pulse_events / make_random_psdu
  *
  * The new *_ex / DiscreteCirApplyOptions entry points are intentionally NOT
  * used, so the same translation unit links against the baseline library.
@@ -42,7 +42,7 @@
 
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sic/discrete_cir_sic.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 
@@ -225,8 +225,8 @@ void emit_text(const Measured& m, int reps, int warmup)
 // ---------------------------------------------------------------------------
 
 struct Packet {
-    openuwb::hrp::tx::HrpModConfig profile;
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModConfig profile;
+    openuwb::hrp::tx::ModScratch scratch;
     std::vector<uint8_t> wire;
     std::vector<cf> wave;
     std::vector<cf> sync;
@@ -242,9 +242,9 @@ struct Packet {
         scratch.reserve(127, cap);
         wave.resize(cap);
         size_t produced = 0;
-        if (!openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), profile, scratch,
+        if (!openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), profile, scratch,
                                wave.data(), cap, produced))
-            die("modulate_one failed");
+            die("modulate_waveform failed");
         wave.resize(produced);
         if (wave.size() < kSps)
             die("modulated packet shorter than one SYNC");
@@ -596,9 +596,9 @@ struct SparseRig {
     size_t n = 0;
     int64_t q = 2048;
     std::vector<uint8_t> wire;
-    openuwb::hrp::tx::HrpModConfig unit;
-    openuwb::hrp::tx::HrpModScratch ms;
-    openuwb::hrp::tx::PulseList pl{};
+    openuwb::hrp::tx::ModConfig unit;
+    openuwb::hrp::tx::ModScratch ms;
+    openuwb::hrp::tx::PulseEventList pl{};
     std::vector<openuwb::hrp::tx::PulseEvent> events;
     std::vector<cf> unit_wave;
     std::vector<cf> impulse_sync;
@@ -616,8 +616,8 @@ struct SparseRig {
         unit.external_taps = { 1.f, 0.f };
         const size_t cap = 400000;
         ms.reserve(127, cap);
-        if (!openuwb::hrp::tx::modulate_pulse_list(wire.data(), wire.size(), unit, ms, cap, pl))
-            die("modulate_pulse_list failed");
+        if (!openuwb::hrp::tx::encode_pulse_events(wire.data(), wire.size(), unit, ms, cap, pl, openuwb::hrp::tx::ImpulseMode::UnitImpulse))
+            die("encode_pulse_events failed");
         events.assign(pl.events, pl.events + pl.count);
         pl.events = events.data();
         n = pl.packet_samples + extra;

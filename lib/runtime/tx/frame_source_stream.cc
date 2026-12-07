@@ -10,14 +10,14 @@
  *
  * Implementation notes
  * --------------------
- *   - Every source reserves/reuses the caller's openuwb::hrp::tx::TxFrameSpec::psdu storage.
+ *   - Every source reserves/reuses the caller's openuwb::runtime::tx::TxFrameScheduleSpec::synth.psdu storage.
  *     After the first next_frame() the steady-state path only resizes within
  *     the already reserved capacity.
  *   - File / stdin / UDP / queue input is sliced into fixed-size frames.
  *     A partial frame at EOF is emitted once (padded or short); a temporary
  *     underrun follows the configured TxUnderrunPolicy.
  *   - ScheduleFrameSource keeps all const char* SFD spellings in an owning
- *     pool so the pointer copied into HrpModConfig stays valid across calls.
+ *     pool so the pointer copied into ModConfig stays valid across calls.
  *   - JSONL is parsed with a tiny self-contained scanner (no third-party
  *     dependency).  Files/sockets/JSON are explicitly on the slow path and
  *     may allocate.
@@ -334,7 +334,7 @@ struct StreamDataFrameSource::Impl {
         return ChunkState::Data;
     }
 
-    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out)
+    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out)
     {
         switch (cfg.underrun) {
         case TxUnderrunPolicy::Block:
@@ -418,7 +418,7 @@ struct StreamDataFrameSource::Impl {
         return true;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -431,8 +431,8 @@ struct StreamDataFrameSource::Impl {
 
         // Reserve the caller's PSDU storage once; subsequent calls only
         // resize within it.
-        if (out.psdu.capacity() < cfg.psdu_bytes)
-            out.psdu.reserve(cfg.psdu_bytes);
+        if (out.synth.psdu.capacity() < cfg.psdu_bytes)
+            out.synth.psdu.reserve(cfg.psdu_bytes);
 
         if (eof && stage_len == 0)
             return end_of_input_policy(seq, out);
@@ -482,7 +482,7 @@ bool StreamDataFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus StreamDataFrameSource::next_frame(uint64_t seq,
-                                                openuwb::hrp::tx::TxFrameSpec& out,
+                                                openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                                 std::string& error)
 {
     return impl_->next_frame(seq, out, error);
@@ -674,7 +674,7 @@ struct PushQueueTxSource::Impl {
         return CollectState::Full;
     }
 
-    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out)
+    TxFrameStatus end_of_input_policy(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out)
     {
         switch (cfg.underrun) {
         case TxUnderrunPolicy::Block:
@@ -689,7 +689,7 @@ struct PushQueueTxSource::Impl {
         return TxFrameStatus::EndOfStream;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -700,8 +700,8 @@ struct PushQueueTxSource::Impl {
         if (stop.load(std::memory_order_acquire))
             return TxFrameStatus::EndOfStream;
 
-        if (out.psdu.capacity() < cfg.psdu_bytes)
-            out.psdu.reserve(cfg.psdu_bytes);
+        if (out.synth.psdu.capacity() < cfg.psdu_bytes)
+            out.synth.psdu.reserve(cfg.psdu_bytes);
 
         const CollectState st = collect(error);
         switch (st) {
@@ -749,7 +749,7 @@ size_t PushQueueTxSource::max_native_samples_hint() const
 }
 
 TxFrameStatus PushQueueTxSource::next_frame(uint64_t seq,
-                                            openuwb::hrp::tx::TxFrameSpec& out,
+                                            openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                             std::string& error)
 {
     return impl_->next_frame(seq, out, error);

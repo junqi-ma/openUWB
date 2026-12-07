@@ -386,7 +386,7 @@ bool data_rate_from_string(const std::string& s, DataRate& out);
 // `PhyConfig::data_rate`.  That rule was the exact inverse of what this
 // repository transmits:
 //
-//   uwb_hrp_mod_core.h:8-12   "BPM-BPSK 0.85 Mb/s PHR + 6.81 Mb/s payload"
+//   pulse.h:8-12   "BPM-BPSK 0.85 Mb/s PHR + 6.81 Mb/s payload"
 //   kPhrSymbols = 21, kPhrChipsPerSymbol = 512              (the PHR)
 //   kPayloadChipsPerBurst = 8, kPayloadChipsPerSymbol = 64  (the payload)
 //
@@ -402,7 +402,7 @@ bool data_rate_from_string(const std::string& s, DataRate& out);
 // modulator actually implements rather than the set of payload rates.
 enum class PhrRate : uint8_t {
     // 851.2 kb/s, the fixed PHR rate of an HRP BPRF profile.  THIS IS THE ONE
-    // uwb_hrp_mod_core.h modulates: 21 SEC-DED-coded symbols of 512 chips.
+    // pulse.h modulates: 21 SEC-DED-coded symbols of 512 chips.
     Standard850k = 0,
     // "Transmit the PHR at the payload data rate."  A legal option in IEEE
     // 802.15.4 and an explicit enum in the Qorvo DW3xxx API guide.
@@ -467,11 +467,11 @@ inline std::string phr_rate_unsupported_reason(PhrRate v)
 {
     switch (v) {
     case PhrRate::Standard850k:
-        return "the 851.2 kb/s PHR is the rate uwb_hrp_mod_core.h modulates";
+        return "the 851.2 kb/s PHR is the rate pulse.h modulates";
     case PhrRate::SameAsData:
         return "phr_rate=same_as_data is a legal 802.15.4 / DW3xxx API option, but this build "
                "has exactly ONE PHR code path and it is the fixed 0.85 Mb/s one (21 symbols of "
-               "512 chips, uwb_hrp_mod_core.h kPhrSymbols / kPhrChipsPerSymbol). There is no "
+               "512 chips, pulse.h kPhrSymbols / kPhrChipsPerSymbol). There is no "
                "same-as-data PHR implementation to select, so the request is refused rather than "
                "silently transmitted as a 0.85 Mb/s PHR. This is a limit of the software, not a "
                "claim about any Qorvo part.";
@@ -686,7 +686,7 @@ inline std::string phr_mode_unsupported_reason(PhrMode v)
     case PhrMode::Extended:
         return "phr_mode=extended asks for a vendor PHR layout longer than the 13 information "
                "bits frame v1 encodes (2 octets, SEC-DED coded to 19 bits over 21 symbols). No "
-               "extended-PHR layout exists in this codec or in uwb_hrp_mod_core.h, so the request "
+               "extended-PHR layout exists in this codec or in pulse.h, so the request "
                "is refused rather than transmitted as a standard PHR. This is a limit of this "
                "software, not a claim about any Qorvo part";
     case PhrMode::None:

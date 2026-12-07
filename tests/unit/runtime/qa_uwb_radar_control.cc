@@ -19,7 +19,7 @@
 
 using namespace openuwb;
 
-static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
+static void attach_tx_taps(openuwb::hrp::tx::SynthConfig& cfg)
 {
     std::string err;
     const std::string path = openuwb::runtime::resolve_tx_resampler_taps(
@@ -68,7 +68,7 @@ BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 
 BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -78,7 +78,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> sense_wave, jam_wave;
-    BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
+    BOOST_REQUIRE(builder.synthesize_default(sense_wave, nullptr, &err));
     jam_wave = sense_wave;
 
     runtime::sensing::JamPlanConfig jcfg;
@@ -139,7 +139,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
 
 BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -149,7 +149,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> sense_wave, jam_wave;
-    BOOST_REQUIRE(builder.build_default(sense_wave, nullptr, &err));
+    BOOST_REQUIRE(builder.synthesize_default(sense_wave, nullptr, &err));
     jam_wave = sense_wave;
 
     runtime::sensing::JamPlanConfig jcfg;

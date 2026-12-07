@@ -2,7 +2,7 @@
 // Deliberately uses the packet API, not the stage aggregate.
 #include <boost/test/unit_test.hpp>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
@@ -322,18 +322,18 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
         wire[j] = static_cast<uint8_t>(19 * j + 10);
     openuwb::hrp::tx::append_ieee_fcs(wire);
 
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.code_index = 10;
     cfg.sync_repetitions = 64;
     cfg.sfd_mode = "4z2";
     cfg.peak_amplitude = 0.8f;
     const size_t count = openuwb::hrp::tx::packet_samples_998p4(
         64, 8, wire.size(), false, &cfg.pulse);
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     mod_scratch.reserve(127, count);
     std::vector<std::complex<float>> wave(count);
     size_t written = 0;
-    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), cfg,
                                     mod_scratch, wave.data(), wave.size(), written));
     BOOST_REQUIRE_EQUAL(written, count);
 

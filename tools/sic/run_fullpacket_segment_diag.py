@@ -37,7 +37,7 @@ def main():
                'tests/benchmarks/fullpacket_segment_diagnostics.cc',
                'lib/sic/uwb_fullpacket_sic_core.cc',
                'include/openuwb/sic/fullpacket_sic_core.h',
-               'include/openuwb/phy/hrp/tx/hrp_mod_core.h',
+               'include/openuwb/phy/hrp/tx/modulator.h',
                'include/openuwb/phy/hrp/rx/detail/stage_aggregate.h',
                'tools/sic/run_fullpacket_segment_diag.py']
     status = git_output('status', '--porcelain=v1', '--untracked-files=normal')

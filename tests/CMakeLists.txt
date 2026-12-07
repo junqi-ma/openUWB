@@ -113,7 +113,7 @@ set(UWB_QA_LINK_OVERRIDES
     # dsp/: the AVX-512 SIC kernel QA includes the PHY matched-filter headers.
     qa_uwb_demod_sic_avx512.cc=openuwb_phy_hrp
     # dsp/: sparse pulse kernels now live in the PHY TX baseband.
-    qa_uwb_sparse_pulse_kernels.cc=openuwb_dsp+openuwb_phy_hrp
+    qa_uwb_sparse_pulse_kernels.cc=openuwb_dsp+openuwb_phy_hrp+openuwb_sic
     # phy/: the pure HRP modulator QA also exercises the header-only radar SFD core.
     qa_uwb_hrp_mod_core.cc=openuwb_phy_hrp+openuwb_sensing
     # phy/: shared complex CIR QA
@@ -235,7 +235,6 @@ function(uwb_qa_in_scope qa_source out_var)
         if(_name STREQUAL "qa_uwb_hrp_mod_core.cc" OR
            _name STREQUAL "qa_uwb_rational_resampler_m2a.cc" OR
            _name STREQUAL "qa_uwb_sc16_quantize.cc" OR
-           _name STREQUAL "qa_uwb_sparse_pulse_kernels.cc" OR
            _name STREQUAL "qa_uwb_tx_pipeline.cc" OR
            _name STREQUAL "qa_uwb_tx_pulse_events.cc" OR
            _name STREQUAL "qa_uwb_tx_sparse_synth.cc" OR

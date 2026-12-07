@@ -237,15 +237,15 @@ twr::M2aConfig make_cfg(twr::M2aNativeRate rate, twr::M2aIqFormat fmt)
 bool modulate_psdu(const std::vector<uint8_t>& psdu, const twr::M2aConfig& cfg,
                    std::vector<gr_complex>& work, std::string& why)
 {
-    openuwb::hrp::tx::HrpModScratch ms;
+    openuwb::hrp::tx::ModScratch ms;
     const size_t cap = expected_work_samples(psdu.size());
     ms.reserve(psdu.size(), cap);
     work.assign(cap, gr_complex(0, 0));
     size_t n = 0;
-    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
-    if (!openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), mc, ms, work.data(),
+    openuwb::hrp::tx::ModConfig mc = cfg.hrp_config();
+    if (!openuwb::hrp::tx::modulate_waveform(psdu.data(), psdu.size(), mc, ms, work.data(),
                            work.size(), n)) {
-        why = "modulate_one refused the PSDU";
+        why = "modulate_waveform refused the PSDU";
         work.clear();
         return false;
     }

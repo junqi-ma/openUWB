@@ -3,7 +3,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
@@ -270,7 +270,7 @@ namespace {
 struct Packet {
     std::vector<uint8_t> wire;
     std::vector<cf> iq, sync;
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     static constexpr size_t seed = 2048;
 
     Packet(size_t bytes, size_t code)
@@ -285,11 +285,11 @@ struct Packet {
         cfg.peak_amplitude = .8f;
         const size_t count = openuwb::hrp::tx::packet_samples_998p4(
             64, 8, wire.size(), false, &cfg.pulse);
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         scratch.reserve(127, count);
         std::vector<cf> wave(count);
         size_t written = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), cfg,
                                        scratch, wave.data(), wave.size(), written));
         BOOST_REQUIRE_EQUAL(written, count);
         sync.assign(wave.begin(), wave.begin() + 1016);
@@ -732,8 +732,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_llr_rescues_hard_viterbi_failure)
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
     BOOST_REQUIRE(openuwb::hrp::tx::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
-    openuwb::hrp::tx::detail::HrpCodedGeometry geom;
+    openuwb::hrp::tx::ModScratch mod_scratch;
+    openuwb::hrp::tx::detail::CodedGeometry geom;
     BOOST_REQUIRE(openuwb::hrp::tx::detail::encode_hrp_packet(
         packet.wire.data(), packet.wire.size(), packet.cfg, mod_scratch, sfd,
         n_sfd, geom));
@@ -898,8 +898,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
     BOOST_REQUIRE(openuwb::hrp::tx::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
-    openuwb::hrp::tx::detail::HrpCodedGeometry geom;
+    openuwb::hrp::tx::ModScratch mod_scratch;
+    openuwb::hrp::tx::detail::CodedGeometry geom;
     BOOST_REQUIRE(openuwb::hrp::tx::detail::encode_hrp_packet(
         packet.wire.data(), packet.wire.size(), packet.cfg, mod_scratch, sfd,
         n_sfd, geom));

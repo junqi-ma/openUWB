@@ -10,7 +10,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/detail/sparse_synth.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/radio/fake_tx_burst_sink.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
@@ -58,17 +58,17 @@ public:
     size_t max_native_samples_hint() const override { return 200000; }
     bool prepare(std::string&) override { prepared_ = true; return true; }
     openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq,
-                                 openuwb::hrp::tx::TxFrameSpec& out,
+                                 openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                  std::string&) override
     {
         if (seq == 0 || seq == 2) {
             out.seq = seq;
-            out.mod_cfg.code_index = 10;
-            out.mod_cfg.sync_repetitions = 16;
-            out.mod_cfg.sfd_mode = "4z2";
-            out.psdu.assign({0x10, 0x20, 0x30, 0x40});
-            out.append_fcs = true;
-            out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
+            out.synth.mod_cfg.code_index = 10;
+            out.synth.mod_cfg.sync_repetitions = 16;
+            out.synth.mod_cfg.sfd_mode = "4z2";
+            out.synth.psdu.assign({0x10, 0x20, 0x30, 0x40});
+            out.synth.append_fcs = true;
+            out.synth.gain_mode = hrp::tx::GainMode::FixedNominal;
             return openuwb::runtime::tx::TxFrameStatus::Ready;
         }
         if (seq == 1)
@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
     dc.mod_cfg.sync_repetitions = 16;
     dc.mod_cfg.sfd_mode = "4z2";
     dc.psdu = {0, 0, 0, 0, 0x55};
-    dc.gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    dc.gain_mode = hrp::tx::GainMode::FixedNominal;
 
     auto cfg = make_base_cfg();
     cfg.burst.timed_mode = false;
@@ -192,7 +192,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
     sc.mod_cfg.sync_repetitions = 16;
     sc.mod_cfg.sfd_mode = "4z2";
     sc.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
-    sc.gain_mode = hrp::tx::TxGainMode::AutoPeak;
+    sc.gain_mode = hrp::tx::GainMode::AutoPeak;
 
     auto cfg = make_base_cfg();
     cfg.max_pulses = 2;
@@ -220,9 +220,9 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
 
 namespace {
 
-openuwb::hrp::tx::WaveformSynthConfig make_builder_cfg(size_t sync_reps)
+openuwb::hrp::tx::SynthConfig make_builder_cfg(size_t sync_reps)
 {
-    openuwb::hrp::tx::WaveformSynthConfig cfg;
+    openuwb::hrp::tx::SynthConfig cfg;
     cfg.native_rate_hz = support::kNativeRate737p28MHz;
     cfg.mod_cfg.code_index = 10;
     cfg.mod_cfg.sync_repetitions = sync_reps;
@@ -236,23 +236,23 @@ openuwb::hrp::tx::WaveformSynthConfig make_builder_cfg(size_t sync_reps)
     return cfg;
 }
 
-openuwb::hrp::tx::TxFrameSpec make_fixed_nominal_spec(const openuwb::hrp::tx::HrpModConfig& mod_cfg,
+openuwb::hrp::tx::FrameSynthSpec make_fixed_nominal_spec(const openuwb::hrp::tx::ModConfig& mod_cfg,
                                         const std::vector<uint8_t>& psdu,
                                         openuwb::hrp::tx::PulseShape shape)
 {
-    openuwb::hrp::tx::TxFrameSpec spec;
+    openuwb::hrp::tx::FrameSynthSpec spec;
     spec.mod_cfg = mod_cfg;
     spec.mod_cfg.pulse.shape = shape;
     spec.psdu = psdu;
     spec.append_fcs = true;
-    spec.gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    spec.gain_mode = hrp::tx::GainMode::FixedNominal;
     spec.nominal_peak = 0.8f;
     spec.amplitude_scale = 1.0f;
     return spec;
 }
 
 /// prefix_ref->sc16[0 .. prefix_samples) ++ tail_sc16
-std::vector<std::complex<int16_t>> concat_split(const openuwb::hrp::tx::TxSplitWaveform& w)
+std::vector<std::complex<int16_t>> concat_split(const openuwb::hrp::tx::SplitWaveform& w)
 {
     std::vector<std::complex<int16_t>> out;
     if (w.prefix_ref) {
@@ -266,8 +266,8 @@ std::vector<std::complex<int16_t>> concat_split(const openuwb::hrp::tx::TxSplitW
 }
 
 struct ScopedTxSparseScalar {
-    ScopedTxSparseScalar() { hrp::tx::set_tx_sparse_simd_disabled(1); }
-    ~ScopedTxSparseScalar() { hrp::tx::set_tx_sparse_simd_disabled(0); }
+    ScopedTxSparseScalar() { hrp::tx::detail::set_sparse_simd_disabled(1); }
+    ~ScopedTxSparseScalar() { hrp::tx::detail::set_sparse_simd_disabled(0); }
     ScopedTxSparseScalar(const ScopedTxSparseScalar&) = delete;
     ScopedTxSparseScalar& operator=(const ScopedTxSparseScalar&) = delete;
 };
@@ -508,25 +508,25 @@ public:
     size_t max_native_samples_hint() const override { return 1200000; }
     bool prepare(std::string&) override { return true; }
 
-    openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+    openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                  std::string&) override
     {
         if (seq >= frames_)
             return openuwb::runtime::tx::TxFrameStatus::EndOfStream;
         out.seq = seq;
-        out.mod_cfg.code_index = codes_[seq % codes_.size()];
-        out.mod_cfg.sync_repetitions = sync_;
-        out.mod_cfg.sfd_mode = "4z2";
-        out.mod_cfg.insert_sts = false;
-        out.mod_cfg.peak_amplitude = 0.8f;
-        out.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
-        out.psdu.assign(psdu_.begin(), psdu_.end());
-        out.append_fcs = true;
-        out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
-        out.nominal_peak = 0.8f;
-        out.amplitude_scale = 1.0f;
-        out.sc16_scale = 0.0f;
-        out.digital_cfo_hz = 0.0;
+        out.synth.mod_cfg.code_index = codes_[seq % codes_.size()];
+        out.synth.mod_cfg.sync_repetitions = sync_;
+        out.synth.mod_cfg.sfd_mode = "4z2";
+        out.synth.mod_cfg.insert_sts = false;
+        out.synth.mod_cfg.peak_amplitude = 0.8f;
+        out.synth.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
+        out.synth.psdu.assign(psdu_.begin(), psdu_.end());
+        out.synth.append_fcs = true;
+        out.synth.gain_mode = hrp::tx::GainMode::FixedNominal;
+        out.synth.nominal_peak = 0.8f;
+        out.synth.amplitude_scale = 1.0f;
+        out.synth.sc16_scale = 0.0f;
+        out.synth.digital_cfo_hz = 0.0;
         out.pri_ticks_override = 0;
         out.center_freq_hz_override = 0.0;
         return openuwb::runtime::tx::TxFrameStatus::Ready;
@@ -555,26 +555,26 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
         BOOST_REQUIRE(full.sparse_synth_enabled());
         BOOST_REQUIRE(split.sparse_synth_enabled());
 
-        const openuwb::hrp::tx::TxFrameSpec spec =
+        const openuwb::hrp::tx::FrameSynthSpec spec =
             make_fixed_nominal_spec(cfg.mod_cfg, cfg.psdu, shape);
 
         // Warm-up on both builders (FixedNominal reference + prefix seeding).
         std::vector<std::complex<int16_t>> warm;
-        openuwb::hrp::tx::TxSplitWaveform warm_split;
-        openuwb::hrp::tx::TxFrameBuildStats warm_stats;
-        BOOST_REQUIRE_MESSAGE(full.build_frame(spec, warm, &warm_stats, &err),
+        openuwb::hrp::tx::SplitWaveform warm_split;
+        openuwb::hrp::tx::SynthDiagnostics warm_stats;
+        BOOST_REQUIRE_MESSAGE(full.synthesize(spec, warm, &warm_stats, nullptr, &err),
                               err);
         BOOST_REQUIRE_MESSAGE(
-            split.build_frame_split(spec, warm_split, &warm_stats, &err), err);
+            split.synthesize_split(spec, warm_split, &warm_stats, &err), err);
         BOOST_REQUIRE(warm_split.prefix_ref);
-        const hrp::tx::TxPrefixSnapshot* first_prefix = warm_split.prefix_ref.get();
+        const hrp::tx::PrefixSnapshot* first_prefix = warm_split.prefix_ref.get();
 
         std::vector<std::complex<int16_t>> ref;
-        openuwb::hrp::tx::TxSplitWaveform out;
-        openuwb::hrp::tx::TxFrameBuildStats fstats;
-        openuwb::hrp::tx::TxFrameBuildStats sstats;
-        BOOST_REQUIRE_MESSAGE(full.build_frame(spec, ref, &fstats, &err), err);
-        BOOST_REQUIRE_MESSAGE(split.build_frame_split(spec, out, &sstats, &err),
+        openuwb::hrp::tx::SplitWaveform out;
+        openuwb::hrp::tx::SynthDiagnostics fstats;
+        openuwb::hrp::tx::SynthDiagnostics sstats;
+        BOOST_REQUIRE_MESSAGE(full.synthesize(spec, ref, &fstats, nullptr, &err), err);
+        BOOST_REQUIRE_MESSAGE(split.synthesize_split(spec, out, &sstats, &err),
                               err);
 
         BOOST_CHECK(fstats.used_sparse);
@@ -589,10 +589,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
         BOOST_CHECK(cat == ref);
 
         // Identical frame again: reused snapshot, stable pointer, same bytes.
-        openuwb::hrp::tx::TxSplitWaveform out2;
-        openuwb::hrp::tx::TxFrameBuildStats sstats2;
+        openuwb::hrp::tx::SplitWaveform out2;
+        openuwb::hrp::tx::SynthDiagnostics sstats2;
         BOOST_REQUIRE_MESSAGE(
-            split.build_frame_split(spec, out2, &sstats2, &err), err);
+            split.synthesize_split(spec, out2, &sstats2, &err), err);
         BOOST_CHECK(sstats2.synth.prefix_hit);
         BOOST_REQUIRE(out2.prefix_ref);
         BOOST_CHECK_EQUAL(out2.prefix_ref.get(), first_prefix);
@@ -608,7 +608,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
                                       openuwb::hrp::tx::PulseShape::Gaussian};
     for (openuwb::hrp::tx::PulseShape shape : shapes) {
         auto cfg = make_builder_cfg(16);
-        const openuwb::hrp::tx::TxFrameSpec spec =
+        const openuwb::hrp::tx::FrameSynthSpec spec =
             make_fixed_nominal_spec(cfg.mod_cfg, cfg.psdu, shape);
 
         std::vector<std::complex<int16_t>> simd_out;
@@ -616,8 +616,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
             openuwb::hrp::tx::WaveformSynthesizer b(cfg);
             std::string err;
             BOOST_REQUIRE_MESSAGE(b.prepare(err), err);
-            openuwb::hrp::tx::TxSplitWaveform out;
-            BOOST_REQUIRE_MESSAGE(b.build_frame_split(spec, out, nullptr, &err),
+            openuwb::hrp::tx::SplitWaveform out;
+            BOOST_REQUIRE_MESSAGE(b.synthesize_split(spec, out, nullptr, &err),
                                   err);
             BOOST_REQUIRE(out.prefix_ref);
             simd_out = concat_split(out);
@@ -630,8 +630,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
             openuwb::hrp::tx::WaveformSynthesizer b(cfg);
             std::string err;
             BOOST_REQUIRE_MESSAGE(b.prepare(err), err);
-            openuwb::hrp::tx::TxSplitWaveform out;
-            BOOST_REQUIRE_MESSAGE(b.build_frame_split(spec, out, nullptr, &err),
+            openuwb::hrp::tx::SplitWaveform out;
+            BOOST_REQUIRE_MESSAGE(b.synthesize_split(spec, out, nullptr, &err),
                                   err);
             BOOST_REQUIRE(out.prefix_ref);
             scalar_out = concat_split(out);
@@ -691,11 +691,11 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
     ref_cfg.psdu = psdu;
     openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
-    const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
+    const openuwb::hrp::tx::FrameSynthSpec ref_spec = make_fixed_nominal_spec(
         ref_cfg.mod_cfg, psdu, openuwb::hrp::tx::PulseShape::Legacy);
-    openuwb::hrp::tx::TxSplitWaveform ref_split;
+    openuwb::hrp::tx::SplitWaveform ref_split;
     BOOST_REQUIRE_MESSAGE(
-        ref_builder.build_frame_split(ref_spec, ref_split, nullptr, &err), err);
+        ref_builder.synthesize_split(ref_spec, ref_split, nullptr, &err), err);
     BOOST_REQUIRE(ref_split.prefix_ref);
     const size_t prefix_len = ref_split.prefix_ref->prefix_samples;
     BOOST_REQUIRE_GT(prefix_len, 0u);
@@ -769,12 +769,12 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     ref_cfg.psdu = psdu;
     openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
-    const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
+    const openuwb::hrp::tx::FrameSynthSpec ref_spec = make_fixed_nominal_spec(
         ref_cfg.mod_cfg, psdu, openuwb::hrp::tx::PulseShape::Legacy);
 
     std::vector<std::complex<int16_t>> ref_full;
     BOOST_REQUIRE_MESSAGE(
-        ref_builder.build_frame(ref_spec, ref_full, nullptr, &err), err);
+        ref_builder.synthesize(ref_spec, ref_full, nullptr, nullptr, &err), err);
 
     const auto& code10_a = recs[1].stitched_ch[0];
     const auto& code10_b = recs[5].stitched_ch[0];
@@ -815,7 +815,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_error_returns_false_and_slot_depth_zer
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t, openuwb::hrp::tx::TxFrameSpec&,
+        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t, openuwb::runtime::tx::TxFrameScheduleSpec&,
                                      std::string& error) override
         {
             error = "injected source error";
@@ -896,23 +896,23 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
         bool is_static() const override { return false; }
         size_t max_native_samples_hint() const override { return 1200000; }
         bool prepare(std::string&) override { return true; }
-        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+        openuwb::runtime::tx::TxFrameStatus next_frame(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                      std::string&) override
         {
             if (seq >= 2)
                 return openuwb::runtime::tx::TxFrameStatus::EndOfStream;
             out.seq = seq;
-            out.mod_cfg.code_index = 10;
-            out.mod_cfg.sync_repetitions = 16;
-            out.mod_cfg.sfd_mode = "4z2";
-            out.mod_cfg.insert_sts = false;
-            out.mod_cfg.peak_amplitude = 0.8f;
-            out.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
-            out.psdu = { 0x01, 0x02, 0x03, 0x04 };
-            out.append_fcs = true;
-            out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
-            out.nominal_peak = 0.8f;
-            out.amplitude_scale = 1.0f;
+            out.synth.mod_cfg.code_index = 10;
+            out.synth.mod_cfg.sync_repetitions = 16;
+            out.synth.mod_cfg.sfd_mode = "4z2";
+            out.synth.mod_cfg.insert_sts = false;
+            out.synth.mod_cfg.peak_amplitude = 0.8f;
+            out.synth.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
+            out.synth.psdu = { 0x01, 0x02, 0x03, 0x04 };
+            out.synth.append_fcs = true;
+            out.synth.gain_mode = hrp::tx::GainMode::FixedNominal;
+            out.synth.nominal_peak = 0.8f;
+            out.synth.amplitude_scale = 1.0f;
             out.center_freq_hz_override = (seq == 1) ? 6520.0e6 : 6489.6e6;
             return openuwb::runtime::tx::TxFrameStatus::Ready;
         }

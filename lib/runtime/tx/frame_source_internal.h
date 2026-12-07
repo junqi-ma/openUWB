@@ -33,12 +33,12 @@ inline constexpr size_t kResamplerTaps = 2707;
 bool is_blank(const std::string& s);
 void write_le16(uint8_t* p, uint16_t v);
 void write_le32(uint8_t* p, uint32_t v);
-void copy_mod_cfg(openuwb::hrp::tx::HrpModConfig& dst,
-                  const openuwb::hrp::tx::HrpModConfig& src);
+void copy_mod_cfg(openuwb::hrp::tx::ModConfig& dst,
+                  const openuwb::hrp::tx::ModConfig& src);
 void assign_psdu(std::vector<uint8_t>& dst, const uint8_t* src, size_t n);
 void resize_psdu_deterministic(std::vector<uint8_t>& v, size_t n);
 bool valid_pulse_spec(const openuwb::hrp::tx::PulseSpec& pulse);
-bool validate_mod_cfg(const openuwb::hrp::tx::HrpModConfig& cfg,
+bool validate_mod_cfg(const openuwb::hrp::tx::ModConfig& cfg,
                       std::string& error);
 bool validate_psdu_size(size_t n, bool append_fcs, std::string& error);
 bool validate_sync_value(size_t sync, std::string& error);
@@ -47,16 +47,16 @@ bool validate_stream_cfg(const StreamFrameSourceConfig& cfg,
                          std::string& error);
 void fill_base_spec(const StreamFrameSourceConfig& cfg,
                     uint64_t seq,
-                    openuwb::hrp::tx::TxFrameSpec& out);
+                    openuwb::runtime::tx::TxFrameScheduleSpec& out);
 void emit_idle_frame(const StreamFrameSourceConfig& cfg,
                      uint64_t seq,
-                     openuwb::hrp::tx::TxFrameSpec& out);
+                     openuwb::runtime::tx::TxFrameScheduleSpec& out);
 void emit_sliced_frame(const StreamFrameSourceConfig& cfg,
                        uint64_t seq,
                        const uint8_t* payload,
                        size_t n,
                        bool pad,
-                       openuwb::hrp::tx::TxFrameSpec& out);
+                       openuwb::runtime::tx::TxFrameScheduleSpec& out);
 int open_udp_socket(const std::string& bind_ip,
                     uint16_t port,
                     size_t rcvbuf_hint,

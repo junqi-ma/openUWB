@@ -18,8 +18,8 @@ constexpr size_t sps = 1016, q = 512;
 constexpr double fs = 998.4e6, pi = 3.14159265358979323846;
 
 struct Packet {
-    openuwb::hrp::tx::HrpModConfig cfg;
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModConfig cfg;
+    openuwb::hrp::tx::ModScratch scratch;
     std::vector<uint8_t> bytes;
     std::vector<cf> wave, sync, prefix;
     Packet(size_t code, unsigned seed, size_t repetitions=64, size_t psdu_bytes=32) {
@@ -30,7 +30,7 @@ struct Packet {
         const size_t cap = openuwb::hrp::tx::packet_samples_998p4(repetitions, 8, bytes.size(), false, &cfg.pulse) + 512;
         scratch.reserve(127, cap); wave.resize(cap); prefix.resize(cap);
         size_t len = 0;
-        if (!openuwb::hrp::tx::modulate_one(bytes.data(), bytes.size(), cfg, scratch, wave.data(), cap, len))
+        if (!openuwb::hrp::tx::modulate_waveform(bytes.data(), bytes.size(), cfg, scratch, wave.data(), cap, len))
             throw std::runtime_error("packet generation failed");
         wave.resize(len); sync.assign(wave.begin(), wave.begin()+sps);
         if (!openuwb::hrp::tx::modulate_prefix_waveform(cfg, scratch, prefix.data(), cap, len))

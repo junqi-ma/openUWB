@@ -1327,7 +1327,7 @@ class TestDefaultDeny(TwrConfigTestBase):
             c.phy.data_rate = rate
             # The PHR rate is a SEPARATE axis and is NOT set to the payload
             # rate: M0 did that, and required the two to be equal, which is
-            # the inverse of what uwb_hrp_mod_core.h transmits.
+            # the inverse of what pulse.h transmits.
             report = T.validate(c)
             if rate is T.DataRate.R6P8M:
                 self.assertTrue(report.ok(), report.to_string())

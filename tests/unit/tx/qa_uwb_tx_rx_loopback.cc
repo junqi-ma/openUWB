@@ -7,7 +7,7 @@
  * End-to-end per-frame TX -> native-rate resample -> demodulate_one loopback.
  *
  * This is the real-time counterpart of qa_uwb_hrp_mod_rx_loopback.cc: every
- * frame goes through openuwb::hrp::tx::WaveformSynthesizer::build_frame() (sparse synthesizer),
+ * frame goes through openuwb::hrp::tx::WaveformSynthesizer::synthesize() (sparse synthesizer),
  * is upsampled from 737.28 to 998.4 MS/s with the frozen 65/48 RX core, and
  * decoded with the real receiver.  Varying code/sync/SFD/pulse/PSDU length
  * must all pass FCS.
@@ -19,7 +19,7 @@
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -110,7 +110,7 @@ struct LoopbackResult {
 };
 
 LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
-                            const openuwb::hrp::tx::HrpModConfig& cfg,
+                            const openuwb::hrp::tx::ModConfig& cfg,
                             const std::vector<uint8_t>& payload,
                             const std::vector<float>& rx_taps)
 {
@@ -133,13 +133,13 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
 
     // Ideal work-rate preamble template.
     const auto wire = wire_psdu(payload);
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     const size_t packet = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, 8, wire.size(), cfg.insert_sts, &cfg.pulse);
     scratch.reserve(wire.size(), packet);
     std::vector<std::complex<float>> ideal(packet);
     size_t ideal_n = 0;
-    if (!openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg, scratch,
+    if (!openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), cfg, scratch,
                            ideal.data(), ideal.size(), ideal_n)) {
         return res;
     }
@@ -199,7 +199,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
         load_text_taps(root + "resampler_65_48/taps_realtime_minorder.txt");
     BOOST_REQUIRE_MESSAGE(!rx_taps.empty(), "missing RX 65/48 taps");
 
-    openuwb::hrp::tx::WaveformSynthConfig wf;
+    openuwb::hrp::tx::SynthConfig wf;
     wf.native_rate_hz = support::kNativeRate737p28MHz;
     wf.mod_cfg.code_index = 10;
     wf.mod_cfg.sync_repetitions = 64;
@@ -226,7 +226,7 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
             for (const char* sfd : sfds) {
                 for (size_t len : lengths) {
                     for (int pulse = 0; pulse < 2; ++pulse) {
-                        openuwb::hrp::tx::TxFrameSpec spec;
+                        openuwb::hrp::tx::FrameSynthSpec spec;
                         spec.mod_cfg.code_index = code;
                         spec.mod_cfg.sync_repetitions = sync;
                         spec.mod_cfg.sfd_mode = sfd;
@@ -239,15 +239,15 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
                         for (size_t i = 0; i < len; ++i)
                             spec.psdu[i] = static_cast<uint8_t>(0x40 + i + code);
                         spec.append_fcs = true;
-                        spec.gain_mode = hrp::tx::TxGainMode::FixedNominal;
+                        spec.gain_mode = hrp::tx::GainMode::FixedNominal;
                         spec.amplitude_scale = 1.0f;
 
                         std::vector<std::complex<int16_t>> sc16;
-                        openuwb::hrp::tx::TxFrameBuildStats bstats;
+                        openuwb::hrp::tx::SynthDiagnostics bstats;
                         std::string berr;
                         BOOST_REQUIRE_MESSAGE(
-                            builder.build_frame(spec, sc16, &bstats, &berr),
-                            "build_frame code=" << code << " sync=" << sync
+                            builder.synthesize(spec, sc16, &bstats, nullptr, &berr),
+                            "synthesize code=" << code << " sync=" << sync
                                                 << " len=" << len << ": "
                                                 << berr);
                         BOOST_CHECK_MESSAGE(bstats.used_sparse,

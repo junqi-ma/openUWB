@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Host-side timing of IEEE 802.15.4a HRP BPRF packet synthesis
- * (modulate_one at 998.4 MS/s).
+ * (modulate_waveform at 998.4 MS/s).
  *
  * P3 gate: 64-SYNC, PSDU 127 B, mean <= 1000 us/packet for both a
  * cached (identical) PSDU and a per-packet unique PSDU.  Prefix
@@ -19,7 +19,7 @@
  * Exit 0 if the 64-SYNC 127 B gates pass.
  */
 
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 
 #include <algorithm>
@@ -34,11 +34,11 @@
 #include <string>
 #include <vector>
 
-using openuwb::hrp::tx::HrpModConfig;
-using openuwb::hrp::tx::HrpModScratch;
+using openuwb::hrp::tx::ModConfig;
+using openuwb::hrp::tx::ModScratch;
 using openuwb::hrp::tx::kMaxHrpTxSamples;
 using openuwb::hrp::tx::make_random_psdu;
-using openuwb::hrp::tx::modulate_one;
+using openuwb::hrp::tx::modulate_waveform;
 using openuwb::hrp::tx::packet_samples_998p4;
 using gr_complex = std::complex<float>;
 
@@ -119,7 +119,7 @@ main(int argc, char** argv)
         return 2;
     }
 
-    HrpModScratch scratch;
+    ModScratch scratch;
     scratch.reserve(openuwb::hrp::kMaxPsduBytes, kMaxHrpTxSamples);
     std::vector<gr_complex> tx(kMaxHrpTxSamples);
 
@@ -130,7 +130,7 @@ main(int argc, char** argv)
         return 2;
     }
 
-    HrpModConfig cfg;
+    ModConfig cfg;
     cfg.code_index = 9;
     cfg.sync_repetitions = kSync64;
     cfg.sfd_mode = "ieee";
@@ -138,10 +138,10 @@ main(int argc, char** argv)
 
     const size_t n64 = packet_samples_998p4(kSync64, 8, kPsdu127);
     size_t n = 0;
-    if (!modulate_one(psdu_fixed.data(), psdu_fixed.size(), cfg, scratch,
+    if (!modulate_waveform(psdu_fixed.data(), psdu_fixed.size(), cfg, scratch,
                       tx.data(), tx.size(), n) ||
         n != n64) {
-        std::fprintf(stderr, "modulate_one P1 profile failed (n=%zu want=%zu)\n",
+        std::fprintf(stderr, "modulate_waveform P1 profile failed (n=%zu want=%zu)\n",
                      n, n64);
         return 2;
     }
@@ -153,10 +153,10 @@ main(int argc, char** argv)
 
     const Stats cached = time_loop(warmup, rounds, [&]() {
         size_t nn = 0;
-        if (!modulate_one(psdu_fixed.data(), psdu_fixed.size(), cfg, scratch,
+        if (!modulate_waveform(psdu_fixed.data(), psdu_fixed.size(), cfg, scratch,
                           tx.data(), tx.size(), nn) ||
             nn != n64)
-            throw std::runtime_error("modulate_one cached failed");
+            throw std::runtime_error("modulate_waveform cached failed");
     });
 
     std::vector<uint8_t> psdu_var = psdu_fixed;
@@ -164,44 +164,44 @@ main(int argc, char** argv)
     const Stats unique = time_loop(warmup, rounds, [&]() {
         psdu_var = make_random_psdu(125, seed++, true);
         size_t nn = 0;
-        if (!modulate_one(psdu_var.data(), psdu_var.size(), cfg, scratch,
+        if (!modulate_waveform(psdu_var.data(), psdu_var.size(), cfg, scratch,
                           tx.data(), tx.size(), nn) ||
             nn != n64)
-            throw std::runtime_error("modulate_one unique failed");
+            throw std::runtime_error("modulate_waveform unique failed");
     });
 
-    HrpModConfig cfg0 = cfg;
+    ModConfig cfg0 = cfg;
     const size_t n0 = packet_samples_998p4(kSync64, 8, 0);
     const Stats psdu0 = time_loop(warmup, rounds, [&]() {
         size_t nn = 0;
-        if (!modulate_one(nullptr, 0, cfg0, scratch, tx.data(), tx.size(),
+        if (!modulate_waveform(nullptr, 0, cfg0, scratch, tx.data(), tx.size(),
                           nn) ||
             nn != n0)
-            throw std::runtime_error("modulate_one psdu0 failed");
+            throw std::runtime_error("modulate_waveform psdu0 failed");
     });
 
-    HrpModConfig cfg2k = cfg;
+    ModConfig cfg2k = cfg;
     cfg2k.sync_repetitions = 2048;
     const size_t n2k = packet_samples_998p4(2048, 8, 0);
     const Stats sync2k = time_loop(2, std::min<size_t>(rounds, 8), [&]() {
         size_t nn = 0;
-        if (!modulate_one(nullptr, 0, cfg2k, scratch, tx.data(), tx.size(),
+        if (!modulate_waveform(nullptr, 0, cfg2k, scratch, tx.data(), tx.size(),
                           nn) ||
             nn != n2k)
-            throw std::runtime_error("modulate_one 2048-SYNC failed");
+            throw std::runtime_error("modulate_waveform 2048-SYNC failed");
     });
 
-    HrpModConfig cfg_sts = cfg;
+    ModConfig cfg_sts = cfg;
     cfg_sts.sfd_mode = "4z2";
     cfg_sts.insert_sts = true;
     const auto psdu22 = make_random_psdu(20, 9u, true);
     const size_t nsts = packet_samples_998p4(kSync64, 8, psdu22.size(), true);
     const Stats sts = time_loop(warmup, rounds, [&]() {
         size_t nn = 0;
-        if (!modulate_one(psdu22.data(), psdu22.size(), cfg_sts, scratch,
+        if (!modulate_waveform(psdu22.data(), psdu22.size(), cfg_sts, scratch,
                           tx.data(), tx.size(), nn) ||
             nn != nsts)
-            throw std::runtime_error("modulate_one sts failed");
+            throw std::runtime_error("modulate_waveform sts failed");
     });
 
     print_stats("64-SYNC 127B cached", cached, true);

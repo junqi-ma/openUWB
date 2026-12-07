@@ -29,8 +29,8 @@ namespace {
 
 using SteadyClock = std::chrono::steady_clock;
 
-void accumulate_profile(hrp::tx::TxSparseSynthProfile& dst,
-                        const hrp::tx::TxSparseSynthProfile& src)
+void accumulate_profile(hrp::tx::SparseSynthProfile& dst,
+                        const hrp::tx::SparseSynthProfile& src)
 {
     dst.setup_us += src.setup_us;
     dst.kernel_us += src.kernel_us;
@@ -49,15 +49,15 @@ struct TxSlot {
     uint64_t seq = 0;
     bool skip = false;
     std::string error;
-    openuwb::hrp::tx::TxFrameSpec spec;
+    TxFrameScheduleSpec spec;
     std::string sfd_storage; // stable storage for spec.mod_cfg.sfd_mode
     /// Prefix snapshot (shared, immutable) + dynamic PHR/payload tail.  The
     /// sender slices both into burst fragments without copying the prefix.
-    openuwb::hrp::tx::TxSplitWaveform split_wave;
+    openuwb::hrp::tx::SplitWaveform split_wave;
     double synth_us = 0.0;
     double build_us = 0.0;
     double event_gen_us = 0.0;
-    hrp::tx::TxSparseSynthProfile profile;
+    hrp::tx::SparseSynthProfile profile;
     size_t events = 0;
     size_t prefix_samples = 0;
     bool used_sparse = false;
@@ -79,7 +79,7 @@ int64_t safe_switch_period_ticks(double seconds, double rate_hz)
 
 namespace {
 
-bool load_taps_if_needed(openuwb::hrp::tx::WaveformSynthConfig& wf,
+bool load_taps_if_needed(openuwb::hrp::tx::SynthConfig& wf,
                          const std::string& resource_dir,
                          std::string& error)
 {
@@ -139,7 +139,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         cfg_.frame_source && !cfg_.frame_source->is_static();
     if (!realtime) {
         // ---- legacy single-buffer path (zero-copy, no worker threads) ----
-        openuwb::hrp::tx::WaveformSynthConfig wf = cfg_.waveform;
+        openuwb::hrp::tx::SynthConfig wf = cfg_.waveform;
         if (!load_taps_if_needed(wf, cfg_.resource_dir, error))
             return false;
         wf.enable_sparse_synth = cfg_.enable_sparse_synth;
@@ -159,8 +159,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         } else if (cfg_.frame_source) {
             if (!cfg_.frame_source->prepare(error))
                 return false;
-            openuwb::hrp::tx::TxFrameSpec spec;
-            spec.psdu.reserve(127);
+            TxFrameScheduleSpec spec;
+            spec.synth.psdu.reserve(127);
             std::string ferr;
             const auto st = cfg_.frame_source->next_frame(0, spec, ferr);
             if (st != TxFrameStatus::Ready) {
@@ -168,8 +168,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                                      : ferr;
                 return false;
             }
-            openuwb::hrp::tx::TxFrameBuildStats bstats;
-            if (!builder.build_frame(spec, sc16_wave, &bstats, &error))
+            openuwb::hrp::tx::SynthDiagnostics bstats;
+            if (!builder.synthesize(spec.synth, sc16_wave, &bstats, nullptr, &error))
                 return false;
             stats_out.frames_generated = 1;
             stats_out.frames_fallback_legacy += bstats.fallback_legacy ? 1 : 0;
@@ -178,7 +178,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             stats_out.event_gen_us_total += bstats.event_gen_us;
             accumulate_profile(stats_out.profile_total, bstats.synth.profile);
         } else {
-            if (!builder.build_default(sc16_wave, nullptr, &error))
+            if (!builder.synthesize_default(sc16_wave, nullptr, &error))
                 return false;
         }
 
@@ -241,8 +241,15 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                 dyn_psdu[1] = static_cast<uint8_t>((seq >> 8) & 0xFF);
                 dyn_psdu[2] = static_cast<uint8_t>((seq >> 16) & 0xFF);
                 dyn_psdu[3] = static_cast<uint8_t>((seq >> 24) & 0xFF);
-                if (!builder.build_once(dyn_psdu.data(), dyn_psdu.size(),
-                                        sc16_wave, nullptr, &error)) {
+                openuwb::hrp::tx::FrameSynthSpec dyn_spec;
+                dyn_spec.mod_cfg = cfg_.waveform.mod_cfg;
+                dyn_spec.psdu = dyn_psdu;
+                dyn_spec.append_fcs = cfg_.waveform.append_fcs;
+                dyn_spec.gain_mode = openuwb::hrp::tx::GainMode::AutoPeak;
+                dyn_spec.amplitude_scale = 1.0f;
+                dyn_spec.sc16_scale = cfg_.waveform.sc16_scale;
+                if (!builder.synthesize(dyn_spec, sc16_wave, nullptr, nullptr,
+                                        &error)) {
                     return false;
                 }
             }
@@ -358,7 +365,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     if (!cfg_.frame_source->prepare(error))
         return false;
 
-    openuwb::hrp::tx::WaveformSynthConfig wf = cfg_.waveform;
+    openuwb::hrp::tx::SynthConfig wf = cfg_.waveform;
     if (!load_taps_if_needed(wf, cfg_.resource_dir, error))
         return false;
     wf.enable_sparse_synth = cfg_.enable_sparse_synth;
@@ -398,9 +405,9 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     const size_t depth = slot_depth;
     std::vector<TxSlot> slots(depth);
     for (auto& s : slots) {
-        s.spec.psdu.reserve(127);
+        s.spec.synth.psdu.reserve(127);
         s.sfd_storage = "ieee";
-        s.spec.mod_cfg.sfd_mode = s.sfd_storage.c_str();
+        s.spec.synth.mod_cfg.sfd_mode = s.sfd_storage.c_str();
         s.split_wave.tail_sc16.reserve(max_native);
     }
 
@@ -422,9 +429,9 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 
     // ---- producer ----
     std::thread producer([&]() {
-        openuwb::hrp::tx::TxFrameSpec local;
-        local.psdu.reserve(127);
-        local.mod_cfg.sfd_mode = "ieee";
+        TxFrameScheduleSpec local;
+        local.synth.psdu.reserve(127);
+        local.synth.mod_cfg.sfd_mode = "ieee";
         uint64_t seq = 0;
         while (!stop_requested_.load(std::memory_order_acquire) &&
                !backend_.stop_requested() && !abort.load()) {
@@ -455,7 +462,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             }
 
             local.seq = seq;
-            local.psdu.clear();
+            local.synth.psdu.clear();
             std::string ferr;
             const TxFrameStatus st = cfg_.frame_source->next_frame(seq, local,
                                                                    ferr);
@@ -464,18 +471,18 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                 std::unique_lock<std::mutex> lk(m);
                 TxSlot& s = slots[idx];
                 s.spec.seq = seq;
-                s.spec.mod_cfg = local.mod_cfg;
-                s.sfd_storage = local.mod_cfg.sfd_mode
-                    ? local.mod_cfg.sfd_mode
+                s.spec.synth.mod_cfg = local.synth.mod_cfg;
+                s.sfd_storage = local.synth.mod_cfg.sfd_mode
+                    ? local.synth.mod_cfg.sfd_mode
                     : "ieee";
-                s.spec.mod_cfg.sfd_mode = s.sfd_storage.c_str();
-                s.spec.psdu.assign(local.psdu.begin(), local.psdu.end());
-                s.spec.append_fcs = local.append_fcs;
-                s.spec.gain_mode = local.gain_mode;
-                s.spec.amplitude_scale = local.amplitude_scale;
-                s.spec.sc16_scale = local.sc16_scale;
-                s.spec.nominal_peak = local.nominal_peak;
-                s.spec.digital_cfo_hz = local.digital_cfo_hz;
+                s.spec.synth.mod_cfg.sfd_mode = s.sfd_storage.c_str();
+                s.spec.synth.psdu.assign(local.synth.psdu.begin(), local.synth.psdu.end());
+                s.spec.synth.append_fcs = local.synth.append_fcs;
+                s.spec.synth.gain_mode = local.synth.gain_mode;
+                s.spec.synth.amplitude_scale = local.synth.amplitude_scale;
+                s.spec.synth.sc16_scale = local.synth.sc16_scale;
+                s.spec.synth.nominal_peak = local.synth.nominal_peak;
+                s.spec.synth.digital_cfo_hz = local.synth.digital_cfo_hz;
                 s.spec.pri_ticks_override = local.pri_ticks_override;
                 s.spec.center_freq_hz_override =
                     local.center_freq_hz_override;
@@ -529,8 +536,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     workers.reserve(cfg_.synth_workers);
     for (size_t w = 0; w < cfg_.synth_workers; ++w) {
         workers.emplace_back([&, w]() {
-            openuwb::hrp::tx::TxFrameSpec local;
-            local.psdu.reserve(127);
+            TxFrameScheduleSpec local;
+            local.synth.psdu.reserve(127);
             while (true) {
                 size_t idx = 0;
                 {
@@ -548,23 +555,23 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                     work.pop_front();
                     TxSlot& s = slots[idx];
                     local.seq = s.seq;
-                    local.mod_cfg = s.spec.mod_cfg;
-                    local.psdu.assign(s.spec.psdu.begin(), s.spec.psdu.end());
-                    local.append_fcs = s.spec.append_fcs;
-                    local.gain_mode = s.spec.gain_mode;
-                    local.amplitude_scale = s.spec.amplitude_scale;
-                    local.sc16_scale = s.spec.sc16_scale;
-                    local.nominal_peak = s.spec.nominal_peak;
-                    local.digital_cfo_hz = s.spec.digital_cfo_hz;
+                    local.synth.mod_cfg = s.spec.synth.mod_cfg;
+                    local.synth.psdu.assign(s.spec.synth.psdu.begin(), s.spec.synth.psdu.end());
+                    local.synth.append_fcs = s.spec.synth.append_fcs;
+                    local.synth.gain_mode = s.spec.synth.gain_mode;
+                    local.synth.amplitude_scale = s.spec.synth.amplitude_scale;
+                    local.synth.sc16_scale = s.spec.synth.sc16_scale;
+                    local.synth.nominal_peak = s.spec.synth.nominal_peak;
+                    local.synth.digital_cfo_hz = s.spec.synth.digital_cfo_hz;
                     local.pri_ticks_override = s.spec.pri_ticks_override;
                     local.center_freq_hz_override =
                         s.spec.center_freq_hz_override;
                 }
 
-                openuwb::hrp::tx::TxFrameBuildStats bstats;
+                openuwb::hrp::tx::SynthDiagnostics bstats;
                 std::string berr;
-                const bool ok = builders[w]->build_frame_split(
-                    local, slots[idx].split_wave, &bstats, &berr);
+                const bool ok = builders[w]->synthesize_split(
+                    local.synth, slots[idx].split_wave, &bstats, &berr);
 
                 {
                     std::unique_lock<std::mutex> lk(m);
@@ -629,7 +636,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     // then the dynamic tail, so the sender never copies the SYNC+SFD+STS
     // waveform.  All fragments must fit the fixed backend arrays.
     const uint64_t frag_max = max_frag;
-    auto build_split_fragments = [&](const openuwb::hrp::tx::TxSplitWaveform& split,
+    auto build_split_fragments = [&](const openuwb::hrp::tx::SplitWaveform& split,
                                      bool timed,
                                      int64_t tx_ticks,
                                      size_t& n_frags_out,

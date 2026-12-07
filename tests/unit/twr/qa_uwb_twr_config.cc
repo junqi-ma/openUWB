@@ -154,7 +154,7 @@ TwrConfig minimal(Protocol protocol = Protocol::Ss, Role role = Role::Initiator)
     c.phy.preamble_symbols = preamble_length_symbols(PreambleLength::Sym64);
     c.phy.prf_class = PrfClass::Bprf64;
     c.phy.data_rate = DataRate::R6p8M;
-    // 0.85 Mb/s PHR + 6.81 Mb/s payload: the profile uwb_hrp_mod_core.h
+    // 0.85 Mb/s PHR + 6.81 Mb/s payload: the profile pulse.h
     // actually modulates.  The two rates are separate fields.
     c.phy.phr_rate = PhrRate::Standard850k;
 
@@ -771,7 +771,7 @@ BOOST_AUTO_TEST_CASE(shipped_whitelist_is_measured_not_default_deny_forever)
 
 BOOST_AUTO_TEST_CASE(shipped_whitelist_accepts_measured_data_rate_only)
 {
-    // 6.81 Mb/s is the ONLY measured PAYLOAD rate: uwb_hrp_mod_core.h hardcodes
+    // 6.81 Mb/s is the ONLY measured PAYLOAD rate: pulse.h hardcodes
     // the payload geometry (64 chips/burst, 64 chips/symbol, scrambler offset
     // 1344) and uwb_demod_core.h:stage_payload_fcs always decodes the 6.81
     // geometry.  The PHR is a SEPARATE axis at its own 0.85 Mb/s rate, which
@@ -1409,7 +1409,7 @@ BOOST_AUTO_TEST_CASE(sfd_length_must_match_the_mode)
 // ---------------------------------------------------------------------------
 // M0.1 / R2: the PHR rate is its OWN quantity, not the payload rate.
 //
-// The modulator's frozen profile (uwb_hrp_mod_core.h:8-12) is "0.85 Mb/s PHR
+// The modulator's frozen profile (pulse.h:8-12) is "0.85 Mb/s PHR
 // + 6.81 Mb/s payload", and the constants back it: the PHR is 21 symbols of
 // 512 chips (kPhrSymbols / kPhrChipsPerSymbol) while the payload is 8 chips
 // per burst of 64 per symbol.  The PHR is a different modulation of a

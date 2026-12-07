@@ -24,7 +24,7 @@ using namespace openuwb;
 BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 {
     for (double rate : {support::kNativeRate737p28MHz, support::kNativeRate491p52MHz}) {
-        openuwb::hrp::tx::WaveformSynthConfig wcfg;
+        openuwb::hrp::tx::SynthConfig wcfg;
         wcfg.native_rate_hz = rate;
         wcfg.mod_cfg.code_index = 10;
         wcfg.mod_cfg.sync_repetitions = 64;
@@ -42,7 +42,7 @@ BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 
         std::vector<std::complex<int16_t>> sc16;
         dsp::Sc16QuantizeStats st;
-        BOOST_REQUIRE_MESSAGE(builder.build_default(sc16, &st, &err), err);
+        BOOST_REQUIRE_MESSAGE(builder.synthesize_default(sc16, &st, &err), err);
         BOOST_CHECK(!sc16.empty());
         BOOST_CHECK_EQUAL(st.saturated, 0u);
         BOOST_CHECK(!st.has_non_finite);

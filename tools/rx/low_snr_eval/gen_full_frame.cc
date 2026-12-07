@@ -1,7 +1,7 @@
 // Full-frame BPRF generator for the low-SNR evaluation matrix.
 // Writes a CF32 stream at the 998.4 MS/s WORK grid with one frame per 1 ms
-// slot (998400 samples), using the production modulator openuwb::hrp::tx::modulate_one.
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+// slot (998400 samples), using the production modulator openuwb::hrp::tx::modulate_waveform.
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <cmath>
 #include <complex>
@@ -59,7 +59,7 @@ int main(int argc, char** argv)
     std::mt19937 rng(seed);
     std::uniform_int_distribution<int> byte_dist(0, 255);
 
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.code_index = code;
     cfg.sync_repetitions = sync_reps;
     cfg.sfd_mode = sfd.c_str();
@@ -67,7 +67,7 @@ int main(int argc, char** argv)
 
     const size_t count = openuwb::hrp::tx::packet_samples_998p4(
         sync_reps, 8, psdu_bytes, cfg.insert_sts, &cfg.pulse);
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(psdu_bytes, count);
 
     std::vector<cf> wave(count);
@@ -93,10 +93,10 @@ int main(int argc, char** argv)
             truth << '\n';
         }
         size_t written = 0;
-        if (!openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
+        if (!openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), cfg,
                                        scratch, wave.data(), wave.size(),
                                        written)) {
-            std::fprintf(stderr, "modulate_one failed at packet %zu\n", p);
+            std::fprintf(stderr, "modulate_waveform failed at packet %zu\n", p);
             return 1;
         }
         if (written > kSlot) {

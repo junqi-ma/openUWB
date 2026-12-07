@@ -69,7 +69,7 @@ int64_t floordiv(int64_t a,int64_t b) {
 
 Result run(
  const cf* y,size_t n,const std::vector<uint8_t>& phr,
- const std::vector<uint8_t>& psdu,bool fcs_pass,const openuwb::hrp::tx::HrpModConfig& profile,
+ const std::vector<uint8_t>& psdu,bool fcs_pass,const openuwb::hrp::tx::ModConfig& profile,
  const SicModel& m,const cf* reference_sync,size_t sync_n,
  int64_t roi_lo,int64_t roi_hi,FullPacketScratch& s,cf* out,cf* ihat) {
     Result r;
@@ -107,7 +107,7 @@ Result run(
     r.validate_us=us(tv);
     const auto tt=Clock::now();
     size_t plen=0;
-    if(!openuwb::hrp::tx::modulate_one(psdu.data(),psdu.size(),profile,s.modulator,
+    if(!openuwb::hrp::tx::modulate_waveform(psdu.data(),psdu.size(),profile,s.modulator,
                          s.waveform.data(),s.capacity,plen) || plen<sync_n) {
         r.reason="tx_failed";r.tx_us=us(tt);return r;
     }

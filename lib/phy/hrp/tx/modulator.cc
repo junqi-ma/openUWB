@@ -2,12 +2,12 @@
  * openuwb::hrp::tx implementation: the STS DRBG table and the pulse-shaping
  * lookup tables (kStsDrbgBprf, kPulse48), the RS/PHR/convolution/placement
  * helpers and all modulator entry points.  These bodies were moved out of
- * include/openuwb/phy/hrp/tx/hrp_mod_core.h; the header now declares the
- * public API and structs, so consumers compile unchanged.
+ * include/openuwb/phy/hrp/tx/modulator.h; the header now declares the
+ * public API and structs.
  */
 
 #include <openuwb/support/sample_rate.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <openuwb/phy/hrp/common/frame_params.h>
 
@@ -83,6 +83,8 @@ constexpr float kPulse48[kPulseTaps] = {
 };
 
 // ---- public utility bodies ----
+namespace {
+
 const char* pulse_shape_name(PulseShape shape)
 {
     switch (shape) {
@@ -164,6 +166,8 @@ bool pulse_spec_valid(const PulseSpec& spec)
     }
 }
 
+} // namespace
+
 std::vector<float> make_pulse_taps(const PulseSpec& spec)
 {
     if (!pulse_spec_valid(spec))
@@ -212,7 +216,7 @@ std::vector<float> make_pulse_taps(const PulseSpec& spec)
     return taps;
 }
 
-bool ensure_pulse(const HrpModConfig& cfg, HrpModScratch& scratch)
+bool ensure_pulse(const ModConfig& cfg, ModScratch& scratch)
 {
     const PulseSpec& spec = cfg.pulse;
     if (!pulse_spec_valid(spec)) {
@@ -258,6 +262,8 @@ bool ensure_pulse(const HrpModConfig& cfg, HrpModScratch& scratch)
     return true;
 }
 
+namespace {
+
 size_t pulse_tail_extra(const PulseSpec& spec)
 {
     if (spec.shape == PulseShape::Legacy)
@@ -273,6 +279,8 @@ size_t payload_bpm_symbols(size_t psdu_bytes)
     const size_t num_blocks = (psdu_bits + 329) / 330;
     return psdu_bits + 48 * num_blocks;
 }
+
+} // namespace
 
 size_t packet_samples_998p4(size_t sync_repetitions,
                             size_t n_sfd,
@@ -291,6 +299,8 @@ size_t packet_samples_998p4(size_t sync_repetitions,
     return n;
 }
 
+namespace {
+
 bool sfd_mode_is_4z(const char* sfd_mode)
 {
     if (!sfd_mode)
@@ -300,6 +310,8 @@ bool sfd_mode_is_4z(const char* sfd_mode)
            std::strcmp(sfd_mode, "4z3") == 0 ||
            std::strcmp(sfd_mode, "4z4") == 0;
 }
+
+} // namespace
 
 // ---- detail namespace bodies ----
 
@@ -572,14 +584,14 @@ bool fill_spread_buffer(std::vector<int8_t>& buf,
     return fill_bprf_spread(buf.data(), buf.size(), code_index, 0);
 }
 
-void swap_pn_active(HrpModScratch& scratch, PnCacheEntry& slot)
+void swap_pn_active(ModScratch& scratch, PnCacheEntry& slot)
 {
     std::swap(scratch.spread, slot.spread);
     std::swap(scratch.pn_code_index, slot.code_index);
     std::swap(scratch.pn_valid, slot.valid);
 }
 
-bool ensure_pn(HrpModScratch& scratch, size_t code_index, size_t min_len)
+bool ensure_pn(ModScratch& scratch, size_t code_index, size_t min_len)
 {
     if (scratch.pn_valid && scratch.pn_code_index == code_index &&
         scratch.spread.size() >= min_len) {
@@ -857,8 +869,8 @@ float abs_peak(const float* y, size_t n)
     return peak;
 }
 
-bool prefix_key_matches(const HrpPrefixCache& p,
-                               const HrpModConfig& cfg,
+bool prefix_key_matches(const PrefixCache& p,
+                               const ModConfig& cfg,
                                size_t n_sfd,
                                uint64_t pulse_generation)
 {
@@ -877,8 +889,8 @@ bool prefix_key_matches(const HrpPrefixCache& p,
     return std::strcmp(p.sfd_mode, mode) == 0;
 }
 
-void prefix_key_update(HrpPrefixCache& p,
-                              const HrpModConfig& cfg,
+void prefix_key_update(PrefixCache& p,
+                              const ModConfig& cfg,
                               size_t n_sfd,
                               uint64_t pulse_generation)
 {
@@ -895,10 +907,10 @@ void prefix_key_update(HrpPrefixCache& p,
     p.event_count = 0;
 }
 
-bool ensure_prefix(const HrpModConfig& cfg,
+bool ensure_prefix(const ModConfig& cfg,
                           const int8_t* sfd,
                           size_t n_sfd,
-                          HrpModScratch& scratch,
+                          ModScratch& scratch,
                           const float* taps,
                           size_t n_taps)
 {
@@ -933,16 +945,16 @@ bool ensure_prefix(const HrpModConfig& cfg,
     return true;
 }
 
-bool ensure_prefix_events(const HrpModConfig& cfg,
+bool ensure_prefix_events(const ModConfig& cfg,
                                  const int8_t* sfd,
                                  size_t n_sfd,
-                                 HrpModScratch& scratch)
+                                 ModScratch& scratch)
 {
     const uint64_t pulse_generation = scratch.pulse_generation;
-    auto key_matches = [&](const HrpPrefixCache& p) {
+    auto key_matches = [&](const PrefixCache& p) {
         return prefix_key_matches(p, cfg, n_sfd, pulse_generation);
     };
-    auto cache_hit = [&](const HrpPrefixCache& p) {
+    auto cache_hit = [&](const PrefixCache& p) {
         return p.events_valid && key_matches(p);
     };
 
@@ -962,7 +974,7 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
         // O(1) whole-entry swap: the previous active prefix moves into the
         // slot instead of being copied or regenerated.
         for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
-            HrpPrefixCache& slot = scratch.prefix_slots[i];
+            PrefixCache& slot = scratch.prefix_slots[i];
             if (cache_hit(slot)) {
                 std::swap(scratch.prefix, slot);
                 scratch.prefix.last_used_seq = ++scratch.prefix_use_seq;
@@ -972,7 +984,7 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
 
         // Miss: reuse an empty slot if one exists, otherwise the least
         // recently used one.
-        HrpPrefixCache* victim = nullptr;
+        PrefixCache* victim = nullptr;
         for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
             if (!scratch.prefix_slots[i].events_valid) {
                 victim = &scratch.prefix_slots[i];
@@ -1035,13 +1047,13 @@ bool ensure_prefix_events(const HrpModConfig& cfg,
 
 bool encode_hrp_packet(const uint8_t* psdu,
                               size_t psdu_len,
-                              const HrpModConfig& cfg,
-                              HrpModScratch& scratch,
+                              const ModConfig& cfg,
+                              ModScratch& scratch,
                               const int8_t* sfd,
                               size_t n_sfd,
-                              HrpCodedGeometry& g)
+                              CodedGeometry& g)
 {
-    g = HrpCodedGeometry{};
+    g = CodedGeometry{};
     g.n_base = packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, psdu_len, cfg.insert_sts);
     g.n_out = packet_samples_998p4(
@@ -1096,10 +1108,10 @@ bool encode_hrp_packet(const uint8_t* psdu,
     return true;
 }
 
-bool modulate_one_impl(const uint8_t* psdu,
+bool modulate_waveform_impl(const uint8_t* psdu,
                          size_t psdu_len,
-                         const HrpModConfig& cfg,
-                         HrpModScratch& scratch,
+                         const ModConfig& cfg,
+                         ModScratch& scratch,
                          std::complex<float>* out,
                          size_t out_cap,
                          size_t& out_n,
@@ -1138,7 +1150,7 @@ bool modulate_one_impl(const uint8_t* psdu,
     const float* taps = scratch.pulse_data();
     const size_t n_taps = scratch.pulse_len();
 
-    HrpCodedGeometry g;
+    CodedGeometry g;
     if (!encode_hrp_packet(psdu, psdu_len, cfg, scratch, sfd, n_sfd, g))
         return false;
     const size_t n_out = g.n_out;
@@ -1199,15 +1211,15 @@ bool modulate_one_impl(const uint8_t* psdu,
     return true;
 }
 
-bool generate_split_pulse_events_impl(const uint8_t* psdu,
+bool encode_split_events_impl(const uint8_t* psdu,
                                       size_t psdu_len,
-                                      const HrpModConfig& cfg,
-                                      HrpModScratch& scratch,
+                                      const ModConfig& cfg,
+                                      ModScratch& scratch,
                                       size_t sample_cap,
-                                      SplitPulseList& out,
+                                      SplitPulseEvents& out,
                                       bool unit_impulse_only)
 {
-    out = SplitPulseList{};
+    out = SplitPulseEvents{};
     scratch.dynamic_count = 0;
     if (psdu_len > 0 && !psdu)
         return false;
@@ -1225,8 +1237,8 @@ bool generate_split_pulse_events_impl(const uint8_t* psdu,
         return false;
     // The SIC sparse event list is the unit-impulse representation only.  Any
     // transmit shaping belongs to the estimated CIR, not to remodulation.
-    // The full-TX path (generate_pulse_events) skips this restriction: its
-    // event list is shaped later by the synthesizer.
+    // The full-TX path (encode_pulse_events with ImpulseMode::Shaped) skips
+    // this restriction; its event list is shaped later by the synthesizer.
     if (unit_impulse_only &&
         (cfg.peak_amplitude != 1.f ||
          cfg.pulse.shape != PulseShape::External ||
@@ -1241,7 +1253,7 @@ bool generate_split_pulse_events_impl(const uint8_t* psdu,
     if (!ensure_pulse(cfg, scratch))
         return false;
 
-    HrpCodedGeometry g;
+    CodedGeometry g;
     if (!encode_hrp_packet(psdu, psdu_len, cfg, scratch, sfd, n_sfd, g))
         return false;
     if (g.n_out > sample_cap || g.n_out > kMaxHrpTxSamples)
@@ -1288,7 +1300,7 @@ bool generate_split_pulse_events_impl(const uint8_t* psdu,
     scratch.dynamic_count = idx;
 
     if (scratch.prefix.generation_token == 0) {
-        out = SplitPulseList{};
+        out = SplitPulseEvents{};
         return false;
     }
     out.prefix_events = scratch.prefix.events.data();
@@ -1300,23 +1312,23 @@ bool generate_split_pulse_events_impl(const uint8_t* psdu,
     return true;
 }
 
-bool modulate_pulse_list_impl(const uint8_t* psdu,
+bool encode_events_impl(const uint8_t* psdu,
                                      size_t psdu_len,
-                                     const HrpModConfig& cfg,
-                                     HrpModScratch& scratch,
+                                     const ModConfig& cfg,
+                                     ModScratch& scratch,
                                      size_t sample_cap,
-                                     PulseList& out,
+                                     PulseEventList& out,
                                      bool unit_impulse_only,
                                      size_t* prefix_event_count_out)
 {
-    out = PulseList{};
+    out = PulseEventList{};
     scratch.pulse_count = 0;
     scratch.pulse_packet_samples = 0;
     if (prefix_event_count_out)
         *prefix_event_count_out = 0;
 
-    SplitPulseList split;
-    if (!generate_split_pulse_events_impl(psdu, psdu_len, cfg, scratch,
+    SplitPulseEvents split;
+    if (!encode_split_events_impl(psdu, psdu_len, cfg, scratch,
                                           sample_cap, split,
                                           unit_impulse_only))
         return false;
@@ -1350,65 +1362,60 @@ bool modulate_pulse_list_impl(const uint8_t* psdu,
 
 // ---- public modulate bodies ----
 
-bool modulate_one(const uint8_t* psdu, size_t psdu_len,
-                         const HrpModConfig& cfg, HrpModScratch& scratch,
-                         std::complex<float>* out, size_t out_cap, size_t& out_n)
+bool modulate_waveform(const uint8_t* psdu, size_t psdu_len,
+                       const ModConfig& cfg, ModScratch& scratch,
+                       std::complex<float>* out, size_t out_cap, size_t& out_n,
+                       ImpulseMode mode)
 {
-    return detail::modulate_one_impl(psdu, psdu_len, cfg, scratch,
-                                     out, out_cap, out_n, false);
+    return detail::modulate_waveform_impl(psdu, psdu_len, cfg, scratch,
+                                     out, out_cap, out_n,
+                                     mode == ImpulseMode::UnitImpulse);
 }
 
-bool modulate_unit_impulses(const uint8_t* psdu, size_t psdu_len,
-                                  const HrpModConfig& cfg, HrpModScratch& scratch,
-                                  size_t out_cap, size_t& out_n)
+bool encode_pulse_events(const uint8_t* psdu,
+                         size_t psdu_len,
+                         const ModConfig& cfg,
+                         ModScratch& scratch,
+                         size_t sample_cap,
+                         PulseEventList& out,
+                         ImpulseMode mode,
+                         size_t* prefix_event_count_out)
 {
-    return detail::modulate_one_impl(psdu, psdu_len, cfg, scratch,
-                                     nullptr, out_cap, out_n, true);
-}
-
-bool modulate_pulse_list(const uint8_t* psdu, size_t psdu_len,
-                                const HrpModConfig& cfg,
-                                HrpModScratch& scratch, size_t sample_cap,
-                                PulseList& out)
-{
-    return detail::modulate_pulse_list_impl(psdu, psdu_len, cfg, scratch,
-                                            sample_cap, out, true, nullptr);
-}
-
-bool generate_pulse_events(const uint8_t* psdu,
-                           size_t psdu_len,
-                           const HrpModConfig& cfg,
-                           HrpModScratch& scratch,
-                           size_t sample_cap,
-                           PulseList& out,
-                           size_t* prefix_event_count_out)
-{
-    return detail::modulate_pulse_list_impl(psdu, psdu_len, cfg, scratch,
-                                            sample_cap, out, false,
+    return detail::encode_events_impl(psdu, psdu_len, cfg, scratch,
+                                            sample_cap, out,
+                                            mode == ImpulseMode::UnitImpulse,
                                             prefix_event_count_out);
 }
 
-bool generate_split_pulse_events(const uint8_t* psdu,
-                                 size_t psdu_len,
-                                 const HrpModConfig& cfg,
-                                 HrpModScratch& scratch,
-                                 size_t sample_cap,
-                                 SplitPulseList& out,
-                                 bool unit_impulse_only)
+bool encode_split_pulse_events(const uint8_t* psdu,
+                               size_t psdu_len,
+                               const ModConfig& cfg,
+                               ModScratch& scratch,
+                               size_t sample_cap,
+                               SplitPulseEvents& out,
+                               ImpulseMode mode)
 {
-    return detail::generate_split_pulse_events_impl(
-        psdu, psdu_len, cfg, scratch, sample_cap, out, unit_impulse_only);
+    return detail::encode_split_events_impl(
+        psdu, psdu_len, cfg, scratch, sample_cap, out,
+        mode == ImpulseMode::UnitImpulse);
 }
 
-bool modulate_prefix_pulse_list(const HrpModConfig& cfg,
-                                       HrpModScratch& scratch,
-                                       size_t sample_cap,
-                                       PulseList& out)
+bool encode_prefix_events(const ModConfig& cfg,
+                          ModScratch& scratch,
+                          size_t sample_cap,
+                          PulseEventList& out,
+                          ImpulseMode mode)
 {
-    out = PulseList{};
+    out = PulseEventList{};
     if (cfg.code_index < 9 || cfg.code_index > 12)
         return false;
     if (cfg.sync_repetitions == 0)
+        return false;
+    if (mode == ImpulseMode::UnitImpulse &&
+        (cfg.peak_amplitude != 1.f ||
+         cfg.pulse.shape != PulseShape::External ||
+         cfg.pulse.external_n_taps != 2 || cfg.external_taps.size() != 2 ||
+         cfg.external_taps[0] != 1.f || cfg.external_taps[1] != 0.f))
         return false;
 
     const int8_t* sfd = nullptr;
@@ -1442,8 +1449,8 @@ bool modulate_prefix_pulse_list(const HrpModConfig& cfg,
     return true;
 }
 
-bool modulate_prefix_waveform(const HrpModConfig& cfg,
-                                     HrpModScratch& scratch,
+bool modulate_prefix_waveform(const ModConfig& cfg,
+                                     ModScratch& scratch,
                                      std::complex<float>* out,
                                      size_t out_cap,
                                      size_t& out_n)
@@ -1474,19 +1481,19 @@ bool modulate_prefix_waveform(const HrpModConfig& cfg,
     return true;
 }
 
-// ---- HrpModScratch members ----
+// ---- ModScratch members ----
 
-const float* HrpModScratch::pulse_data() const
+const float* ModScratch::pulse_data() const
 {
     return pulse_taps.empty() ? kPulse48 : pulse_taps.data();
 }
 
-size_t HrpModScratch::pulse_len() const
+size_t ModScratch::pulse_len() const
 {
     return pulse_taps.empty() ? kPulseTaps : pulse_taps.size();
 }
 
-void HrpModScratch::invalidate_pn()
+void ModScratch::invalidate_pn()
 {
     pn_valid = false;
     pn_code_index = 0;
@@ -1496,7 +1503,7 @@ void HrpModScratch::invalidate_pn()
     }
 }
 
-void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
+void ModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
 {
     const size_t max_bits = max_psdu_bytes * 8;
     const size_t max_blocks = (max_bits + 329) / 330;
@@ -1534,7 +1541,7 @@ void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
     // Their event buffers keep their capacity and are warmed lazily on the
     // first use of a distinct prefix.
     for (size_t i = 0; i < kPrefixCacheSlots; ++i) {
-        HrpPrefixCache& slot = prefix_slots[i];
+        PrefixCache& slot = prefix_slots[i];
         slot.valid = false;
         slot.events_valid = false;
         slot.event_count = 0;

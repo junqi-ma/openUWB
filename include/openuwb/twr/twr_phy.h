@@ -15,7 +15,7 @@
  * demodulator cores at a NATIVE rate, and reports whether the bytes survived:
  *
  *   Frame v1 -> codec MAC bytes (no FCS)
- *            -> HRP append_ieee_fcs (exactly once) -> modulate_one
+ *            -> HRP append_ieee_fcs (exactly once) -> modulate_waveform
  *            -> work IQ @ 998.4 MS/s
  *            -> TX resampler  (work -> native: <48,65> or <32,65>)
  *            -> native CF32, optionally quantised CF32->SC16->CF32
@@ -69,7 +69,7 @@
 
 #pragma once
 #include <openuwb/phy/hrp/rx/demod_result.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/twr/twr_frame.h>
 
@@ -175,7 +175,7 @@ enum class M2aStatus : uint8_t {
     Ok = 0,
     InvalidConfig = 1,   // a config field is out of domain / inconsistent
     InvalidFrame = 2,    // codec refused the frame
-    ModulateFailed = 3,  // modulate_one refused
+    ModulateFailed = 3,  // modulate_waveform refused
     TxResampleFailed = 4,
     QuantiseFailed = 5,  // NaN/Inf input or an SC16 contract violation
     RxResampleFailed = 6,
@@ -352,9 +352,9 @@ struct M2aConfig {
     }
 
     // The HRP modulation config this snapshot implies.
-    openuwb::hrp::tx::HrpModConfig hrp_config() const
+    openuwb::hrp::tx::ModConfig hrp_config() const
     {
-        openuwb::hrp::tx::HrpModConfig c;
+        openuwb::hrp::tx::ModConfig c;
         c.code_index = code_index;
         c.sync_repetitions = sync_repetitions;
         c.sfd_mode = sfd_mode.c_str();
@@ -581,7 +581,7 @@ inline size_t m2a_resampled_length(size_t n, size_t taps, uint32_t l, uint32_t m
 // individually (G0 A03/A04/A05) and so an independent verifier can recompute
 // the expected values WITHOUT calling the closed loop.
 
-// codec MAC bytes (no FCS) -> append_ieee_fcs once -> modulate_one -> work IQ.
+// codec MAC bytes (no FCS) -> append_ieee_fcs once -> modulate_waveform -> work IQ.
 bool m2a_modulate_to_work(const uint8_t* mac_bytes, size_t mac_len,
                           const M2aConfig& cfg, std::vector<std::complex<float>>& out,
                           M2aStageTrace& trace, std::string& why);

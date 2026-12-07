@@ -4,17 +4,17 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for openuwb::hrp::tx::generate_pulse_events(): the full-TX sparse pulse-event path.
+ * QA for openuwb::hrp::tx::encode_pulse_events(): the full-TX sparse pulse-event path.
  *
- * generate_pulse_events() returns the BPRF chip sequence as +/-1 unit
+ * encode_pulse_events() returns the BPRF chip sequence as +/-1 unit
  * impulses on the 998.4 MS/s work grid.  The synthesizer convolves them with
  * the active pulse taps, so the event list itself must be independent of the
  * pulse shape and of peak_amplitude.  These tests reconstruct that shaped
- * waveform and compare it against openuwb::hrp::tx::modulate_one() (which applies the
+ * waveform and compare it against openuwb::hrp::tx::modulate_waveform() (which applies the
  * pulse shape and normalizes to cfg.peak_amplitude).
  */
 
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -82,7 +82,7 @@ std::string case_context(size_t code, size_t sync, const char* sfd, bool sts,
 // Rebuild the real work-grid waveform by convolving the sparse +/-1 events
 // with the active pulse taps.  Events that would run past packet_samples are
 // clipped exactly like openuwb::hrp::tx::detail::add_shaped_chip().
-std::vector<float> reconstruct(const openuwb::hrp::tx::PulseList& list,
+std::vector<float> reconstruct(const openuwb::hrp::tx::PulseEventList& list,
                                const float* taps,
                                size_t n_taps)
 {
@@ -104,7 +104,7 @@ struct ShapeError {
     double snr_db = -1e9;
 };
 
-// Compare a reconstructed (unscaled) waveform with modulate_one()'s output
+// Compare a reconstructed (unscaled) waveform with modulate_waveform()'s output
 // (normalized to cfg.peak_amplitude, imaginary part zero).
 ShapeError compare_shape(const std::vector<float>& recon,
                          const std::complex<float>* tx,
@@ -143,8 +143,8 @@ ShapeError compare_shape(const std::vector<float>& recon,
 
 // The split view must be event-for-event identical to the combined view, and
 // its prefix segment must end strictly before the dynamic PHR/payload segment.
-void check_split_equals_combined(const openuwb::hrp::tx::SplitPulseList& split,
-                                 const openuwb::hrp::tx::PulseList& combined,
+void check_split_equals_combined(const openuwb::hrp::tx::SplitPulseEvents& split,
+                                 const openuwb::hrp::tx::PulseEventList& combined,
                                  const std::string& ctx)
 {
     BOOST_REQUIRE_MESSAGE(split.prefix_events != nullptr,
@@ -198,8 +198,8 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
     }
     max_samples += 64; // slack for test-only reconstruction
 
-    openuwb::hrp::tx::HrpModScratch event_scratch;
-    openuwb::hrp::tx::HrpModScratch wave_scratch;
+    openuwb::hrp::tx::ModScratch event_scratch;
+    openuwb::hrp::tx::ModScratch wave_scratch;
     event_scratch.reserve(127, max_samples);
     wave_scratch.reserve(127, max_samples);
     std::vector<std::complex<float>> tx(max_samples);
@@ -219,7 +219,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
                             const std::string ctx = case_context(
                                 code, sync, sfd, sts, psdu_len, pulse.name);
 
-                            openuwb::hrp::tx::HrpModConfig cfg;
+                            openuwb::hrp::tx::ModConfig cfg;
                             cfg.code_index = code;
                             cfg.sync_repetitions = sync;
                             cfg.sfd_mode = sfd;
@@ -234,14 +234,14 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
                             const size_t expected = openuwb::hrp::tx::packet_samples_998p4(
                                 sync, 8, psdu_len, sts, &cfg.pulse);
 
-                            openuwb::hrp::tx::PulseList list;
+                            openuwb::hrp::tx::PulseEventList list;
                             size_t prefix_count = 12345;
-                            const bool ok = openuwb::hrp::tx::generate_pulse_events(
+                            const bool ok = openuwb::hrp::tx::encode_pulse_events(
                                 psdu, bytes.size(), cfg, event_scratch,
-                                expected, list, &prefix_count);
+                                expected, list, openuwb::hrp::tx::ImpulseMode::Shaped, &prefix_count);
                             if (ok != valid_combo) {
                                 BOOST_CHECK_MESSAGE(
-                                    false, "generate_pulse_events " << (
+                                    false, "encode_pulse_events " << (
                                         valid_combo ? "rejected valid" :
                                                        "accepted invalid") <<
                                         " case: " << ctx);
@@ -251,7 +251,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
                                 BOOST_CHECK_MESSAGE(
                                     list.events == nullptr && list.count == 0 &&
                                         list.packet_samples == 0,
-                                    "failed call must reset PulseList: " << ctx);
+                                    "failed call must reset PulseEventList: " << ctx);
                                 BOOST_CHECK_MESSAGE(
                                     prefix_count == 0,
                                     "failed call must report 0 prefix: " << ctx);
@@ -306,16 +306,16 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
                                     " but " << counted_prefix <<
                                     " events precede PHR " << ctx);
 
-                            // Golden waveform: the dense modulate_one path.
+                            // Golden waveform: the dense modulate_waveform path.
                             size_t n_wave = 0;
                             BOOST_REQUIRE_MESSAGE(
-                                openuwb::hrp::tx::modulate_one(psdu, bytes.size(), cfg,
+                                openuwb::hrp::tx::modulate_waveform(psdu, bytes.size(), cfg,
                                                   wave_scratch, tx.data(),
                                                   tx.size(), n_wave),
-                                "modulate_one failed: " << ctx);
+                                "modulate_waveform failed: " << ctx);
                             BOOST_REQUIRE_MESSAGE(
                                 n_wave == expected,
-                                "modulate_one length " << n_wave <<
+                                "modulate_waveform length " << n_wave <<
                                     " != " << expected << " " << ctx);
 
                             const float* taps = event_scratch.pulse_data();
@@ -341,7 +341,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
             }
         }
     }
-    BOOST_TEST_MESSAGE("generate_pulse_events matrix cases: " << cases);
+    BOOST_TEST_MESSAGE("encode_pulse_events matrix cases: " << cases);
     // 4 codes * 2 syncs * 2 sfds * 2 sts * 3 psdu lens * 4 pulses, minus the
     // 4 codes * 2 syncs * 1 ieee sfd * 1 sts * 3 psdu lens * 4 pulses whose
     // sts+ieee combination is invalid.
@@ -350,7 +350,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
 
 BOOST_AUTO_TEST_CASE(test_tx_pulse_events_peak_amplitude_independent)
 {
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.code_index = 10;
     cfg.sync_repetitions = 64;
     cfg.sfd_mode = "4z2";
@@ -361,20 +361,20 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_peak_amplitude_independent)
     const size_t cap = openuwb::hrp::tx::packet_samples_998p4(64, 8, bytes.size(), false,
                                                  &cfg.pulse);
 
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(127, cap + 64);
 
-    openuwb::hrp::tx::PulseList low;
+    openuwb::hrp::tx::PulseEventList low;
     size_t low_prefix = 0;
     cfg.peak_amplitude = 0.125f;
-    BOOST_REQUIRE(openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(), cfg,
-                                             scratch, cap, low, &low_prefix));
+    BOOST_REQUIRE(openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(), cfg,
+                                             scratch, cap, low, openuwb::hrp::tx::ImpulseMode::Shaped, &low_prefix));
 
-    openuwb::hrp::tx::PulseList high;
+    openuwb::hrp::tx::PulseEventList high;
     size_t high_prefix = 0;
     cfg.peak_amplitude = 7.5f;
-    BOOST_REQUIRE(openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(), cfg,
-                                             scratch, cap, high, &high_prefix));
+    BOOST_REQUIRE(openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(), cfg,
+                                             scratch, cap, high, openuwb::hrp::tx::ImpulseMode::Shaped, &high_prefix));
 
     BOOST_REQUIRE_EQUAL(low.count, high.count);
     BOOST_CHECK_EQUAL(low.packet_samples, high.packet_samples);
@@ -386,14 +386,14 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_peak_amplitude_independent)
     }
 }
 
-BOOST_AUTO_TEST_CASE(test_modulate_pulse_list_still_rejects_shaped_pulses)
+BOOST_AUTO_TEST_CASE(test_unit_impulse_mode_still_rejects_shaped_pulses)
 {
     const std::vector<uint8_t> bytes = openuwb::hrp::tx::make_random_psdu(16, 77, true);
     const size_t cap = 300000;
 
     const std::vector<PulseChoice> pulses = pulse_choices();
     for (const PulseChoice& p : pulses) {
-        openuwb::hrp::tx::HrpModConfig cfg;
+        openuwb::hrp::tx::ModConfig cfg;
         cfg.code_index = 9;
         cfg.sync_repetitions = 64;
         cfg.sfd_mode = "4z2";
@@ -401,29 +401,29 @@ BOOST_AUTO_TEST_CASE(test_modulate_pulse_list_still_rejects_shaped_pulses)
         cfg.pulse = p.spec;
         cfg.external_taps = p.external_taps;
 
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         scratch.reserve(127, cap);
-        openuwb::hrp::tx::PulseList list;
+        openuwb::hrp::tx::PulseEventList list;
         BOOST_CHECK_MESSAGE(
-            !openuwb::hrp::tx::modulate_pulse_list(bytes.data(), bytes.size(), cfg, scratch,
-                                      cap, list),
-            "modulate_pulse_list must still reject pulse " << p.name);
+            !openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(), cfg, scratch,
+                                      cap, list, openuwb::hrp::tx::ImpulseMode::UnitImpulse),
+            "UnitImpulse mode must still reject pulse " << p.name);
         BOOST_CHECK_EQUAL(list.count, 0u);
 
         // The new full-TX path accepts the same shape.
-        openuwb::hrp::tx::HrpModScratch tx_scratch;
+        openuwb::hrp::tx::ModScratch tx_scratch;
         tx_scratch.reserve(127, cap);
         const size_t expected = openuwb::hrp::tx::packet_samples_998p4(
             64, 8, bytes.size(), false, &cfg.pulse);
         BOOST_CHECK_MESSAGE(
-            openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(), cfg,
+            openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(), cfg,
                                        tx_scratch, expected, list),
-            "generate_pulse_events must accept pulse " << p.name);
+            "encode_pulse_events must accept pulse " << p.name);
     }
 
     // The old unit-impulse contract still accepts the 2-tap identity pulse,
     // and still rejects a non-unit peak amplitude.
-    openuwb::hrp::tx::HrpModConfig identity;
+    openuwb::hrp::tx::ModConfig identity;
     identity.code_index = 9;
     identity.sync_repetitions = 64;
     identity.sfd_mode = "4z2";
@@ -433,20 +433,20 @@ BOOST_AUTO_TEST_CASE(test_modulate_pulse_list_still_rejects_shaped_pulses)
     identity.external_taps = { 1.f, 0.f };
 
     {
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         scratch.reserve(127, cap);
-        openuwb::hrp::tx::PulseList list;
-        BOOST_CHECK(openuwb::hrp::tx::modulate_pulse_list(bytes.data(), bytes.size(),
-                                             identity, scratch, cap, list));
+        openuwb::hrp::tx::PulseEventList list;
+        BOOST_CHECK(openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(),
+                                             identity, scratch, cap, list, openuwb::hrp::tx::ImpulseMode::UnitImpulse));
         BOOST_CHECK_GT(list.count, 0u);
     }
     {
         identity.peak_amplitude = 0.8f;
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         scratch.reserve(127, cap);
-        openuwb::hrp::tx::PulseList list;
-        BOOST_CHECK(!openuwb::hrp::tx::modulate_pulse_list(bytes.data(), bytes.size(),
-                                              identity, scratch, cap, list));
+        openuwb::hrp::tx::PulseEventList list;
+        BOOST_CHECK(!openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(),
+                                              identity, scratch, cap, list, openuwb::hrp::tx::ImpulseMode::UnitImpulse));
     }
 }
 
@@ -454,7 +454,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_validation_and_capacity)
 {
     const std::vector<uint8_t> bytes = openuwb::hrp::tx::make_random_psdu(16, 31, true);
 
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.code_index = 9;
     cfg.sync_repetitions = 16;
     cfg.sfd_mode = "ieee";
@@ -463,40 +463,40 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_validation_and_capacity)
     const size_t expected = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, 8, bytes.size(), false, &cfg.pulse);
 
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(127, expected + 64);
 
     // One sample short of the declared span fails closed.
     {
-        openuwb::hrp::tx::PulseList list;
+        openuwb::hrp::tx::PulseEventList list;
         size_t prefix = 99;
-        BOOST_CHECK(!openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(),
+        BOOST_CHECK(!openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(),
                                                 cfg, scratch, expected - 1,
-                                                list, &prefix));
+                                                list, openuwb::hrp::tx::ImpulseMode::Shaped, &prefix));
         BOOST_CHECK_EQUAL(list.count, 0u);
         BOOST_CHECK_EQUAL(prefix, 0u);
     }
     // Exactly the declared span succeeds.
     {
-        openuwb::hrp::tx::PulseList list;
+        openuwb::hrp::tx::PulseEventList list;
         size_t prefix = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(),
-                                                 cfg, scratch, expected, list,
+        BOOST_REQUIRE(openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(),
+                                                 cfg, scratch, expected, list, openuwb::hrp::tx::ImpulseMode::Shaped,
                                                  &prefix));
         BOOST_CHECK_EQUAL(list.packet_samples, expected);
         BOOST_CHECK_GE(prefix, 1u);
         BOOST_CHECK_LE(prefix, list.count);
         // An omitted prefix pointer is also valid.
-        BOOST_CHECK(openuwb::hrp::tx::generate_pulse_events(bytes.data(), bytes.size(), cfg,
+        BOOST_CHECK(openuwb::hrp::tx::encode_pulse_events(bytes.data(), bytes.size(), cfg,
                                                scratch, expected, list));
     }
 
-    auto expect_fail = [&](const openuwb::hrp::tx::HrpModConfig& bad, const uint8_t* psdu,
+    auto expect_fail = [&](const openuwb::hrp::tx::ModConfig& bad, const uint8_t* psdu,
                            size_t n) {
-        openuwb::hrp::tx::PulseList list;
+        openuwb::hrp::tx::PulseEventList list;
         size_t prefix = 77;
         BOOST_CHECK_MESSAGE(
-            !openuwb::hrp::tx::generate_pulse_events(psdu, n, bad, scratch, expected, list,
+            !openuwb::hrp::tx::encode_pulse_events(psdu, n, bad, scratch, expected, list, openuwb::hrp::tx::ImpulseMode::Shaped,
                                         &prefix),
             "expected fail-closed");
         BOOST_CHECK_EQUAL(list.count, 0u);
@@ -504,32 +504,32 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_validation_and_capacity)
     };
 
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.sync_repetitions = 3;
         expect_fail(bad, bytes.data(), bytes.size());
     }
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.code_index = 8;
         expect_fail(bad, bytes.data(), bytes.size());
     }
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.insert_sts = true; // "ieee" is not a 4z SFD
         expect_fail(bad, bytes.data(), bytes.size());
     }
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.sfd_mode = "bogus";
         expect_fail(bad, bytes.data(), bytes.size());
     }
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.peak_amplitude = 0.f;
         expect_fail(bad, bytes.data(), bytes.size());
     }
     {
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.peak_amplitude = std::numeric_limits<float>::quiet_NaN();
         expect_fail(bad, bytes.data(), bytes.size());
     }
@@ -545,7 +545,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_validation_and_capacity)
     }
     {
         // External tap count must agree with the pulse spec.
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.pulse.shape = openuwb::hrp::tx::PulseShape::External;
         bad.pulse.external_n_taps = 4;
         bad.external_taps = { 1.f, 0.f, 0.f };
@@ -553,7 +553,7 @@ BOOST_AUTO_TEST_CASE(test_tx_pulse_events_validation_and_capacity)
     }
     {
         // Invalid Gaussian sigma.
-        openuwb::hrp::tx::HrpModConfig bad = cfg;
+        openuwb::hrp::tx::ModConfig bad = cfg;
         bad.pulse.shape = openuwb::hrp::tx::PulseShape::Gaussian;
         bad.pulse.gaussian_sigma_ns = 0.f;
         expect_fail(bad, bytes.data(), bytes.size());
@@ -570,8 +570,8 @@ BOOST_AUTO_TEST_CASE(test_tx_split_pulse_events_matches_combined)
 
     const size_t max_samples = openuwb::hrp::tx::packet_samples_998p4(64, 8, 127, true) +
                                64;
-    openuwb::hrp::tx::HrpModScratch combined_scratch;
-    openuwb::hrp::tx::HrpModScratch split_scratch;
+    openuwb::hrp::tx::ModScratch combined_scratch;
+    openuwb::hrp::tx::ModScratch split_scratch;
     combined_scratch.reserve(127, max_samples);
     split_scratch.reserve(127, max_samples);
 
@@ -589,7 +589,7 @@ BOOST_AUTO_TEST_CASE(test_tx_split_pulse_events_matches_combined)
                         const uint8_t* psdu =
                             bytes.empty() ? nullptr : bytes.data();
                         for (int mode = 0; mode < 2; ++mode) {
-                            openuwb::hrp::tx::HrpModConfig cfg;
+                            openuwb::hrp::tx::ModConfig cfg;
                             cfg.code_index = code;
                             cfg.sync_repetitions = sync;
                             cfg.sfd_mode = sfd;
@@ -607,19 +607,19 @@ BOOST_AUTO_TEST_CASE(test_tx_split_pulse_events_matches_combined)
                             const size_t expected = openuwb::hrp::tx::packet_samples_998p4(
                                 sync, 8, psdu_len, sts, &cfg.pulse);
 
-                            openuwb::hrp::tx::PulseList combined;
+                            openuwb::hrp::tx::PulseEventList combined;
                             size_t combined_prefix = 0;
                             BOOST_REQUIRE_MESSAGE(
-                                openuwb::hrp::tx::generate_pulse_events(
+                                openuwb::hrp::tx::encode_pulse_events(
                                     psdu, bytes.size(), cfg, combined_scratch,
-                                    expected, combined, &combined_prefix),
+                                    expected, combined, openuwb::hrp::tx::ImpulseMode::Shaped, &combined_prefix),
                                 "combined TX failed: " << ctx);
 
-                            openuwb::hrp::tx::SplitPulseList split;
+                            openuwb::hrp::tx::SplitPulseEvents split;
                             BOOST_REQUIRE_MESSAGE(
-                                openuwb::hrp::tx::generate_split_pulse_events(
+                                openuwb::hrp::tx::encode_split_pulse_events(
                                     psdu, bytes.size(), cfg, split_scratch,
-                                    expected, split, false),
+                                    expected, split, openuwb::hrp::tx::ImpulseMode::Shaped),
                                 "split TX failed: " << ctx);
                             check_split_equals_combined(split, combined, ctx);
                             BOOST_CHECK_EQUAL(split.prefix_count,
@@ -633,19 +633,19 @@ BOOST_AUTO_TEST_CASE(test_tx_split_pulse_events_matches_combined)
                             // identity pulse, unit peak amplitude.
                             if (mode == 1) {
                                 cfg.peak_amplitude = 1.f;
-                                openuwb::hrp::tx::PulseList unit_combined;
+                                openuwb::hrp::tx::PulseEventList unit_combined;
                                 BOOST_REQUIRE_MESSAGE(
-                                    openuwb::hrp::tx::modulate_pulse_list(
+                                    openuwb::hrp::tx::encode_pulse_events(
                                         psdu, bytes.size(), cfg,
                                         combined_scratch, expected,
-                                        unit_combined),
+                                        unit_combined, openuwb::hrp::tx::ImpulseMode::UnitImpulse),
                                     "combined unit failed: " << ctx);
-                                openuwb::hrp::tx::SplitPulseList unit_split;
+                                openuwb::hrp::tx::SplitPulseEvents unit_split;
                                 BOOST_REQUIRE_MESSAGE(
-                                    openuwb::hrp::tx::generate_split_pulse_events(
+                                    openuwb::hrp::tx::encode_split_pulse_events(
                                         psdu, bytes.size(), cfg,
                                         split_scratch, expected, unit_split,
-                                        true),
+                                        openuwb::hrp::tx::ImpulseMode::UnitImpulse),
                                     "split unit failed: " << ctx);
                                 check_split_equals_combined(unit_split,
                                                             unit_combined,
@@ -667,12 +667,12 @@ BOOST_AUTO_TEST_CASE(test_pn_and_prefix_cache_code_cycle)
     const size_t codes[] = { 9, 10, 11, 12 };
     const size_t cap = 300000;
 
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(127, cap);
     const size_t spread_cap_after_reserve = scratch.spread.capacity();
     const size_t dynamic_cap = scratch.dynamic_events.capacity();
 
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.sync_repetitions = 64;
     cfg.sfd_mode = "4z2";
     cfg.peak_amplitude = 1.f;
@@ -691,10 +691,11 @@ BOOST_AUTO_TEST_CASE(test_pn_and_prefix_cache_code_cycle)
 
     auto run_code = [&](size_t code, size_t slot, bool first_pass) {
         cfg.code_index = code;
-        openuwb::hrp::tx::SplitPulseList split;
+        openuwb::hrp::tx::SplitPulseEvents split;
         BOOST_REQUIRE_MESSAGE(
-            openuwb::hrp::tx::generate_split_pulse_events(bytes.data(), bytes.size(), cfg,
-                                             scratch, expected, split, true),
+            openuwb::hrp::tx::encode_split_pulse_events(bytes.data(), bytes.size(), cfg,
+                                             scratch, expected, split,
+                                             openuwb::hrp::tx::ImpulseMode::UnitImpulse),
             "split modulation failed for code " << code);
         BOOST_CHECK(scratch.pn_valid);
         BOOST_CHECK_EQUAL(scratch.pn_code_index, code);

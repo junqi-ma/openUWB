@@ -141,6 +141,20 @@ UHD_MISPLACED_NS_RE = re.compile(
     r"device_addr_t|ref_vector)\b"
 )
 
+# [SIMD] compile-time ISA contract for the refactored SIC/sensing domains: those
+# must use the UWB_SIMD_HAVE_AVX2 switch from <openuwb/support/simd_config.h>,
+# never runtime CPUID, function target attributes or a bare __AVX2__ gate.  The
+# pre-existing dsp/phy AVX-512 target-attribute kernels are out of scope (they
+# predate this gate and are documented in the AVX-512 plan).
+SIMD_CPUID_RE = re.compile(r"__builtin_cpu_supports")
+SIMD_TARGET_ATTR_RE = re.compile(r"__attribute__\s*\(\s*\(\s*target\s*\(")
+SIMD_BARE_AVX2_RE = re.compile(r"#\s*(?:if|ifdef|elif)\b[^\n]*\b__AVX2__\b")
+
+# [INTERNAL] private SIC/sensing implementation headers must stay private.
+INTERNAL_PRIVATE_INC_RE = re.compile(
+    r'#\s*include\s+[<"][^>"]*(?:lib/)?(?:sic|sensing)/internal/[^>"]+[>"]'
+)
+
 
 def strip_comments_and_strings(text: str) -> str:
     """Blank out comments and string/char literals, keeping newlines intact.
@@ -333,6 +347,7 @@ def check_repo(root: Path) -> list[str]:
             "include/openuwb/sic",
             "lib/sic",
             "include/openuwb/sensing",
+            "lib/sensing",
         ),
     ):
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -395,6 +410,46 @@ def check_repo(root: Path) -> list[str]:
                     f"radio namespace (use ::uhd::): {m.group(0)}"
                 )
 
+    # 4h. [SIMD] compile-time ISA contract in the SIC/sensing domains.
+    for rel, path in iter_cpp_files(
+        root,
+        (
+            "include/openuwb/sic",
+            "lib/sic",
+            "include/openuwb/sensing",
+            "lib/sensing",
+        ),
+    ):
+        text = strip_comments_and_strings(
+            path.read_text(encoding="utf-8", errors="ignore")
+        )
+        for lineno, code_line in enumerate(text.splitlines(), 1):
+            if SIMD_CPUID_RE.search(code_line):
+                errors.append(
+                    f"[SIMD] {rel}:{lineno}: runtime CPUID dispatch is forbidden "
+                    f"(use UWB_SIMD_HAVE_AVX2): {code_line.strip()}"
+                )
+            if SIMD_TARGET_ATTR_RE.search(code_line):
+                errors.append(
+                    f"[SIMD] {rel}:{lineno}: function target attribute is forbidden "
+                    f"(use UWB_SIMD_HAVE_AVX2): {code_line.strip()}"
+                )
+            if SIMD_BARE_AVX2_RE.search(code_line):
+                errors.append(
+                    f"[SIMD] {rel}:{lineno}: bare __AVX2__ gate is forbidden "
+                    f"(use UWB_SIMD_HAVE_AVX2): {code_line.strip()}"
+                )
+
+    # 4i. [INTERNAL] private SIC/sensing implementation headers must not leak.
+    for rel, path in iter_cpp_files(root, ("include", "apps", "tests")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if INTERNAL_PRIVATE_INC_RE.search(line):
+                errors.append(
+                    f"[INTERNAL] {rel}:{lineno}: private SIC/sensing internal header "
+                    f"included outside its domain: {line.strip()}"
+                )
+
     # 5. CMake link boundary checks
     radio_cm = root / "lib/radio/CMakeLists.txt"
     if radio_cm.exists():
@@ -448,8 +503,9 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"OK: domain DAG, twr_core/UHD/CMake isolation, legacy-compat removal, "
-        f"namespace normalisation, Layer-1A purity, private detail headers and "
-        f"radio header guards verified ({root})."
+        f"namespace normalisation, Layer-1A purity, private detail headers, "
+        f"SIC/sensing SIMD ISA + internal-header gates and radio header guards "
+        f"verified ({root})."
     )
     return 0
 

@@ -8,7 +8,7 @@
 #   openuwb_dsp          -> support
 #   openuwb_phy_hrp      -> dsp
 #   openuwb_sic          -> phy_hrp
-#   openuwb_sensing      -> phy_hrp               (INTERFACE, header-only)
+#   openuwb_sensing      -> phy_hrp
 #   openuwb_twr_core     -> support               (protocol & ToF math)
 #   openuwb_twr_fake_link -> twr_core             (QA transport, not installed)
 #   openuwb_twr_phy      -> twr_core, phy_hrp, dsp
@@ -27,8 +27,9 @@ add_subdirectory(phy/hrp)
 if(UWB_ENABLE_SIC)
     add_subdirectory(sic)
 endif()
-# sensing is header-only (INTERFACE) and is also referenced by the HRP
-# modulator QA, so configure it in every scope at no compile cost.
+# sensing is a regular compiled library.  It is still referenced by the HRP
+# modulator QA, so configure it in every scope (the sources only build in
+# scopes that pull in phy_hrp, which is always present).
 add_subdirectory(sensing)
 if(UWB_ENABLE_TWR)
     add_subdirectory(twr)
@@ -55,7 +56,7 @@ if(UWB_ENABLE_PCH)
 endif()
 
 foreach(_lib IN ITEMS openuwb_dsp openuwb_phy_hrp
-        openuwb_sic openuwb_twr_phy
+        openuwb_sic openuwb_sensing openuwb_twr_phy
         openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     uwb_apply_stl_pch(${_lib})
 endforeach()
@@ -104,7 +105,7 @@ endif()
 set(_uwb_install_libs
     openuwb_support openuwb_dsp openuwb_phy_hrp)
 foreach(_optional_lib IN ITEMS
-        openuwb_sic openuwb_twr_core openuwb_twr_phy openuwb_radio
+        openuwb_sic openuwb_sensing openuwb_twr_core openuwb_twr_phy openuwb_radio
         openuwb_runtime_core openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     if(TARGET ${_optional_lib})
         list(APPEND _uwb_install_libs ${_optional_lib})
@@ -114,10 +115,6 @@ install(TARGETS ${_uwb_install_libs}
     EXPORT uwb-export
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-# INTERFACE libraries take no destination.
-if(TARGET openuwb_sensing)
-    install(TARGETS openuwb_sensing EXPORT uwb-export)
-endif()
 install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
     DESTINATION ${OPENUWB_CMAKE_DIR})
 

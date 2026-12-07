@@ -9,7 +9,7 @@ flowchart LR
     support["openuwb_support"] --> dsp["openuwb_dsp"]
     dsp --> phy_hrp["openuwb_phy_hrp"]
     phy_hrp --> sic["openuwb_sic"]
-    phy_hrp --> sensing["openuwb_sensing (header-only)"]
+    phy_hrp --> sensing["openuwb_sensing"]
     support --> twr_core["openuwb_twr_core"]
     twr_core --> twr_phy["openuwb_twr_phy"]
     phy_hrp --> twr_phy
@@ -33,6 +33,7 @@ Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../t
 2. **Symmetric Runtime Layers**: `openuwb_runtime_core` provides hardware-agnostic scheduling/planning over `openuwb_radio`, and task runtimes (`openuwb_runtime_tx`, `openuwb_runtime_rx`, `openuwb_runtime_sensing`) sit symmetrically above it.
 3. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`), and `UHD::UHD` is linked `PRIVATE` in `openuwb_radio`. All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
 4. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
+5. **Compiled SIC/Sensing Domains**: `openuwb_sensing` is a regular `${UWB_LIBRARY_TYPE}` library (heavy bodies in `lib/sensing/*.cc`, not header-only). `openuwb_sic` is split by sub-domain (`common/`, `discrete/`, `parametric/`, `unified/`) with private headers under `lib/sic/internal/` and per-sub-domain directories. The gate enforces `[PURE]` (no file/env/thread I/O), `[SIMD]` (`UWB_SIMD_HAVE_AVX2` only in SIC/sensing — no runtime CPUID, function target attributes or bare `__AVX2__` gates) and `[INTERNAL]` (no leaking of the private `lib/{sic,sensing}/internal/` headers into `include/`, `apps/` or `tests/`).
 
 ## 2. Public vs. Internal/QA Header Boundary
 

@@ -10,6 +10,8 @@
 #include <cstring>
 #include <limits>
 
+#include "internal/polyphase_delay.h"
+
 namespace openuwb { namespace sic {
 namespace {
 using cf = std::complex<float>;
@@ -40,15 +42,8 @@ uint16_t crc(const uint8_t* p, size_t n) {
 // Each selected row is rounded once to float32 before phase blending.
 void phase_row(const cf* wave, size_t n, size_t g, cf* row, cd* tmp) {
     if (!g) { std::copy(wave,wave+n,row); return; }
-    double taps[taps_count], sum=0;
-    const double tau=double(g)/phases;
-    for (size_t p=0;p<taps_count;++p) {
-        const double j=double(p)-half, x=j-tau;
-        taps[p] = (std::abs(x)<1e-12 ? 1.0 : std::sin(pi*x)/(pi*x)) *
-            (0.54-0.46*std::cos(2*pi*p/(taps_count-1)));
-        sum += taps[p];
-    }
-    for (auto& t:taps) t *= 1.0/sum;
+    double taps[taps_count];
+    build_phase_taps(taps, g);
     std::fill(tmp,tmp+n,cd(0));
     for (size_t p=0;p<taps_count;++p) {
         const int64_t shift=int64_t(p)-half;
@@ -64,15 +59,8 @@ void phase_row(const cf* wave, size_t n, size_t g, cf* row, cd* tmp) {
 void phase_row_range(const cf* wave, size_t n, size_t g, cf* row, cd* tmp,
                      size_t first, size_t last) {
     if (!g) { std::copy(wave+first,wave+last,row+first); return; }
-    double taps[taps_count], sum=0;
-    const double tau=double(g)/phases;
-    for (size_t p=0;p<taps_count;++p) {
-        const double j=double(p)-half, x=j-tau;
-        taps[p] = (std::abs(x)<1e-12 ? 1.0 : std::sin(pi*x)/(pi*x)) *
-            (0.54-0.46*std::cos(2*pi*p/(taps_count-1)));
-        sum += taps[p];
-    }
-    for (auto& t:taps) t *= 1.0/sum;
+    double taps[taps_count];
+    build_phase_taps(taps, g);
     std::fill(tmp+first,tmp+last,cd(0));
     for (size_t p=0;p<taps_count;++p) {
         const int64_t shift=int64_t(p)-half;

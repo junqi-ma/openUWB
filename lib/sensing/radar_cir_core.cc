@@ -1,0 +1,284 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Monostatic-radar integrator (implementation).
+ */
+
+#include <openuwb/sensing/radar_cir_core.h>
+
+#include <openuwb/sensing/radar_sfd_core.h>
+#include <openuwb/sensing/radar_timing_core.h>
+#include <openuwb/sensing/radar_cir_estimator.h>
+#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/dsp/sliding_energy.h>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+namespace openuwb {
+namespace sensing {
+
+bool prepare_radar_cir_core(const RadarCirConfig& cfg,
+                            const std::complex<float>* sync_pulse_shaped,
+                            size_t sync_len,
+                            size_t max_pre,
+                            size_t max_post,
+                            RadarCirCoreScratch& scratch)
+{
+    detail::reset_radar_cir_core_scratch(scratch);
+
+    if (!detail::radar_sfd_mode_known(cfg.sfd_mode) ||
+        cfg.sync_repetitions == 0 || cfg.samples_per_symbol == 0 ||
+        cfg.code_index < 9 || cfg.code_index > 12 || !sync_pulse_shaped ||
+        sync_len == 0) {
+        return false;
+    }
+    if (sync_len != cfg.samples_per_symbol)
+        return false;
+    if (max_pre == 0 && max_post == 0) {
+        max_pre = cfg.cir_pre;
+        max_post = cfg.cir_post;
+    }
+    if (max_post > std::numeric_limits<size_t>::max() - max_pre)
+        return false;
+    if (cfg.cir_pre > max_pre || cfg.cir_post > max_post)
+        return false;
+
+    const auto sfd_seq = openuwb::hrp::GetSfdSequence(cfg.sfd_mode);
+    if (sfd_seq.empty())
+        return false;
+    const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(cfg.code_index);
+    if (!hrp_code)
+        return false;
+
+    if (!prepare_sfd_template(sfd_seq.data(), sfd_seq.size(),
+                              sync_pulse_shaped, sync_len, scratch.sfd)) {
+        detail::reset_radar_cir_core_scratch(scratch);
+        return false;
+    }
+
+    scratch.sync_template.assign(sync_pulse_shaped,
+                                 sync_pulse_shaped + sync_len);
+    double energy = 0.0;
+    for (size_t i = 0; i < sync_len; ++i) {
+        const float re = scratch.sync_template[i].real();
+        const float im = scratch.sync_template[i].imag();
+        if (!std::isfinite(re) || !std::isfinite(im)) {
+            detail::reset_radar_cir_core_scratch(scratch);
+            return false;
+        }
+        energy += static_cast<double>(re) * static_cast<double>(re) +
+                  static_cast<double>(im) * static_cast<double>(im);
+    }
+    if (!(energy > 0.0) || !std::isfinite(energy)) {
+        detail::reset_radar_cir_core_scratch(scratch);
+        return false;
+    }
+    openuwb::dsp::uwb_l2_normalize(scratch.sync_template);
+
+    if (!prepare_radar_cir_code(hrp_code, openuwb::hrp::kHrpIpatovLength, max_pre,
+                                max_post, scratch.cir)) {
+        detail::reset_radar_cir_core_scratch(scratch);
+        return false;
+    }
+
+    scratch.prepared.ready = true;
+    scratch.prepared.code_index = cfg.code_index;
+    if (!detail::copy_sfd_mode(cfg.sfd_mode, scratch.prepared.sfd_mode,
+                               sizeof(scratch.prepared.sfd_mode))) {
+        detail::reset_radar_cir_core_scratch(scratch);
+        return false;
+    }
+    scratch.prepared.n_sfd_symbols = sfd_seq.size();
+    scratch.prepared.sync_repetitions = cfg.sync_repetitions;
+    scratch.prepared.samples_per_symbol = cfg.samples_per_symbol;
+    scratch.prepared.tx_profile_id = cfg.tx_profile_id;
+    scratch.prepared.max_pre = max_pre;
+    scratch.prepared.max_post = max_post;
+    return true;
+}
+
+bool radar_cir_one(const std::complex<float>* rx,
+                   size_t n,
+                   int64_t predicted_sfd_start,
+                   const RadarCirConfig& cfg,
+                   RadarCirCoreScratch& scratch,
+                   RadarCirResult& out)
+{
+    out = RadarCirResult{};
+    out.predicted_sfd_start = predicted_sfd_start;
+
+    const bool identity_ok = detail::profile_matches(scratch.prepared, cfg);
+    const bool thr_ok = cfg.use_predicted_timing ||
+                        (detail::finite_positive(cfg.sfd_threshold) &&
+                         detail::finite_positive(cfg.sync_refine_threshold));
+    const bool taps_ok =
+        cfg.cir_post <= std::numeric_limits<size_t>::max() - cfg.cir_pre &&
+        (cfg.cir_pre + cfg.cir_post) > 0;
+    const size_t want_taps = taps_ok ? (cfg.cir_pre + cfg.cir_post) : 0;
+    const bool scratch_ok =
+        identity_ok && !scratch.sfd.sfd_template.empty() &&
+        scratch.sync_template.size() == scratch.prepared.samples_per_symbol &&
+        !scratch.cir.sampled_code.empty() &&
+        scratch.cir.raw_taps.size() >= want_taps &&
+        scratch.cir.norm_taps.size() >= want_taps;
+    const bool margin_ok =
+        cfg.use_predicted_timing ||
+        (cfg.sfd_search_margin >= 0 && cfg.sync_refine_margin >= 0);
+
+    if (!rx || n == 0 || predicted_sfd_start < 0 || !identity_ok || !thr_ok ||
+        !scratch_ok || !taps_ok || !margin_ok) {
+        out.status = RadarCirStatus::InvalidInput;
+        detail::zero_cir_taps(scratch.cir);
+        return false;
+    }
+
+    // Identity comes from the prepared TX profile, not a second runtime copy.
+    const size_t sync_reps = scratch.prepared.sync_repetitions;
+    const size_t sps = scratch.prepared.samples_per_symbol;
+
+    if (cfg.use_predicted_timing) {
+        // Timed echo: arrival is the schedule, not a detected SFD.
+        out.sfd_start_sample = predicted_sfd_start;
+        out.sfd_metric = 0.f;
+        out.preamble_start_sample =
+            nominal_preamble_start(predicted_sfd_start, sync_reps, sps);
+        out.sync_metric = 0.f;
+    } else {
+        RadarSfdResult sfd;
+        if (!search_sfd(rx, n, predicted_sfd_start, cfg.sfd_search_margin,
+                        cfg.sfd_threshold, sfd, scratch.sfd)) {
+            out.sfd_metric = sfd.metric;
+            if (sfd.status == SfdStatus::InvalidInput)
+                out.status = RadarCirStatus::InvalidInput;
+            else
+                out.status = RadarCirStatus::SfdFailed;
+            detail::zero_cir_taps(scratch.cir);
+            return false;
+        }
+        out.sfd_start_sample = sfd.sfd_start_sample;
+        out.sfd_metric = sfd.metric;
+
+        RadarTimingResult timing;
+        if (!refine_sync_origin(rx, n, sfd.sfd_start_sample, sync_reps, sps,
+                                cfg.sync_refine_margin,
+                                cfg.sync_refine_threshold,
+                                scratch.sync_template.data(),
+                                scratch.sync_template.size(), timing)) {
+            out.sync_metric = timing.metric;
+            out.status = (timing.status == TimingStatus::InvalidInput)
+                             ? RadarCirStatus::InvalidInput
+                             : RadarCirStatus::TimingFailed;
+            detail::zero_cir_taps(scratch.cir);
+            return false;
+        }
+        out.preamble_start_sample = timing.preamble_start_sample;
+        out.sync_metric = timing.metric;
+    }
+
+    // CIR delay axis is the TX-time / predicted SYNC origin so a channel
+    // delay D appears as a tap shift. Timing refine is a validity gate and
+    // fills preamble_start_sample (RX origin); it is not the CIR axis.
+    const int64_t cir_origin =
+        nominal_preamble_start(predicted_sfd_start, sync_reps, sps);
+    out.cir_origin_sample = cir_origin;
+    if (cir_origin < 0) {
+        out.status = RadarCirStatus::CirFailed;
+        detail::zero_cir_taps(scratch.cir);
+        return false;
+    }
+
+    // Skip/count is computed here so CIR is not invoked when no repetition
+    // remains. Estimator also uses min(cir_repetitions, reps-skip).
+    if (cfg.cir_skip_initial >= sync_reps || cfg.cir_repetitions == 0) {
+        out.status = RadarCirStatus::CirFailed;
+        detail::zero_cir_taps(scratch.cir);
+        return false;
+    }
+
+    RadarCirEstimate cir;
+    if (!estimate_radar_cir(rx, n, cir_origin, sps, cfg.cir_pre, cfg.cir_post,
+                            cfg.cir_skip_initial, cfg.cir_repetitions,
+                            sync_reps, cir, scratch.cir)) {
+        out.status = RadarCirStatus::CirFailed;
+        detail::zero_cir_taps(scratch.cir);
+        return false;
+    }
+
+    const size_t tap_count = cfg.cir_pre + cfg.cir_post;
+    if (cir.tap_count != tap_count ||
+        scratch.cir.raw_taps.size() < tap_count ||
+        scratch.cir.norm_taps.size() < tap_count || tap_count == 0) {
+        out.status = RadarCirStatus::CirFailed;
+        detail::zero_cir_taps(scratch.cir);
+        return false;
+    }
+
+    out.status = RadarCirStatus::Ok;
+    out.tap_count = tap_count;
+    out.peak_tap = cir.peak_tap;
+    out.peak_abs = cir.peak_abs;
+    out.raw_l2_norm = cir.raw_l2_norm;
+    out.valid_repetitions = cir.valid_repetitions;
+    return true;
+}
+
+openuwb::cir::CirRecord make_cir_record(
+    const RadarCirResult& res,
+    const RadarCirScratch& scratch,
+    size_t pre_samples,
+    size_t post_samples,
+    int64_t cir_axis_origin,
+    uint64_t seq_id,
+    openuwb::cir::CirSourceMode mode) noexcept
+{
+    openuwb::cir::CirRecord rec;
+    rec.source_mode = mode;
+    rec.seq_id = seq_id;
+    rec.pre_samples = pre_samples;
+    rec.post_samples = post_samples;
+    rec.cir_axis_origin = cir_axis_origin;
+    rec.detected_sync_origin = res.preamble_start_sample;
+    rec.sfd_metric = res.sfd_metric;
+    switch (res.status) {
+    case RadarCirStatus::Ok:
+        rec.status = openuwb::cir::CirStatus::Ok;
+        break;
+    case RadarCirStatus::SfdFailed:
+        rec.status = openuwb::cir::CirStatus::SfdFailed;
+        break;
+    case RadarCirStatus::TimingFailed:
+        rec.status = openuwb::cir::CirStatus::TimingFailed;
+        break;
+    case RadarCirStatus::CirFailed:
+        rec.status = openuwb::cir::CirStatus::CirFailed;
+        break;
+    case RadarCirStatus::InvalidInput:
+        rec.status = openuwb::cir::CirStatus::InvalidInput;
+        break;
+    }
+    if (res.status == RadarCirStatus::Ok && res.tap_count > 0 &&
+        res.tap_count <= scratch.raw_taps.size() &&
+        res.tap_count <= scratch.norm_taps.size()) {
+        rec.raw_taps = scratch.raw_taps.data();
+        rec.norm_taps = scratch.norm_taps.data();
+        rec.tap_count = res.tap_count;
+    }
+    rec.peak_tap = res.peak_tap;
+    rec.peak_abs = res.peak_abs;
+    rec.raw_l2_norm = res.raw_l2_norm;
+    rec.valid_repetitions = res.valid_repetitions;
+    return rec;
+}
+
+} // namespace sensing
+} // namespace openuwb

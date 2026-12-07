@@ -9,8 +9,8 @@ namespace {
 using namespace openuwb;
 using cf=std::complex<float>;
 struct Fixture {
-    openuwb::hrp::tx::HrpModConfig p;
-    openuwb::hrp::tx::HrpModScratch ms;
+    openuwb::hrp::tx::ModConfig p;
+    openuwb::hrp::tx::ModScratch ms;
     std::vector<uint8_t> bytes,phr;
     std::vector<cf> wave,sync,y,out,ihat;
     sic::SicModel m;
@@ -25,7 +25,7 @@ struct Fixture {
         phr.assign(pb.begin(),pb.end());
         const size_t cap=openuwb::hrp::tx::packet_samples_998p4(64,8,bytes.size(),false,&p.pulse)+512;
         ms.reserve(127,cap);wave.resize(cap);size_t count=0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(bytes.data(),bytes.size(),p,ms,wave.data(),cap,count));
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(bytes.data(),bytes.size(),p,ms,wave.data(),cap,count));
         wave.resize(count);sync.assign(wave.begin(),wave.begin()+1016);
         for(auto&v:sync)v*=.37f;
         y.assign(count+512,cf(.001f,-.002f));out.resize(y.size());ihat.resize(y.size());

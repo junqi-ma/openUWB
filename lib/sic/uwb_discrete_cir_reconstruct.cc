@@ -53,7 +53,7 @@
 #include <openuwb/sic/discrete_cir_sic.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
-#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
+#include <openuwb/sic/sparse_complex_kernels.h>
 
 #include <algorithm>
 #include <array>
@@ -257,11 +257,11 @@ void accumulate_pulses_range(cf* dst, int64_t delta,
     // it is bit-identical per element and avoids a second local copy.  For
     // zero CFO both paths reproduce the historical add/sub order exactly.
     if (cfo_hz == 0.0) {
-        hrp::tx::accumulate_complex_zero_cfo(dst, delta, events, count, taps,
+        openuwb::sic::accumulate_complex_zero_cfo(dst, delta, events, count, taps,
                                          tap_count, disable_simd);
         return;
     }
-    hrp::tx::accumulate_complex_cfo(dst, delta, events, count, taps, tap_count,
+    openuwb::sic::accumulate_complex_cfo(dst, delta, events, count, taps, tap_count,
                                 rotation.data(), omega, block_step.real(),
                                 block_step.imag(), disable_simd);
 }
@@ -334,7 +334,7 @@ const char* transaction_scratch_failure(const DiscreteCirScratch& s, size_t n)
         return "scratch_unprepared";
     if (s.sps == 0 || s.max_window_samples < n)
         return "scratch_capacity";
-    // modulate_one() is sized by the real buffer length; an empty buffer can
+    // modulate_waveform() is sized by the real buffer length; an empty buffer can
     // never hold a packet.
     if (s.waveform.empty())
         return "scratch_capacity";
@@ -352,7 +352,7 @@ const char* transaction_scratch_failure(const DiscreteCirScratch& s, size_t n)
 // For internal just-generated pulse list transactions (transaction_prepared),
 // the full event order/sign scan is skipped while prefix SYNC match and bounds
 // are verified.
-const char* pulse_list_failure(const openuwb::hrp::tx::PulseList& p,
+const char* pulse_list_failure(const openuwb::hrp::tx::PulseEventList& p,
                                size_t n,
                                const DiscreteCirScratch& s,
                                size_t sync_n,
@@ -754,7 +754,7 @@ bool apply_discrete_cir(const std::complex<float>* y, size_t n,
 static bool apply_discrete_cir_pulses_impl(
     const std::complex<float>* y,
     size_t n,
-    const openuwb::hrp::tx::PulseList& pulses,
+    const openuwb::hrp::tx::PulseEventList& pulses,
     const std::complex<float>* reference_sync,
     size_t sync_n,
     const DiscreteCirModel& model,
@@ -1161,7 +1161,7 @@ static bool apply_discrete_cir_pulses_impl(
 
 // Public standalone entry retains its own bypass preparation and IQ scan.
 bool apply_discrete_cir_pulses(
-    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseList& pulses,
+    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseEventList& pulses,
     const std::complex<float>* reference_sync, size_t sync_n,
     const DiscreteCirModel& model, int64_t roi_lo, int64_t roi_hi,
     DiscreteCirScratch& scratch, std::complex<float>* out,
@@ -1173,7 +1173,7 @@ bool apply_discrete_cir_pulses(
 }
 
 bool apply_discrete_cir_pulses_ex(
-    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseList& pulses,
+    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseEventList& pulses,
     const std::complex<float>* reference_sync, size_t sync_n,
     const DiscreteCirModel& model, int64_t roi_lo, int64_t roi_hi,
     const DiscreteCirApplyOptions& opts, DiscreteCirScratch& scratch,
@@ -1190,7 +1190,7 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const openuwb::hrp::tx::HrpModConfig& profile,
+    const openuwb::hrp::tx::ModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,
@@ -1287,10 +1287,10 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     if (real_only && scratch.sparse_pulse_reconstruct) {
         // Sparse experiment: the decoded packet is generated as positions and
         // signs only.  No real/complex waveform is materialized.
-        openuwb::hrp::tx::PulseList pulses;
-        const bool tx_ok = openuwb::hrp::tx::modulate_pulse_list(
+        openuwb::hrp::tx::PulseEventList pulses;
+        const bool tx_ok = openuwb::hrp::tx::encode_pulse_events(
             wire_psdu.data(), wire_psdu.size(), scratch.impulse_profile,
-            scratch.modulator, scratch.waveform.size(), pulses);
+            scratch.modulator, scratch.waveform.size(), pulses, openuwb::hrp::tx::ImpulseMode::UnitImpulse);
         if (!tx_ok || pulses.count == 0) {
             r.tx_us = us(t_tx);
             return fail("tx_failed");
@@ -1313,10 +1313,12 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
 
     size_t packet_n = 0;
     const bool tx_ok = real_only
-        ? openuwb::hrp::tx::modulate_unit_impulses(wire_psdu.data(), wire_psdu.size(),
+        ? openuwb::hrp::tx::modulate_waveform(wire_psdu.data(), wire_psdu.size(),
                                     scratch.impulse_profile, scratch.modulator,
-                                    scratch.waveform.size(), packet_n)
-        : openuwb::hrp::tx::modulate_one(wire_psdu.data(), wire_psdu.size(), profile,
+                                                nullptr,
+                                    scratch.waveform.size(), packet_n,
+                                                openuwb::hrp::tx::ImpulseMode::UnitImpulse)
+        : openuwb::hrp::tx::modulate_waveform(wire_psdu.data(), wire_psdu.size(), profile,
                             scratch.modulator, scratch.waveform.data(),
                             scratch.waveform.size(), packet_n);
     if (!tx_ok || packet_n == 0 || packet_n > scratch.waveform.size()) {
@@ -1354,7 +1356,7 @@ DiscreteCirResult fullpacket_cancel_discrete(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const openuwb::hrp::tx::HrpModConfig& profile,
+    const openuwb::hrp::tx::ModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,

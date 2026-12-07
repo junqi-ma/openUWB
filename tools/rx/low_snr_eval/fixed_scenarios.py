@@ -31,7 +31,7 @@ import proto_low_snr_signal as sig  # noqa: E402
 
 SLOT_NATIVE = 737280
 PACKET_COUNT = 41  # generate 41, evaluate sequence indices 1..40
-PKT_WORK = 444352  # modulate_one length for 127 B / 256 SYNC / 4z2
+PKT_WORK = 444352  # modulate_waveform length for 127 B / 256 SYNC / 4z2
 
 SCENARIOS = [
     ("control", 1729, 4.0, 0, False, 40),

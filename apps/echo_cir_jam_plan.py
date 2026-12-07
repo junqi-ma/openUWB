@@ -450,7 +450,7 @@ def payload_start_work(sync_reps, insert_sts, sfd_symbols=8):
 
     The current radar source uses 4z2 (8 SFD symbols).  The PHR is
     21 symbols * 512 chips * 2 samples/chip; optional 4z STS is 67584
-    samples.  These are the field lengths in uwb_hrp_mod_core.h.
+    samples.  These are the field lengths in pulse.h.
     """
     reps = int(sync_reps)
     sfd = int(sfd_symbols)

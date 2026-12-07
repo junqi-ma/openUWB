@@ -13,7 +13,7 @@ struct Result : sic::FullPacketResult {
 // Every filter reads the complete waveform including its boundary halo.
 Result run(const std::complex<float>* y,size_t n,
  const std::vector<uint8_t>& phr,const std::vector<uint8_t>& psdu,bool fcs_pass,
- const openuwb::hrp::tx::HrpModConfig& profile,const sic::SicModel& m,
+ const openuwb::hrp::tx::ModConfig& profile,const sic::SicModel& m,
  const std::complex<float>* reference_sync,size_t sync_n,
  int64_t roi_lo,int64_t roi_hi,sic::FullPacketScratch& s,
  std::complex<float>* out,std::complex<float>* ihat);

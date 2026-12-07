@@ -46,7 +46,7 @@
 #include <boost/test/unit_test.hpp>
 
 // The one layer that appends the FCS (see uwb_twr_phy.cc).
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_types.h>
@@ -1837,7 +1837,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_only_one_source_file_appends_the_fcs)
     int core_helper = 0;
     int production_m2a = 0;
     for (const Hit& h : hits) {
-        const bool in_core = h.file.find("/tx/hrp_mod_core.h") != std::string::npos;
+        const bool in_core = h.file.find("/tx/pulse.h") != std::string::npos;
         const bool in_m2a = h.file.find("uwb_twr_phy.cc") != std::string::npos;
         if (in_core && h.text.find("void append_ieee_fcs") != std::string::npos) {
             ++defs;

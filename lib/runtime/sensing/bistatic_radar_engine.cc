@@ -18,7 +18,7 @@
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
@@ -205,11 +205,11 @@ bool BistaticRadarEngine::run(
     // 4. Shared read-only templates & profiles
     std::vector<std::complex<float>> demod_tmpl;
     {
-        openuwb::hrp::tx::HrpModConfig mod_cfg;
+        openuwb::hrp::tx::ModConfig mod_cfg;
         mod_cfg.code_index = cfg_.radar_cfg.code_index;
         mod_cfg.sync_repetitions = 1;
         mod_cfg.sfd_mode = sfd_str.c_str();
-        openuwb::hrp::tx::HrpModScratch mod_scratch;
+        openuwb::hrp::tx::ModScratch mod_scratch;
         mod_scratch.reserve(1, 32 * 1016);
         std::vector<std::complex<float>> prefix(32 * 1016);
         size_t prefix_n = 0;
@@ -252,12 +252,12 @@ bool BistaticRadarEngine::run(
 
     openuwb::runtime::rx::PacketSicOptions sic_options;
     if (cfg_.sic_enable) {
-        openuwb::hrp::tx::HrpModConfig sic_mod;
+        openuwb::hrp::tx::ModConfig sic_mod;
         sic_mod.code_index = cfg_.sic_code_index;
         sic_mod.sync_repetitions = 1;
         sic_mod.sfd_mode = sic_sfd_storage.c_str();
         sic_mod.peak_amplitude = 0.8f;
-        openuwb::hrp::tx::HrpModScratch mod_scratch;
+        openuwb::hrp::tx::ModScratch mod_scratch;
         mod_scratch.reserve(1, 32 * 1016);
         std::vector<std::complex<float>> sic_prefix(32 * 1016);
         size_t sic_prefix_n = 0;

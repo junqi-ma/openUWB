@@ -175,7 +175,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         return (bstats.windows_completed > 0 && bstats.cir_ok == 0) ? 4 : 0;
     }
 
-        hrp::tx::WaveformSynthConfig wf_cfg = opts.tx_waveform;
+        hrp::tx::SynthConfig wf_cfg = opts.tx_waveform;
     if (wf_cfg.resampler_taps.empty()) {
         const std::string taps_path = runtime::resolve_tx_resampler_taps(
             wf_cfg.native_rate_hz, opts.echo_cfg.resource_dir);
@@ -194,14 +194,14 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
     }
     std::vector<std::complex<int16_t>> tx_wave;
     dsp::Sc16QuantizeStats tx_qstats{};
-    if (!wf_builder.build_default(tx_wave, &tx_qstats, &err)) {
+    if (!wf_builder.synthesize_default(tx_wave, &tx_qstats, &err)) {
         std::cerr << "openuwb_radar waveform build error: " << err << "\n";
         return 3;
     }
 
     std::unique_ptr<runtime::sensing::JamPlanController> jam_ctrl;
     if (opts.jam_plan.enable) {
-        openuwb::hrp::tx::WaveformSynthConfig jwf = wf_cfg;
+        openuwb::hrp::tx::SynthConfig jwf = wf_cfg;
         jwf.mod_cfg.code_index = opts.jam_code;
         std::vector<std::complex<int16_t>> jam_wave;
         if (opts.jam_scale == 0.0) {
@@ -211,7 +211,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                 std::cerr << "openuwb_radar jammer prepare error: " << err << "\n";
                 return 3;
             }
-            if (!jbuilder.build_default(jam_wave, nullptr, &err)) {
+            if (!jbuilder.synthesize_default(jam_wave, nullptr, &err)) {
                 std::cerr << "openuwb_radar jammer build error: " << err << "\n";
                 return 3;
             }
@@ -225,7 +225,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                 std::cerr << "openuwb_radar jammer prepare error: " << err << "\n";
                 return 3;
             }
-            if (!jbuilder.build_default(jam_wave, nullptr, &err)) {
+            if (!jbuilder.synthesize_default(jam_wave, nullptr, &err)) {
                 std::cerr << "openuwb_radar jammer build error: " << err << "\n";
                 return 3;
             }
@@ -237,7 +237,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                 return 3;
             }
             dsp::Sc16QuantizeStats jam_qstats{};
-            if (!jbuilder.build_default(jam_wave, &jam_qstats, &err)) {
+            if (!jbuilder.synthesize_default(jam_wave, &jam_qstats, &err)) {
                 std::cerr << "openuwb_radar jammer build error: " << err << "\n";
                 return 3;
             }
@@ -247,7 +247,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                     jam_qstats.scale_used * static_cast<float>(opts.jam_scale);
                 openuwb::hrp::tx::WaveformSynthesizer jbuilder_scaled(jwf);
                 if (!jbuilder_scaled.prepare(err) ||
-                    !jbuilder_scaled.build_default(jam_wave, nullptr, &err)) {
+                    !jbuilder_scaled.synthesize_default(jam_wave, nullptr, &err)) {
                     std::cerr << "openuwb_radar jammer build error: " << err << "\n";
                     return 3;
                 }

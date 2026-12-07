@@ -10,14 +10,14 @@
  *
  * Implementation notes
  * --------------------
- *   - Every source reserves/reuses the caller's openuwb::hrp::tx::TxFrameSpec::psdu storage.
+ *   - Every source reserves/reuses the caller's openuwb::runtime::tx::TxFrameScheduleSpec::synth.psdu storage.
  *     After the first next_frame() the steady-state path only resizes within
  *     the already reserved capacity.
  *   - File / stdin / UDP / queue input is sliced into fixed-size frames.
  *     A partial frame at EOF is emitted once (padded or short); a temporary
  *     underrun follows the configured TxUnderrunPolicy.
  *   - ScheduleFrameSource keeps all const char* SFD spellings in an owning
- *     pool so the pointer copied into HrpModConfig stays valid across calls.
+ *     pool so the pointer copied into ModConfig stays valid across calls.
  *   - JSONL is parsed with a tiny self-contained scanner (no third-party
  *     dependency).  Files/sockets/JSON are explicitly on the slow path and
  *     may allocate.
@@ -95,7 +95,7 @@ struct JsonOverride {
     double freq_hz = 0.0;
 
     bool has_gain_mode = false;
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::FixedNominal;
 
     void reset()
     {
@@ -281,13 +281,13 @@ struct JsonScanner {
             } else if (key == "gain_mode") {
                 if (val == "auto") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = hrp::tx::TxGainMode::AutoPeak;
+                    ov.gain_mode = hrp::tx::GainMode::AutoPeak;
                 } else if (val == "fixed") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = hrp::tx::TxGainMode::FixedNominal;
+                    ov.gain_mode = hrp::tx::GainMode::FixedNominal;
                 } else if (val == "explicit") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = hrp::tx::TxGainMode::ExplicitScale;
+                    ov.gain_mode = hrp::tx::GainMode::ExplicitScale;
                 } else {
                     error = "unknown gain_mode: " + val;
                     return false;
@@ -487,7 +487,7 @@ struct ScheduleFrameSource::Impl {
             bool any_sts = cfg.base_mod_cfg.insert_sts;
             for (uint8_t v : cfg.sts_seq)
                 any_sts = any_sts || v != 0;
-            openuwb::hrp::tx::HrpModConfig hcfg = cfg.base_mod_cfg;
+            openuwb::hrp::tx::ModConfig hcfg = cfg.base_mod_cfg;
             hcfg.sync_repetitions = max_sync;
             hcfg.insert_sts = any_sts;
             hint = estimate_native_tx_samples(
@@ -565,59 +565,59 @@ struct ScheduleFrameSource::Impl {
         return static_cast<int64_t>(std::llround(ticks));
     }
 
-    void apply_json(const JsonOverride& o, openuwb::hrp::tx::TxFrameSpec& out)
+    void apply_json(const JsonOverride& o, openuwb::runtime::tx::TxFrameScheduleSpec& out)
     {
         if (o.has_code)
-            out.mod_cfg.code_index = o.code;
+            out.synth.mod_cfg.code_index = o.code;
         if (o.has_sync)
-            out.mod_cfg.sync_repetitions = o.sync;
+            out.synth.mod_cfg.sync_repetitions = o.sync;
         if (o.has_sfd)
-            out.mod_cfg.sfd_mode = intern_sfd(o.sfd);
+            out.synth.mod_cfg.sfd_mode = intern_sfd(o.sfd);
         if (o.has_sts)
-            out.mod_cfg.insert_sts = o.sts;
+            out.synth.mod_cfg.insert_sts = o.sts;
 
         if (o.psdu_mode == JsonOverride::PsduMode::Bytes)
-            resize_psdu_deterministic(out.psdu, o.psdu_bytes);
+            resize_psdu_deterministic(out.synth.psdu, o.psdu_bytes);
         else if (o.psdu_mode == JsonOverride::PsduMode::Hex)
-            assign_psdu(out.psdu, o.psdu_hex.data(), o.psdu_hex.size());
+            assign_psdu(out.synth.psdu, o.psdu_hex.data(), o.psdu_hex.size());
 
         if (o.has_scale)
-            out.amplitude_scale = o.scale;
+            out.synth.amplitude_scale = o.scale;
         if (o.has_pri_ms)
             out.pri_ticks_override = ms_to_ticks(o.pri_ms);
         if (o.has_cfo_hz)
-            out.digital_cfo_hz = o.cfo_hz;
+            out.synth.digital_cfo_hz = o.cfo_hz;
         if (o.has_freq_hz)
             out.center_freq_hz_override = o.freq_hz;
         if (o.has_gain_mode)
-            out.gain_mode = o.gain_mode;
+            out.synth.gain_mode = o.gain_mode;
     }
 
-    void apply_rotation(uint64_t step, openuwb::hrp::tx::TxFrameSpec& out)
+    void apply_rotation(uint64_t step, openuwb::runtime::tx::TxFrameScheduleSpec& out)
     {
         auto idx = [step](size_t n) { return static_cast<size_t>(step % n); };
 
         if (!cfg.code_seq.empty())
-            out.mod_cfg.code_index = cfg.code_seq[idx(cfg.code_seq.size())];
+            out.synth.mod_cfg.code_index = cfg.code_seq[idx(cfg.code_seq.size())];
         if (!cfg.sync_seq.empty())
-            out.mod_cfg.sync_repetitions =
+            out.synth.mod_cfg.sync_repetitions =
                 cfg.sync_seq[idx(cfg.sync_seq.size())];
         if (!sfd_rotation.empty())
-            out.mod_cfg.sfd_mode = sfd_rotation[idx(sfd_rotation.size())];
+            out.synth.mod_cfg.sfd_mode = sfd_rotation[idx(sfd_rotation.size())];
         if (!cfg.sts_seq.empty())
-            out.mod_cfg.insert_sts =
+            out.synth.mod_cfg.insert_sts =
                 cfg.sts_seq[idx(cfg.sts_seq.size())] != 0;
         if (!cfg.psdu_bytes_seq.empty()) {
             resize_psdu_deterministic(
-                out.psdu,
+                out.synth.psdu,
                 cfg.psdu_bytes_seq[idx(cfg.psdu_bytes_seq.size())]);
         }
         if (!cfg.amplitude_scale_seq.empty()) {
-            out.amplitude_scale =
+            out.synth.amplitude_scale =
                 cfg.amplitude_scale_seq[idx(cfg.amplitude_scale_seq.size())];
         }
         if (!cfg.cfo_hz_seq.empty())
-            out.digital_cfo_hz =
+            out.synth.digital_cfo_hz =
                 cfg.cfo_hz_seq[idx(cfg.cfo_hz_seq.size())];
         if (!cfg.pri_ms_seq.empty())
             out.pri_ticks_override =
@@ -907,7 +907,7 @@ struct ScheduleFrameSource::Impl {
         // can still produce up to 125 bytes on any later frame.
         max_psdu = kMaxPsduBytes;
 
-        openuwb::hrp::tx::HrpModConfig hint_cfg = cfg.base_mod_cfg;
+        openuwb::hrp::tx::ModConfig hint_cfg = cfg.base_mod_cfg;
         hint_cfg.sync_repetitions = max_sync;
         hint_cfg.insert_sts = any_sts;
         hint = estimate_native_tx_samples(hint_cfg, hint_psdu, cfg.append_fcs,
@@ -940,7 +940,7 @@ struct ScheduleFrameSource::Impl {
         return true;
     }
 
-    TxFrameStatus next_frame(uint64_t seq, openuwb::hrp::tx::TxFrameSpec& out,
+    TxFrameStatus next_frame(uint64_t seq, openuwb::runtime::tx::TxFrameScheduleSpec& out,
                              std::string& error)
     {
         error.clear();
@@ -951,18 +951,18 @@ struct ScheduleFrameSource::Impl {
         if (stop.load(std::memory_order_acquire))
             return TxFrameStatus::EndOfStream;
 
-        if (out.psdu.capacity() < max_psdu)
-            out.psdu.reserve(max_psdu);
+        if (out.synth.psdu.capacity() < max_psdu)
+            out.synth.psdu.reserve(max_psdu);
 
         out.seq = seq;
-        copy_mod_cfg(out.mod_cfg, cfg.base_mod_cfg);
-        assign_psdu(out.psdu, cfg.base_psdu.data(), cfg.base_psdu.size());
-        out.append_fcs = cfg.append_fcs;
-        out.gain_mode = cfg.gain_mode;
-        out.amplitude_scale = cfg.base_amplitude_scale;
-        out.sc16_scale = cfg.base_sc16_scale;
-        out.nominal_peak = cfg.base_nominal_peak;
-        out.digital_cfo_hz = cfg.base_digital_cfo_hz;
+        copy_mod_cfg(out.synth.mod_cfg, cfg.base_mod_cfg);
+        assign_psdu(out.synth.psdu, cfg.base_psdu.data(), cfg.base_psdu.size());
+        out.synth.append_fcs = cfg.append_fcs;
+        out.synth.gain_mode = cfg.gain_mode;
+        out.synth.amplitude_scale = cfg.base_amplitude_scale;
+        out.synth.sc16_scale = cfg.base_sc16_scale;
+        out.synth.nominal_peak = cfg.base_nominal_peak;
+        out.synth.digital_cfo_hz = cfg.base_digital_cfo_hz;
         out.pri_ticks_override = 0;
         out.center_freq_hz_override = 0.0;
 
@@ -1005,7 +1005,7 @@ bool ScheduleFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus ScheduleFrameSource::next_frame(uint64_t seq,
-                                              openuwb::hrp::tx::TxFrameSpec& out,
+                                              openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                               std::string& error)
 {
     return impl_->next_frame(seq, out, error);
@@ -1065,7 +1065,7 @@ bool CompositeFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus CompositeFrameSource::next_frame(uint64_t seq,
-                                               openuwb::hrp::tx::TxFrameSpec& out,
+                                               openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                                std::string& error)
 {
     error.clear();
@@ -1076,7 +1076,7 @@ TxFrameStatus CompositeFrameSource::next_frame(uint64_t seq,
     // Reuse one spec buffer across calls: schedule sources reserve their
     // PSDU storage on the first call, and a stack-local spec would reallocate
     // every frame.
-    static thread_local openuwb::hrp::tx::TxFrameSpec sched;
+    static thread_local openuwb::runtime::tx::TxFrameScheduleSpec sched;
     std::string sched_error;
     const TxFrameStatus ss = schedule_->next_frame(seq, sched, sched_error);
     if (ss == TxFrameStatus::Error) {
@@ -1093,12 +1093,12 @@ TxFrameStatus CompositeFrameSource::next_frame(uint64_t seq,
     }
 
     // Schedule owns the PHY/RF description only; payload owns seq/psdu/FCS.
-    copy_mod_cfg(out.mod_cfg, sched.mod_cfg);
-    out.gain_mode = sched.gain_mode;
-    out.amplitude_scale = sched.amplitude_scale;
-    out.sc16_scale = sched.sc16_scale;
-    out.nominal_peak = sched.nominal_peak;
-    out.digital_cfo_hz = sched.digital_cfo_hz;
+    copy_mod_cfg(out.synth.mod_cfg, sched.synth.mod_cfg);
+    out.synth.gain_mode = sched.synth.gain_mode;
+    out.synth.amplitude_scale = sched.synth.amplitude_scale;
+    out.synth.sc16_scale = sched.synth.sc16_scale;
+    out.synth.nominal_peak = sched.synth.nominal_peak;
+    out.synth.digital_cfo_hz = sched.synth.digital_cfo_hz;
     out.pri_ticks_override = sched.pri_ticks_override;
     out.center_freq_hz_override = sched.center_freq_hz_override;
     return TxFrameStatus::Ready;

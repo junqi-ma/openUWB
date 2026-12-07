@@ -233,9 +233,9 @@ DiscreteCirConfig SicUnifiedConfig::to_discrete_cir_config() const
     return c;
 }
 
-openuwb::hrp::tx::HrpModConfig SicUnifiedConfig::to_hrp_mod_config() const
+openuwb::hrp::tx::ModConfig SicUnifiedConfig::to_hrp_mod_config() const
 {
-    openuwb::hrp::tx::HrpModConfig c;
+    openuwb::hrp::tx::ModConfig c;
     c.code_index = comm_code;
     c.sync_repetitions = sync_reps;
     c.sfd_mode = sfd_mode;
@@ -438,7 +438,7 @@ bool prepare_sic_unified(
     scratch.cached_sync_vec.assign(templates.sync, templates.sync + templates.sync_len);
 
     // 2. Materialized prefix complex waveform (SYNC + SFD)
-    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+    openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
     if (scratch.cached_preamble_waveform.capacity() < scratch.capacity_packet_samples) {
         scratch.cached_preamble_waveform.reserve(scratch.capacity_packet_samples);
     }
@@ -454,13 +454,13 @@ bool prepare_sic_unified(
     }
 
     // 3. Dedicated cached preamble pulse events for sparse pulse reconstruction
-    openuwb::hrp::tx::HrpModConfig imp_cfg = modcfg;
+    openuwb::hrp::tx::ModConfig imp_cfg = modcfg;
     imp_cfg.peak_amplitude = 1.f;
     imp_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::External;
     imp_cfg.external_taps = {1.f, 0.f};
     imp_cfg.pulse.external_n_taps = 2;
 
-    const openuwb::hrp::tx::HrpModConfig& prof = (cfg.backend == SicEstimatorBackend::Ipatov &&
+    const openuwb::hrp::tx::ModConfig& prof = (cfg.backend == SicEstimatorBackend::Ipatov &&
                                      scratch.discrete.impulse_profile.code_index != 0)
         ? scratch.discrete.impulse_profile
         : imp_cfg;
@@ -468,8 +468,8 @@ bool prepare_sic_unified(
         ? scratch.discrete.modulator
         : scratch.modulator;
 
-    openuwb::hrp::tx::PulseList pulses;
-    if (openuwb::hrp::tx::modulate_prefix_pulse_list(prof, mod_scratch,
+    openuwb::hrp::tx::PulseEventList pulses;
+    if (openuwb::hrp::tx::encode_prefix_events(prof, mod_scratch,
                                         scratch.capacity_packet_samples, pulses) && pulses.count > 0) {
         scratch.cached_preamble_events.assign(pulses.events, pulses.events + pulses.count);
         scratch.cached_preamble_samples = pulses.packet_samples;
@@ -666,7 +666,7 @@ bool reconstruct_and_subtract_unified(
             return true;
         } else {
             // FullPacket with PathFractional
-            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
             FullPacketResult f = fullpacket_cancel(
                 y, n, scratch.work_phr_bits, scratch.work_wire_psdu,
                 true, modcfg, model, templates.sync, templates.sync_len,
@@ -717,7 +717,7 @@ bool reconstruct_and_subtract_unified(
         if (level == SicCancellationLevel::L1_Preamble) {
             // Check if sparse pulse reconstruction is enabled for Ipatov backend
             if (dm.impulse_template && scratch.discrete.sparse_pulse_reconstruct) {
-                openuwb::hrp::tx::PulseList pulses;
+                openuwb::hrp::tx::PulseEventList pulses;
                 const bool cache_hit =
                     scratch.preamble_cache_valid && !scratch.cached_preamble_events.empty();
                 if (cache_hit) {
@@ -725,11 +725,11 @@ bool reconstruct_and_subtract_unified(
                     pulses.count = scratch.cached_preamble_events.size();
                     pulses.packet_samples = scratch.cached_preamble_samples;
                 } else {
-                    const bool tx_ok = openuwb::hrp::tx::modulate_prefix_pulse_list(
+                    const bool tx_ok = openuwb::hrp::tx::encode_prefix_events(
                         scratch.discrete.impulse_profile, scratch.discrete.modulator,
                         scratch.discrete.waveform.size(), pulses);
                     if (!tx_ok || pulses.count == 0) {
-                        pulses = openuwb::hrp::tx::PulseList{};
+                        pulses = openuwb::hrp::tx::PulseEventList{};
                     }
                 }
                 if (pulses.count > 0) {
@@ -809,7 +809,7 @@ bool reconstruct_and_subtract_unified(
             // FullPacket with DiscreteCir / Ipatov.  Sparse experiments still
             // validate the remodulated pulse list themselves; the cached
             // prefix events stay untouched.
-            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
             dres = fullpacket_cancel_discrete_ex(
                 y, n, scratch.work_phr_bits, scratch.work_wire_psdu,
                 true, modcfg, dm, templates.sync, templates.sync_len,
@@ -1723,7 +1723,7 @@ bool sic_process_unified(
                     s_known_ptr = scratch.cached_preamble_waveform.data();
                     s_known_len = scratch.cached_preamble_waveform.size();
                 } else {
-                    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                    openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
                     size_t n_prefix = 0;
                     if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                       scratch.work_waveform.data(),
@@ -1796,7 +1796,7 @@ bool sic_process_unified(
                     s_known_ptr = scratch.cached_preamble_waveform.data();
                     s_known_len = scratch.cached_preamble_waveform.size();
                 } else {
-                    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                    openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
                     size_t n_prefix = 0;
                     if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                       scratch.work_waveform.data(),
@@ -1862,7 +1862,7 @@ bool sic_process_unified(
                         s_known_ptr = scratch.cached_preamble_waveform.data();
                         s_known_len = scratch.cached_preamble_waveform.size();
                     } else {
-                        openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                        openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
                         size_t n_prefix = 0;
                         if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                           scratch.work_waveform.data(),
@@ -1908,7 +1908,7 @@ bool sic_process_unified(
             s_known_ptr = scratch.cached_preamble_waveform.data();
             s_known_len = scratch.cached_preamble_waveform.size();
         } else {
-            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::ModConfig modcfg = cfg.to_hrp_mod_config();
             size_t n_prefix = 0;
             if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                               scratch.work_waveform.data(),
@@ -1960,13 +1960,13 @@ bool build_sic_reference_templates(size_t code_index,
     out.preamble.clear();
     out.templates = SicUnifiedTemplates{};
 
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     mod_cfg.code_index = code_index;
     mod_cfg.sync_repetitions = 1;
     mod_cfg.sfd_mode = sfd_mode.empty() ? "4z2" : sfd_mode.c_str();
     mod_cfg.peak_amplitude = 0.8f;
 
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     constexpr size_t kSymbolSamples = 1016;
     const size_t prefix_cap = 64 * kSymbolSamples;
     mod_scratch.reserve(1, prefix_cap);

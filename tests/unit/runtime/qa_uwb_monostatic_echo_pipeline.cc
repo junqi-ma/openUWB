@@ -29,7 +29,7 @@ using namespace openuwb;
 
 namespace {
 
-static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
+static void attach_tx_taps(openuwb::hrp::tx::SynthConfig& cfg)
 {
     std::string err;
     const std::string path = openuwb::runtime::resolve_tx_resampler_taps(
@@ -205,7 +205,7 @@ size_t run_loopback_case(double native_rate_hz,
                          float phase_rad,
                          float& out_phase)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = native_rate_hz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -217,7 +217,7 @@ size_t run_loopback_case(double native_rate_hz,
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = native_rate_hz;
@@ -294,7 +294,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     BOOST_CHECK_EQUAL(runtime::sensing::align_rx_window_samples(93644u), 93648u);
     BOOST_CHECK_EQUAL(runtime::sensing::align_rx_window_samples(93648u), 93648u);
 
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -306,7 +306,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -346,7 +346,7 @@ BOOST_AUTO_TEST_CASE(monostatic_rx_window_aligns_to_samples_per_cycle)
 
 BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -358,7 +358,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -395,7 +395,7 @@ BOOST_AUTO_TEST_CASE(monostatic_multiworker_ordered_commit)
 
 BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
@@ -404,7 +404,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -446,7 +446,7 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 
 BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.sfd_mode = "4z2";
     wcfg.psdu = {0x11, 0x22, 0x33, 0x44};
@@ -455,7 +455,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -482,7 +482,7 @@ BOOST_AUTO_TEST_CASE(monostatic_decode_payload_off)
 
 BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -494,7 +494,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t pre_guard = 1474; // ~2 us
@@ -599,7 +599,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
 
 BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -611,7 +611,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     float ph_base = 0.0f;
     const size_t base_peak_tap = run_loopback_case(support::kNativeRate737p28MHz, 8, 0.0f, ph_base);
@@ -668,7 +668,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
 
 BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -680,7 +680,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -716,7 +716,7 @@ BOOST_AUTO_TEST_CASE(monostatic_sic_code11_config_runs_cleanly)
 
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -728,7 +728,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t t0_blind = 123456;
@@ -824,7 +824,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_blind_acquire_lock_cfo_and_cir_sink)
 
 BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -836,7 +836,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -873,7 +873,7 @@ BOOST_AUTO_TEST_CASE(monostatic_large_cir_post_clamps_locked_roi)
 
 BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -885,7 +885,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     const size_t period_native = std::llround(0.002 * support::kNativeRate737p28MHz);
     const size_t t0_blind = 123456;
@@ -973,7 +973,7 @@ BOOST_AUTO_TEST_CASE(bistatic_rx_pipeline_preamble_only_no_payload_short_window)
 
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -985,7 +985,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;
@@ -1025,7 +1025,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_reuses_demod_cir)
 
 BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
 {
-    openuwb::hrp::tx::WaveformSynthConfig wcfg;
+    openuwb::hrp::tx::SynthConfig wcfg;
     wcfg.native_rate_hz = support::kNativeRate737p28MHz;
     wcfg.mod_cfg.code_index = 9;
     wcfg.mod_cfg.sync_repetitions = 64;
@@ -1037,7 +1037,7 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
     std::string err;
     BOOST_REQUIRE_MESSAGE(builder.prepare(err), err);
     std::vector<std::complex<int16_t>> tx_wave;
-    BOOST_REQUIRE_MESSAGE(builder.build_default(tx_wave, nullptr, &err), err);
+    BOOST_REQUIRE_MESSAGE(builder.synthesize_default(tx_wave, nullptr, &err), err);
 
     runtime::sensing::MonostaticEchoConfig ecfg;
     ecfg.native_rate_hz = support::kNativeRate737p28MHz;

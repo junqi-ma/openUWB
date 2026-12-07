@@ -34,7 +34,7 @@ namespace runtime { namespace tx {
 
 struct TxEngineConfig {
     support::TxConfig domain_cfg;
-    openuwb::hrp::tx::WaveformSynthConfig waveform;
+    openuwb::hrp::tx::SynthConfig waveform;
     openuwb::radio::TxBurstConfig burst;
     support::BurstScheduleConfig scheduler;
     uint64_t max_pulses = 0;    // 0 = unlimited until duration_s or stop
@@ -44,7 +44,7 @@ struct TxEngineConfig {
     bool dry_run = false;
 
     /// Real-time frame source.  Null keeps the legacy single-frame loop
-    /// (build_default()).  A static source also stays on the legacy path.
+    /// (synthesize_default()).  A static source also stays on the legacy path.
     /// Resource root passed to runtime::resolve_tx_resampler_taps().
     std::string resource_dir;
     /// Optional pre-built .sc16/.cf32 waveform file (legacy static path).
@@ -92,7 +92,7 @@ struct TxEngineStats {
     uint64_t synth_us_max = 0;
     uint64_t synth_us_min = 0;
     /// Opt-in per-stage sums, filled when UWB_TX_SPARSE_PROFILE=1.
-    hrp::tx::TxSparseSynthProfile profile_total;
+    hrp::tx::SparseSynthProfile profile_total;
     double build_us_total = 0.0;
     double event_gen_us_total = 0.0;
     uint64_t events_total = 0;

@@ -23,8 +23,8 @@ bool byte_equal(const std::vector<cf>& a, const std::vector<cf>& b)
 }
 
 struct CacheFixture {
-    openuwb::hrp::tx::HrpModConfig profile;
-    openuwb::hrp::tx::HrpModScratch tx;
+    openuwb::hrp::tx::ModConfig profile;
+    openuwb::hrp::tx::ModScratch tx;
     sic::SicModel model;
     sic::FullPacketScratch reference, cached;
     std::vector<uint8_t> wire, phr;
@@ -79,7 +79,7 @@ struct CacheFixture {
         phr.assign(p.begin(), p.end());
         waveform.resize(input.size());
         size_t written = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), profile,
                                         tx, waveform.data(), waveform.size(), written));
         waveform.resize(written);
         // Keep estimator-template normalization fixed while packet amplitude,

@@ -19,7 +19,7 @@ namespace apps {
 
 struct OpenUwbRadarOptions {
     std::string mode = "monostatic"; // monostatic | bistatic
-    openuwb::hrp::tx::WaveformSynthConfig tx_waveform;
+    openuwb::hrp::tx::SynthConfig tx_waveform;
     radio::UhdBurstBackendConfig uhd_cfg;
     runtime::sensing::MonostaticEchoConfig echo_cfg;
     runtime::sensing::FreqPlanConfig freq_plan;

@@ -21,7 +21,7 @@
 
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -130,7 +130,7 @@ WavePacket make_packet(const PacketSpec& spec)
     WavePacket p;
     p.wire = openuwb::hrp::tx::make_random_psdu(spec.psdu_bytes - 2, spec.seed, true);
 
-    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::ModConfig cfg;
     cfg.code_index = spec.code;
     cfg.sync_repetitions = spec.reps;
     cfg.sfd_mode = spec.sfd;
@@ -138,11 +138,11 @@ WavePacket make_packet(const PacketSpec& spec)
 
     const size_t count = openuwb::hrp::tx::packet_samples_998p4(
         spec.reps, sfd_symbols(spec.sfd), p.wire.size(), false, &cfg.pulse);
-    openuwb::hrp::tx::HrpModScratch scratch;
+    openuwb::hrp::tx::ModScratch scratch;
     scratch.reserve(127, count);
     p.wave.resize(count);
     size_t written = 0;
-    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(p.wire.data(), p.wire.size(), cfg, scratch,
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(p.wire.data(), p.wire.size(), cfg, scratch,
                                     p.wave.data(), p.wave.size(), written));
     BOOST_REQUIRE_EQUAL(written, count);
     return p;
@@ -225,12 +225,12 @@ void attach_sic_templates(openuwb::runtime::rx::PacketSicOptions& options)
     static std::vector<cf> preamble;
     static bool ready = false;
     if (!ready) {
-        openuwb::hrp::tx::HrpModConfig cfg;
+        openuwb::hrp::tx::ModConfig cfg;
         cfg.code_index = options.config.comm_code;
         cfg.sync_repetitions = 1;
         cfg.sfd_mode = options.config.sfd_mode;
         cfg.peak_amplitude = 0.8f;
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         const size_t cap = 64 * kSps;
         scratch.reserve(1, cap);
         std::vector<cf> prefix(cap);

@@ -15,7 +15,7 @@
 
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/support/gr_complex.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 
@@ -35,9 +35,9 @@ using openuwb::hrp_mod_test::load_f32;
 using openuwb::hrp_mod_test::load_template;
 using openuwb::hrp_mod_test::load_u8;
 using openuwb::hrp_mod_test::kTestdata;
-using openuwb::hrp::tx::HrpModConfig;
-using openuwb::hrp::tx::HrpModScratch;
-using openuwb::hrp::tx::modulate_one;
+using openuwb::hrp::tx::ModConfig;
+using openuwb::hrp::tx::ModScratch;
+using openuwb::hrp::tx::modulate_waveform;
 using openuwb::hrp::tx::packet_samples_998p4;
 using openuwb::hrp::tx::PulseShape;
 
@@ -50,13 +50,13 @@ void run_external_live_template_demod(const std::string& rel_path,
     BOOST_REQUIRE_EQUAL(taps.size(), n_taps);
 
     auto bytes = openuwb::hrp::tx::make_random_psdu(8, seed, true);
-    HrpModConfig cfg;
+    ModConfig cfg;
     cfg.sfd_mode = "4z2";
     cfg.pulse.shape = PulseShape::External;
     cfg.pulse.external_n_taps = taps.size();
     cfg.pulse.external_center = center;
     cfg.external_taps = taps;
-    HrpModScratch scratch;
+    ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size(), false,
                                              &cfg.pulse);
     BOOST_CHECK_EQUAL(want,
@@ -64,7 +64,7 @@ void run_external_live_template_demod(const std::string& rel_path,
     scratch.reserve(bytes.size(), want);
     std::vector<gr_complex> tx(want);
     size_t n = 0;
-    BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
+    BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
     std::vector<gr_complex> tmpl(tx.begin(), tx.begin() + 1016);
@@ -100,17 +100,17 @@ void run_external_live_template_demod(const std::string& rel_path,
 BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
 {
     auto bytes = openuwb::hrp::tx::make_random_psdu(8, 4242u, true);
-    HrpModConfig cfg;
+    ModConfig cfg;
     cfg.sfd_mode = "4z2";
     cfg.pulse.shape = PulseShape::Gaussian;
     cfg.pulse.gaussian_sigma_ns = 2.5f;
-    HrpModScratch scratch;
+    ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size(), false,
                                              &cfg.pulse);
     scratch.reserve(bytes.size(), want);
     std::vector<gr_complex> tx(want);
     size_t n = 0;
-    BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
+    BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
     std::vector<gr_complex> tmpl(tx.begin(), tx.begin() + 1016);
@@ -166,7 +166,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_rs_roundtrip_demod)
     BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", bytes));
     BOOST_REQUIRE_EQUAL(bytes.size(), size_t(127));
 
-    HrpModScratch scratch;
+    ModScratch scratch;
     scratch.reserve(127, 249280);
     openuwb::hrp::tx::detail::bytes_to_lsb_bits(bytes.data(), bytes.size(),
                                             scratch.psdu_bits);
@@ -186,12 +186,12 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_one_fcs)
     std::vector<uint8_t> bytes;
     BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", bytes));
 
-    HrpModConfig cfg;
-    HrpModScratch scratch;
+    ModConfig cfg;
+    ModScratch scratch;
     scratch.reserve(127, 249280);
     std::vector<gr_complex> tx(249280);
     size_t n = 0;
-    BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
+    BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
     const size_t t0 = 9984;
@@ -219,14 +219,14 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
 {
     auto bytes = openuwb::hrp::tx::make_random_psdu(8, 20260904u, true);
     BOOST_REQUIRE_EQUAL(bytes.size(), size_t(10));
-    HrpModConfig cfg;
+    ModConfig cfg;
     cfg.sfd_mode = "4z2";
-    HrpModScratch scratch;
+    ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size());
     scratch.reserve(bytes.size(), want);
     std::vector<gr_complex> tx(want);
     size_t n = 0;
-    BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
+    BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
     const size_t t0 = 9984;
     std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
@@ -251,14 +251,14 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
 BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
 {
     auto bytes = openuwb::hrp::tx::make_random_psdu(8, 7u, true);
-    HrpModConfig cfg;
+    ModConfig cfg;
     cfg.code_index = 10;
-    HrpModScratch scratch;
+    ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size());
     scratch.reserve(bytes.size(), want);
     std::vector<gr_complex> tx(want);
     size_t n = 0;
-    BOOST_REQUIRE(modulate_one(bytes.data(), bytes.size(), cfg, scratch,
+    BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
     auto prof = openuwb::hrp::rx::HrpDemodConfig::Default();
     prof.frame.sfd_mode = "ieee";

@@ -82,7 +82,7 @@
 #include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/sic/fullpacket_sic_core.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <algorithm>
 #include <array>
@@ -299,7 +299,7 @@ struct SicUnifiedConfig {
     // Helper conversion methods to backend-specific configs
     UWB_API SicConfig to_sic_config() const;
     UWB_API DiscreteCirConfig to_discrete_cir_config() const;
-    UWB_API openuwb::hrp::tx::HrpModConfig to_hrp_mod_config() const;
+    UWB_API openuwb::hrp::tx::ModConfig to_hrp_mod_config() const;
 };
 
 // ---------------------------------------------------------------------------
@@ -461,7 +461,7 @@ struct SicUnifiedScratch {
     DiscreteCirScratch discrete;
     SicScratch fractional;
     FullPacketScratch fullpacket;
-    openuwb::hrp::tx::HrpModScratch modulator;
+    openuwb::hrp::tx::ModScratch modulator;
     openuwb::hrp::rx::DemodScratch demod;
 
     // Unified working vectors (pre-reserved to capacity)

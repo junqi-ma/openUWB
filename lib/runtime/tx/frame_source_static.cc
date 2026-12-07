@@ -10,14 +10,14 @@
  *
  * Implementation notes
  * --------------------
- *   - Every source reserves/reuses the caller's openuwb::hrp::tx::TxFrameSpec::psdu storage.
+ *   - Every source reserves/reuses the caller's openuwb::runtime::tx::TxFrameScheduleSpec::synth.psdu storage.
  *     After the first next_frame() the steady-state path only resizes within
  *     the already reserved capacity.
  *   - File / stdin / UDP / queue input is sliced into fixed-size frames.
  *     A partial frame at EOF is emitted once (padded or short); a temporary
  *     underrun follows the configured TxUnderrunPolicy.
  *   - ScheduleFrameSource keeps all const char* SFD spellings in an owning
- *     pool so the pointer copied into HrpModConfig stays valid across calls.
+ *     pool so the pointer copied into ModConfig stays valid across calls.
  *   - JSONL is parsed with a tiny self-contained scanner (no third-party
  *     dependency).  Files/sockets/JSON are explicitly on the slow path and
  *     may allocate.
@@ -98,9 +98,9 @@ const char* canonical_sfd(const char* sfd)
     return sfd;
 }
 
-/// Copy an HrpModConfig without the vector reallocation that a plain
-/// assignment would perform once out.mod_cfg already has capacity.
-void copy_mod_cfg(openuwb::hrp::tx::HrpModConfig& dst, const openuwb::hrp::tx::HrpModConfig& src)
+/// Copy an ModConfig without the vector reallocation that a plain
+/// assignment would perform once out.synth.mod_cfg already has capacity.
+void copy_mod_cfg(openuwb::hrp::tx::ModConfig& dst, const openuwb::hrp::tx::ModConfig& src)
 {
     dst.code_index = src.code_index;
     dst.sync_repetitions = src.sync_repetitions;
@@ -159,7 +159,7 @@ bool valid_pulse_spec(const openuwb::hrp::tx::PulseSpec& pulse)
     }
 }
 
-bool validate_mod_cfg(const openuwb::hrp::tx::HrpModConfig& cfg, std::string& error)
+bool validate_mod_cfg(const openuwb::hrp::tx::ModConfig& cfg, std::string& error)
 {
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
@@ -229,18 +229,18 @@ bool validate_stream_cfg(const StreamFrameSourceConfig& cfg,
 /// configuration-only part of a frame spec.
 void fill_base_spec(const StreamFrameSourceConfig& cfg,
                     uint64_t seq,
-                    openuwb::hrp::tx::TxFrameSpec& out)
+                    openuwb::runtime::tx::TxFrameScheduleSpec& out)
 {
     out.seq = seq;
-    copy_mod_cfg(out.mod_cfg, cfg.mod_cfg);
+    copy_mod_cfg(out.synth.mod_cfg, cfg.mod_cfg);
     // StreamFrameSourceConfig has no append_fcs switch: stream frames keep
     // the builder's default FCS behaviour.
-    out.append_fcs = true;
-    out.gain_mode = cfg.gain_mode;
-    out.amplitude_scale = cfg.amplitude_scale;
-    out.sc16_scale = cfg.sc16_scale;
-    out.nominal_peak = cfg.nominal_peak;
-    out.digital_cfo_hz = cfg.digital_cfo_hz;
+    out.synth.append_fcs = true;
+    out.synth.gain_mode = cfg.gain_mode;
+    out.synth.amplitude_scale = cfg.amplitude_scale;
+    out.synth.sc16_scale = cfg.sc16_scale;
+    out.synth.nominal_peak = cfg.nominal_peak;
+    out.synth.digital_cfo_hz = cfg.digital_cfo_hz;
     out.pri_ticks_override = 0;
     out.center_freq_hz_override = 0.0;
 }
@@ -248,13 +248,13 @@ void fill_base_spec(const StreamFrameSourceConfig& cfg,
 /// Emit an all-zero idle PSDU of the configured frame size.
 void emit_idle_frame(const StreamFrameSourceConfig& cfg,
                      uint64_t seq,
-                     openuwb::hrp::tx::TxFrameSpec& out)
+                     openuwb::runtime::tx::TxFrameScheduleSpec& out)
 {
     fill_base_spec(cfg, seq, out);
     const size_t total = cfg.psdu_bytes;
-    if (out.psdu.capacity() < total)
-        out.psdu.reserve(total);
-    out.psdu.assign(total, 0);
+    if (out.synth.psdu.capacity() < total)
+        out.synth.psdu.reserve(total);
+    out.synth.psdu.assign(total, 0);
 }
 
 /// Emit one sliced frame from an assembled staging buffer.
@@ -265,7 +265,7 @@ void emit_sliced_frame(const StreamFrameSourceConfig& cfg,
                        const uint8_t* payload,
                        size_t n,
                        bool pad,
-                       openuwb::hrp::tx::TxFrameSpec& out)
+                       openuwb::runtime::tx::TxFrameScheduleSpec& out)
 {
     fill_base_spec(cfg, seq, out);
 
@@ -275,18 +275,18 @@ void emit_sliced_frame(const StreamFrameSourceConfig& cfg,
                              ? cfg.psdu_bytes
                              : (hdr ? kStreamHeaderBytes + n : n);
 
-    if (out.psdu.capacity() < total)
-        out.psdu.reserve(total);
-    out.psdu.resize(total);
+    if (out.synth.psdu.capacity() < total)
+        out.synth.psdu.reserve(total);
+    out.synth.psdu.resize(total);
 
     if (hdr) {
-        write_le32(out.psdu.data(), static_cast<uint32_t>(seq));
-        write_le16(out.psdu.data() + 4, static_cast<uint16_t>(n));
+        write_le32(out.synth.psdu.data(), static_cast<uint32_t>(seq));
+        write_le16(out.synth.psdu.data() + 4, static_cast<uint16_t>(n));
     }
     if (n > 0)
-        std::copy(payload, payload + n, out.psdu.begin() + off);
+        std::copy(payload, payload + n, out.synth.psdu.begin() + off);
     if (total > off + n)
-        std::fill(out.psdu.begin() + off + n, out.psdu.end(), 0);
+        std::fill(out.synth.psdu.begin() + off + n, out.synth.psdu.end(), 0);
 }
 
 } // namespace detail
@@ -297,7 +297,7 @@ using namespace detail;
 // estimate_native_tx_samples
 // ---------------------------------------------------------------------------
 
-size_t estimate_native_tx_samples(const openuwb::hrp::tx::HrpModConfig& cfg,
+size_t estimate_native_tx_samples(const openuwb::hrp::tx::ModConfig& cfg,
                                   size_t psdu_bytes,
                                   bool append_fcs,
                                   double native_rate_hz)
@@ -372,20 +372,20 @@ bool StaticFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus StaticFrameSource::next_frame(uint64_t seq,
-                                            openuwb::hrp::tx::TxFrameSpec& out,
+                                            openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                             std::string& error)
 {
     error.clear();
     const size_t n = std::min(cfg_.psdu.size(), kMaxPsduBytes);
-    assign_psdu(out.psdu, cfg_.psdu.data(), n);
+    assign_psdu(out.synth.psdu, cfg_.psdu.data(), n);
     out.seq = seq;
-    copy_mod_cfg(out.mod_cfg, cfg_.mod_cfg);
-    out.append_fcs = cfg_.append_fcs;
-    out.gain_mode = cfg_.gain_mode;
-    out.amplitude_scale = cfg_.amplitude_scale;
-    out.sc16_scale = cfg_.sc16_scale;
-    out.nominal_peak = 0.0f;
-    out.digital_cfo_hz = cfg_.digital_cfo_hz;
+    copy_mod_cfg(out.synth.mod_cfg, cfg_.mod_cfg);
+    out.synth.append_fcs = cfg_.append_fcs;
+    out.synth.gain_mode = cfg_.gain_mode;
+    out.synth.amplitude_scale = cfg_.amplitude_scale;
+    out.synth.sc16_scale = cfg_.sc16_scale;
+    out.synth.nominal_peak = 0.0f;
+    out.synth.digital_cfo_hz = cfg_.digital_cfo_hz;
     out.pri_ticks_override = 0;
     out.center_freq_hz_override = 0.0;
     return TxFrameStatus::Ready;
@@ -424,31 +424,31 @@ bool DynamicSeqFrameSource::prepare(std::string& error)
 }
 
 TxFrameStatus DynamicSeqFrameSource::next_frame(uint64_t seq,
-                                                openuwb::hrp::tx::TxFrameSpec& out,
+                                                openuwb::runtime::tx::TxFrameScheduleSpec& out,
                                                 std::string& error)
 {
     error.clear();
     const size_t base_n = std::min(cfg_.psdu.size(), kMaxPsduBytes);
     const size_t n = std::max<size_t>(base_n, 4);
-    if (out.psdu.capacity() < n)
-        out.psdu.reserve(n);
-    out.psdu.resize(n);
+    if (out.synth.psdu.capacity() < n)
+        out.synth.psdu.reserve(n);
+    out.synth.psdu.resize(n);
     if (base_n > 0)
         std::copy(cfg_.psdu.begin(), cfg_.psdu.begin() + base_n,
-                  out.psdu.begin());
+                  out.synth.psdu.begin());
     if (n > base_n)
-        std::fill(out.psdu.begin() + base_n, out.psdu.end(), 0);
+        std::fill(out.synth.psdu.begin() + base_n, out.synth.psdu.end(), 0);
 
-    write_le32(out.psdu.data(), static_cast<uint32_t>(seq));
+    write_le32(out.synth.psdu.data(), static_cast<uint32_t>(seq));
 
     out.seq = seq;
-    copy_mod_cfg(out.mod_cfg, cfg_.mod_cfg);
-    out.append_fcs = cfg_.append_fcs;
-    out.gain_mode = cfg_.gain_mode;
-    out.amplitude_scale = cfg_.amplitude_scale;
-    out.sc16_scale = cfg_.sc16_scale;
-    out.nominal_peak = 0.0f;
-    out.digital_cfo_hz = cfg_.digital_cfo_hz;
+    copy_mod_cfg(out.synth.mod_cfg, cfg_.mod_cfg);
+    out.synth.append_fcs = cfg_.append_fcs;
+    out.synth.gain_mode = cfg_.gain_mode;
+    out.synth.amplitude_scale = cfg_.amplitude_scale;
+    out.synth.sc16_scale = cfg_.sc16_scale;
+    out.synth.nominal_peak = 0.0f;
+    out.synth.digital_cfo_hz = cfg_.digital_cfo_hz;
     out.pri_ticks_override = 0;
     out.center_freq_hz_override = 0.0;
     return TxFrameStatus::Ready;

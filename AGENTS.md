@@ -38,7 +38,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
   （`65_48`、`65_32`、`48_65`、`32_65`），消费者须链接对应库目标。保持
   `UwbSimd.cmake` 编译期 ISA 一致性，禁止 `-march=native`；新增 `uwb_simd_apply()`
   QA 目标时同步加入 `tests/CMakeLists.txt` 的 `UWB_QA_PCH_SIMD_TARGETS`；保留
-  `hrp_mod_core.h` 中 `append_ieee_fcs` 内联（`qa_uwb_twr_frame.cc` 扫描契约）。
+  `include/openuwb/phy/hrp/tx/pulse.h` 中 `append_ieee_fcs` 内联（`qa_uwb_twr_frame.cc` 扫描契约）。
 - 修改前检查相关实现、测试和报告。保持逐位一致性约定，不放宽既有 QA 容差。
 - UWB 检测/解调算法参考 `UWB_demodulation/` MATLAB 实现；检测位置最终须逐样点/
   逐包交叉验证。未做的 MATLAB 验证明确列出。

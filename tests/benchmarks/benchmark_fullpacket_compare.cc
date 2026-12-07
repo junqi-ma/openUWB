@@ -221,7 +221,7 @@ void emit(std::ostream& o,const Row&r){
 struct Engine {
  boost::property_tree::ptree pub;
  sic::SicConfig cfg; sic::SicScratch scratch; sic::SicTemplates templ;
- sic::FullPacketScratch full; openuwb::hrp::tx::HrpModConfig modcfg;
+ sic::FullPacketScratch full; openuwb::hrp::tx::ModConfig modcfg;
  sic::DiscreteCirConfig dcfg; sic::DiscreteCirScratch dscratch; sic::DiscreteCirTemplates dtempl;
  std::vector<C> sync,pre,ssync,out,ihat;
  std::unique_ptr<openuwb::hrp::rx::BurstDemodulator> comm_rx,sensing_rx;

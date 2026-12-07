@@ -105,7 +105,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     profile.frame.code_index = 10; profile.timing.search_margin = 256;
     profile.timing.coarse_stride = 1;
     openuwb::hrp::rx::DemodScratch decode_scratch; decode_scratch.reserve(n);
-    openuwb::hrp::tx::HrpModConfig tx;
+    openuwb::hrp::tx::ModConfig tx;
     tx.code_index = 10; tx.sync_repetitions = 64; tx.sfd_mode = "4z2";
     tx.peak_amplitude = .8f;
     sic::FullPacketScratch full; full.reserve(n);

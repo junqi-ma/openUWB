@@ -10,7 +10,7 @@
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/sensing/radar_cir_estimator.h>
 
 #include <cmath>
@@ -25,17 +25,17 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
     const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(code_idx);
     const size_t hrp_code_len = openuwb::hrp::kHrpIpatovLength;
 
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     mod_cfg.code_index = code_idx;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     mod_scratch.reserve(16, 128 * 1024);
 
     std::vector<std::complex<float>> tx(128 * 1024);
     size_t tx_n = 0;
     const uint8_t psdu[] = {0x11, 0x22, 0x33, 0x44};
-    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(
         psdu, sizeof(psdu), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t delay = 40;
@@ -111,11 +111,11 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
 #ifdef UWB_TEST_WITH_RX_DEMOD
 BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
 {
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     mod_cfg.code_index = 10;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     mod_scratch.reserve(32, 256 * 1024);
 
     std::vector<uint8_t> psdu = {0x41, 0x88, 0x01, 0xCA, 0xFE, 0xBA, 0xBE};
@@ -123,7 +123,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
 
     std::vector<std::complex<float>> tx(256 * 1024);
     size_t tx_n = 0;
-    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(
         psdu.data(), psdu.size(), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t lead = 2048;
@@ -162,11 +162,11 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
 
 BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
 {
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     mod_cfg.code_index = 9;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     mod_scratch.reserve(32, 256 * 1024);
 
     std::vector<uint8_t> psdu = {0x11, 0x22, 0x33, 0x44};
@@ -174,7 +174,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
 
     std::vector<std::complex<float>> tx(256 * 1024);
     size_t tx_n = 0;
-    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(
         psdu.data(), psdu.size(), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t lead = 2048;

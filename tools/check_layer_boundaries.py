@@ -79,6 +79,18 @@ DETAIL_INC_RE = re.compile(
     r'#\s*include\s+[<"]openuwb/phy/hrp/rx/detail/[^>"]+[>"]'
 )
 
+# TX internal implementation headers are private to phy/hrp/tx and dedicated
+# single-module QA; no other domain, app or installed consumer may include
+# them.
+TX_DETAIL_INC_RE = re.compile(
+    r'#\s*include\s+[<"]openuwb/phy/hrp/tx/detail/[^>"]+[>"]'
+)
+TX_DETAIL_ALLOWED_PREFIXES = (
+    "include/openuwb/phy/hrp/tx/",
+    "lib/phy/hrp/tx/",
+    "tests/",
+)
+
 TWR_CORE_SOURCES = {
     "lib/twr/uwb_twr_core.cc",
     "lib/twr/uwb_twr_config_frame.cc",
@@ -235,6 +247,18 @@ def check_repo(root: Path) -> list[str]:
             if DETAIL_INC_RE.search(line):
                 errors.append(
                     f"[DETAIL] {rel}:{lineno}: private RX detail include outside PHY RX: "
+                    f"{line.strip()}"
+                )
+
+    # 4e. Private TX detail headers must not leak across domains/apps.
+    for rel, path in iter_cpp_files(root, ("include", "lib", "apps")):
+        if any(rel.startswith(prefix) for prefix in TX_DETAIL_ALLOWED_PREFIXES):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if TX_DETAIL_INC_RE.search(line):
+                errors.append(
+                    f"[DETAIL] {rel}:{lineno}: private TX detail include outside phy/hrp/tx: "
                     f"{line.strip()}"
                 )
 

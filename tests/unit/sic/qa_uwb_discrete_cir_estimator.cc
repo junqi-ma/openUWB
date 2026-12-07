@@ -12,7 +12,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/sic/discrete_cir_sic.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -45,8 +45,8 @@ std::string reason_of(const sic::DiscreteCirModel& m)
 // Public shaped packet.  The first `kReps` SYNC symbols are the finite train
 // (start transient + inter-symbol tail), not a tiled single symbol.
 struct Packet {
-    openuwb::hrp::tx::HrpModConfig profile;
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModConfig profile;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     std::vector<cf> wave;
     std::vector<cf> train;
     std::vector<cf> sync;
@@ -65,7 +65,7 @@ struct Packet {
         mod_scratch.reserve(127, cap);
         wave.resize(cap);
         size_t plen = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(psdu.data(), psdu.size(), profile,
                                         mod_scratch, wave.data(), cap, plen));
         wave.resize(plen);
         BOOST_REQUIRE(wave.size() >= kTrainLen);

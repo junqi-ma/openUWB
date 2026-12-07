@@ -162,20 +162,20 @@ bool parse_sfd_list(const std::string& s,
     return !out.empty();
 }
 
-bool parse_gain_mode(const char* s, hrp::tx::TxGainMode& out)
+bool parse_gain_mode(const char* s, hrp::tx::GainMode& out)
 {
     if (!s)
         return false;
     if (std::string(s) == "auto") {
-        out = hrp::tx::TxGainMode::AutoPeak;
+        out = hrp::tx::GainMode::AutoPeak;
         return true;
     }
     if (std::string(s) == "fixed") {
-        out = hrp::tx::TxGainMode::FixedNominal;
+        out = hrp::tx::GainMode::FixedNominal;
         return true;
     }
     if (std::string(s) == "explicit") {
-        out = hrp::tx::TxGainMode::ExplicitScale;
+        out = hrp::tx::GainMode::ExplicitScale;
         return true;
     }
     return false;
@@ -326,7 +326,7 @@ bool parse_openuwb_tx_args(int argc,
     double pri_ms = 5.0;
 
     bool gain_mode_set = false;
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::FixedNominal;
     double amplitude_scale = 1.0;
     double digital_cfo_hz = 0.0;
 
@@ -639,7 +639,7 @@ bool parse_openuwb_tx_args(int argc,
         return false;
     }
 
-    if (gain_mode_set && gain_mode == hrp::tx::TxGainMode::ExplicitScale &&
+    if (gain_mode_set && gain_mode == hrp::tx::GainMode::ExplicitScale &&
         !(wf.sc16_scale > 0.0f)) {
         error = "--gain-mode explicit requires --sc16-scale > 0";
         return false;
@@ -690,8 +690,8 @@ bool parse_openuwb_tx_args(int argc,
 
     if (!gain_mode_set) {
         gain_mode = (has_stream || has_schedule || out.pipeline.dynamic_seq)
-            ? hrp::tx::TxGainMode::FixedNominal
-            : hrp::tx::TxGainMode::AutoPeak;
+            ? hrp::tx::GainMode::FixedNominal
+            : hrp::tx::GainMode::AutoPeak;
     }
 
     const float amp = static_cast<float>(amplitude_scale);

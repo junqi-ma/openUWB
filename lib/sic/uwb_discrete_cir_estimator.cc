@@ -693,7 +693,7 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
             code, openuwb::hrp::kHrpIpatovLength, scratch.cir_sparse_tmpl);
         scratch.cir_avg_cf.assign(sps + max_taps, cf{});
         scratch.cir_corr_vals.assign(max_taps, cf{});
-        scratch.impulse_profile = openuwb::hrp::tx::HrpModConfig{};
+        scratch.impulse_profile = openuwb::hrp::tx::ModConfig{};
         auto& raw = scratch.impulse_profile;
         raw.code_index = cfg.comm_code;
         raw.sync_repetitions = cfg.sync_reps;

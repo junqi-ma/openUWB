@@ -6,7 +6,7 @@
  *
  * Sparse TX waveform synthesizer (openuwb_dsp).
  *
- * Implements include/openuwb/phy/hrp/tx/tx_sparse_synth.h exactly.
+ * Implements include/openuwb/phy/hrp/tx/detail/sparse_synth.h exactly.
  *
  * Math (see the frozen header and
  * docs/独立发射机每帧实时生成与稀疏多相合成架构方案_2026-12-05.md §3.3):
@@ -44,10 +44,10 @@
  * invalidate a prefix that a send thread is still transmitting.
  */
 
-#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/detail/sparse_synth.h>
 
 #include <openuwb/dsp/cfo_rotator.h>
-#include <openuwb/phy/hrp/tx/sparse_pulse_kernels.h>
+#include <openuwb/phy/hrp/tx/detail/sparse_kernels.h>
 #include <openuwb/support/simd.h>
 
 #include <algorithm>
@@ -65,10 +65,11 @@
 
 namespace openuwb {
 namespace hrp { namespace tx {
+namespace detail {
 
 namespace {
 
-std::atomic<int> g_tx_sparse_simd_disabled{ 0 };
+std::atomic<int> g_sparse_simd_disabled{ 0 };
 
 constexpr size_t kTileSamples = 4096;
 constexpr size_t kRealWindowPad = 8;  // leading zero floats in each kernel row
@@ -125,15 +126,15 @@ struct AlignedFloats {
 // ===========================================================================
 // Impl
 // ===========================================================================
-struct TxSparseSynth::Impl {
-    TxSparseSynthConfig cfg;
+struct SparseSynth::Impl {
+    SparseSynthConfig cfg;
     bool prepared = false;
     size_t max_native = 0;
 
     // Opt-in per-stage profiling (UWB_TX_SPARSE_PROFILE=1).
     bool profile_enabled = false;
     double ticks_per_us = 0.0;
-    TxSparseSynthProfile prof;
+    SparseSynthProfile prof;
 
     inline uint64_t tick() const noexcept
     {
@@ -165,7 +166,7 @@ struct TxSparseSynth::Impl {
     AlignedFloats tile;       // kTileSamples + table_capacity_pad + 16
     std::vector<float> rot_c; // kTileSamples
     std::vector<float> rot_i; // kTileSamples
-    std::vector<TxPulseEvent> merge_buf; // AutoPeak split fallback
+    std::vector<PulseEvent> merge_buf; // AutoPeak split fallback
 
     SparseRealKernel kernel_view() const noexcept
     {
@@ -180,11 +181,11 @@ struct TxSparseSynth::Impl {
 
     // -----------------------------------------------------------------
     // Immutable prefix snapshot pool.  Owned by a shared_ptr so an in-flight
-    // snapshot can safely outlive TxSparseSynth / openuwb::hrp::tx::WaveformSynthesizer without
+    // snapshot can safely outlive SparseSynth / openuwb::hrp::tx::WaveformSynthesizer without
     // dangling `this` in the deleter.
     // -----------------------------------------------------------------
     struct SnapshotPool {
-        std::vector<TxPrefixSnapshot> storage;
+        std::vector<PrefixSnapshot> storage;
         std::unique_ptr<std::atomic<uint8_t>[]> free_flags;
         size_t cap = 0;
 
@@ -197,7 +198,7 @@ struct TxSparseSynth::Impl {
                 free_flags[i].store(1, std::memory_order_relaxed);
         }
 
-        TxPrefixSnapshot* acquire() noexcept
+        PrefixSnapshot* acquire() noexcept
         {
             for (size_t i = 0; i < cap; ++i) {
                 uint8_t expected = 1;
@@ -209,7 +210,7 @@ struct TxSparseSynth::Impl {
             return nullptr;
         }
 
-        void release(TxPrefixSnapshot* p) noexcept
+        void release(PrefixSnapshot* p) noexcept
         {
             if (!p || p < storage.data() || p >= storage.data() + cap)
                 return;
@@ -219,18 +220,18 @@ struct TxSparseSynth::Impl {
     };
     std::shared_ptr<SnapshotPool> pool;
 
-    TxPrefixSnapshot* pool_acquire() noexcept
+    PrefixSnapshot* pool_acquire() noexcept
     {
         return pool ? pool->acquire() : nullptr;
     }
 
-    std::shared_ptr<const TxPrefixSnapshot> pool_wrap(TxPrefixSnapshot* p)
+    std::shared_ptr<const PrefixSnapshot> pool_wrap(PrefixSnapshot* p)
     {
         std::shared_ptr<SnapshotPool> owner = pool;
-        return std::shared_ptr<const TxPrefixSnapshot>(
-            p, [owner = std::move(owner)](const TxPrefixSnapshot* q) {
+        return std::shared_ptr<const PrefixSnapshot>(
+            p, [owner = std::move(owner)](const PrefixSnapshot* q) {
                 if (owner)
-                    owner->release(const_cast<TxPrefixSnapshot*>(q));
+                    owner->release(const_cast<PrefixSnapshot*>(q));
             });
     }
 
@@ -242,9 +243,9 @@ struct TxSparseSynth::Impl {
         uint64_t kernel_generation = 0;
         size_t prefix_samples = 0;
         uint64_t last_used = 0;
-        std::shared_ptr<const TxPrefixSnapshot> snap;
+        std::shared_ptr<const PrefixSnapshot> snap;
         std::vector<float> overlap;              // stride floats
-        std::vector<TxPulseEvent> key_events;    // generation == 0 exact key
+        std::vector<PulseEvent> key_events;    // generation == 0 exact key
     };
     PrefixEntry prefix_lru[kPrefixLruSlots];
     uint64_t prefix_clock = 0;
@@ -301,7 +302,7 @@ struct TxSparseSynth::Impl {
     // -----------------------------------------------------------------
     // Event validation
     // -----------------------------------------------------------------
-    const char* validate_events(const TxPulseEvent* events,
+    const char* validate_events(const PulseEvent* events,
                                 size_t count,
                                 size_t packet_samples) const
     {
@@ -335,7 +336,7 @@ struct TxSparseSynth::Impl {
     // Full-frame real accumulation into native_f32[0..N) (AutoPeak and the
     // one-time FixedNominal nominal-peak measurement).
     // -----------------------------------------------------------------
-    void accumulate_full(const TxPulseEvent* events,
+    void accumulate_full(const PulseEvent* events,
                          size_t count,
                          size_t N,
                          bool simd)
@@ -382,7 +383,7 @@ struct TxSparseSynth::Impl {
     // [begin, end).  Output samples are written at out_iq[2*(pos-begin)].
     // `has_seed` injects the prefix overlap at the first tile.
     // -----------------------------------------------------------------
-    void run_tiles_range(const TxPulseEvent* events,
+    void run_tiles_range(const PulseEvent* events,
                          size_t count,
                          size_t begin,
                          size_t end,
@@ -460,7 +461,7 @@ struct TxSparseSynth::Impl {
     }
 
     // Response of prefix events that spills into [prefix_N, prefix_N+stride).
-    void compute_prefix_overlap(const TxPulseEvent* events,
+    void compute_prefix_overlap(const PulseEvent* events,
                                 size_t prefix_count,
                                 size_t prefix_N,
                                 std::vector<float>& out)
@@ -492,7 +493,7 @@ struct TxSparseSynth::Impl {
     // Prefix LRU
     // -----------------------------------------------------------------
     bool prefix_key_events_equal(const PrefixEntry& e,
-                                 const TxPulseEvent* events,
+                                 const PulseEvent* events,
                                  size_t count) const
     {
         if (e.key_events.size() != count)
@@ -506,8 +507,8 @@ struct TxSparseSynth::Impl {
         return true;
     }
 
-    std::shared_ptr<const TxPrefixSnapshot> lookup_prefix(
-        const TxPulseEvent* events,
+    std::shared_ptr<const PrefixSnapshot> lookup_prefix(
+        const PulseEvent* events,
         size_t count,
         size_t prefix_N,
         uint64_t generation,
@@ -540,13 +541,13 @@ struct TxSparseSynth::Impl {
     }
 
     void store_prefix(
-        const TxPulseEvent* events,
+        const PulseEvent* events,
         size_t count,
         size_t prefix_N,
         uint64_t generation,
         float scale,
         double cfo,
-        std::shared_ptr<const TxPrefixSnapshot> snap,
+        std::shared_ptr<const PrefixSnapshot> snap,
         const std::vector<float>& overlap)
     {
         size_t slot = 0;
@@ -585,8 +586,8 @@ struct TxSparseSynth::Impl {
 
     // Build a fresh immutable prefix snapshot by accumulating/quantizing
     // [0, prefix_N) and computing the overlap tail.
-    std::shared_ptr<const TxPrefixSnapshot> build_prefix(
-        const TxPulseEvent* events,
+    std::shared_ptr<const PrefixSnapshot> build_prefix(
+        const PulseEvent* events,
         size_t count,
         size_t prefix_N,
         uint64_t generation,
@@ -595,7 +596,7 @@ struct TxSparseSynth::Impl {
         double cfo,
         bool simd)
     {
-        TxPrefixSnapshot* raw = pool_acquire();
+        PrefixSnapshot* raw = pool_acquire();
         if (!raw) {
             // The pool is shorter than the in-flight bound; treat as a miss
             // without caching instead of corrupting memory.
@@ -613,7 +614,7 @@ struct TxSparseSynth::Impl {
         raw->peak_abs = qa.peak_abs;
         raw->non_finite = qa.non_finite;
         raw->key_hash = generation;
-        std::shared_ptr<const TxPrefixSnapshot> snap = pool_wrap(raw);
+        std::shared_ptr<const PrefixSnapshot> snap = pool_wrap(raw);
         if (!qa.non_finite)
             store_prefix(events, count, prefix_N, generation, scale, cfo, snap,
                          prefix_overlap);
@@ -623,8 +624,8 @@ struct TxSparseSynth::Impl {
     }
 
     // Cache an already-quantized prefix region of out_sc16 (AutoPeak path).
-    std::shared_ptr<const TxPrefixSnapshot> snapshot_from_output(
-        const TxPulseEvent* events,
+    std::shared_ptr<const PrefixSnapshot> snapshot_from_output(
+        const PulseEvent* events,
         size_t count,
         size_t prefix_N,
         uint64_t generation,
@@ -633,7 +634,7 @@ struct TxSparseSynth::Impl {
         const std::complex<int16_t>* out_sc16,
         size_t prefix_saturated)
     {
-        TxPrefixSnapshot* raw = pool_acquire();
+        PrefixSnapshot* raw = pool_acquire();
         if (!raw)
             return nullptr;
         const uint64_t t0 = tick();
@@ -652,7 +653,7 @@ struct TxSparseSynth::Impl {
         }
         raw->peak_abs = scale > 0.0f ? static_cast<float>(peak_i) / scale
                                      : 0.0f;
-        std::shared_ptr<const TxPrefixSnapshot> snap = pool_wrap(raw);
+        std::shared_ptr<const PrefixSnapshot> snap = pool_wrap(raw);
         store_prefix(events, count, prefix_N, generation, scale, cfo, snap,
                      prefix_overlap);
         if (profile_enabled)
@@ -661,7 +662,7 @@ struct TxSparseSynth::Impl {
     }
 
     // Splice a cached prefix into the contiguous SC16 output.
-    void join_prefix(const TxPrefixSnapshot& snap,
+    void join_prefix(const PrefixSnapshot& snap,
                      size_t prefix_N,
                      std::vector<std::complex<int16_t>>& out)
     {
@@ -677,17 +678,17 @@ struct TxSparseSynth::Impl {
 // Public interface
 // ===========================================================================
 
-TxSparseSynth::TxSparseSynth()
+SparseSynth::SparseSynth()
     : impl_(std::make_unique<Impl>())
 {
 }
 
-TxSparseSynth::~TxSparseSynth() = default;
+SparseSynth::~SparseSynth() = default;
 
-TxSparseSynth::TxSparseSynth(TxSparseSynth&&) noexcept = default;
-TxSparseSynth& TxSparseSynth::operator=(TxSparseSynth&&) noexcept = default;
+SparseSynth::SparseSynth(SparseSynth&&) noexcept = default;
+SparseSynth& SparseSynth::operator=(SparseSynth&&) noexcept = default;
 
-bool TxSparseSynth::prepare(const TxSparseSynthConfig& cfg,
+bool SparseSynth::prepare(const SparseSynthConfig& cfg,
                             size_t max_native_samples,
                             std::string& error)
 {
@@ -721,7 +722,7 @@ bool TxSparseSynth::prepare(const TxSparseSynthConfig& cfg,
 
     // Opt-in per-stage profiling.  Keep the hot path untouched unless asked.
     // The baseband layer never reads the environment; the caller passes the
-    // explicit TxSparseSynthConfig::enable_stage_profile switch.
+    // explicit SparseSynthConfig::enable_stage_profile switch.
     s.profile_enabled = cfg.enable_stage_profile;
     if (s.profile_enabled) {
         // Calibrate rdtsc against steady_clock once (~2 ms), prepare() only.
@@ -739,7 +740,7 @@ bool TxSparseSynth::prepare(const TxSparseSynthConfig& cfg,
         if (!(s.ticks_per_us > 0.0))
             s.profile_enabled = false;
     }
-    s.prof = TxSparseSynthProfile{};
+    s.prof = SparseSynthProfile{};
 
     s.table_capacity_pad =
         kernel_length_for(s.T, s.L, s.M, s.max_pulse_taps) + 16;
@@ -778,20 +779,20 @@ bool TxSparseSynth::prepare(const TxSparseSynthConfig& cfg,
     return true;
 }
 
-bool TxSparseSynth::supports_pulse(size_t pulse_len) const
+bool SparseSynth::supports_pulse(size_t pulse_len) const
 {
     if (!impl_ || !impl_->prepared)
         return false;
     return pulse_len >= 2 && pulse_len <= impl_->max_pulse_taps;
 }
 
-bool TxSparseSynth::synthesize_sc16(
-    const TxPulseEvent* events,
+bool SparseSynth::synthesize_sc16(
+    const PulseEvent* events,
     size_t event_count,
     size_t packet_samples,
-    const TxSparseSynthFrameParams& params,
+    const SparseSynthFrameParams& params,
     std::vector<std::complex<int16_t>>& out_sc16,
-    TxSparseSynthStats* stats,
+    SparseSynthStats* stats,
     std::string* error)
 {
     using Clock = std::chrono::steady_clock;
@@ -801,11 +802,11 @@ bool TxSparseSynth::synthesize_sc16(
     if (want_clock)
         t_begin = Clock::now();
 
-    TxSparseSynthStats st{};
+    SparseSynthStats st{};
     Impl* const sp = impl_.get();
     const bool prof = sp && sp->profile_enabled;
     if (prof)
-        sp->prof = TxSparseSynthProfile{};
+        sp->prof = SparseSynthProfile{};
     const uint64_t t_setup0 = prof ? profile_ticks() : 0;
 
     auto fail = [&](const char* msg) -> bool {
@@ -863,7 +864,7 @@ bool TxSparseSynth::synthesize_sc16(
         return fail("tx_sparse_synth: frame exceeds max_native_samples");
     st.native_samples = N;
 
-    if (params.gain_mode == TxGainMode::ExplicitScale &&
+    if (params.gain_mode == GainMode::ExplicitScale &&
         !(params.sc16_scale > 0.0f))
         return fail("tx_sparse_synth: ExplicitScale needs sc16_scale > 0");
 
@@ -882,7 +883,7 @@ bool TxSparseSynth::synthesize_sc16(
     }
 
     const bool simd =
-        (g_tx_sparse_simd_disabled.load(std::memory_order_relaxed) == 0);
+        (g_sparse_simd_disabled.load(std::memory_order_relaxed) == 0);
 
     double omega = 0.0;
     if (params.digital_cfo_hz != 0.0) {
@@ -913,7 +914,7 @@ bool TxSparseSynth::synthesize_sc16(
     // -----------------------------------------------------------------
     // AutoPeak: full real frame buffer, legacy per-frame full scale.
     // -----------------------------------------------------------------
-    if (params.gain_mode == TxGainMode::AutoPeak) {
+    if (params.gain_mode == GainMode::AutoPeak) {
         const uint64_t t_acc = s.tick();
         s.accumulate_full(events, event_count, N, simd);
         if (s.profile_enabled)
@@ -943,7 +944,7 @@ bool TxSparseSynth::synthesize_sc16(
                 prefix_N = N;
             }
             const std::vector<float>* overlap = nullptr;
-            std::shared_ptr<const TxPrefixSnapshot> snap = s.lookup_prefix(
+            std::shared_ptr<const PrefixSnapshot> snap = s.lookup_prefix(
                 events, c, prefix_N, params.prefix_generation, scale,
                 params.digital_cfo_hz, &overlap);
             if (snap) {
@@ -1010,7 +1011,7 @@ bool TxSparseSynth::synthesize_sc16(
     float scale = 0.0f;
     bool full_buffer = false;
 
-    if (params.gain_mode == TxGainMode::FixedNominal) {
+    if (params.gain_mode == GainMode::FixedNominal) {
         float nominal = params.nominal_peak;
         if (!(nominal > 0.0f))
             nominal = s.cached_nominal_peak;
@@ -1085,7 +1086,7 @@ bool TxSparseSynth::synthesize_sc16(
         prefix_N = (c < event_count) ? static_cast<size_t>(q) : N;
 
         const std::vector<float>* overlap = nullptr;
-        std::shared_ptr<const TxPrefixSnapshot> snap = s.lookup_prefix(
+        std::shared_ptr<const PrefixSnapshot> snap = s.lookup_prefix(
             events, c, prefix_N, params.prefix_generation, scale,
             params.digital_cfo_hz, &overlap);
         const bool hit = static_cast<bool>(snap);
@@ -1130,15 +1131,15 @@ bool TxSparseSynth::synthesize_sc16(
     return true;
 }
 
-bool TxSparseSynth::synthesize_split_sc16(
-    const TxPulseEvent* prefix_events,
+bool SparseSynth::synthesize_split_sc16(
+    const PulseEvent* prefix_events,
     size_t prefix_count,
-    const TxPulseEvent* dynamic_events,
+    const PulseEvent* dynamic_events,
     size_t dynamic_count,
     size_t packet_samples,
-    const TxSparseSynthFrameParams& params,
-    TxSparseSynthSplitOutput& out,
-    TxSparseSynthStats* stats,
+    const SparseSynthFrameParams& params,
+    SparseSynthSplitOutput& out,
+    SparseSynthStats* stats,
     std::string* error)
 {
     using Clock = std::chrono::steady_clock;
@@ -1148,11 +1149,11 @@ bool TxSparseSynth::synthesize_split_sc16(
     if (want_clock)
         t_begin = Clock::now();
 
-    TxSparseSynthStats st{};
+    SparseSynthStats st{};
     Impl* const sp = impl_.get();
     const bool prof = sp && sp->profile_enabled;
     if (prof)
-        sp->prof = TxSparseSynthProfile{};
+        sp->prof = SparseSynthProfile{};
     const uint64_t t_setup0 = prof ? profile_ticks() : 0;
 
     std::vector<std::complex<int16_t>>* const tail_buffer = out.tail_sc16;
@@ -1227,7 +1228,7 @@ bool TxSparseSynth::synthesize_split_sc16(
         return fail("tx_sparse_synth: frame exceeds max_native_samples");
     st.native_samples = N;
 
-    if (params.gain_mode == TxGainMode::ExplicitScale &&
+    if (params.gain_mode == GainMode::ExplicitScale &&
         !(params.sc16_scale > 0.0f))
         return fail("tx_sparse_synth: ExplicitScale needs sc16_scale > 0");
 
@@ -1245,7 +1246,7 @@ bool TxSparseSynth::synthesize_split_sc16(
     }
 
     const bool simd =
-        (g_tx_sparse_simd_disabled.load(std::memory_order_relaxed) == 0);
+        (g_sparse_simd_disabled.load(std::memory_order_relaxed) == 0);
 
     double omega = 0.0;
     if (params.digital_cfo_hz != 0.0) {
@@ -1273,10 +1274,10 @@ bool TxSparseSynth::synthesize_split_sc16(
     // the tail holds the complete waveform).  A snapshot is still seeded for
     // the following frames.
     // -----------------------------------------------------------------
-    if (params.gain_mode == TxGainMode::AutoPeak ||
-        (params.gain_mode == TxGainMode::FixedNominal &&
+    if (params.gain_mode == GainMode::AutoPeak ||
+        (params.gain_mode == GainMode::FixedNominal &&
          !(params.nominal_peak > 0.0f) && !(s.cached_nominal_peak > 0.0f))) {
-        std::vector<TxPulseEvent>& merged = s.merge_buf;
+        std::vector<PulseEvent>& merged = s.merge_buf;
         merged.clear();
         merged.reserve(prefix_count + dynamic_count);
         if (prefix_count)
@@ -1300,7 +1301,7 @@ bool TxSparseSynth::synthesize_split_sc16(
     // FixedNominal / ExplicitScale split path.
     // -----------------------------------------------------------------
     float scale = 0.0f;
-    if (params.gain_mode == TxGainMode::FixedNominal) {
+    if (params.gain_mode == GainMode::FixedNominal) {
         float nominal = params.nominal_peak;
         if (!(nominal > 0.0f))
             nominal = s.cached_nominal_peak;
@@ -1314,7 +1315,7 @@ bool TxSparseSynth::synthesize_split_sc16(
     st.scale_used = scale;
 
     Sc16QuantAccum qa;
-    std::shared_ptr<const TxPrefixSnapshot> prefix_ref;
+    std::shared_ptr<const PrefixSnapshot> prefix_ref;
     const std::vector<float>* overlap = nullptr;
 
     if (prefix_count > 0 && prefix_N > 0 && params.enable_prefix_snapshot) {
@@ -1350,7 +1351,7 @@ bool TxSparseSynth::synthesize_split_sc16(
     } else {
         // No prefix to reference: synthesize the whole frame into the tail so
         // the caller's scatter-gather path still works.
-        std::vector<TxPulseEvent>& merged = s.merge_buf;
+        std::vector<PulseEvent>& merged = s.merge_buf;
         merged.clear();
         if (prefix_count)
             merged.insert(merged.end(), prefix_events,
@@ -1388,7 +1389,7 @@ bool TxSparseSynth::synthesize_split_sc16(
     return true;
 }
 
-void TxSparseSynth::invalidate_prefix_snapshot()
+void SparseSynth::invalidate_prefix_snapshot()
 {
     if (!impl_)
         return;
@@ -1397,7 +1398,7 @@ void TxSparseSynth::invalidate_prefix_snapshot()
     impl_->prefix_clock = 0;
 }
 
-void TxSparseSynth::set_nominal_peak(float peak)
+void SparseSynth::set_nominal_peak(float peak)
 {
     if (!impl_)
         return;
@@ -1405,40 +1406,41 @@ void TxSparseSynth::set_nominal_peak(float peak)
     invalidate_prefix_snapshot();
 }
 
-bool TxSparseSynth::prepared() const
+bool SparseSynth::prepared() const
 {
     return impl_ && impl_->prepared;
 }
 
-size_t TxSparseSynth::max_native_samples() const
+size_t SparseSynth::max_native_samples() const
 {
     return impl_ ? impl_->max_native : 0;
 }
 
-size_t TxSparseSynth::kernel_length() const
+size_t SparseSynth::kernel_length() const
 {
     return (impl_ && impl_->prepared) ? impl_->stride : 0;
 }
 
-uint32_t TxSparseSynth::interp() const
+uint32_t SparseSynth::interp() const
 {
     return impl_ ? impl_->L : 0;
 }
 
-uint32_t TxSparseSynth::decim() const
+uint32_t SparseSynth::decim() const
 {
     return impl_ ? impl_->M : 0;
 }
 
-void set_tx_sparse_simd_disabled(int disabled)
+void set_sparse_simd_disabled(int disabled)
 {
-    g_tx_sparse_simd_disabled.store(disabled, std::memory_order_relaxed);
+    g_sparse_simd_disabled.store(disabled, std::memory_order_relaxed);
 }
 
-bool is_tx_sparse_simd_disabled()
+bool is_sparse_simd_disabled()
 {
-    return g_tx_sparse_simd_disabled.load(std::memory_order_relaxed) != 0;
+    return g_sparse_simd_disabled.load(std::memory_order_relaxed) != 0;
 }
 
+} // namespace detail
 } } // namespace hrp::tx
 } // namespace openuwb

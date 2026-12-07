@@ -15,7 +15,7 @@
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/common/sync_cir_core.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
 #include <openuwb/support/timing.h>
@@ -167,11 +167,11 @@ std::vector<std::complex<float>> build_normalized_sync_template(
     size_t code_index,
     const char* sfd_mode)
 {
-    openuwb::hrp::tx::HrpModConfig mcfg;
+    openuwb::hrp::tx::ModConfig mcfg;
     mcfg.code_index = code_index;
     mcfg.sync_repetitions = 1;
     mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
-    openuwb::hrp::tx::HrpModScratch mscratch;
+    openuwb::hrp::tx::ModScratch mscratch;
     mscratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;
@@ -192,12 +192,12 @@ std::vector<std::complex<float>> build_sic_sync_template(
     size_t code_index,
     const char* sfd_mode)
 {
-    openuwb::hrp::tx::HrpModConfig mcfg;
+    openuwb::hrp::tx::ModConfig mcfg;
     mcfg.code_index = code_index;
     mcfg.sync_repetitions = 1;
     mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
     mcfg.peak_amplitude = 0.8f;
-    openuwb::hrp::tx::HrpModScratch mscratch;
+    openuwb::hrp::tx::ModScratch mscratch;
     mscratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;

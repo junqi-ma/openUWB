@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for openuwb::hrp::tx::TxSparseSynth (sparse TX multi-phase synthesizer).
+ * QA for openuwb::hrp::tx::SparseSynth (sparse TX multi-phase synthesizer).
  *
  * The reference is built independently: the same real 998.4 MS/s work-grid
  * waveform is assembled by convolving the pulse events with the shaping taps,
@@ -32,8 +32,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/dsp/rational_resampler.h>
-#include <openuwb/phy/hrp/tx/tx_pulse_event.h>
-#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
+#include <openuwb/phy/hrp/tx/pulse_event.h>
+#include <openuwb/phy/hrp/tx/detail/sparse_synth.h>
 
 #include <algorithm>
 #include <cmath>
@@ -46,13 +46,13 @@
 #include <string>
 #include <vector>
 
-using openuwb::hrp::tx::TxGainMode;
-using openuwb::hrp::tx::TxPulseEvent;
-using openuwb::hrp::tx::TxSparseSynth;
-using openuwb::hrp::tx::TxSparseSynthConfig;
-using openuwb::hrp::tx::TxSparseSynthFrameParams;
-using openuwb::hrp::tx::TxSparseSynthSplitOutput;
-using openuwb::hrp::tx::TxSparseSynthStats;
+using openuwb::hrp::tx::GainMode;
+using openuwb::hrp::tx::PulseEvent;
+using openuwb::hrp::tx::detail::SparseSynth;
+using openuwb::hrp::tx::detail::SparseSynthConfig;
+using openuwb::hrp::tx::detail::SparseSynthFrameParams;
+using openuwb::hrp::tx::detail::SparseSynthSplitOutput;
+using openuwb::hrp::tx::SparseSynthStats;
 
 namespace {
 
@@ -157,13 +157,13 @@ std::vector<float> legacy_taps(size_t P)
 // Events and reference waveform
 // ---------------------------------------------------------------------------
 
-std::vector<TxPulseEvent> make_events(size_t packet_samples,
+std::vector<PulseEvent> make_events(size_t packet_samples,
                                       size_t pulse_len,
                                       size_t step,
                                       bool alternate_signs,
                                       unsigned seed)
 {
-    std::vector<TxPulseEvent> ev;
+    std::vector<PulseEvent> ev;
     if (packet_samples <= pulse_len || step == 0)
         return ev;
     unsigned rng = seed ? seed : 1u;
@@ -175,7 +175,7 @@ std::vector<TxPulseEvent> make_events(size_t packet_samples,
         int8_t sgn = 1;
         if (alternate_signs && (rng >> 16) & 1u)
             sgn = -1;
-        TxPulseEvent e;
+        PulseEvent e;
         e.sample_offset = static_cast<uint32_t>(off);
         e.sign = sgn;
         ev.push_back(e);
@@ -185,7 +185,7 @@ std::vector<TxPulseEvent> make_events(size_t packet_samples,
 
 // x[n] = sum_k s_k * p[n - n_k] on the 998.4 MS/s work grid.
 std::vector<std::complex<float>> make_work_waveform(
-    const std::vector<TxPulseEvent>& events,
+    const std::vector<PulseEvent>& events,
     const std::vector<float>& p,
     size_t packet_samples)
 {
@@ -268,24 +268,24 @@ size_t expected_native_len(uint32_t L,
 struct SimdGuard {
     int previous;
     explicit SimdGuard(bool disable)
-        : previous(openuwb::hrp::tx::is_tx_sparse_simd_disabled() ? 1 : 0)
+        : previous(openuwb::hrp::tx::detail::is_sparse_simd_disabled() ? 1 : 0)
     {
-        openuwb::hrp::tx::set_tx_sparse_simd_disabled(disable ? 1 : 0);
+        openuwb::hrp::tx::detail::set_sparse_simd_disabled(disable ? 1 : 0);
     }
-    ~SimdGuard() { openuwb::hrp::tx::set_tx_sparse_simd_disabled(previous); }
+    ~SimdGuard() { openuwb::hrp::tx::detail::set_sparse_simd_disabled(previous); }
 };
 
 struct SynthResult {
     std::vector<std::complex<int16_t>> out;
-    TxSparseSynthStats stats;
+    SparseSynthStats stats;
 };
 
 SynthResult synth_run(uint32_t interp,
                       const std::vector<float>& res_taps,
                       const std::vector<float>& pulse_taps,
-                      const std::vector<TxPulseEvent>& events,
+                      const std::vector<PulseEvent>& events,
                       size_t packet_samples,
-                      TxGainMode mode,
+                      GainMode mode,
                       float nominal_peak,
                       float sc16_scale,
                       double cfo_hz,
@@ -297,20 +297,20 @@ SynthResult synth_run(uint32_t interp,
     const size_t native_len =
         expected_native_len(interp, M, res_taps.size(), packet_samples);
 
-    TxSparseSynthConfig cfg;
+    SparseSynthConfig cfg;
     cfg.interp = interp;
     cfg.decim = M;
     cfg.native_rate_hz = (interp == 48) ? 737280000.0 : 491520000.0;
     cfg.resampler_taps = res_taps;
     cfg.max_pulse_taps = 512;
 
-    TxSparseSynth synth;
+    SparseSynth synth;
     std::string err;
     BOOST_REQUIRE_MESSAGE(synth.prepare(cfg, native_len + 128, err),
                           "prepare failed: " << err);
     BOOST_REQUIRE(synth.supports_pulse(pulse_taps.size()));
 
-    TxSparseSynthFrameParams params;
+    SparseSynthFrameParams params;
     params.pulse_taps = pulse_taps.data();
     params.pulse_len = pulse_taps.size();
     params.gain_mode = mode;
@@ -385,7 +385,7 @@ void reference_case(const char* name,
     const auto ref = reference_resample(interp, res_taps, x);
 
     const auto r = synth_run(interp, res_taps, pulse_taps, events,
-                             packet_samples, TxGainMode::AutoPeak, 0.0f, 0.0f,
+                             packet_samples, GainMode::AutoPeak, 0.0f, 0.0f,
                              0.0, 0, false, false);
     BOOST_CHECK_EQUAL(r.stats.saturated, 0u);
     BOOST_CHECK(!r.stats.non_finite);
@@ -396,7 +396,7 @@ void parity_case(const char* name,
                  uint32_t interp,
                  const std::vector<float>& pulse_taps,
                  size_t packet_samples,
-                 TxGainMode mode,
+                 GainMode mode,
                  float nominal_peak,
                  float sc16_scale)
 {
@@ -464,18 +464,18 @@ BOOST_AUTO_TEST_CASE(tx_sparse_kernel_length)
 
     auto run = [&](uint32_t interp, const std::vector<float>& p) {
         const auto& rt = (interp == 48) ? tx_48_65_taps() : tx_32_65_taps();
-        TxSparseSynthConfig cfg;
+        SparseSynthConfig cfg;
         cfg.interp = interp;
         cfg.decim = 65;
         cfg.resampler_taps = rt;
         cfg.max_pulse_taps = 512;
-        TxSparseSynth synth;
+        SparseSynth synth;
         std::string err;
         BOOST_REQUIRE(synth.prepare(cfg, 8192, err));
-        TxSparseSynthFrameParams fp;
+        SparseSynthFrameParams fp;
         fp.pulse_taps = p.data();
         fp.pulse_len = p.size();
-        fp.gain_mode = TxGainMode::ExplicitScale;
+        fp.gain_mode = GainMode::ExplicitScale;
         fp.sc16_scale = 100.0f;
         std::vector<std::complex<int16_t>> out;
         out.reserve(8192);
@@ -496,18 +496,18 @@ BOOST_AUTO_TEST_CASE(tx_sparse_simd_scalar_bit_identical)
     const auto leg = legacy_taps(48);
     const auto g49 = gaussian_taps(49);
 
-    parity_case("AutoPeak L48", 48, leg, 5000, TxGainMode::AutoPeak, 0.0f,
+    parity_case("AutoPeak L48", 48, leg, 5000, GainMode::AutoPeak, 0.0f,
                 0.0f);
-    parity_case("AutoPeak L32", 32, leg, 5000, TxGainMode::AutoPeak, 0.0f,
+    parity_case("AutoPeak L32", 32, leg, 5000, GainMode::AutoPeak, 0.0f,
                 0.0f);
     // nominal_peak > 0 forces the tiled FixedNominal path in both runs.
     parity_case("FixedNominal tile L48", 48, leg, 5000,
-                TxGainMode::FixedNominal, 20.0f, 0.0f);
+                GainMode::FixedNominal, 20.0f, 0.0f);
     // nominal_peak == 0 takes the one-time full-buffer measure path.
     parity_case("FixedNominal measure L48", 48, g49, 5000,
-                TxGainMode::FixedNominal, 0.0f, 0.0f);
+                GainMode::FixedNominal, 0.0f, 0.0f);
     parity_case("ExplicitScale L48", 48, leg, 5000,
-                TxGainMode::ExplicitScale, 0.0f, 8000.0f);
+                GainMode::ExplicitScale, 0.0f, 8000.0f);
 }
 
 BOOST_AUTO_TEST_CASE(tx_sparse_tile_matches_full_buffer)
@@ -520,20 +520,20 @@ BOOST_AUTO_TEST_CASE(tx_sparse_tile_matches_full_buffer)
     const size_t native_len =
         expected_native_len(48, 65, rt.size(), packet);
 
-    TxSparseSynthConfig cfg;
+    SparseSynthConfig cfg;
     cfg.interp = 48;
     cfg.decim = 65;
     cfg.resampler_taps = rt;
     cfg.max_pulse_taps = 512;
 
-    TxSparseSynth synth;
+    SparseSynth synth;
     std::string err;
     BOOST_REQUIRE(synth.prepare(cfg, native_len + 128, err));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = p.data();
     fp.pulse_len = p.size();
-    fp.gain_mode = TxGainMode::FixedNominal;
+    fp.gain_mode = GainMode::FixedNominal;
     fp.nominal_peak = 0.0f; // first call measures -> full-buffer path
     fp.enable_prefix_snapshot = false;
 
@@ -541,8 +541,8 @@ BOOST_AUTO_TEST_CASE(tx_sparse_tile_matches_full_buffer)
     std::vector<std::complex<int16_t>> tiled;
     full.reserve(native_len + 128);
     tiled.reserve(native_len + 128);
-    TxSparseSynthStats st_full;
-    TxSparseSynthStats st_tile;
+    SparseSynthStats st_full;
+    SparseSynthStats st_tile;
 
     BOOST_REQUIRE(synth.synthesize_sc16(events.data(), events.size(), packet,
                                         fp, full, &st_full, &err));
@@ -582,27 +582,27 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_hit)
     const size_t prefix_count = events.size() / 4;
 
     // Determine a non-saturating nominal peak with an AutoPeak run.
-    const auto ap = synth_run(48, rt, p, events, packet, TxGainMode::AutoPeak,
+    const auto ap = synth_run(48, rt, p, events, packet, GainMode::AutoPeak,
                               0.0f, 0.0f, 0.0, 0, false, false);
     const float nominal = ap.stats.peak_abs;
     BOOST_REQUIRE_GT(nominal, 0.0f);
 
     // Build one instance and call twice so the second call can hit the cache.
-    TxSparseSynthConfig cfg;
+    SparseSynthConfig cfg;
     cfg.interp = 48;
     cfg.decim = 65;
     cfg.resampler_taps = rt;
     cfg.max_pulse_taps = 512;
     const size_t native_len =
         expected_native_len(48, 65, rt.size(), packet);
-    TxSparseSynth synth;
+    SparseSynth synth;
     std::string err;
     BOOST_REQUIRE(synth.prepare(cfg, native_len + 128, err));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = p.data();
     fp.pulse_len = p.size();
-    fp.gain_mode = TxGainMode::FixedNominal;
+    fp.gain_mode = GainMode::FixedNominal;
     fp.nominal_peak = nominal;
     fp.prefix_event_count = prefix_count;
     fp.enable_prefix_snapshot = true;
@@ -612,8 +612,8 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_hit)
     std::vector<std::complex<int16_t>> second;
     first.reserve(native_len + 128);
     second.reserve(native_len + 128);
-    TxSparseSynthStats s1;
-    TxSparseSynthStats s2;
+    SparseSynthStats s1;
+    SparseSynthStats s2;
 
     BOOST_REQUIRE(synth.synthesize_sc16(events.data(), events.size(), packet,
                                         fp, first, &s1, &err));
@@ -634,7 +634,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_hit)
     synth.invalidate_prefix_snapshot();
     std::vector<std::complex<int16_t>> third;
     third.reserve(native_len + 128);
-    TxSparseSynthStats s3;
+    SparseSynthStats s3;
     BOOST_REQUIRE(synth.synthesize_sc16(events.data(), events.size(), packet,
                                         fp, third, &s3, &err));
     BOOST_CHECK(!s3.prefix_hit);
@@ -650,7 +650,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_hit)
     std::vector<std::complex<int16_t>> a, b;
     a.reserve(native_len + 128);
     b.reserve(native_len + 128);
-    TxSparseSynthStats sa, sb;
+    SparseSynthStats sa, sb;
     // re-seed cache with generation 0
     BOOST_REQUIRE(synth.synthesize_sc16(events.data(), events.size(), packet,
                                         fp, a, &sa, &err));
@@ -673,12 +673,12 @@ BOOST_AUTO_TEST_CASE(tx_sparse_digital_cfo)
     const size_t packet = 5000;
     const auto events = make_events(packet, p.size(), 4, true, 33u);
 
-    const auto zero = synth_run(48, rt, p, events, packet, TxGainMode::AutoPeak,
+    const auto zero = synth_run(48, rt, p, events, packet, GainMode::AutoPeak,
                                 0.0f, 0.0f, 0.0, 0, false, false);
     for (const auto& s : zero.out)
         BOOST_CHECK_EQUAL(s.imag(), 0);
 
-    const auto cfo = synth_run(48, rt, p, events, packet, TxGainMode::AutoPeak,
+    const auto cfo = synth_run(48, rt, p, events, packet, GainMode::AutoPeak,
                                0.0f, 0.0f, 1.0e6, 0, false, false);
     BOOST_CHECK(!cfo.stats.non_finite);
     size_t nonzero_q = 0;
@@ -690,7 +690,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_digital_cfo)
 
     // CFO SIMD/scalar parity (same rotation table, same float multiplies).
     const auto cfo_scalar =
-        synth_run(48, rt, p, events, packet, TxGainMode::AutoPeak, 0.0f, 0.0f,
+        synth_run(48, rt, p, events, packet, GainMode::AutoPeak, 0.0f, 0.0f,
                   1.0e6, 0, false, true);
     BOOST_REQUIRE_EQUAL(cfo.out.size(), cfo_scalar.out.size());
     size_t diff = 0;
@@ -705,23 +705,23 @@ BOOST_AUTO_TEST_CASE(tx_sparse_rejects_bad_inputs)
     const auto& rt = tx_48_65_taps();
     const auto events = make_events(2000, p.size(), 4, true, 9u);
 
-    TxSparseSynthConfig cfg;
+    SparseSynthConfig cfg;
     cfg.interp = 48;
     cfg.decim = 65;
     cfg.resampler_taps = rt;
     cfg.max_pulse_taps = 64; // rejects the 129-tap Blackman below
 
-    TxSparseSynth synth;
+    SparseSynth synth;
     std::string err;
     BOOST_REQUIRE(synth.prepare(cfg, 4096, err));
     BOOST_CHECK(synth.supports_pulse(48));
     BOOST_CHECK(!synth.supports_pulse(129));
     BOOST_CHECK(!synth.supports_pulse(1));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = p.data();
     fp.pulse_len = p.size();
-    fp.gain_mode = TxGainMode::ExplicitScale;
+    fp.gain_mode = GainMode::ExplicitScale;
     fp.sc16_scale = 0.0f; // <= 0 must be rejected
     std::vector<std::complex<int16_t>> out;
     out.reserve(4096);
@@ -737,7 +737,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_rejects_bad_inputs)
 namespace {
 
 struct SplitHarness {
-    TxSparseSynth synth;
+    SparseSynth synth;
     std::vector<float> pulse;
     std::string err;
 
@@ -748,7 +748,7 @@ struct SplitHarness {
         pulse = pulse_taps;
         const size_t native =
             expected_native_len(48, 65, res_taps.size(), packet_samples);
-        TxSparseSynthConfig cfg;
+        SparseSynthConfig cfg;
         cfg.interp = 48;
         cfg.decim = 65;
         cfg.native_rate_hz = 737280000.0;
@@ -780,10 +780,10 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_matches_full)
     BOOST_REQUIRE(h.prepare(rt, p, packet));
 
     for (double cfo : { 0.0, 250000.0 }) {
-        TxSparseSynthFrameParams fp;
+        SparseSynthFrameParams fp;
         fp.pulse_taps = h.pulse.data();
         fp.pulse_len = h.pulse.size();
-        fp.gain_mode = TxGainMode::ExplicitScale;
+        fp.gain_mode = GainMode::ExplicitScale;
         fp.sc16_scale = 1800.0f;
         fp.digital_cfo_hz = cfo;
         fp.prefix_event_count = prefix_count;
@@ -791,7 +791,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_matches_full)
 
         std::vector<std::complex<int16_t>> full;
         full.reserve(h.synth.max_native_samples());
-        TxSparseSynthStats fs;
+        SparseSynthStats fs;
         BOOST_REQUIRE_MESSAGE(
             h.synth.synthesize_sc16(events.data(), events.size(), packet, fp,
                                     full, &fs, &h.err),
@@ -800,10 +800,10 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_matches_full)
         for (int round = 0; round < 3; ++round) {
             if (round == 0)
                 h.synth.invalidate_prefix_snapshot();
-            TxSparseSynthSplitOutput split;
+            SparseSynthSplitOutput split;
             std::vector<std::complex<int16_t>> tail;
             split.tail_sc16 = &tail;
-            TxSparseSynthStats ss;
+            SparseSynthStats ss;
             BOOST_REQUIRE_MESSAGE(
                 h.synth.synthesize_split_sc16(
                     events.data(), prefix_count,
@@ -843,10 +843,10 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_lru_survives_code_hopping)
     SplitHarness h;
     BOOST_REQUIRE(h.prepare(rt, p, packet));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = h.pulse.data();
     fp.pulse_len = h.pulse.size();
-    fp.gain_mode = TxGainMode::ExplicitScale;
+    fp.gain_mode = GainMode::ExplicitScale;
     fp.sc16_scale = 900.0f;
     fp.enable_prefix_snapshot = true;
 
@@ -859,9 +859,9 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_lru_survives_code_hopping)
                 events[i].sign = ((i + size_t(code)) & 1u) ? 1 : -1;
             fp.prefix_generation = 0x100u + static_cast<uint64_t>(code);
             std::vector<std::complex<int16_t>> tail;
-            TxSparseSynthSplitOutput split;
+            SparseSynthSplitOutput split;
             split.tail_sc16 = &tail;
-            TxSparseSynthStats ss;
+            SparseSynthStats ss;
             BOOST_REQUIRE_MESSAGE(
                 h.synth.synthesize_split_sc16(
                     events.data(), prefix_count,
@@ -892,18 +892,18 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_trusted_and_saturation)
     SplitHarness h;
     BOOST_REQUIRE(h.prepare(rt, p, packet));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = h.pulse.data();
     fp.pulse_len = h.pulse.size();
-    fp.gain_mode = TxGainMode::ExplicitScale;
+    fp.gain_mode = GainMode::ExplicitScale;
     fp.sc16_scale = 1.0e8f; // saturates nearly every sample
     fp.enable_prefix_snapshot = false;
 
     std::vector<std::complex<int16_t>> tail_a, tail_b;
-    TxSparseSynthSplitOutput sa, sb;
+    SparseSynthSplitOutput sa, sb;
     sa.tail_sc16 = &tail_a;
     sb.tail_sc16 = &tail_b;
-    TxSparseSynthStats sta, stb;
+    SparseSynthStats sta, stb;
 
     fp.events_trusted = true;
     BOOST_REQUIRE(h.synth.synthesize_split_sc16(
@@ -928,9 +928,9 @@ BOOST_AUTO_TEST_CASE(tx_sparse_split_trusted_and_saturation)
         SimdGuard guard(true);
         fp.events_trusted = false;
         std::vector<std::complex<int16_t>> tail_c;
-        TxSparseSynthSplitOutput sc;
+        SparseSynthSplitOutput sc;
         sc.tail_sc16 = &tail_c;
-        TxSparseSynthStats stc;
+        SparseSynthStats stc;
         BOOST_REQUIRE(h.synth.synthesize_split_sc16(
             events.data(), prefix_count, events.data() + prefix_count,
             events.size() - prefix_count, packet, fp, sc, &stc, &h.err));
@@ -948,31 +948,31 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_outlives_synth)
     const auto events = make_events(packet, p.size(), 4, true, 77u);
     const size_t prefix_count = events.size() / 2;
 
-    std::shared_ptr<const openuwb::hrp::tx::TxPrefixSnapshot> held_ref;
+    std::shared_ptr<const openuwb::hrp::tx::PrefixSnapshot> held_ref;
     std::vector<std::complex<int16_t>> expected_prefix;
     {
         auto h = std::make_unique<SplitHarness>();
         BOOST_REQUIRE(h->prepare(rt, p, packet));
 
-        TxSparseSynthFrameParams fp;
+        SparseSynthFrameParams fp;
         fp.pulse_taps = h->pulse.data();
         fp.pulse_len = h->pulse.size();
-        fp.gain_mode = TxGainMode::ExplicitScale;
+        fp.gain_mode = GainMode::ExplicitScale;
         fp.sc16_scale = 800.0f;
         fp.enable_prefix_snapshot = true;
         fp.prefix_generation = 0xDEADu;
 
         std::vector<std::complex<int16_t>> tail;
-        TxSparseSynthSplitOutput split;
+        SparseSynthSplitOutput split;
         split.tail_sc16 = &tail;
-        TxSparseSynthStats st;
+        SparseSynthStats st;
         BOOST_REQUIRE(h->synth.synthesize_split_sc16(
             events.data(), prefix_count, events.data() + prefix_count,
             events.size() - prefix_count, packet, fp, split, &st, &h->err));
         BOOST_REQUIRE(split.prefix_ref);
         expected_prefix = split.prefix_ref->sc16;
         held_ref = std::move(split.prefix_ref);
-        // Destroy SplitHarness & TxSparseSynth while held_ref is still alive.
+        // Destroy SplitHarness & SparseSynth while held_ref is still alive.
     }
 
     BOOST_REQUIRE(held_ref);
@@ -993,16 +993,16 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_saturation_and_nonfinite)
     SplitHarness h;
     BOOST_REQUIRE(h.prepare(rt, p, packet));
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = h.pulse.data();
     fp.pulse_len = h.pulse.size();
-    fp.gain_mode = TxGainMode::ExplicitScale;
+    fp.gain_mode = GainMode::ExplicitScale;
     fp.sc16_scale = 1.0e8f; // saturates both prefix and tail
     fp.enable_prefix_snapshot = true;
     fp.prefix_generation = 0x555u;
 
     std::vector<std::complex<int16_t>> full_out;
-    TxSparseSynthStats st_full;
+    SparseSynthStats st_full;
     fp.prefix_event_count = 0;
     fp.enable_prefix_snapshot = false;
     BOOST_REQUIRE(h.synth.synthesize_sc16(events.data(), events.size(), packet,
@@ -1012,9 +1012,9 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_saturation_and_nonfinite)
     fp.enable_prefix_snapshot = true;
     for (int iter = 0; iter < 2; ++iter) {
         std::vector<std::complex<int16_t>> tail;
-        TxSparseSynthSplitOutput split;
+        SparseSynthSplitOutput split;
         split.tail_sc16 = &tail;
-        TxSparseSynthStats st_split;
+        SparseSynthStats st_split;
         BOOST_REQUIRE(h.synth.synthesize_split_sc16(
             events.data(), prefix_count, events.data() + prefix_count,
             events.size() - prefix_count, packet, fp, split, &st_split,
@@ -1032,9 +1032,9 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_saturation_and_nonfinite)
     fp.prefix_generation = 0x666u;
     {
         std::vector<std::complex<int16_t>> tail;
-        TxSparseSynthSplitOutput split;
+        SparseSynthSplitOutput split;
         split.tail_sc16 = &tail;
-        TxSparseSynthStats st_bad;
+        SparseSynthStats st_bad;
         BOOST_CHECK(!h.synth.synthesize_split_sc16(
             events.data(), prefix_count, events.data() + prefix_count,
             events.size() - prefix_count, packet, fp, split, &st_bad,
@@ -1046,9 +1046,9 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_saturation_and_nonfinite)
     fp.pulse_taps = h.pulse.data();
     {
         std::vector<std::complex<int16_t>> tail;
-        TxSparseSynthSplitOutput split;
+        SparseSynthSplitOutput split;
         split.tail_sc16 = &tail;
-        TxSparseSynthStats st_ok;
+        SparseSynthStats st_ok;
         BOOST_REQUIRE(h.synth.synthesize_split_sc16(
             events.data(), prefix_count, events.data() + prefix_count,
             events.size() - prefix_count, packet, fp, split, &st_ok, &h.err));
@@ -1069,21 +1069,21 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_boundary_same_q_no_double_count)
     SplitHarness h;
     BOOST_REQUIRE(h.prepare(rt, p, packet));
 
-    std::vector<TxPulseEvent> evs = {
+    std::vector<PulseEvent> evs = {
         { 100u, 1 },
         { 101u, 1 },
         { 250u, -1 },
     };
 
-    TxSparseSynthFrameParams fp;
+    SparseSynthFrameParams fp;
     fp.pulse_taps = h.pulse.data();
     fp.pulse_len = h.pulse.size();
-    fp.gain_mode = TxGainMode::ExplicitScale;
+    fp.gain_mode = GainMode::ExplicitScale;
     fp.sc16_scale = 2000.0f;
     fp.digital_cfo_hz = 0.0;
 
     std::vector<std::complex<int16_t>> ref_out, pref_out;
-    TxSparseSynthStats st_ref, st_pref;
+    SparseSynthStats st_ref, st_pref;
 
     fp.enable_prefix_snapshot = false;
     fp.prefix_event_count = 0;

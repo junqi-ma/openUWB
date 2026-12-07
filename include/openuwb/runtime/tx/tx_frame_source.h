@@ -6,28 +6,29 @@
  *
  * TX frame sources (openuwb_tx_runtime).
  *
- * A openuwb::hrp::tx::TxFrameSpec is one fully described frame: PHY configuration, PSDU bytes,
- * gain mode, optional digital CFO and per-frame scheduling overrides.  An
- * ITxFrameSource is a pull model that fills the next spec; it owns its input
- * (file, stdin, UDP, push queue, JSONL schedule) and never touches the radio
- * backend.
+ * A openuwb::hrp::tx::FrameSynthSpec is the pure PHY description of one
+ * frame; TxFrameScheduleSpec adds the runtime scheduling/RF fields (seq, PRI
+ * and frequency overrides).  An ITxFrameSource is a pull model that fills the
+ * next schedule spec; it owns its input (file, stdin, UDP, push queue, JSONL
+ * schedule) and never touches the radio backend.
  *
  * Contract for every implementation:
- *   - next_frame() reuses out.psdu / out.mod_cfg storage; it must not
- *     allocate on the steady-state hot path after prepare();
+ *   - next_frame() reuses out.synth.psdu / out.synth.mod_cfg storage; it must
+ *     not allocate on the steady-state hot path after prepare();
  *   - Ready returns a spec with a valid mod_cfg and PSDU bytes;
  *   - SkipSlot means "emit nothing this slot" (underrun policy Skip);
  *   - EndOfStream means the input is exhausted and will not resume;
  *   - Error carries a human-readable message; the pipeline stops.
  *
  * The header intentionally depends on phy_hrp only through the existing
- * HrpModConfig vocabulary; it never includes a radio or UHD header.
+ * ModConfig vocabulary; it never includes a radio or UHD header.
  */
 #pragma once
 
-#include <openuwb/phy/hrp/tx/tx_sparse_synth.h>
-#include <openuwb/phy/hrp/tx/tx_frame_spec.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
+#include <openuwb/phy/hrp/tx/pulse.h>
+#include <openuwb/phy/hrp/tx/pulse_event.h>
+#include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
 #include <openuwb/support/api.h>
 
 #include <cstddef>
@@ -38,6 +39,14 @@
 
 namespace openuwb {
 namespace runtime { namespace tx {
+
+/// One frame to synthesize plus the Layer-2 scheduling/RF overrides.
+struct TxFrameScheduleSpec {
+    openuwb::hrp::tx::FrameSynthSpec synth;
+    uint64_t seq = 0;
+    int64_t pri_ticks_override = 0;       // <= 0 keeps the global PRI
+    double center_freq_hz_override = 0.0; // <= 0 keeps the current frequency
+};
 
 enum class TxFrameStatus : uint8_t {
     Ready = 0,
@@ -69,7 +78,7 @@ public:
     virtual bool prepare(std::string& error) = 0;
 
     virtual TxFrameStatus next_frame(uint64_t seq,
-                                     openuwb::hrp::tx::TxFrameSpec& out,
+                                     TxFrameScheduleSpec& out,
                                      std::string& error) = 0;
 
     virtual void request_stop() {}
@@ -77,7 +86,7 @@ public:
 };
 
 /// High-level native sample estimate for one frame configuration.
-UWB_API size_t estimate_native_tx_samples(const openuwb::hrp::tx::HrpModConfig& cfg,
+UWB_API size_t estimate_native_tx_samples(const openuwb::hrp::tx::ModConfig& cfg,
                                           size_t psdu_bytes,
                                           bool append_fcs,
                                           double native_rate_hz);
@@ -86,10 +95,10 @@ UWB_API size_t estimate_native_tx_samples(const openuwb::hrp::tx::HrpModConfig& 
 // StaticFrameSource: one frozen frame looped forever (legacy default path).
 // ---------------------------------------------------------------------------
 struct StaticFrameSourceConfig {
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     std::vector<uint8_t> psdu;
     bool append_fcs = true;
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::AutoPeak;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::AutoPeak;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     double digital_cfo_hz = 0.0;
@@ -103,7 +112,7 @@ public:
     size_t max_native_samples_hint() const override { return hint_; }
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
 
 private:
@@ -115,10 +124,10 @@ private:
 // DynamicSeqFrameSource: legacy --dynamic-seq (first 4 PSDU bytes = seq).
 // ---------------------------------------------------------------------------
 struct DynamicSeqFrameSourceConfig {
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     std::vector<uint8_t> psdu;
     bool append_fcs = true;
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::FixedNominal;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     double digital_cfo_hz = 0.0;
@@ -132,7 +141,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
 
 private:
@@ -161,8 +170,8 @@ struct StreamFrameSourceConfig {
     TxUnderrunPolicy underrun = TxUnderrunPolicy::Block;
     size_t queue_depth = 64;  // PushQueue / UDP backlog bound
 
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    openuwb::hrp::tx::ModConfig mod_cfg;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::FixedNominal;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     float nominal_peak = 0.0f;
@@ -178,7 +187,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -200,7 +209,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -219,7 +228,7 @@ private:
 // ScheduleFrameSource: CLI rotation lists + JSONL / control-stream overrides.
 // ---------------------------------------------------------------------------
 struct TxScheduleConfig {
-    openuwb::hrp::tx::HrpModConfig base_mod_cfg;
+    openuwb::hrp::tx::ModConfig base_mod_cfg;
     std::vector<uint8_t> base_psdu;
     bool append_fcs = true;
 
@@ -246,7 +255,7 @@ struct TxScheduleConfig {
     std::string control_udp_bind = "0.0.0.0";
     uint16_t control_udp_port = 0;
 
-    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
+    hrp::tx::GainMode gain_mode = hrp::tx::GainMode::FixedNominal;
     float base_amplitude_scale = 1.0f;
     float base_sc16_scale = 0.0f;
     float base_nominal_peak = 0.0f;
@@ -263,7 +272,7 @@ public:
     size_t max_native_samples_hint() const override { return hint_; }
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;
@@ -289,7 +298,7 @@ public:
     size_t max_native_samples_hint() const override;
     bool prepare(std::string& error) override;
     TxFrameStatus next_frame(uint64_t seq,
-                             openuwb::hrp::tx::TxFrameSpec& out,
+                             TxFrameScheduleSpec& out,
                              std::string& error) override;
     void request_stop() override;
     bool stop_requested() const override;

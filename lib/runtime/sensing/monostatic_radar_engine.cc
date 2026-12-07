@@ -10,7 +10,7 @@
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/sensing/radar_meta.h>
 
@@ -127,13 +127,13 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     }
     work_.resize(max_work);
 
-    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::ModConfig mod_cfg;
     mod_cfg.code_index = radar_cfg_.code_index;
     mod_cfg.sync_repetitions = 1;
     mod_cfg.sfd_mode = (radar_cfg_.sfd_mode && *radar_cfg_.sfd_mode)
         ? radar_cfg_.sfd_mode
         : "4z2";
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     mod_scratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;
@@ -196,7 +196,7 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     }
 
     if (cfg.sic_enable) {
-        openuwb::hrp::tx::HrpModConfig sic_mod;
+        openuwb::hrp::tx::ModConfig sic_mod;
         sic_mod.code_index = cfg.sic_code_index;
         sic_mod.sync_repetitions = 1;
         sic_mod.sfd_mode = cfg.sic_sfd_mode.empty() ? "4z2" : cfg.sic_sfd_mode.c_str();

@@ -4,7 +4,8 @@ set(sources
     uwb_discrete_cir_estimator.cc
     uwb_discrete_cir_reconstruct.cc
     uwb_preamble_sic_core.cc
-    uwb_fullpacket_sic_core.cc)
+    uwb_fullpacket_sic_core.cc
+    uwb_sparse_complex_kernels.cc)
 add_library(openuwb_sic ${UWB_LIBRARY_TYPE} ${sources})
 target_link_libraries(openuwb_sic PUBLIC openuwb_phy_hrp)
 set_target_properties(openuwb_sic PROPERTIES POSITION_INDEPENDENT_CODE ON)

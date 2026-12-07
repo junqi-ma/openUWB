@@ -3,7 +3,7 @@
 in-band SNR, for the low-SNR evaluation matrix.
 
 The 998.4 MS/s work-grid waveform is produced by `gen_full_frame` (which calls
-the production `openuwb::hrp::tx::modulate_one`).  This script resamples it 48/65
+the production `openuwb::hrp::tx::modulate_waveform`).  This script resamples it 48/65
 to 737.28 MS/s with the same Kaiser(beta=5.0) polyphase filter used by the
 earlier AWGN study, scales the PACKET rms to 542 LSB, adds white noise at the
 requested in-band (±250 MHz) SNR, and writes interleaved int16.
@@ -46,7 +46,7 @@ def build(snr_db, packets, out_path, seed=1, psdu_bytes=127, rms_lsb=542.0,
 
     # Per-packet normalisation: the packet occupies the head of each 1 ms slot.
     slot_work = 998400
-    pkt_work = 444352  # modulate_one length for 127 B / 256 SYNC / 4z2
+    pkt_work = 444352  # modulate_waveform length for 127 B / 256 SYNC / 4z2
     if x998.size != slot_work * packets:
         raise RuntimeError(f"unexpected work length {x998.size}")
     # Measure the packet rms over the first packet's written region.

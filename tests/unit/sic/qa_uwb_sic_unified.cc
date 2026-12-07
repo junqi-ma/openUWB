@@ -10,7 +10,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/sic/sic_unified.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,8 +33,8 @@ constexpr size_t kReps = 8;
 constexpr size_t kTrainLen = kReps * kSps;
 
 struct TestPacket {
-    openuwb::hrp::tx::HrpModConfig profile;
-    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::ModConfig profile;
+    openuwb::hrp::tx::ModScratch mod_scratch;
     std::vector<cf> wave;
     std::vector<cf> train;
     std::vector<cf> sync;
@@ -52,7 +52,7 @@ struct TestPacket {
         mod_scratch.reserve(127, cap);
         wave.resize(cap);
         size_t plen = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(psdu.data(), psdu.size(), profile,
                                         mod_scratch, wave.data(), cap, plen));
         wave.resize(plen);
         train.assign(wave.begin(), wave.begin() + kTrainLen);

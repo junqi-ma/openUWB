@@ -1,7 +1,7 @@
 # 低 SNR 完整帧回放与 ABBA 对照
 
 从原 2026-11-17 临时实验目录归档。此工具生成 **127 B 完整帧**，使用生产
-`modulate_one`：code10 / 256 SYNC / 4z2 / 6.81 Mb/s，1 ms 周期，0 ppm。
+`modulate_waveform`：code10 / 256 SYNC / 4z2 / 6.81 Mb/s，1 ms 周期，0 ppm。
 不含 CFO/SFO、多径或干扰。`--snr` 为 ±250 MHz 带内信噪比。
 
 在仓库根目录运行（Python 依赖 numpy、scipy；先按主文档构建 native）：

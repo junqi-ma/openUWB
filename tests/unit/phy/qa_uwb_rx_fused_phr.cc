@@ -24,7 +24,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 
 #include <openuwb/phy/hrp/rx/detail/stage_decode.h>
@@ -140,18 +140,18 @@ struct Packet {
         for (size_t j = 0; j < wire.size(); ++j)
             wire[j] = uint8_t(19 * j + code);
         openuwb::hrp::tx::append_ieee_fcs(wire);
-        openuwb::hrp::tx::HrpModConfig cfg;
+        openuwb::hrp::tx::ModConfig cfg;
         cfg.code_index = code;
         cfg.sync_repetitions = 64;
         cfg.sfd_mode = "4z2";
         cfg.peak_amplitude = .8f;
         const size_t count = openuwb::hrp::tx::packet_samples_998p4(
             64, 8, wire.size(), false, &cfg.pulse);
-        openuwb::hrp::tx::HrpModScratch scratch;
+        openuwb::hrp::tx::ModScratch scratch;
         scratch.reserve(127, count);
         std::vector<cf> wave(count);
         size_t written = 0;
-        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(wire.data(), wire.size(), cfg,
                                        scratch, wave.data(), wave.size(),
                                        written));
         BOOST_REQUIRE_EQUAL(written, count);

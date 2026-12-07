@@ -12,7 +12,7 @@
 
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/phy/hrp/rx/acq/delay_autocorr_acquirer.h>
-#include <openuwb/phy/hrp/tx/hrp_mod_core.h>
+#include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/lock_feedback_queue.h>

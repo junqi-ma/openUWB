@@ -11,10 +11,10 @@
 # archive exactly as before.
 set(_uwb_phy_hrp_sources
     common/sync_cir_core.cc
-    tx/hrp_mod_core.cc
-    tx/tx_sparse_synth.cc
+    tx/modulator.cc
+    tx/sparse_synth.cc
     tx/waveform_synthesizer.cc
-    tx/sparse_pulse_kernels.cc)
+    tx/sparse_kernels.cc)
 if(UWB_ENABLE_RX)
     list(APPEND _uwb_phy_hrp_sources
         rx/energy_preamble_detector.cc

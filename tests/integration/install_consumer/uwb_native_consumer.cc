@@ -27,6 +27,7 @@
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/radio/rx_stream_source.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 
 #include <cmath>
@@ -112,7 +113,7 @@ int main()
 
     // ---- pipeline ledger conservation contract ---------------------------
     {
-        runtime::rx::PipelineLedger led;
+        runtime::rx::ScheduledRxLedger led;
         led.offered_windows = 10;
         led.admitted_windows = 8;
         led.completed_windows = 6;
@@ -122,13 +123,13 @@ int main()
         led.invalid_gap_before_admission = 1;
         led.cancelled_windows = 0;
         std::string err;
-        check(led.verify_invariants(&err), "PipelineLedger conservation invariant");
+        check(led.verify_invariants(&err), "ScheduledRxLedger conservation invariant");
         if (!err.empty())
             std::printf("  ledger error: %s\n", err.c_str());
-        runtime::rx::PipelineLedger bad;
+        runtime::rx::ScheduledRxLedger bad;
         bad.offered_windows = 5;
         bad.admitted_windows = 9; // inconsistent
-        check(!bad.verify_invariants(), "PipelineLedger rejects inconsistent state");
+        check(!bad.verify_invariants(), "ScheduledRxLedger rejects inconsistent state");
     }
 
     // ---- minimal source contract: tone decorator wraps any source --------

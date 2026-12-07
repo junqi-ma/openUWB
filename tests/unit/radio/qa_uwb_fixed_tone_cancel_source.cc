@@ -539,13 +539,13 @@ struct PipelineRun {
     std::string dump_dir;
     std::vector<WindowResult> results;
     FixedToneCancelStats tone;
-    PipelineLedger ledger;
+    ScheduledRxLedger ledger;
     bool tone_stage_present = false;
 };
 
 PipelineRun run_pipeline(bool enable_tone, const std::string& tag)
 {
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.native_rate = kRate;
     cfg.work_rate = kRate;

@@ -127,6 +127,58 @@ def domain_of(rel_path: str) -> str:
     return parts[0]
 
 
+# Layer 2 (runtime) must stay CLI-agnostic: no command-line option text may be
+# embedded in string literals.  Comments are ignored on purpose (they may quote
+# an option such as `--tone-when-locked` when documenting behaviour).
+CLI_LITERAL_RE = re.compile(r"--[a-z][a-z0-9-]*")
+
+
+def iter_string_literals(text: str):
+    """Yield (line_number, literal_body) for C++ string literals outside comments."""
+    i, n, line = 0, len(text), 1
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            end = n if j < 0 else j + 2
+            line += text.count("\n", i, end)
+            i = end
+        elif c == '"':
+            j = i + 1
+            body: list[str] = []
+            while j < n:
+                if text[j] == "\\":
+                    body.append(text[j : j + 2])
+                    j += 2
+                    continue
+                if text[j] == '"':
+                    break
+                if text[j] == "\n":
+                    line += 1
+                body.append(text[j])
+                j += 1
+            yield line, "".join(body)
+            i = j + 1
+        elif c == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "'":
+                    break
+                j += 1
+            i = j + 1
+        else:
+            i += 1
+
+
 def iter_cpp_files(root: Path, subdirs: tuple[str, ...]) -> list[tuple[str, Path]]:
     result: list[tuple[str, Path]] = []
     for sub in subdirs:
@@ -260,6 +312,17 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[DETAIL] {rel}:{lineno}: private TX detail include outside phy/hrp/tx: "
                     f"{line.strip()}"
+                )
+
+    # 4f. Layer 2 runtime must not embed CLI option text in string literals.
+    for rel, path in iter_cpp_files(root, ("include/openuwb/runtime", "lib/runtime")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, literal in iter_string_literals(text):
+            m = CLI_LITERAL_RE.search(literal)
+            if m:
+                errors.append(
+                    f"[RTCLI] {rel}:{lineno}: runtime layer must not embed CLI "
+                    f"option text '{m.group(0)}'"
                 )
 
     # 5. CMake link boundary checks

@@ -405,7 +405,7 @@ void print_help(const char* prog)
 
 int main(int argc, char* argv[])
 {
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     std::string file;
     std::string consumer = "sic";
     std::string label = "unlabeled";

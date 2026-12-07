@@ -36,7 +36,7 @@
  * This header keeps the enums, the configuration/spec/statistics structs,
  * PhysicalRxInterval and the trivial accessors.  The window expansion, the
  * request/issue queue, the chunk assembly state machine and the tone/target
- * interval merge are defined in lib/runtime/uwb_timed_rx_plan.cc (target
+ * interval merge are defined in lib/runtime/core/timed_rx_plan.cc (target
  * openuwb_runtime).
  */
 

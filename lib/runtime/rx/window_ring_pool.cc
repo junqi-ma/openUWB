@@ -8,13 +8,13 @@
  * scheduler / worker orchestration.  Behaviour is unchanged.
  */
 
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/runtime/rx/window_ring_pool.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 
-#if defined(__AVX2__) && defined(__FMA__)
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
 #endif
 
@@ -41,7 +41,7 @@ void sc16_to_cf32_avx2(const std::complex<int16_t>* in,
                        size_t n,
                        float scale)
 {
-#if defined(__AVX2__) && defined(__FMA__)
+#if UWB_SIMD_HAVE_AVX2
     size_t i = 0;
     const __m256 v_scale = _mm256_set1_ps(scale);
 

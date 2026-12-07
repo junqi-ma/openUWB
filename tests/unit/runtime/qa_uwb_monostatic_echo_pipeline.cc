@@ -533,7 +533,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
         }
     } sink;
 
-    runtime::rx::PipelineConfig pcfg;
+    runtime::rx::ScheduledRxConfig pcfg;
     pcfg.source_type = runtime::rx::StreamSourceType::Replay;
     pcfg.replay_file = tmp_path;
     pcfg.native_rate = support::kNativeRate737p28MHz;

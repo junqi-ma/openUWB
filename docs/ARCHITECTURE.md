@@ -64,12 +64,12 @@ All hardware transport is abstracted behind three UHD-free C++ interfaces in `in
 
 | Interface | Header | Purpose | Existing Implementations |
 | --- | --- | --- | --- |
-| `openuwb::pipeline::ISc16StreamSource` | [`sc16_stream_source.h`](../include/openuwb/radio/sc16_stream_source.h) | Continuous RX SC16 sample stream (`open`, `start_stream`, `read_samples`, `close`) | `UhdDeviceSc16Source`, `FileSc16StreamSource`, `FixedToneCancelSource` |
-| `openuwb::tx::ITxBurstBackend` | [`tx_burst_backend.h`](../include/openuwb/radio/tx_burst_backend.h) | Timed or untimed single/multi-channel SC16 TX bursts | `UhdTxBackend`, `FileTxSinkBackend` |
-| `openuwb::echo::IRadioBurstBackend` | [`echo_burst_backend.h`](../include/openuwb/radio/echo_burst_backend.h) | Synchronized RX-before-TX timed monostatic radar bursts | `UhdBurstBackend` |
+| `openuwb::radio::IRxStreamSource` | [`rx_stream_source.h`](../include/openuwb/radio/rx_stream_source.h) | Continuous RX SC16 sample stream (`open`, `start_stream`, `read_samples`, `close`) | `UhdRxStreamSource`, `ReplayRxStreamSource`, `TimedReplaySc16Source`, `FixedToneCancelSc16Source` |
+| `openuwb::radio::ITxBurstSink` | [`tx_burst_sink.h`](../include/openuwb/radio/tx_burst_sink.h) | Timed or untimed single/multi-channel SC16 TX bursts | `UhdTxBurstSink`, `FileTxBurstSink` |
+| `openuwb::radio::ITrxEchoBackend` | [`trx_echo_backend.h`](../include/openuwb/radio/trx_echo_backend.h) | Synchronized RX-before-TX timed monostatic radar bursts | `UhdTrxEchoBackend`, `FakeTrxEchoBackend` |
 
 To add a new SDR backend (e.g., SoapySDR, BladeRF, or a custom FPGA DMA driver):
-1. Implement the relevant interface (`ISc16StreamSource`, `ITxBurstBackend`, or `IRadioBurstBackend`) inside `lib/radio/` using PIMPL so vendor SDK headers stay out of `include/openuwb/radio/`.
+1. Implement the relevant interface (`IRxStreamSource`, `ITxBurstSink`, or `ITrxEchoBackend`) inside `lib/radio/` using PIMPL so vendor SDK headers stay out of `include/openuwb/radio/`.
 2. Gate any optional vendor SDK in `CMakeLists.txt` / `lib/radio/CMakeLists.txt` so `no-uhd` and offline replay remain buildable without the SDK.
 3. No changes to `dsp/`, `phy/hrp/`, `sic/`, `sensing/`, or `runtime/` are required.
 

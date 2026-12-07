@@ -60,6 +60,7 @@ for l in libopenuwb_support.a libopenuwb_dsp.a libopenuwb_phy_hrp.a \
 done
 for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
          openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/scheduled_rx_engine.h \
+         openuwb/runtime/rx/replay_rx_stream_source.h openuwb/runtime/rx/window_ring_pool.h \
          openuwb/runtime/tx/tx_engine.h openuwb/runtime/sensing/monostatic_radar_engine.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
          openuwb/support/timing_config.h openuwb/support/domain_config.h \

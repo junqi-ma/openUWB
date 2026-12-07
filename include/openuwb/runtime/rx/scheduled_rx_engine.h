@@ -16,8 +16,10 @@
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/sensing/radar_cir_core.h>
+#include <openuwb/runtime/core/worker_affinity.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#include <openuwb/radio/rx_stream_source.h>
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
+#include <openuwb/runtime/rx/window_ring_pool.h>
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/sic/sic_unified.h>
 
@@ -38,12 +40,13 @@ namespace openuwb {
 namespace runtime { namespace rx {
 
 using openuwb::radio::IRxStreamSource;
-using openuwb::radio::StreamReadMeta;
 using openuwb::radio::UhdDeviceSourceConfig;
+using openuwb::runtime::WorkerReadyInfo;
+using openuwb::runtime::WorkerReadyState;
 
-// Defined in uwb_fixed_tone_cancel_source.h.  The pipeline owns the stage
-// through source_ (as an IRxStreamSource) and exposes a non-owning pointer
-// for diagnostics only.
+// Defined in tone_cancel_source.h.  The pipeline owns the stage through
+// source_ (as an IRxStreamSource) and exposes a non-owning pointer for
+// diagnostics only.
 class FixedToneCancelSc16Source;
 
 enum class StreamSourceType {
@@ -67,40 +70,16 @@ enum class WindowTerminalState {
     Cancelled
 };
 
-enum class SlotState : uint32_t {
-    Free = 0,
-    Filling = 1,
-    Ready = 2,
-    Reading = 3
-};
-
 enum class Sc16ScaleMode {
     UnitRange, // 1.0f / 32768.0f (default)
     RawInteger // 1.0f
 };
 
-// ---------------------------------------------------------------------------
-// DSP worker readiness / failure propagation (frozen contract §3)
-// ---------------------------------------------------------------------------
-// A worker starts Pending, publishes Ready after affinity + every allocation /
-// template load / scratch preparation succeeded, and publishes Failed (with a
-// human readable reason) instead of dying when that preparation throws.
-enum class WorkerReadyState {
-    Pending,
-    Ready,
-    Failed
-};
-
-struct WorkerReadyInfo {
-    WorkerReadyState state = WorkerReadyState::Pending;
-    std::string error; // non-empty when state == Failed
-    bool affinity_requested = false;
-    bool affinity_applied = false;
-    int affinity_core = -1;
-};
+// DSP worker readiness / failure propagation lives in
+// <openuwb/runtime/core/worker_affinity.h> (frozen contract §3).
 
 // RX-side counters.  Only accumulated when
-// PipelineConfig::enable_rx_diagnostics is true; `enabled` records that fact so
+// ScheduledRxConfig::enable_rx_diagnostics is true; `enabled` records that fact so
 // a caller can tell "zero because nothing happened" from "not measured".
 struct RxDiagnostics {
     bool enabled = false;
@@ -122,7 +101,7 @@ struct RxDiagnostics {
 };
 
 // Commit-path counters.  Only accumulated when
-// PipelineConfig::enable_commit_diagnostics is true.
+// ScheduledRxConfig::enable_commit_diagnostics is true.
 struct CommitDiagnostics {
     bool enabled = false;
     uint64_t commit_calls = 0;
@@ -136,8 +115,8 @@ struct CommitDiagnostics {
     double callback_us = 0.0;           // user result callback
 };
 
-// StreamReadMeta and IRxStreamSource live in uwb_sc16_stream_source.h so
-// the tone-cancel decorator can consume the source contract without this
+// StreamReadMeta and IRxStreamSource live in openuwb/radio/rx_stream_source.h
+// so the tone-cancel decorator can consume the source contract without this
 // whole pipeline header.
 
 struct WindowTimingStats {
@@ -213,7 +192,7 @@ struct WindowResult {
     std::vector<std::complex<float>> cir_norm_taps;
 };
 
-struct UWB_API PipelineLedger {
+struct UWB_API ScheduledRxLedger {
     uint64_t offered_windows = 0;
     uint64_t admitted_windows = 0;
     uint64_t completed_windows = 0;
@@ -231,7 +210,7 @@ struct UWB_API PipelineLedger {
     bool verify_invariants(std::string* err = nullptr) const;
 };
 
-struct PipelineConfig {
+struct ScheduledRxConfig {
     StreamSourceType source_type = StreamSourceType::Replay;
     std::string replay_file;
     bool paced_replay = false;
@@ -349,7 +328,7 @@ struct PipelineConfig {
 
     // ------------------------------------------------------------------
     // Fixed-frequency CW (tone) cancellation, applied to the raw SC16 stream
-    // BEFORE the window assembler (see uwb_fixed_tone_cancel_source.h).
+    // BEFORE the window assembler (see tone_cancel_source.h).
     //
     // Explicit opt-in: default false keeps the original source path
     // instruction-for-instruction identical (the plain source is used directly,
@@ -411,104 +390,9 @@ struct PipelineConfig {
     }
 };
 
-struct Sc16WindowSlot {
-    alignas(64) std::atomic<SlotState> state{SlotState::Free};
-    uint64_t window_id = 0;
-    int64_t native_start_abs = 0;
-    size_t native_count = 0;
-    double native_rate = 0.0;
-    double work_rate = 0.0;
-    std::chrono::steady_clock::time_point push_time;
-    std::vector<std::complex<int16_t>> sc16_samples;
-};
-
-// ---------------------------------------------------------------------------
-// Conversion kernels
-// ---------------------------------------------------------------------------
-UWB_API void sc16_to_cf32_scalar(const std::complex<int16_t>* in,
-                                 std::complex<float>* out,
-                                 size_t n,
-                                 float scale = 1.0f / 32768.0f);
-
-UWB_API void sc16_to_cf32_avx2(const std::complex<int16_t>* in,
-                               std::complex<float>* out,
-                               size_t n,
-                               float scale = 1.0f / 32768.0f);
-
-inline void sc16_to_cf32(const std::complex<int16_t>* in,
-                         std::complex<float>* out,
-                         size_t n,
-                         float scale = 1.0f / 32768.0f)
-{
-#if defined(__AVX2__) && defined(__FMA__)
-    sc16_to_cf32_avx2(in, out, n, scale);
-#else
-    sc16_to_cf32_scalar(in, out, n, scale);
-#endif
-}
-
-// ---------------------------------------------------------------------------
-// Lock-free SPSC Ring Pool
-// ---------------------------------------------------------------------------
-class UWB_API Sc16WindowRingPool {
-public:
-    explicit Sc16WindowRingPool(size_t capacity, size_t slot_sample_capacity);
-    ~Sc16WindowRingPool();
-
-    size_t capacity() const { return capacity_; }
-
-    // Producer methods
-    Sc16WindowSlot* acquire_filling_slot();
-    bool publish_ready_slot(Sc16WindowSlot* slot);
-    void abort_filling_slot(Sc16WindowSlot* slot);
-
-    // Consumer methods
-    Sc16WindowSlot* acquire_ready_slot();
-    void release_reading_slot(Sc16WindowSlot* slot);
-
-private:
-    const size_t capacity_;
-    const size_t slot_sample_capacity_;
-    std::vector<std::unique_ptr<Sc16WindowSlot>> slots_;
-
-    alignas(64) std::atomic<size_t> write_idx_{0};
-    alignas(64) std::atomic<size_t> read_idx_{0};
-};
-
-// ---------------------------------------------------------------------------
-// Data Sources
-// ---------------------------------------------------------------------------
-class UWB_API ReplayRxStreamSource : public IRxStreamSource {
-public:
-    ReplayRxStreamSource(const std::string& filepath,
-                     double sample_rate,
-                     bool paced = false);
-    ~ReplayRxStreamSource() override;
-
-    bool open() override;
-    // Re-anchors the paced-replay time base.  open() must not start acquisition,
-    // and the paced target must be measured from the moment streaming actually
-    // begins (the pipeline opens the source long before its ready barrier), so
-    // a stale reference time would make the source burst at full speed.
-    bool start_stream() override;
-    void close() override;
-    size_t read_samples(std::complex<int16_t>* dest,
-                        size_t max_samples,
-                        StreamReadMeta& meta) override;
-    double actual_rx_rate() const override { return sample_rate_; }
-    bool is_eof() const override { return eof_; }
-
-private:
-    std::string filepath_;
-    double sample_rate_;
-    bool paced_;
-    bool eof_{false};
-    int64_t current_sample_abs_{0};
-    int fd_{-1};
-    std::chrono::steady_clock::time_point start_time_;
-};
-
-// UhdRxStreamSource is declared in <openuwb/radio/uhd_rx_stream_source.h>.
+// Sc16WindowSlot / Sc16WindowRingPool / sc16_to_cf32 live in
+// <openuwb/runtime/rx/window_ring_pool.h>; ReplayRxStreamSource lives in
+// <openuwb/runtime/rx/replay_rx_stream_source.h>.
 
 // ---------------------------------------------------------------------------
 // Pipeline Manager
@@ -517,7 +401,7 @@ class UWB_API ScheduledRxEngine {
 public:
     using ResultCallback = std::function<void(const WindowResult&)>;
 
-    explicit ScheduledRxEngine(const PipelineConfig& cfg);
+    explicit ScheduledRxEngine(const ScheduledRxConfig& cfg);
     ~ScheduledRxEngine();
 
     bool initialize(std::unique_ptr<IRxStreamSource> custom_source = nullptr);
@@ -570,7 +454,7 @@ public:
 
     // Experiment string applied by worker w (empty before start / unknown worker).
     //
-    // Reports the canonical PipelineConfig::resampler_experiment value that the
+    // Reports the canonical ScheduledRxConfig::resampler_experiment value that the
     // worker actually pushed into its own resampler core ("none" when it has no
     // resampler core, e.g. when native_rate == work_rate, and "none" when the
     // configured value was rejected).  Written by the worker before it publishes
@@ -587,7 +471,7 @@ public:
     void reset_diagnostics();
 
     // Number of per-window IQ dump files actually written by this pipeline
-    // (0 when PipelineConfig::iq_dump_dir / iq_dump_windows is empty).  Reset by
+    // (0 when ScheduledRxConfig::iq_dump_dir / iq_dump_windows is empty).  Reset by
     // reset_diagnostics().  Read it after wait().
     uint64_t iq_dumps_written() const
     {
@@ -602,7 +486,7 @@ public:
     // wait() only.
     FixedToneCancelSc16Source* fixed_tone_source() const { return fixed_tone_source_; }
 
-    const PipelineLedger& ledger() const { return ledger_; }
+    const ScheduledRxLedger& ledger() const { return ledger_; }
     const std::vector<WindowResult>& results() const { return results_; }
 
 private:
@@ -629,7 +513,7 @@ private:
                        const std::complex<float>* data,
                        size_t n) const;
 
-    PipelineConfig cfg_;
+    ScheduledRxConfig cfg_;
     std::unique_ptr<IRxStreamSource> source_;
     // Non-owning: points at source_ when the fixed-tone stage wrapped it.
     FixedToneCancelSc16Source* fixed_tone_source_ = nullptr;
@@ -721,7 +605,7 @@ private:
     std::thread rx_thread_;
     std::vector<std::thread> dsp_threads_;
 
-    PipelineLedger ledger_;
+    ScheduledRxLedger ledger_;
     std::vector<WindowResult> results_;
     ResultCallback result_cb_;
     // Guards multi-threaded ledger mutations (DSP workers run concurrently).

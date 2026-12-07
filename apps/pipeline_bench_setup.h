@@ -27,7 +27,7 @@ namespace bench {
 //   * the expected preamble origin on the work grid is the pre-guard lead-in,
 //   * the ROI is +-sic_roi_margin work samples around it,
 //   * sub_roi covers the whole resampled window.
-inline void derive_sic_geometry(PipelineConfig& cfg, long long sic_roi_margin)
+inline void derive_sic_geometry(ScheduledRxConfig& cfg, long long sic_roi_margin)
 {
     const size_t native_cap = cfg.native_window_capacity();
     const double rate_ratio = cfg.work_rate / cfg.native_rate;

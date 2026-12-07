@@ -8,8 +8,8 @@
  *   IRxStreamSource (Replay / UHD / optional FixedToneCancel)
  *     -> power-of-two SC16 ring
  *     -> FoldedPreambleAcquirer + openuwb::hrp::rx::PeriodicLockTracker + AutocorrGate
- *     -> PacketSlotPool (N DSP workers: 65/48 resample -> optional SIC
- *        -> demodulate_burst -> complex CIR with CFO folding)
+ *     -> BoundedSlotPool<PacketJob> (N DSP workers: 65/48 resample -> optional
+ *        SIC -> demodulate_burst -> complex CIR with CFO folding)
  *     -> ordered ICirSink (UCR5 UDP / .ucr4 / .jsonl)
  */
 #pragma once
@@ -20,7 +20,7 @@
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/radio/rx_stream_source.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/sic/sic_unified.h>
 

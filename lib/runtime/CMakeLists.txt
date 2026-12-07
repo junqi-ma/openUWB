@@ -6,7 +6,7 @@
 #   openuwb_runtime_sensing -> openuwb_runtime_rx, openuwb_sensing
 
 add_library(openuwb_runtime_core ${UWB_LIBRARY_TYPE}
-    core/uwb_timed_rx_plan.cc
+    core/timed_rx_plan.cc
     core/resource_locator.cc
     core/worker_affinity.cc)
 target_link_libraries(openuwb_runtime_core PUBLIC
@@ -34,7 +34,8 @@ if(UWB_ENABLE_RUNTIME)
         rx/tone_cancel_source.cc
         rx/scheduled_rx_engine.cc
         rx/window_ring_pool.cc
-        rx/uwb_cir_sink.cc
+        rx/replay_rx_stream_source.cc
+        rx/cir_sink.cc
         rx/rx_burst_processor.cc
         rx/continuous_rx_engine.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})

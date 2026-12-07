@@ -16,7 +16,7 @@
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/lock_feedback_queue.h>
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/timed_replay_source.h>
 #include <openuwb/support/timing.h>
 

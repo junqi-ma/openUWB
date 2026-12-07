@@ -6,7 +6,7 @@
  *
  * Offline replay driver for the fixed-frequency CW cancellation stage.
  *
- * This is the real production decorator (uwb_fixed_tone_cancel_source.h) over
+ * This is the real production decorator (tone_cancel_source.h) over
  * the real ReplayRxStreamSource, so the 40 ms capture verification exercises the
  * same reader thread, bounded raw ring, training/estimate/apply state machine
  * and fused copy-and-cancel path as the UHD pipeline.  It writes the clean
@@ -17,7 +17,7 @@
  */
 
 #include <openuwb/runtime/rx/tone_cancel_source.h>
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
 
 #include <atomic>
 #include <chrono>

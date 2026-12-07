@@ -8,7 +8,7 @@
  *
  * Split out of uwb_uhd_sc16_pipeline.h so that consumers of the source
  * interface (e.g. the fixed-tone-cancel decorator in
- * uwb_fixed_tone_cancel_source.h) do NOT have to include the whole
+ * tone_cancel_source.h) do NOT have to include the whole
  * pipeline header -- and with it the SIC / radar / demod consumer headers.
  * This header is pure C++: no GNU Radio, no PMT, no UHD.
  */

@@ -8,6 +8,7 @@
  */
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/support/simd.h>
 #include <openuwb/twr/twr_config.h>
@@ -32,7 +33,7 @@ main()
     // and phy_hrp (take the demodulation entry point's address, which forces a
     // real reference into libopenuwb_phy_hrp.a).
     openuwb::twr::TwrConfig twr;
-    openuwb::runtime::rx::PipelineConfig pipeline;
+    openuwb::runtime::rx::ScheduledRxConfig pipeline;
     auto* demod_entry = &openuwb::hrp::rx::demodulate_burst;
     (void)twr;
     (void)pipeline;

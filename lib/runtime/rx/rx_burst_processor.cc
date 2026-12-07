@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * Out-of-line implementations of the SIC-enabled live packet path
- * (declarations in include/openuwb/runtime/rx/live_packet_processor.h).
+ * (declarations in include/openuwb/runtime/rx/rx_burst_processor.h).
  *
  * Moved bodies: the RxBurstProcessor resample -> optional SIC -> demodulate
- * entry point (constructor and process()) and the PacketSlotPool stop/submit
- * hand-offs.  The zero-allocation hot loop is unchanged: process() only
- * touches work_/scratch_, which the constructor sizes once.  SIC subtracts
- * IN PLACE inside work_ (no per-worker sic_out_ copy buffer).
+ * entry point (constructor and process()).  The zero-allocation hot loop is
+ * unchanged: process() only touches work_/scratch_, which the constructor
+ * sizes once.  SIC subtracts IN PLACE inside work_ (no per-worker sic_out_
+ * copy buffer).
  *
- * The header keeps PacketRequest/PacketProcessingResult/PacketSicOptions, the
- * PacketSlotPool worker loop template (it must be instantiated by the caller)
- * and the small inline predicates.
+ * The header keeps PacketRequest/PacketProcessingResult/PacketSicOptions and
+ * the small inline predicates.  Worker submission is owned by the generic
+ * openuwb::runtime::BoundedSlotPool<PacketJob>.
  */
 
 #include <openuwb/runtime/rx/rx_burst_processor.h>
@@ -146,52 +146,6 @@ PacketProcessingResult RxBurstProcessor::process(
     }
     out.compute_end = std::chrono::steady_clock::now();
     return out;
-}
-
-void PacketSlotPool::stop()
-{
-    {
-        std::lock_guard<std::mutex> l(mutex_);
-        stopping_ = true;
-    }
-    cv_.notify_all();
-    state_cv_.notify_all();
-    for (auto& t : threads_) {
-        if (t.joinable())
-            t.join();
-    }
-    threads_.clear();
-}
-
-bool PacketSlotPool::submit(const PacketRequest& req, size_t count,
-                            const std::vector<std::complex<int16_t>>& ring)
-{
-    size_t slot = 0;
-    {
-        std::lock_guard<std::mutex> l(mutex_);
-        if (stopping_ || free_.empty())
-            return false;
-        slot = free_.front();
-        free_.pop_front();
-    }
-    auto& job = jobs_[slot];
-    static_cast<PacketRequest&>(job) = req;
-    job.count = std::min(count, max_window_);
-    job.ready = std::chrono::steady_clock::now();
-    if (job.count > 0 && !ring.empty()) {
-        const size_t mask = ring.size() - 1;
-        const size_t offset = static_cast<size_t>(req.window_start) & mask;
-        const size_t first = std::min(job.count, ring.size() - offset);
-        std::copy_n(ring.data() + offset, first, job.iq.data());
-        if (job.count > first)
-            std::copy_n(ring.data(), job.count - first, job.iq.data() + first);
-    }
-    {
-        std::lock_guard<std::mutex> l(mutex_);
-        pending_.push_back(slot);
-    }
-    cv_.notify_one();
-    return true;
 }
 
 } } // namespace runtime::rx

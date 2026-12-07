@@ -10,7 +10,9 @@
 #define BOOST_TEST_MODULE qa_uwb_uhd_sc16_pipeline
 #include <boost/test/unit_test.hpp>
 
+#include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/runtime/rx/window_ring_pool.h>
 #include <openuwb/dsp/rational_resampler.h>
 
 #include <algorithm>
@@ -355,7 +357,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_e2e_mock)
                   num_samples * sizeof(std::complex<int16_t>));
     }
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.replay_file = tmp_file;
     cfg.paced_replay = false;
@@ -416,7 +418,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_and_cancel)
                   num_samples * sizeof(std::complex<int16_t>));
     }
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.replay_file = tmp_file;
     cfg.paced_replay = false;
@@ -879,7 +881,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_bit_exactness)
     const std::string tmp_file = write_multicore_sc16_file(
         "exact", make_multicore_sc16_data(kWindowSamples * kWindows + 1024));
 
-    PipelineConfig base;
+    ScheduledRxConfig base;
     base.source_type = StreamSourceType::Replay;
     base.replay_file = tmp_file;
     base.paced_replay = false;
@@ -905,7 +907,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_bit_exactness)
     runs.reserve(kRunCount);
 
     for (size_t r = 0; r < kRunCount; ++r) {
-        PipelineConfig cfg = base;
+        ScheduledRxConfig cfg = base;
         cfg.dsp_workers = kWorkerCounts[r];
         cfg.cpu_cores_dsp.clear();
 
@@ -991,7 +993,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_load_balance_and_ledger)
     const std::string tmp_file = write_multicore_sc16_file(
         "balance", make_multicore_sc16_data(kWindowSamples * kWindows + 4096));
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.replay_file = tmp_file;
     cfg.paced_replay = false;
@@ -1012,7 +1014,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_load_balance_and_ledger)
     pipeline.start();
     pipeline.wait();
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
 
@@ -1066,7 +1068,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_stop_and_backpressure)
     const std::string tmp_file =
         write_multicore_sc16_file("stop", make_multicore_sc16_data(num_samples));
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.replay_file = tmp_file;
     cfg.paced_replay = false;
@@ -1105,7 +1107,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_stop_and_backpressure)
 
     BOOST_CHECK_LE(stop_elapsed_ms, 2000.0);
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
 
@@ -1362,7 +1364,7 @@ double qa_elapsed_ms(std::chrono::steady_clock::time_point since)
 // Native rate == work rate keeps these cases free of resampling, so the window
 // geometry assertions and the lifecycle timings are not perturbed by the 65/48
 // kernel.  Resampling behaviour is covered by the existing cases above.
-PipelineConfig make_qa_pipeline_cfg(size_t capture,
+ScheduledRxConfig make_qa_pipeline_cfg(size_t capture,
                                     size_t pre_guard,
                                     size_t post_guard,
                                     int workers,
@@ -1372,7 +1374,7 @@ PipelineConfig make_qa_pipeline_cfg(size_t capture,
                                     ConsumerMode mode = ConsumerMode::SicOnly,
                                     double t0 = 0.0)
 {
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.paced_replay = false;
     cfg.native_rate = 1.0e6;
@@ -1390,7 +1392,7 @@ PipelineConfig make_qa_pipeline_cfg(size_t capture,
     return cfg;
 }
 
-std::vector<WindowResult> qa_run_pipeline(const PipelineConfig& cfg,
+std::vector<WindowResult> qa_run_pipeline(const ScheduledRxConfig& cfg,
                                           std::unique_ptr<IRxStreamSource> custom_source,
                                           const std::string& context)
 {
@@ -1452,7 +1454,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_ready_barrier_slow_init)
     // ready barrier have been made, so "admitted == 0" cannot be raced.
     BOOST_REQUIRE(!src->gate_open());
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ 4, kWindows,
                                               static_cast<double>(kCapacity));
 
@@ -1511,7 +1513,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_ready_barrier_slow_init)
                         "read_samples() ran before every worker finished initialising");
     BOOST_CHECK_EQUAL(src->gate_timeouts(), 0);
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, kWindows);
@@ -1551,7 +1553,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_init_failure_propagation)
     src->open_gate();
     src->set_expected_workers(kWorkers);
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ 4, /*windows*/ 100,
                                               static_cast<double>(kCapacity));
     cfg.test_worker_init_hook = [](int worker_id) {
@@ -1586,7 +1588,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_init_failure_propagation)
 
     // Nothing may be admitted before readiness, so the ledger is trivially
     // conserved and no window may be Completed or fabricated.
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, 0u);
@@ -1628,7 +1630,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_during_ready_wait)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ 4, /*windows*/ 100,
                                               static_cast<double>(kCapacity));
     cfg.test_worker_init_hook = [](int) {
@@ -1651,7 +1653,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_during_ready_wait)
     pipeline.wait();
     BOOST_CHECK_LE(qa_elapsed_ms(t_stop), 2000.0);
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.completed_windows, 0u);
@@ -1677,7 +1679,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_eof_shorter_than_one_window)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, /*workers*/ 1,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, /*workers*/ 1,
                                               /*pool*/ 4, /*max_windows*/ 0,
                                               static_cast<double>(kCapacity));
 
@@ -1687,7 +1689,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_eof_shorter_than_one_window)
     BOOST_REQUIRE(pipeline.wait_ready(2000));
     pipeline.wait();
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.completed_windows, 0u);
@@ -1723,7 +1725,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_normal_drain)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ kWindows, kWindows,
                                               static_cast<double>(kCapacity));
     cfg.enable_rx_diagnostics = true;
@@ -1735,7 +1737,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_normal_drain)
     BOOST_REQUIRE(pipeline.wait_ready(2000));
     pipeline.wait();
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, kWindows);
@@ -1828,7 +1830,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_small_pool_overload)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ 2, kWindows,
                                               static_cast<double>(kCapacity));
 
@@ -1840,7 +1842,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_small_pool_overload)
     pipeline.wait();
     BOOST_CHECK_LE(qa_elapsed_ms(t_start), 30000.0);
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, kWindows);
@@ -1896,7 +1898,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_unique_terminal_state)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, kPre, kPost, kWorkers,
                                               /*pool*/ 2, kWindows,
                                               static_cast<double>(kCapacity));
 
@@ -1906,7 +1908,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_unique_terminal_state)
     BOOST_REQUIRE(pipeline.wait_ready(5000));
     pipeline.wait();
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
 
@@ -2082,7 +2084,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_rx_window_boundaries)
                                   : std::min<size_t>(available, static_cast<size_t>(sc.max_windows));
         BOOST_REQUIRE_GT(expected_windows, 0u);
 
-        PipelineConfig cfg = make_qa_pipeline_cfg(sc.capture, sc.pre_guard, sc.post_guard,
+        ScheduledRxConfig cfg = make_qa_pipeline_cfg(sc.capture, sc.pre_guard, sc.post_guard,
                                                   /*workers*/ 1,
                                                   /*pool*/ expected_windows + 2,
                                                   sc.max_windows,
@@ -2156,7 +2158,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_rx_window_boundaries)
         const std::string tmp_file =
             write_multicore_sc16_file("boundary_" + name, pattern);
 
-        PipelineConfig replay_cfg = cfg;
+        ScheduledRxConfig replay_cfg = cfg;
         replay_cfg.source_type = StreamSourceType::Replay;
         replay_cfg.replay_file = tmp_file;
         replay_cfg.paced_replay = false;
@@ -2210,7 +2212,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_source_start_failure)
     const std::shared_ptr<const std::atomic<int>> gate_timeouts =
         src->gate_timeouts_counter();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
                                               /*pool*/ 2, kWindows,
                                               static_cast<double>(kCapture));
     std::atomic<int> hooks_done{0};
@@ -2255,7 +2257,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_source_start_failure)
     BOOST_CHECK_MESSAGE(pipeline.ready_ok(),
                         "ready_ok() is worker readiness only and must stay true");
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, 0u);
@@ -2284,7 +2286,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_recovery)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
                                               /*pool*/ kWindows + 2, kWindows,
                                               static_cast<double>(kCapture));
 
@@ -2302,7 +2304,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_recovery)
     BOOST_CHECK_MESSAGE(!pipeline.failed(), "failed() must stay false");
     BOOST_CHECK_MESSAGE(pipeline.source_error().empty(), "source_error() must be empty");
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, kWindows);
@@ -2345,7 +2347,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_forever)
     PredictiveSc16Source* src = source.get();
     src->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
                                               /*pool*/ 4, kWindows,
                                               static_cast<double>(kCapture));
 
@@ -2370,7 +2372,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_zero_read_forever)
     BOOST_CHECK_MESSAGE(!pipeline.source_error().empty(),
                         "source_error() must explain the zero-progress abort");
 
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(ledger.offered_windows, 1u);
@@ -2394,7 +2396,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_affinity_validation)
     const std::string tmp_file =
         write_multicore_sc16_file("affinity", make_multicore_sc16_data(4096));
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::Replay;
     cfg.replay_file = tmp_file;
     cfg.paced_replay = false;
@@ -2420,7 +2422,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_multicore_affinity_validation)
 
     // Matching affinity list: initialize() must accept.  The pipeline copies the
     // config in its constructor, so a fresh instance is required here.
-    PipelineConfig good_cfg = cfg;
+    ScheduledRxConfig good_cfg = cfg;
     good_cfg.cpu_cores_dsp = { 1, 2, 3, 4 };
     {
         ScheduledRxEngine pipeline(good_cfg);
@@ -2448,7 +2450,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_callback_only_and_out_of_lock_slow_callback)
     auto source = std::make_unique<PredictiveSc16Source>(kTotal);
     source->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
                                               /*pool*/ 8, kWindows,
                                               static_cast<double>(kCapture));
     cfg.retain_results = false;
@@ -2512,7 +2514,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
         auto source = std::make_unique<PredictiveSc16Source>(kTotal);
         source->open_gate();
 
-        PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, /*workers*/ 2,
+        ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, /*workers*/ 2,
                                                   /*pool*/ 16, kWindows,
                                                   static_cast<double>(kCapture));
         cfg.retain_results = false;
@@ -2553,7 +2555,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
         auto source = std::make_unique<PredictiveSc16Source>(kTotal);
         source->open_gate();
 
-        PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, /*workers*/ 2,
+        ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, /*workers*/ 2,
                                                   /*pool*/ 16, kWindows,
                                                   static_cast<double>(kCapture));
         cfg.retain_results = true;
@@ -2602,7 +2604,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_holes_flush_callback_only)
     auto source = std::make_unique<PredictiveSc16Source>(kTotal);
     source->open_gate();
 
-    PipelineConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
+    ScheduledRxConfig cfg = make_qa_pipeline_cfg(kCapture, 0, 0, kWorkers,
                                               /*pool*/ 4, kWindows,
                                               static_cast<double>(kCapture));
     cfg.retain_results = false;
@@ -2636,7 +2638,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_stop_holes_flush_callback_only)
     for (size_t i = 1; i < delivered_ids.size(); ++i) {
         BOOST_CHECK_LT(delivered_ids[i - 1], delivered_ids[i]);
     }
-    const PipelineLedger& ledger = pipeline.ledger();
+    const ScheduledRxLedger& ledger = pipeline.ledger();
     std::string err;
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(delivered_ids.size(),

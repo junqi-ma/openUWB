@@ -309,9 +309,9 @@ void apply_resampler_experiment(ResamplerCore& core, bool fixed_phase)
 }
 
 } // namespace
-// PipelineLedger
+// ScheduledRxLedger
 // ---------------------------------------------------------------------------
-bool PipelineLedger::verify_invariants(std::string* err) const
+bool ScheduledRxLedger::verify_invariants(std::string* err) const
 {
     uint64_t expected_offered = admitted_windows + dropped_admission +
                                 invalid_gap_before_admission + cancelled_windows;
@@ -344,118 +344,9 @@ bool PipelineLedger::verify_invariants(std::string* err) const
 }
 
 // ---------------------------------------------------------------------------
-// ReplayRxStreamSource
-// ---------------------------------------------------------------------------
-ReplayRxStreamSource::ReplayRxStreamSource(const std::string& filepath,
-                                   double sample_rate,
-                                   bool paced)
-    : filepath_(filepath),
-      sample_rate_(sample_rate > 0.0 ? sample_rate : 998400000.0),
-      paced_(paced),
-      eof_(false),
-      current_sample_abs_(0),
-      fd_(-1)
-{
-}
-
-ReplayRxStreamSource::~ReplayRxStreamSource()
-{
-    close();
-}
-
-bool ReplayRxStreamSource::open()
-{
-    close();
-    fd_ = ::open(filepath_.c_str(), O_RDONLY);
-    if (fd_ < 0) {
-        return false;
-    }
-    eof_ = false;
-    current_sample_abs_ = 0;
-    start_time_ = std::chrono::steady_clock::now();
-    return true;
-}
-
-bool ReplayRxStreamSource::start_stream()
-{
-    // Paced replay is relative to the instant streaming starts, never to
-    // open(): the pipeline opens the source before its worker-ready barrier,
-    // so reusing open()'s timestamp would release a multi-millisecond burst at
-    // full speed.  Unpaced replay is unaffected.
-    start_time_ = std::chrono::steady_clock::now();
-    return true;
-}
-
-void ReplayRxStreamSource::close()
-{
-    if (fd_ >= 0) {
-        ::close(fd_);
-        fd_ = -1;
-    }
-    eof_ = true;
-}
-
-size_t ReplayRxStreamSource::read_samples(std::complex<int16_t>* dest,
-                                      size_t max_samples,
-                                      StreamReadMeta& meta)
-{
-    meta = StreamReadMeta{};
-    if (fd_ < 0 || eof_ || max_samples == 0 || !dest) {
-        eof_ = true;
-        meta.is_eof = true;
-        return 0;
-    }
-
-    size_t bytes_to_read = max_samples * sizeof(std::complex<int16_t>);
-    char* ptr = reinterpret_cast<char*>(dest);
-    size_t total_bytes_read = 0;
-
-    while (total_bytes_read < bytes_to_read) {
-        ssize_t n = ::read(fd_, ptr + total_bytes_read, bytes_to_read - total_bytes_read);
-        if (n > 0) {
-            total_bytes_read += static_cast<size_t>(n);
-        } else if (n == 0) {
-            eof_ = true;
-            break;
-        } else {
-            if (errno == EINTR) {
-                continue;
-            }
-            meta.error_code = errno;
-            break;
-        }
-    }
-
-    size_t samples_read = total_bytes_read / sizeof(std::complex<int16_t>);
-    meta.start_sample_abs = current_sample_abs_;
-    meta.has_time_spec = true;
-    meta.time_spec_s = static_cast<double>(current_sample_abs_) / sample_rate_;
-    meta.is_gap = false;
-    meta.gap_samples = 0;
-    meta.is_eof = eof_;
-
-    if (paced_ && samples_read > 0 && sample_rate_ > 0.0) {
-        int64_t target_sample = current_sample_abs_ + samples_read;
-        double elapsed_s = static_cast<double>(target_sample) / sample_rate_;
-        auto target_tp = start_time_ + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-            std::chrono::duration<double>(elapsed_s));
-        auto now = std::chrono::steady_clock::now();
-        if (target_tp > now) {
-            std::this_thread::sleep_until(target_tp);
-        }
-    }
-
-    current_sample_abs_ += samples_read;
-    return samples_read;
-}
-
-// ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
 // ScheduledRxEngine
 // ---------------------------------------------------------------------------
-ScheduledRxEngine::ScheduledRxEngine(const PipelineConfig& cfg)
+ScheduledRxEngine::ScheduledRxEngine(const ScheduledRxConfig& cfg)
     : cfg_(cfg),
       running_(false),
       stop_requested_(false),
@@ -1548,20 +1439,20 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     // ------------------------------------------------------------------
     // Contract §1.4: explicit list wins, otherwise derive cpu_core_dsp + w,
     // otherwise stay unpinned.
-    int affinity_core = -1;
+    int affinity_target = -1;
     if (static_cast<size_t>(worker_id) < cfg_.cpu_cores_dsp.size()) {
-        affinity_core = cfg_.cpu_cores_dsp[static_cast<size_t>(worker_id)];
+        affinity_target = cfg_.cpu_cores_dsp[static_cast<size_t>(worker_id)];
     } else if (cfg_.cpu_core_dsp >= 0) {
-        affinity_core = cfg_.cpu_core_dsp + worker_id;
+        affinity_target = cfg_.cpu_core_dsp + worker_id;
     }
-    const bool affinity_requested = (affinity_core >= 0);
+    const bool affinity_requested = (affinity_target >= 0);
     bool affinity_applied = false;
     if (affinity_requested) {
 #if defined(__linux__) && defined(_GNU_SOURCE)
-        if (affinity_core < CPU_SETSIZE) {
+        if (affinity_target < CPU_SETSIZE) {
             cpu_set_t cpuset;
             CPU_ZERO(&cpuset);
-            CPU_SET(affinity_core, &cpuset);
+            CPU_SET(affinity_target, &cpuset);
             const int rc = pthread_setaffinity_np(
                 pthread_self(), sizeof(cpu_set_t), &cpuset);
             if (rc == 0) {
@@ -1571,19 +1462,19 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                 // that the requested isolation is not in effect.
                 UWB_LOG_WARN("uhd_pipeline",
                              "ScheduledRxEngine: dsp worker " << worker_id
-                                 << " affinity to core " << affinity_core
+                                 << " affinity to core " << affinity_target
                                  << " failed: " << std::strerror(rc));
             }
         } else {
             UWB_LOG_WARN("uhd_pipeline",
                          "ScheduledRxEngine: dsp worker " << worker_id
-                             << " affinity core " << affinity_core
+                             << " affinity core " << affinity_target
                              << " is out of range (CPU_SETSIZE=" << CPU_SETSIZE << ")");
         }
 #else
         UWB_LOG_WARN("uhd_pipeline",
                      "ScheduledRxEngine: dsp worker " << worker_id
-                         << " affinity to core " << affinity_core
+                         << " affinity to core " << affinity_target
                          << " requested but thread affinity is not supported on this "
                             "platform");
 #endif
@@ -1594,7 +1485,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
             WorkerReadyInfo& info = worker_ready_[static_cast<size_t>(worker_id)];
             info.affinity_requested = affinity_requested;
             info.affinity_applied = affinity_applied;
-            info.affinity_core = affinity_core;
+            info.cpu_core = affinity_target;
         }
     }
 

@@ -47,7 +47,7 @@
 namespace defaults = openuwb::defaults;
 using openuwb::hrp::rx::UwbDetectorStateMachineSc16;
 using openuwb::hrp::rx::UwbPreambleVerifierSc16;
-using openuwb::runtime::rx::PipelineConfig;
+using openuwb::runtime::rx::ScheduledRxConfig;
 using openuwb::radio::StreamReadMeta;
 using openuwb::runtime::rx::StreamSourceType;
 using openuwb::radio::UhdRxStreamSource;
@@ -287,7 +287,7 @@ int main(int argc, char* argv[])
     const size_t settle_samples =
         static_cast<size_t>(std::llround(std::max(0.0, opt.settle_ms) * 1e-3 * opt.native_rate));
 
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
     cfg.source_type = StreamSourceType::UhdDevice;
     cfg.native_rate = opt.native_rate;
     cfg.work_rate = opt.native_rate;

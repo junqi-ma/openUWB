@@ -7,7 +7,10 @@
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
+#include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
+#include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -165,8 +168,10 @@ BOOST_AUTO_TEST_CASE(live_submission_accounting_single_slot_deterministic)
     uint64_t demod_completed = 0;
     std::vector<std::complex<int16_t>> copied_iq;
 
-    openuwb::runtime::rx::PacketSlotPool pool(/*capacity=*/1, /*max_window=*/8);
-    pool.start(/*num_workers=*/1, [&](size_t, openuwb::runtime::rx::PacketSlotPool::WorkerLoop& loop) {
+    using PacketPool =
+        openuwb::runtime::BoundedSlotPool<openuwb::runtime::rx::PacketJob>;
+    PacketPool pool(/*capacity=*/1, [] { return openuwb::runtime::rx::PacketJob(8); });
+    pool.start(/*num_workers=*/1, [&](size_t, PacketPool::WorkerLoop& loop) {
         loop.run([&](openuwb::runtime::rx::PacketJob& job) {
             {
                 std::unique_lock<std::mutex> lock(state_mutex);
@@ -191,7 +196,20 @@ BOOST_AUTO_TEST_CASE(live_submission_accounting_single_slot_deterministic)
         req.generation = 1;
         req.feeds_lock = true;
         ++submit_attempts;
-        const bool ok = pool.submit(req, /*count=*/8, ring);
+        const bool ok = pool.submit([&](openuwb::runtime::rx::PacketJob& job) {
+            static_cast<openuwb::runtime::rx::PacketRequest&>(job) = req;
+            job.count = std::min<size_t>(8, job.iq.size());
+            job.ready = std::chrono::steady_clock::now();
+            if (job.count > 0 && !ring.empty()) {
+                const size_t mask = ring.size() - 1;
+                const size_t offset = static_cast<size_t>(req.window_start) & mask;
+                const size_t first = std::min(job.count, ring.size() - offset);
+                std::copy_n(ring.data() + offset, first, job.iq.data());
+                if (job.count > first)
+                    std::copy_n(ring.data(), job.count - first,
+                                job.iq.data() + first);
+            }
+        });
         if (ok) {
             ++admitted;
         } else {

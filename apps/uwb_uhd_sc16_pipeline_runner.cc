@@ -399,7 +399,7 @@ bool file_exists(const std::string& path)
 
 int main(int argc, char* argv[])
 {
-    PipelineConfig cfg;
+    ScheduledRxConfig cfg;
 
     std::string source_str = "replay";
     std::string file_path = "";

@@ -118,7 +118,7 @@ inline std::string json_number(int v)
     return std::to_string(v);
 }
 
-inline void append_ledger_json(std::ostream& os, const PipelineLedger& l)
+inline void append_ledger_json(std::ostream& os, const ScheduledRxLedger& l)
 {
     os << "  \"ledger\": {"
        << "\"offered_windows\": " << l.offered_windows
@@ -168,7 +168,7 @@ using MetaList = std::vector<std::pair<std::string, std::string>>;
 
 inline bool write_results_json(const std::string& path,
                                const MetaList& meta,
-                               const PipelineLedger& ledger,
+                               const ScheduledRxLedger& ledger,
                                const std::vector<WindowResult>& windows)
 {
     if (path.empty()) {

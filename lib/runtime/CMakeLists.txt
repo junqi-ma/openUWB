@@ -31,8 +31,10 @@ if(UWB_ENABLE_RUNTIME)
     set(_uwb_runtime_rx_sources
         rx/uwb_fixed_tone_cancel_source.cc
         rx/scheduled_rx_engine.cc
+        rx/window_ring_pool.cc
         rx/uwb_cir_sink.cc
-        rx/rx_burst_processor.cc)
+        rx/rx_burst_processor.cc
+        rx/continuous_rx_engine.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
     target_link_libraries(openuwb_runtime_rx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_sic openuwb_sensing)

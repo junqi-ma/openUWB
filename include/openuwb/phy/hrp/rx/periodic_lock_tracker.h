@@ -59,10 +59,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <deque>
 #include <limits>
 #include <map>
-#include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -311,12 +310,8 @@ struct PeriodicLockStats {
 // ---------------------------------------------------------------------------
 class PeriodicLockTracker {
 public:
-    explicit PeriodicLockTracker(const PeriodicLockConfig& cfg = PeriodicLockConfig())
-        : cfg_(cfg)
-    {
-        sanitize_config();
-        reset_acquire(/*new_generation=*/true);
-    }
+    explicit PeriodicLockTracker(const PeriodicLockConfig& cfg = PeriodicLockConfig());
+    ~PeriodicLockTracker();
 
     void configure(const PeriodicLockConfig& cfg)
     {
@@ -548,8 +543,12 @@ private:
     TargetSlotPlan last_plan_{};
     bool has_last_plan_ = false;
 
-    mutable std::mutex queue_mutex_;
-    std::deque<LockObservation> queue_;
+    // Cross-thread worker feedback queue.  It lives behind a pimpl so the PHY
+    // baseband header stays free of <mutex>/<deque>; the scheduler-thread-only
+    // state machine above never touches it.
+    struct FeedbackQueue;
+    void ensure_feedback();
+    std::unique_ptr<FeedbackQueue> feedback_;
 
     PeriodicLockStats stats_{};
 };

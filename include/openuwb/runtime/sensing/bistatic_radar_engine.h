@@ -33,6 +33,8 @@
 namespace openuwb {
 namespace runtime {
 
+class ContinuousRxEngine;
+
 struct BistaticRxConfig {
     // Stream source
     std::string replay_file;
@@ -125,6 +127,7 @@ private:
     ICirSink* sink_ = nullptr;
     BurstOutputCallback output_cb_;
     std::atomic<bool> stop_requested_{ false };
+    std::atomic<ContinuousRxEngine*> active_engine_{ nullptr };
 };
 
 } // namespace runtime

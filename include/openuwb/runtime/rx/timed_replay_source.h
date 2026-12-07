@@ -5,33 +5,30 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Device-timed replay source: timed_burst without hardware.
+ *
+ * The file is a continuous timeline; this source only delivers the planned
+ * windows and marks the space between them as a planned gap.  It is the
+ * timestamped fake source used to exercise the plan/assembly and error paths
+ * without claiming a timed UHD board run.
  */
-#ifndef GR_UWB_TIMED_REPLAY_SOURCE_H
-#define GR_UWB_TIMED_REPLAY_SOURCE_H
+#ifndef OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H
+#define OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H
 
-#include "openuwb_rx/rx_cli.h"
+#include <openuwb/runtime/core/timed_rx_plan.h>
+#include <openuwb/radio/sc16_stream_source.h>
+#include <openuwb/support/timing.h>
 
 #include <algorithm>
+#include <atomic>
 #include <complex>
 #include <cstdint>
 #include <fstream>
 #include <mutex>
 #include <vector>
 
-#include <openuwb/runtime/core/timed_rx_plan.h>
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
-
 namespace openuwb {
-namespace live {
+namespace runtime {
 
-// ---------------------------------------------------------------------------
-// Device-timed replay source (timed_burst without hardware).
-//
-// The file is a continuous timeline; this source only delivers the planned
-// windows and marks the space between them as a planned gap.  It is the
-// timestamped fake source the plan requires for exercising the plan/assembly
-// and error paths without claiming a timed UHD board run.
-// ---------------------------------------------------------------------------
 class TimedReplaySc16Source : public pipeline::ISc16StreamSource {
 public:
     TimedReplaySc16Source(const std::string& file, double rate,
@@ -44,7 +41,7 @@ public:
         if (bytes <= 0) return false;
         total_ = size_t(bytes) / sizeof(std::complex<int16_t>);
         eof_ = false;
-        t0_ = Clock::now();
+        t0_ = timing::Clock::now();
         return true;
     }
     void close() override { if (f_.is_open()) f_.close(); eof_ = true; }
@@ -125,7 +122,7 @@ public:
         // device time, so queue depth and drops reflect the plan rather than
         // the speed of a file read.  Unpaced mode is for plan-only QA.
         if (paced_) {
-            const auto due = t0_ + std::chrono::duration_cast<Clock::duration>(
+            const auto due = t0_ + std::chrono::duration_cast<timing::Clock::duration>(
                 std::chrono::duration<double>(w.spec.device_time_s));
             std::this_thread::sleep_until(due);
         }
@@ -183,10 +180,10 @@ private:
     int out_err_ = 0;
     std::atomic<uint64_t> delivered_{0};
     bool paced_ = true;
-    Clock::time_point t0_{};
+    timing::Clock::time_point t0_{};
 };
 
-} // namespace live
+} // namespace runtime
 } // namespace openuwb
 
-#endif /* GR_UWB_TIMED_REPLAY_SOURCE_H */
+#endif /* OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H */

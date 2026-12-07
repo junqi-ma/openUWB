@@ -1,9 +1,9 @@
 // Native UHD -> production fixed-tone source -> streaming autocorrelation
 // acquisition -> bounded packet jobs -> existing C++ demod -> console reporter.
 //
-// Phase 1 split: the CLI surface lives in live_rx_config.{h,cc}, the stdout
-// telemetry in console_reporter.{h,cc}, the device-timed replay source in
-// timed_replay_source.h, and the session itself in live_rx_session.{h,cc}.
+// The CLI surface lives in rx_cli.{h,cc}, the stdout telemetry in
+// console_reporter.{h,cc}, and the session shell in live_rx_session.{h,cc}.
+// The streaming signal chain itself is runtime::ContinuousRxEngine.
 // This file is only the process entry point.
 #include "console_reporter.h"
 #include "rx_cli.h"

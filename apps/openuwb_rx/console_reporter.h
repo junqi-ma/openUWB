@@ -32,18 +32,12 @@
 #include <vector>
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
+#include <openuwb/runtime/rx/continuous_rx_engine.h>
 #include <openuwb/runtime/rx/fixed_tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 
 namespace openuwb {
 namespace live {
-
-struct PacketCost {
-    double queue_us=0, resample_us=0, sic_us=0, demod_us=0, retry_us=0, compute_us=0, cpu_us=0;
-    bool sic_executed=false;
-    int sic_level=0; // 0=L0, 1=L1, 2=L2
-    size_t worker=0;
-};
 
 inline const char* sic_level_name(int level) {
     switch (level) {
@@ -57,22 +51,9 @@ inline bool crc_ok(const std::vector<uint8_t>& b) {
     return live::verify_packet_crc(b);
 }
 
-inline const char* status_name(demod::DemodStatus s) {
-    static const char* names[] = {"OK", "INVALID_INPUT", "TIMING_FAILED", "CFO_FAILED",
-        "SFD_FAILED", "PHR_FAILED", "PAYLOAD_FAILED", "FCS_FAILED", "QUEUE_FULL",
-        "INTERNAL_ERROR", "CIR_FAILED"};
-    const int i = int(s); return i >= 0 && i <= 10 ? names[i] : "UNKNOWN";
-}
-
 // Every completed attempt (including queue/gap drops) contributes to a batch.
 // Printing is isolated and bounded: a slow terminal cannot block the RX thread.
-struct ConsoleReporter {
-    struct SubmissionSummary {
-        uint64_t acq_seeds = 0;
-        uint64_t submit_attempts = 0;
-        uint64_t admitted = 0;
-        uint64_t dropped_queue = 0;
-    };
+struct ConsoleReporter : public runtime::ContinuousRxEventSink {
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<std::string> lines;
@@ -102,7 +83,7 @@ struct ConsoleReporter {
         if (lines.size() < 4096) lines.push_back(std::move(s)); else ++omitted;
         cv.notify_one();
     }
-    void info(std::string s) { std::lock_guard<std::mutex> l(mutex); line_locked(std::move(s)); }
+    void info(std::string s) override { std::lock_guard<std::mutex> l(mutex); line_locked(std::move(s)); }
     static void stat(std::vector<float>& v, float& mean, float& p95)
     {
         if (v.empty()) { mean = 0; p95 = 0; return; }
@@ -143,9 +124,9 @@ struct ConsoleReporter {
         batch_sic.clear();
     }
     void result(uint64_t id, int64_t seed, const std::string& state,
-                const demod::DemodResult* r = nullptr, double latency_ms = 0,
-                bool full_retry = false, const PacketCost* cost = nullptr,
-                const std::string& tag = std::string()) {
+                const demod::DemodResult* r, double latency_ms, bool full_retry,
+                const runtime::PacketCost* cost,
+                const std::string& tag) override {
         const bool good = r && r->status == demod::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
         std::lock_guard<std::mutex> l(mutex);
@@ -305,14 +286,15 @@ struct ConsoleReporter {
         if (print_packets) line_locked(s.str());
         if (count % interval == 0) batch_locked("SUMMARY", interval);
     }
-    void snapshot(const pipeline::FixedToneCancelStats& st, uint64_t gap_count, size_t q) {
+    void snapshot(const pipeline::FixedToneCancelStats& st, uint64_t gap_count,
+                  size_t q) override {
         std::lock_guard<std::mutex> l(mutex);
         received = st.source_samples; source_errors = st.source_error_reads;
         raw_drops = st.dropped_samples; models = st.model_updates; gaps = gap_count;
         queued = q; queue_peak = std::max(queue_peak, q);
     }
-    void finish() { finish(SubmissionSummary{}); }
-    void finish(const SubmissionSummary& sub) {
+    void finish() { finish(runtime::RxSubmissionSummary{}); }
+    void finish(const runtime::RxSubmissionSummary& sub) override {
         {
             std::lock_guard<std::mutex> l(mutex);
             if (done) return;
@@ -367,28 +349,6 @@ struct ConsoleReporter {
         }
     }
 };
-
-inline std::string format_request_tag(const live::PacketRequest& req,
-                                      bool include_residual = false,
-                                      int64_t residual = 0) {
-    std::ostringstream tag;
-    if (req.target_slot) {
-        tag << "path=target slot=" << req.slot_index
-            << " gen=" << req.generation
-            << " pred=" << req.seed
-            << " win=" << req.window_start
-            << " guard=" << req.guard;
-        if (include_residual)
-            tag << " residual=" << residual;
-    } else if (req.slot_index == std::numeric_limits<uint64_t>::max()) {
-        tag << "path=acquire guard=" << req.guard;
-    } else {
-        tag << "path=interference slot=" << req.slot_index
-            << " guard=" << req.guard
-            << " offset=" << (req.seed - req.window_start);
-    }
-    return tag.str();
-}
 
 /// The --help text.  The only direct stdout literal in the receiver.
 void print_live_help();

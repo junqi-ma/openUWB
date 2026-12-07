@@ -1,8 +1,11 @@
 # 项目开发约定
 
-`main` 已合入 Phase 0–4 原生架构重构（[重构验收报告](docs/performance/openUWB架构重构验收报告_2026-11-20.md)）。
-当前工作分支 `feature/openuwb-rx-sic` 已完成 SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及
-Ninja + PCH + 重型头文件声明/实现分离重构（[构建加速验收报告](docs/performance/Ninja与头文件解耦重构验收报告_2026-11-21.md)）。
+`main` 已合入 Phase 0–4 原生架构重构（[重构验收报告](docs/performance/openUWB架构重构验收报告_2026-11-20.md)），并完成
+《TX/RX Baseband 与 Runtime 统一重构方案（2026-12-07）》Phase 1–5：提取 `runtime::rx::ContinuousRxEngine`、
+全仓命名空间归一为 `support/dsp/hrp/sensing/radio/runtime`、静态层边界门禁升级（提交
+`3f4671f`/`1b8d60f`/`3f45651`/`7a45d86`，未 push；纯软件/编译验证，未上板）。
+SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重型头文件声明/实现分离重构
+（[构建加速验收报告](docs/performance/Ninja与头文件解耦重构验收报告_2026-11-21.md)）已完成。
 当前能力、入口和验证边界见[开发状态](docs/开发状态.md)；构建预设与参数见
 [原生 UHD/C++ 使用说明](docs/原生UHD与C++构建使用说明.md)。历史低 SNR 优化在
 `feature/sic-research`；相关结果为软件/文件回放，未上板。

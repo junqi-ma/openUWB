@@ -7,6 +7,30 @@
 
 ---
 
+## 0. 实施状态（2026-12-07 执行记录）
+
+本蓝图已按阶段落地于 `main`，逐项修改、验证结果与未完成偏差以
+[开发状态 · 2026-12-07 Baseband/Runtime 统一重构 Phase 3–5](开发状态.md) 为准。
+
+| 阶段 | 提交 | 状态 | 主要结果 |
+| :--- | :--- | :--- | :--- |
+| Phase 1 死代码清创 + `support` / `runtime_core` | `5e4b797` | 已完成 | 删除僵尸调度代码，`grid_math.h`、`BurstScheduleGrid`、`ResourceLocator`、`BoundedSlotPool`、`WorkerAffinity` 就位 |
+| Phase 2 `dsp` 纯化 + `phy/hrp` 收发解耦 | `e1a0138` | 已完成 | `HrpFrameParams`/`HrpDemodConfig` 拆分，`WaveformSynthesizer` 纯内存合成，RX 捕获/锁相下沉，6 阶段解调目录 |
+| Phase 3 Runtime 引擎收拢 | `3f4671f` | 已完成 | 新增 `ContinuousRxEngine`；`BistaticRadarEngine` 改为装配器；`ScheduledRxEngine` 拆分；`PeriodicLockTracker` pimpl |
+| Phase 4 命名空间/类名/头文件护栏 | `1b8d60f`、`3f45651` | 已完成 | 全仓归一 `support/dsp/hrp/sensing/radio/runtime`；runtime tx/rx/sensing 与 radio TX 归位；清理 phy `getenv` |
+| Phase 5 门禁升级与全预设交付 | `7a45d86` | 已完成 | 静态门禁新增旧命名空间、Layer-1A I/O、`detail/` 跨层包含检查；全预设构建/测试通过 |
+
+**与蓝图的功能偏差**（不改变已交付外部行为）：
+
+- `ScheduledRxEngine` 的专用 Worker（65/32、`SicOnly/Both`、感知 CIR、IQ dump）未整体替换为
+  `RxBurstProcessor`，仅复用共享重采样/SIC/解调阶段。
+- `fixed_tone_cancel_source.*` 未改名为 `tone_cancel_source.*`；CIR 汇保留 `FileCirSink` +
+  `MultiCirSink`，未拆为 `Ucr4FileCirSink`/`JsonlCirSink`；Radio TX 汇实现名为 `ITxBurstBackend`。
+- 必要的跨层类型导入 `using` 仍存在；`live_rx_session.cc` 仍有 431 行应用侧编排。
+- 未上板、未做 MATLAB 逐样点验证、未做新一轮 ABBA 性能回归；`native-avx512` 仅编译未运行。
+
+---
+
 ## 1. 现状深层病灶诊断（为什么必须做破坏性重构）
 
 尽管仓库已完成库级单向无环图（DAG）初步切分，但受多轮快速性能优化与功能叠加影响，现有代码在模块内聚度、接口耦合度与概念清晰度上仍存在 **7 大结构性病灶**，仅靠移动文件无法根治：

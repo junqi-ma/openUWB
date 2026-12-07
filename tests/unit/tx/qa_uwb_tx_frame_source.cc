@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for the TX frame sources (openuwb_tx_runtime).
+ * QA for the TX frame sources (openuwb_runtime_tx).
  */
 
 #include <boost/test/unit_test.hpp>
@@ -464,7 +464,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
     // Skip: no data -> SkipSlot, then Ready after a push.
     {
         cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Skip;
-        openuwb::runtime::tx::PushQueueTxSource src(cfg);
+        openuwb::runtime::tx::PushQueueFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
         openuwb::runtime::tx::TxFrameScheduleSpec out;
@@ -480,7 +480,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
     // Stop: no data -> EndOfStream immediately.
     {
         cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Stop;
-        openuwb::runtime::tx::PushQueueTxSource src(cfg);
+        openuwb::runtime::tx::PushQueueFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
         openuwb::runtime::tx::TxFrameScheduleSpec out;
@@ -491,7 +491,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_underrun_policies)
     // Idle: no data -> Ready with an all-zero idle frame.
     {
         cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Idle;
-        openuwb::runtime::tx::PushQueueTxSource src(cfg);
+        openuwb::runtime::tx::PushQueueFrameSource src(cfg);
         std::string err;
         BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
         openuwb::runtime::tx::TxFrameScheduleSpec out;
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_backpressure)
     cfg.queue_depth = 2; // two queued push_bytes() chunks
     cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Skip;
 
-    openuwb::runtime::tx::PushQueueTxSource src(cfg);
+    openuwb::runtime::tx::PushQueueFrameSource src(cfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
@@ -555,7 +555,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_block_and_close)
     cfg.queue_depth = 4;
     cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Block;
 
-    openuwb::runtime::tx::PushQueueTxSource src(cfg);
+    openuwb::runtime::tx::PushQueueFrameSource src(cfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 
@@ -596,7 +596,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_push_queue_stop_wakes_consumer)
     cfg.queue_depth = 4;
     cfg.underrun = openuwb::runtime::tx::TxUnderrunPolicy::Block;
 
-    openuwb::runtime::tx::PushQueueTxSource src(cfg);
+    openuwb::runtime::tx::PushQueueFrameSource src(cfg);
     std::string err;
     BOOST_REQUIRE_MESSAGE(src.prepare(err), err);
 

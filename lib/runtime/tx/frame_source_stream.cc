@@ -410,7 +410,7 @@ struct StreamDataFrameSource::Impl {
             break;
         case TxStreamInput::PushQueue:
             error = "StreamDataFrameSource does not own a push queue; "
-                    "use PushQueueTxSource";
+                    "use PushQueueFrameSource";
             return false;
         }
 
@@ -499,10 +499,10 @@ bool StreamDataFrameSource::stop_requested() const
 }
 
 // ---------------------------------------------------------------------------
-// PushQueueTxSource
+// PushQueueFrameSource
 // ---------------------------------------------------------------------------
 
-struct PushQueueTxSource::Impl {
+struct PushQueueFrameSource::Impl {
     explicit Impl(const StreamFrameSourceConfig& c)
         : cfg(c)
     {
@@ -585,7 +585,7 @@ struct PushQueueTxSource::Impl {
     {
         error.clear();
         if (!prepared.load(std::memory_order_acquire)) {
-            error = "PushQueueTxSource::push_bytes before prepare()";
+            error = "PushQueueFrameSource::push_bytes before prepare()";
             return false;
         }
         if (len == 0)
@@ -694,7 +694,7 @@ struct PushQueueTxSource::Impl {
     {
         error.clear();
         if (!prepared.load(std::memory_order_acquire)) {
-            error = "PushQueueTxSource::next_frame before prepare()";
+            error = "PushQueueFrameSource::next_frame before prepare()";
             return TxFrameStatus::Error;
         }
         if (stop.load(std::memory_order_acquire))
@@ -727,52 +727,52 @@ struct PushQueueTxSource::Impl {
     }
 };
 
-PushQueueTxSource::PushQueueTxSource(const StreamFrameSourceConfig& cfg)
+PushQueueFrameSource::PushQueueFrameSource(const StreamFrameSourceConfig& cfg)
     : impl_(new Impl(cfg))
 {
 }
 
-PushQueueTxSource::~PushQueueTxSource()
+PushQueueFrameSource::~PushQueueFrameSource()
 {
     impl_->stop.store(true, std::memory_order_release);
     impl_->cv.notify_all();
 }
 
-bool PushQueueTxSource::prepare(std::string& error)
+bool PushQueueFrameSource::prepare(std::string& error)
 {
     return impl_->prepare(error);
 }
 
-size_t PushQueueTxSource::max_native_samples_hint() const
+size_t PushQueueFrameSource::max_native_samples_hint() const
 {
     return impl_->hint;
 }
 
-TxFrameStatus PushQueueTxSource::next_frame(uint64_t seq,
-                                            openuwb::runtime::tx::TxFrameScheduleSpec& out,
-                                            std::string& error)
+TxFrameStatus PushQueueFrameSource::next_frame(uint64_t seq,
+                                               openuwb::runtime::tx::TxFrameScheduleSpec& out,
+                                               std::string& error)
 {
     return impl_->next_frame(seq, out, error);
 }
 
-void PushQueueTxSource::request_stop()
+void PushQueueFrameSource::request_stop()
 {
     impl_->stop.store(true, std::memory_order_release);
     impl_->cv.notify_all();
 }
 
-bool PushQueueTxSource::stop_requested() const
+bool PushQueueFrameSource::stop_requested() const
 {
     return impl_->stop.load(std::memory_order_acquire);
 }
 
-bool PushQueueTxSource::push_bytes(const uint8_t* data, size_t len,
-                                   std::string& error)
+bool PushQueueFrameSource::push_bytes(const uint8_t* data, size_t len,
+                                      std::string& error)
 {
     return impl_->push_bytes(data, len, error);
 }
 
-void PushQueueTxSource::close_input()
+void PushQueueFrameSource::close_input()
 {
     impl_->close_input();
 }

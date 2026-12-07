@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * TX frame sources (openuwb_tx_runtime).
+ * TX frame sources (openuwb_runtime_tx).
  *
  * A openuwb::hrp::tx::FrameSynthSpec is the pure PHY description of one
  * frame; TxFrameScheduleSpec adds the runtime scheduling/RF fields (seq, PRI
@@ -198,12 +198,12 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// PushQueueTxSource: thread-safe bounded byte queue for C++ producers.
+// PushQueueFrameSource: thread-safe bounded byte queue for C++ producers.
 // ---------------------------------------------------------------------------
-class UWB_API PushQueueTxSource : public ITxFrameSource {
+class UWB_API PushQueueFrameSource : public ITxFrameSource {
 public:
-    explicit PushQueueTxSource(const StreamFrameSourceConfig& cfg);
-    ~PushQueueTxSource() override;
+    explicit PushQueueFrameSource(const StreamFrameSourceConfig& cfg);
+    ~PushQueueFrameSource() override;
 
     bool is_static() const override { return false; }
     size_t max_native_samples_hint() const override;

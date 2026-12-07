@@ -105,6 +105,10 @@ public:
 
     bool run(TxEngineStats& stats_out, std::string& error);
     void request_stop();
+    bool stop_requested() const noexcept
+    {
+        return stop_requested_.load(std::memory_order_acquire);
+    }
 
 private:
     TxEngineConfig cfg_;

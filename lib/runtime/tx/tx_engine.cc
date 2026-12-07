@@ -75,10 +75,6 @@ int64_t safe_switch_period_ticks(double seconds, double rate_hz)
     return static_cast<int64_t>(ticks);
 }
 
-} // namespace
-
-namespace {
-
 bool load_taps_if_needed(openuwb::hrp::tx::SynthConfig& wf,
                          const std::string& resource_dir,
                          std::string& error)

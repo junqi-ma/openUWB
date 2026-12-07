@@ -225,7 +225,7 @@ bool validate_stream_cfg(const StreamFrameSourceConfig& cfg,
     return true;
 }
 
-/// Shared by StreamDataFrameSource and PushQueueTxSource: copy the
+/// Shared by StreamDataFrameSource and PushQueueFrameSource: copy the
 /// configuration-only part of a frame spec.
 void fill_base_spec(const StreamFrameSourceConfig& cfg,
                     uint64_t seq,

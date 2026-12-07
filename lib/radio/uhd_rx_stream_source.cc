@@ -11,7 +11,6 @@
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
-#include <volk/volk.h>
 
 #include <algorithm>
 #include <chrono>
@@ -21,13 +20,13 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
-#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #if defined(__linux__)
@@ -35,16 +34,14 @@
 #include <sched.h>
 #endif
 
-#if defined(__AVX2__) && defined(__FMA__)
-#include <immintrin.h>
-#endif
-
 #if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
-#include <uhd/usrp/multi_usrp.hpp>
+#include "uhd/uhd_device_session.h"
+
+#include <uhd/exception.hpp>
 #include <uhd/stream.hpp>
 #include <uhd/types/metadata.hpp>
 #include <uhd/types/stream_cmd.hpp>
-#include <uhd/exception.hpp>
+#include <uhd/usrp/multi_usrp.hpp>
 #endif
 
 #ifndef UWB_TESTDATA_DIR
@@ -59,9 +56,10 @@ namespace radio {
 #if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
 
 struct UhdRxStreamSource::Impl {
-    radio::usrp::multi_usrp::sptr usrp;
-    radio::rx_streamer::sptr rx_stream;
-    radio::rx_metadata_t md;
+    std::shared_ptr<detail::UhdDeviceSession> session;
+    ::uhd::rx_streamer::sptr rx_stream;
+    ::uhd::rx_metadata_t md;
+    size_t channel = 0;
     int64_t current_sample_abs = 0;
 };
 
@@ -75,6 +73,14 @@ UhdRxStreamSource::UhdRxStreamSource(const UhdDeviceSourceConfig& cfg)
 {
 }
 
+UhdRxStreamSource::UhdRxStreamSource(
+    const UhdDeviceSourceConfig& cfg,
+    std::shared_ptr<detail::UhdDeviceSession> session)
+    : cfg_(cfg), eof_(false), actual_rate_(0.0),
+      shared_session_(std::move(session))
+{
+}
+
 UhdRxStreamSource::~UhdRxStreamSource()
 {
     close();
@@ -85,38 +91,91 @@ bool UhdRxStreamSource::open()
     close();
     try {
         impl_ = std::make_unique<Impl>();
-        impl_->usrp = radio::usrp::multi_usrp::make(cfg_.uhd_args);
+        std::string err;
+        if (shared_session_) {
+            impl_->session = shared_session_;
+        } else {
+            detail::UhdSessionOptions opts;
+            opts.device_args = cfg_.uhd_args;
+            opts.clock_source = cfg_.uhd_clock_source;
+            opts.time_source = cfg_.uhd_time_source;
+            impl_->session = detail::UhdDeviceSession::make(opts, err);
+            if (!impl_->session) {
+                UWB_LOG_ERR("uhd_pipeline",
+                            "UhdRxStreamSource: " << err);
+                impl_.reset();
+                return false;
+            }
+        }
+
+        auto dev = impl_->session->device();
         if (!cfg_.uhd_subdev.empty()) {
-            impl_->usrp->set_rx_subdev_spec(cfg_.uhd_subdev);
-        }
-        if (!cfg_.uhd_clock_source.empty()) {
-            impl_->usrp->set_clock_source(cfg_.uhd_clock_source);
-        }
-        if (!cfg_.uhd_time_source.empty()) {
-            impl_->usrp->set_time_source(cfg_.uhd_time_source);
+            dev->set_rx_subdev_spec(cfg_.uhd_subdev);
         }
         const size_t channel = cfg_.uhd_channel.empty()
             ? 0 : static_cast<size_t>(std::stoul(cfg_.uhd_channel));
-        impl_->usrp->set_rx_rate(cfg_.native_rate, channel);
-        actual_rate_ = impl_->usrp->get_rx_rate(channel);
-        impl_->usrp->set_rx_freq(cfg_.uhd_center_freq, channel);
-        impl_->usrp->set_rx_gain(cfg_.uhd_gain, channel);
+        impl_->channel = channel;
+
+        if (cfg_.master_clock_rate_hz > 0.0 &&
+            !impl_->session->set_master_clock_rate(
+                cfg_.master_clock_rate_hz, /*mboard=*/0, err)) {
+            UWB_LOG_ERR("uhd_pipeline",
+                        "UhdRxStreamSource: " << err);
+            impl_.reset();
+            return false;
+        }
+
+        double actual_rate = 0.0;
+        if (!impl_->session->set_rx_rate(
+                cfg_.native_rate, channel, cfg_.rate_tolerance_rel,
+                cfg_.allow_rate_coercion, err, &actual_rate)) {
+            UWB_LOG_ERR("uhd_pipeline",
+                        "UhdRxStreamSource: " << err);
+            impl_.reset();
+            return false;
+        }
+        actual_rate_ = actual_rate;
+
+        if (!impl_->session->tune_rx(cfg_.uhd_center_freq, channel, 0.0,
+                                     err)) {
+            UWB_LOG_ERR("uhd_pipeline",
+                        "UhdRxStreamSource: " << err);
+            impl_.reset();
+            return false;
+        }
+        dev->set_rx_gain(cfg_.uhd_gain, channel);
         if (!cfg_.uhd_antenna.empty()) {
-            impl_->usrp->set_rx_antenna(cfg_.uhd_antenna, channel);
+            dev->set_rx_antenna(cfg_.uhd_antenna, channel);
         }
         UWB_LOG_INFO("uhd_pipeline",
                      "UHD RX configured: channel="
                          << channel
-                         << " antenna=" << impl_->usrp->get_rx_antenna(channel)
+                         << " antenna=" << dev->get_rx_antenna(channel)
                          << " rate=" << actual_rate_
-                         << " frequency=" << impl_->usrp->get_rx_freq(channel)
-                         << " gain=" << impl_->usrp->get_rx_gain(channel));
+                         << " frequency=" << dev->get_rx_freq(channel)
+                         << " gain=" << dev->get_rx_gain(channel));
 
-        radio::stream_args_t stream_args("sc16", "sc16");
-        if (!cfg_.uhd_channel.empty()) {
-            stream_args.channels = {static_cast<size_t>(std::stoul(cfg_.uhd_channel))};
+        std::vector<size_t> channels;
+        if (!cfg_.uhd_channel.empty())
+            channels = {channel};
+        ::uhd::stream_args_t stream_args = impl_->session->make_stream_args(
+            "sc16", "sc16", channels, cfg_.transport);
+        impl_->rx_stream = dev->get_rx_stream(stream_args);
+        if (!impl_->rx_stream) {
+            UWB_LOG_ERR("uhd_pipeline",
+                        "UhdRxStreamSource: failed to create SC16 RX streamer");
+            impl_.reset();
+            return false;
         }
-        impl_->rx_stream = impl_->usrp->get_rx_stream(stream_args);
+
+        caps_ = impl_->session->capabilities();
+        if (cfg_.device_model != RadioDeviceModel::AutoDetect) {
+            caps_.model = cfg_.device_model;
+            caps_.rx_samples_per_cycle =
+                default_rx_samples_per_cycle(cfg_.device_model);
+        }
+        caps_.actual_rx_rate_hz = actual_rate_;
+        caps_.rx_max_num_samps = impl_->rx_stream->get_max_num_samps();
 
         // STREAM_MODE_START_CONTINUOUS is deliberately NOT issued here: the
         // pipeline calls start_stream() only after every DSP worker is ready,
@@ -125,6 +184,8 @@ bool UhdRxStreamSource::open()
         impl_->current_sample_abs = 0;
         return true;
     } catch (const std::exception& e) {
+        UWB_LOG_ERR("uhd_pipeline",
+                    "UhdRxStreamSource::open failed: " << e.what());
         impl_.reset();
         return false;
     }
@@ -136,7 +197,8 @@ bool UhdRxStreamSource::start_stream()
         return false;
     }
     try {
-        radio::stream_cmd_t cmd(radio::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
+        ::uhd::stream_cmd_t cmd(
+            ::uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
         cmd.stream_now = true;
         impl_->rx_stream->issue_stream_cmd(cmd);
         return true;
@@ -153,7 +215,8 @@ void UhdRxStreamSource::close()
 {
     if (impl_ && impl_->rx_stream) {
         try {
-            radio::stream_cmd_t cmd(radio::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
+            ::uhd::stream_cmd_t cmd(
+                ::uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
             impl_->rx_stream->issue_stream_cmd(cmd);
         } catch (...) {}
     }
@@ -162,8 +225,8 @@ void UhdRxStreamSource::close()
 }
 
 size_t UhdRxStreamSource::read_samples(std::complex<int16_t>* dest,
-                                         size_t max_samples,
-                                         StreamReadMeta& meta)
+                                       size_t max_samples,
+                                       StreamReadMeta& meta)
 {
     meta = StreamReadMeta{};
     if (!impl_ || !impl_->rx_stream || max_samples == 0 || !dest) {
@@ -172,16 +235,19 @@ size_t UhdRxStreamSource::read_samples(std::complex<int16_t>* dest,
         return 0;
     }
 
-    double timeout = 0.5;
-    size_t num_rx = impl_->rx_stream->recv(dest, max_samples, impl_->md, timeout, false);
+    const double timeout = 0.5;
+    size_t num_rx =
+        impl_->rx_stream->recv(dest, max_samples, impl_->md, timeout, false);
 
     meta.error_code = static_cast<int>(impl_->md.error_code);
     meta.has_time_spec = impl_->md.has_time_spec;
     if (impl_->md.has_time_spec) {
         meta.time_spec_s = impl_->md.time_spec.get_real_secs();
     }
-    meta.is_gap = (impl_->md.error_code == radio::rx_metadata_t::ERROR_CODE_OVERFLOW ||
-                   impl_->md.error_code == radio::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
+    meta.is_gap =
+        (impl_->md.error_code == ::uhd::rx_metadata_t::ERROR_CODE_OVERFLOW ||
+         impl_->md.error_code ==
+             ::uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
     meta.gap_samples = 0;
     meta.start_sample_abs = impl_->current_sample_abs;
     meta.is_eof = eof_;
@@ -195,7 +261,7 @@ double UhdRxStreamSource::actual_rx_rate() const
     return actual_rate_ > 0.0 ? actual_rate_ : cfg_.native_rate;
 }
 
-#else
+#else // !UWB_HAVE_UHD
 
 struct UhdRxStreamSource::Impl {};
 
@@ -206,6 +272,14 @@ bool UhdRxStreamSource::is_supported()
 
 UhdRxStreamSource::UhdRxStreamSource(const UhdDeviceSourceConfig& cfg)
     : cfg_(cfg), eof_(true), actual_rate_(0.0)
+{
+}
+
+UhdRxStreamSource::UhdRxStreamSource(
+    const UhdDeviceSourceConfig& cfg,
+    std::shared_ptr<detail::UhdDeviceSession> session)
+    : cfg_(cfg), eof_(true), actual_rate_(0.0),
+      shared_session_(std::move(session))
 {
 }
 
@@ -229,8 +303,8 @@ void UhdRxStreamSource::close()
 }
 
 size_t UhdRxStreamSource::read_samples(std::complex<int16_t>*,
-                                         size_t,
-                                         StreamReadMeta& meta)
+                                       size_t,
+                                       StreamReadMeta& meta)
 {
     meta = StreamReadMeta{};
     meta.is_eof = true;

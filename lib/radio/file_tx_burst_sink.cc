@@ -8,6 +8,7 @@
 #include <openuwb/radio/file_tx_burst_sink.h>
 
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 
@@ -32,8 +33,8 @@ bool FileTxBurstSink::prepare(std::string& error)
         error = "output_sc16_path must not be empty";
         return false;
     }
-    if (!support::is_supported_uhd_native_rate(cfg_.rate_hz)) {
-        error = "rate_hz must be 737.28 MS/s or 491.52 MS/s";
+    if (!std::isfinite(cfg_.rate_hz) || !(cfg_.rate_hz > 0.0)) {
+        error = "rate_hz must be finite and > 0";
         return false;
     }
     if (file_.is_open()) {

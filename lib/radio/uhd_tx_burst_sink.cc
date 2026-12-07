@@ -7,9 +7,13 @@
 
 #include <openuwb/radio/uhd_tx_burst_sink.h>
 
+#include "uhd/uhd_device_session.h"
+#include "uhd/uhd_tx_async_monitor.h"
+
 #include <uhd/exception.hpp>
 #include <uhd/stream.hpp>
 #include <uhd/types/metadata.hpp>
+#include <uhd/types/time_spec.hpp>
 #include <uhd/usrp/multi_usrp.hpp>
 
 #include <algorithm>
@@ -23,64 +27,22 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace openuwb {
 namespace radio {
 
 struct UhdTxBurstSink::Impl {
-    ::radio::usrp::multi_usrp::sptr dev;
-    ::radio::tx_streamer::sptr tx_stream;
+    std::shared_ptr<detail::UhdDeviceSession> session;
+    ::uhd::tx_streamer::sptr tx_stream;
     std::array<size_t, radio::kEchoMaxTxChannels> phys_channels = {};
     std::array<double, radio::kEchoMaxTxChannels> actual_freqs = {};
     size_t channel_count = 0;
+    RadioDeviceCapabilities caps;
+    detail::UhdTxAsyncMonitor async;
 
-    struct AsyncEvent {
-        uint32_t event_code = 0;
-        int64_t tx_ticks = -1;
-    };
-    static constexpr size_t kMaxAsync = 256;
-    std::atomic<bool> async_run{ false };
-    std::thread async_thread;
-    std::mutex async_mutex;
-    std::condition_variable async_cv;
-    std::deque<AsyncEvent> async_events;
-
-    std::atomic<uint64_t> ack{ 0 };
-    std::atomic<uint64_t> underflow{ 0 };
-    std::atomic<uint64_t> seq_error{ 0 };
-    std::atomic<uint64_t> time_error{ 0 };
-    std::atomic<uint64_t> unmatched{ 0 };
-    std::atomic<uint64_t> dropped{ 0 };
-
-    void push_event(const AsyncEvent& ev)
-    {
-        if (ev.event_code & radio::kUhdAsyncBurstAck)
-            ack.fetch_add(1, std::memory_order_relaxed);
-        if (ev.event_code & (radio::kUhdAsyncUnderflow | radio::kUhdAsyncUnderflowInPacket))
-            underflow.fetch_add(1, std::memory_order_relaxed);
-        if (ev.event_code & (radio::kUhdAsyncSeqError | radio::kUhdAsyncSeqErrorInBurst))
-            seq_error.fetch_add(1, std::memory_order_relaxed);
-        if (ev.event_code & radio::kUhdAsyncTimeError)
-            time_error.fetch_add(1, std::memory_order_relaxed);
-
-        std::lock_guard<std::mutex> lk(async_mutex);
-        if (async_events.size() >= kMaxAsync) {
-            async_events.pop_front();
-            dropped.fetch_add(1, std::memory_order_relaxed);
-        }
-        async_events.push_back(ev);
-        async_cv.notify_all();
-    }
-
-    void stop_async()
-    {
-        async_run.store(false, std::memory_order_release);
-        if (async_thread.joinable())
-            async_thread.join();
-    }
-
-    ~Impl() { stop_async(); }
+    ~Impl() { async.stop(); }
 };
 
 UhdTxBurstSink::UhdTxBurstSink(const TxBurstConfig& cfg)
@@ -92,11 +54,23 @@ UhdTxBurstSink::UhdTxBurstSink(const TxBurstConfig& cfg)
     }
 }
 
+UhdTxBurstSink::UhdTxBurstSink(
+    const TxBurstConfig& cfg,
+    std::shared_ptr<detail::UhdDeviceSession> session)
+    : impl_(std::make_unique<Impl>()), cfg_(cfg)
+{
+    std::string err;
+    if (!validate_tx_burst_config(cfg_, &err)) {
+        throw std::invalid_argument("Invalid TxBurstConfig: " + err);
+    }
+    impl_->session = std::move(session);
+}
+
 UhdTxBurstSink::~UhdTxBurstSink()
 {
     request_stop();
     if (impl_) {
-        impl_->stop_async();
+        impl_->async.stop();
     }
 }
 
@@ -104,18 +78,35 @@ bool UhdTxBurstSink::prepare(std::string& error)
 {
     error.clear();
     stop_requested_.store(false, std::memory_order_release);
+
+    // Keep a possibly shared session across prepare() restarts.
+    std::shared_ptr<detail::UhdDeviceSession> shared;
     if (impl_) {
-        impl_->stop_async();
+        shared = impl_->session;
+        impl_->async.stop();
         impl_.reset();
     }
 
     auto impl = std::make_unique<Impl>();
     try {
-        impl->dev = ::radio::usrp::multi_usrp::make(cfg_.device_args);
-        if (!cfg_.clock_source.empty())
-            impl->dev->set_clock_source(cfg_.clock_source);
-        if (!cfg_.time_source.empty())
-            impl->dev->set_time_source(cfg_.time_source);
+        if (shared) {
+            impl->session = shared;
+        } else {
+            detail::UhdSessionOptions opts;
+            opts.device_args = cfg_.device_args;
+            opts.clock_source = cfg_.clock_source;
+            opts.time_source = cfg_.time_source;
+            impl->session = detail::UhdDeviceSession::make(opts, error);
+            if (!impl->session)
+                return false;
+        }
+        auto dev = impl->session->device();
+
+        if (cfg_.master_clock_rate_hz > 0.0 &&
+            !impl->session->set_master_clock_rate(
+                cfg_.master_clock_rate_hz, /*mboard=*/0, error)) {
+            return false;
+        }
 
         impl->channel_count = cfg_.channels.size();
         std::vector<size_t> ch_vec;
@@ -126,62 +117,55 @@ bool UhdTxBurstSink::prepare(std::string& error)
             impl->phys_channels[i] = c.channel;
             ch_vec.push_back(c.channel);
 
-            impl->dev->set_tx_rate(cfg_.rate_hz, c.channel);
-            const double rb_rate = impl->dev->get_tx_rate(c.channel);
-            if (!support::rate_matches_strict(cfg_.rate_hz, rb_rate, cfg_.rate_tol_rel)) {
-                std::ostringstream os;
-                os << "TX rate mismatch on ch " << c.channel
-                   << ": requested=" << cfg_.rate_hz << " actual=" << rb_rate;
-                error = os.str();
+            double rb_rate = 0.0;
+            if (!impl->session->set_tx_rate(
+                    cfg_.rate_hz, c.channel, cfg_.rate_tol_rel,
+                    cfg_.allow_rate_coercion, error, &rb_rate)) {
                 return false;
             }
             if (!c.antenna.empty())
-                impl->dev->set_tx_antenna(c.antenna, c.channel);
+                dev->set_tx_antenna(c.antenna, c.channel);
             if (c.gain_db >= 0.0)
-                impl->dev->set_tx_gain(c.gain_db, c.channel);
+                dev->set_tx_gain(c.gain_db, c.channel);
             if (c.center_freq_hz > 0.0)
-                impl->dev->set_tx_freq(::radio::tune_request_t(c.center_freq_hz), c.channel);
+                dev->set_tx_freq(::uhd::tune_request_t(c.center_freq_hz),
+                                 c.channel);
         }
 
-        ::radio::stream_args_t sa("sc16", "sc16");
-        sa.channels = ch_vec;
-        impl->tx_stream = impl->dev->get_tx_stream(sa);
+        ::uhd::stream_args_t sa = impl->session->make_stream_args(
+            "sc16", "sc16", ch_vec, cfg_.transport);
+        impl->tx_stream = dev->get_tx_stream(sa);
+        if (!impl->tx_stream) {
+            error = "failed to create SC16 TX streamer";
+            return false;
+        }
 
         for (size_t i = 0; i < impl->channel_count; ++i) {
             const auto& c = cfg_.channels[i];
             if (c.center_freq_hz > 0.0) {
-                impl->dev->set_tx_freq(::radio::tune_request_t(c.center_freq_hz), c.channel);
-                const double rb = impl->dev->get_tx_freq(c.channel);
-                if (std::abs(rb - c.center_freq_hz) > radio::kUhdTxFreqReadbackTolHz) {
-                    std::ostringstream os;
-                    os << "TX freq readback mismatch on ch " << c.channel
-                       << ": req=" << c.center_freq_hz << " actual=" << rb;
-                    error = os.str();
+                double actual = 0.0;
+                if (!impl->session->tune_tx(c.center_freq_hz, c.channel,
+                                            radio::kUhdTxFreqReadbackTolHz,
+                                            error, &actual)) {
                     return false;
                 }
-                impl->actual_freqs[i] = rb;
+                impl->actual_freqs[i] = actual;
             }
         }
 
-        impl->async_run.store(true, std::memory_order_release);
-        impl->async_thread = std::thread([raw = impl.get(), rate = cfg_.rate_hz]() {
-            while (raw->async_run.load(std::memory_order_acquire)) {
-                ::radio::async_metadata_t md;
-                if (raw->tx_stream->recv_async_msg(md, 0.1)) {
-                    Impl::AsyncEvent ev;
-                    ev.event_code = static_cast<uint32_t>(md.event_code);
-                    if (md.has_time_spec) {
-                        int64_t ticks = -1;
-                        if (radio::ticks_from_time_parts(
-                                md.time_spec.get_full_secs(),
-                                md.time_spec.get_frac_secs(), rate, ticks)) {
-                            ev.tx_ticks = ticks;
-                        }
-                    }
-                    raw->push_event(ev);
-                }
-            }
-        });
+        impl->caps = impl->session->capabilities();
+        if (cfg_.device_model != RadioDeviceModel::AutoDetect) {
+            impl->caps.model = cfg_.device_model;
+            impl->caps.rx_samples_per_cycle =
+                default_rx_samples_per_cycle(cfg_.device_model);
+        }
+        impl->caps.actual_tx_rate_hz =
+            impl->session->capabilities().actual_tx_rate_hz;
+        impl->caps.tx_max_num_samps =
+            impl->tx_stream->get_max_num_samps();
+
+        impl->async.reset();
+        impl->async.start(impl->tx_stream, cfg_.rate_hz);
     } catch (const std::exception& e) {
         error = radio::make_device_unavailable_error(e.what());
         return false;
@@ -192,7 +176,7 @@ bool UhdTxBurstSink::prepare(std::string& error)
 }
 
 radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
-                                           TxSendResult& out)
+                                              TxSendResult& out)
 {
     out = TxSendResult{};
     out.schedule_index = req.schedule_index;
@@ -215,7 +199,8 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
         return out.status;
     }
 
-    if (req.channel_count == 0 || req.channel_count > radio::kEchoMaxTxChannels) {
+    if (req.channel_count == 0 ||
+        req.channel_count > radio::kEchoMaxTxChannels) {
         out.status = radio::BurstStatus::BrokenChain;
         out.error = "invalid channel_count";
         return out.status;
@@ -225,7 +210,8 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
         out.error = "zero fragment_count";
         return out.status;
     }
-    const bool use_single_frags = (req.channel_count == 1 && req.fragments != nullptr);
+    const bool use_single_frags =
+        (req.channel_count == 1 && req.fragments != nullptr);
     if (!use_single_frags && !req.multi_fragments) {
         out.status = radio::BurstStatus::BrokenChain;
         out.error = "null fragment array";
@@ -241,11 +227,12 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
         if (!burst_started)
             return;
         try {
-            ::radio::tx_metadata_t eob_md;
+            ::uhd::tx_metadata_t eob_md;
             eob_md.start_of_burst = false;
             eob_md.end_of_burst = true;
             eob_md.has_time_spec = false;
-            impl_->tx_stream->send(ptrs.data(), 0, eob_md, cfg_.send_timeout_s);
+            impl_->tx_stream->send(ptrs.data(), 0, eob_md,
+                                   cfg_.send_timeout_s);
         } catch (...) {
         }
         burst_started = false;
@@ -281,19 +268,21 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
                     out.error = "stop requested during send";
                     return out.status;
                 }
-                ::radio::tx_metadata_t md;
+                ::uhd::tx_metadata_t md;
                 md.start_of_burst = (i == 0 && off == 0);
                 md.end_of_burst = false;
                 if (req.timed && i == 0 && off == 0) {
                     int64_t full = 0;
                     double frac = 0.0;
-                    if (!radio::time_parts_from_ticks(req.tx_ticks, cfg_.rate_hz, full, frac)) {
+                    if (!radio::time_parts_from_ticks(
+                            req.tx_ticks, cfg_.rate_hz, full, frac)) {
                         out.status = radio::BurstStatus::BackendError;
                         out.error = "invalid tx_ticks";
                         return out.status;
                     }
                     md.has_time_spec = true;
-                    md.time_spec = ::radio::time_spec_t(static_cast<time_t>(full), frac);
+                    md.time_spec =
+                        ::uhd::time_spec_t(static_cast<time_t>(full), frac);
                 } else {
                     md.has_time_spec = false;
                 }
@@ -320,8 +309,9 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
             }
         }
 
-        // Dedicated zero-length EOB packet (gr-uhd / UhdTrxEchoBackend contract)
-        ::radio::tx_metadata_t eob_md;
+        // Dedicated zero-length EOB packet (gr-uhd / UhdTrxEchoBackend
+        // contract).
+        ::uhd::tx_metadata_t eob_md;
         eob_md.start_of_burst = false;
         eob_md.end_of_burst = true;
         eob_md.has_time_spec = false;
@@ -344,9 +334,9 @@ radio::BurstStatus UhdTxBurstSink::send_burst(const TxSendRequest& req,
 }
 
 bool UhdTxBurstSink::wait_burst_ack(uint64_t /*schedule_index*/,
-                                  uint64_t wait_ms,
-                                  radio::BurstStatus& out_status,
-                                  std::string& error)
+                                    uint64_t wait_ms,
+                                    radio::BurstStatus& out_status,
+                                    std::string& error)
 {
     error.clear();
     if (!impl_) {
@@ -354,23 +344,15 @@ bool UhdTxBurstSink::wait_burst_ack(uint64_t /*schedule_index*/,
         error = "not prepared";
         return true;
     }
-    std::unique_lock<std::mutex> lk(impl_->async_mutex);
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::milliseconds(wait_ms);
-    while (impl_->async_events.empty()) {
+    detail::UhdTxAsyncMonitor::Event ev;
+    if (!impl_->async.wait_pop(wait_ms, ev, stop_requested_)) {
         if (stop_requested_.load(std::memory_order_acquire)) {
             out_status = radio::BurstStatus::StopDuringIo;
             return true;
         }
-        if (impl_->async_cv.wait_until(lk, deadline) == std::cv_status::timeout) {
-            if (impl_->async_events.empty()) {
-                out_status = radio::BurstStatus::Timeout;
-                return false;
-            }
-        }
+        out_status = radio::BurstStatus::Timeout;
+        return false;
     }
-    const auto ev = impl_->async_events.front();
-    impl_->async_events.pop_front();
     std::string note;
     out_status = radio::map_uhd_tx_async_event(ev.event_code, note);
     error = note;
@@ -378,11 +360,11 @@ bool UhdTxBurstSink::wait_burst_ack(uint64_t /*schedule_index*/,
 }
 
 radio::BurstStatus UhdTxBurstSink::tune_channel(size_t logical_channel,
-                                             double hz,
-                                             double& actual_hz,
-                                             std::string& error)
+                                                double hz,
+                                                double& actual_hz,
+                                                std::string& error)
 {
-    if (!impl_ || !impl_->dev) {
+    if (!impl_ || !impl_->session) {
         error = "not prepared";
         return radio::BurstStatus::BackendError;
     }
@@ -390,31 +372,26 @@ radio::BurstStatus UhdTxBurstSink::tune_channel(size_t logical_channel,
         error = "logical_channel out of range";
         return radio::BurstStatus::BackendError;
     }
-    try {
-        const size_t phys = impl_->phys_channels[logical_channel];
-        impl_->dev->set_tx_freq(::radio::tune_request_t(hz), phys);
-        actual_hz = impl_->dev->get_tx_freq(phys);
-        impl_->actual_freqs[logical_channel] = actual_hz;
-        if (std::abs(actual_hz - hz) > radio::kUhdTxFreqReadbackTolHz) {
-            error = "TX tune readback out of tolerance";
-            return radio::BurstStatus::BackendError;
-        }
-        return radio::BurstStatus::Ok;
-    } catch (const std::exception& e) {
-        error = e.what();
+    const size_t phys = impl_->phys_channels[logical_channel];
+    if (!impl_->session->tune_tx(hz, phys,
+                                 radio::kUhdTxFreqReadbackTolHz, error,
+                                 &actual_hz)) {
         return radio::BurstStatus::BackendError;
     }
+    impl_->actual_freqs[logical_channel] = actual_hz;
+    return radio::BurstStatus::Ok;
 }
 
 int64_t UhdTxBurstSink::device_time_ticks() const
 {
-    if (!impl_ || !impl_->dev)
+    if (!impl_ || !impl_->session)
         return 0;
     try {
-        const auto ts = impl_->dev->get_time_now();
+        const auto ts = impl_->session->device()->get_time_now();
         int64_t ticks = 0;
-        if (radio::ticks_from_time_parts(
-                ts.get_full_secs(), ts.get_frac_secs(), cfg_.rate_hz, ticks)) {
+        if (radio::ticks_from_time_parts(ts.get_full_secs(),
+                                         ts.get_frac_secs(), cfg_.rate_hz,
+                                         ticks)) {
             return ticks;
         }
     } catch (...) {
@@ -424,25 +401,16 @@ int64_t UhdTxBurstSink::device_time_ticks() const
 
 radio::TxAsyncCounts UhdTxBurstSink::tx_async_counts() const
 {
-    radio::TxAsyncCounts c;
     if (!impl_)
-        return c;
-    c.ack = impl_->ack.load(std::memory_order_relaxed);
-    c.underflow = impl_->underflow.load(std::memory_order_relaxed);
-    c.seq_error = impl_->seq_error.load(std::memory_order_relaxed);
-    c.time_error = impl_->time_error.load(std::memory_order_relaxed);
-    c.unmatched = impl_->unmatched.load(std::memory_order_relaxed);
-    c.dropped = impl_->dropped.load(std::memory_order_relaxed);
-    return c;
+        return radio::TxAsyncCounts{};
+    return impl_->async.counts();
 }
 
 void UhdTxBurstSink::request_stop()
 {
     stop_requested_.store(true, std::memory_order_release);
     if (impl_) {
-        std::lock_guard<std::mutex> lk(impl_->async_mutex);
-        impl_->async_run.store(false, std::memory_order_release);
-        impl_->async_cv.notify_all();
+        impl_->async.request_stop();
     }
 }
 
@@ -456,6 +424,13 @@ double UhdTxBurstSink::center_freq_hz(size_t logical_channel) const
     if (!impl_ || logical_channel >= impl_->channel_count)
         return 0.0;
     return impl_->actual_freqs[logical_channel];
+}
+
+RadioDeviceCapabilities UhdTxBurstSink::capabilities() const
+{
+    if (!impl_)
+        return RadioDeviceCapabilities{};
+    return impl_->caps;
 }
 
 } // namespace radio

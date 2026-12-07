@@ -129,7 +129,7 @@ install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
 # is configured.
 ########################################################################
 if(UWB_ENABLE_RADAR)
-add_executable(uwb_uhd_burst_dry_run radio/uwb_uhd_dry_run.cc)
+add_executable(uwb_uhd_burst_dry_run ../tools/uwb_uhd_dry_run.cc)
 target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
 target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_support)
 

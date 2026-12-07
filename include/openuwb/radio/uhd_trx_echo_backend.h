@@ -30,9 +30,10 @@
  *   abort_rx()     issue_stream_cmd(STREAM_MODE_STOP_CONTINUOUS)
  *
  * prepare() creates the device, applies clock/time/antenna/frequency/gain
- * configuration, sets the radio rate on both directions and READS IT BACK
- * STRICTLY (737.28 MS/s; any silent UHD coercion is a hard prepare
- * failure).  A missing/unreachable device is reported as
+ * configuration, sets the requested radio rate on both directions (any finite
+ * positive rate is accepted; the DSP/PHY/runtime resampler whitelist owns the
+ * native set) and READS IT BACK STRICTLY — a silent UHD coercion is a hard
+ * prepare failure.  A missing/unreachable device is reported as
  * "device unavailable: ..." through prepare(error) — never a throw across
  * the ITrxEchoBackend interface and never a crash.
  *
@@ -69,6 +70,10 @@
 namespace openuwb {
 namespace radio {
 
+namespace detail {
+class UhdDeviceSession;
+} // namespace detail
+
 class UWB_API UhdTrxEchoBackend : public radio::ITrxEchoBackend
 {
 public:
@@ -77,6 +82,9 @@ public:
     // opens it, so a factory-built backend is always safe to construct
     // without hardware.
     explicit UhdTrxEchoBackend(const UhdBurstBackendConfig& cfg);
+    // Share one already-prepared device session (single-board RX+TX).
+    UhdTrxEchoBackend(const UhdBurstBackendConfig& cfg,
+                      std::shared_ptr<detail::UhdDeviceSession> session);
 
     ~UhdTrxEchoBackend() override;
 
@@ -115,6 +123,9 @@ public:
     // Cumulative TX async counters (§5.6 snapshot; thread-safe).
     radio::TxAsyncCounts tx_async_counts() const override;
 
+    // Device capabilities reported from the prepared device.
+    RadioDeviceCapabilities capabilities() const override;
+
     // Last frequency read back from the device by tune()/prepare().
     double center_freq_hz() const;
 
@@ -131,67 +142,11 @@ private:
     // request_stop() at any lifecycle point — even before prepare() —
     // and cleared by a fresh prepare()).
     std::atomic<bool> d_stop_requested_{ false };
+    // Optional shared device session (see detail::UhdDeviceSession).
+    std::shared_ptr<detail::UhdDeviceSession> d_shared_session_;
+    // Last prepared capabilities (neutral default until prepare()).
+    RadioDeviceCapabilities d_caps_;
 };
-
-// --- M2 transitional multi-TX config helpers (UHD-free) ----------------------
-//
-// Planning §5.1 extends UhdBurstBackendConfig with
-//   std::vector<UhdTxChannelConfig> tx_channels;   // {channel, antenna,
-//                                                  //  gain_db, center_freq_hz}
-// (empty = legacy single-TX truth from tx_channel/tx_antenna/tx_gain_db/
-// center_freq_hz).  That extension lands with M1 (Fake/config/QA owner);
-// until then these helpers resolve the legacy single channel, so every TU
-// using them compiles and behaves exactly like the single-TX baseline on
-// both sides of the M1 landing.  The member/field names below follow §5.1
-// verbatim; a renamed M1 landing fails LOUDLY here at compile time (never
-// a silent single-channel fallback).
-
-namespace multitx_detail {
-
-template <typename C, typename = void>
-struct has_tx_channels : std::false_type {};
-template <typename C>
-struct has_tx_channels<
-    C,
-    std::void_t<decltype(std::declval<const C&>().tx_channels)>>
-    : std::true_type {};
-
-} // namespace multitx_detail
-
-// Effective TX channel count: M1's tx_channels size when present and
-// non-empty, else the legacy 1.
-inline size_t configured_tx_channel_count(const UhdBurstBackendConfig& cfg)
-{
-    if constexpr (multitx_detail::has_tx_channels<
-                      UhdBurstBackendConfig>::value) {
-        if (!cfg.tx_channels.empty())
-            return cfg.tx_channels.size();
-    }
-    return 1;
-}
-
-// Fill M1's per-channel vector from parallel arrays (all four must share
-// one length; the caller validates).  No-op while the member is absent —
-// the legacy scalar fields then remain the single source of truth.
-inline void assign_tx_channels(UhdBurstBackendConfig& cfg,
-                               const std::vector<size_t>& channels,
-                               const std::vector<std::string>& antennas,
-                               const std::vector<double>& gains_db,
-                               const std::vector<double>& freqs_hz)
-{
-    if constexpr (multitx_detail::has_tx_channels<
-                      UhdBurstBackendConfig>::value) {
-        cfg.tx_channels.clear();
-        for (size_t i = 0; i < channels.size(); ++i) {
-            typename std::decay_t<decltype(cfg.tx_channels)>::value_type e;
-            e.channel = channels[i];
-            e.antenna = antennas[i];
-            e.gain_db = gains_db[i];
-            e.center_freq_hz = freqs_hz[i];
-            cfg.tx_channels.push_back(e);
-        }
-    }
-}
 
 } // namespace radio
 } // namespace openuwb

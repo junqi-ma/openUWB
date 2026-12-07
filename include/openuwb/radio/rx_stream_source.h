@@ -16,6 +16,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/radio/radio_device_config.h>
 
 #include <complex>
 #include <cstddef>
@@ -65,6 +66,14 @@ public:
     }
     virtual double actual_rx_rate() const = 0;
     virtual bool is_eof() const = 0;
+
+    // Device capabilities (UHD-free description).  Backends that know the
+    // real hardware override this; passive/file sources keep the neutral
+    // default (Generic / 1 sample per cycle).
+    virtual RadioDeviceCapabilities capabilities() const
+    {
+        return RadioDeviceCapabilities{};
+    }
 };
 
 } // namespace radio

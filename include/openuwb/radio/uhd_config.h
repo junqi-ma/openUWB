@@ -29,6 +29,7 @@
 #include <openuwb/support/checked_math.h>
 #include <openuwb/support/sample_rate.h>
 #include <openuwb/radio/trx_echo_backend.h>
+#include <openuwb/radio/radio_device_config.h>
 #include <openuwb/support/burst_schedule_grid.h>
 
 #include <cmath>
@@ -47,7 +48,7 @@ namespace radio {
 // the UHD-linked TU).
 // ---------------------------------------------------------------------------
 
-// radio::rx_metadata_t::error_code_t (REAL UHD 4.1 ABI — NOT contiguous:
+// ::uhd::rx_metadata_t::error_code_t (REAL UHD 4.1 ABI — NOT contiguous:
 // late=0x2, broken_chain=0x4, overflow=0x8, alignment=0xc, bad_packet=0xf;
 // cross-checked with static_assert in the UHD-linked TU).
 inline constexpr int32_t kUhdRxErrorNone = 0x0;
@@ -58,7 +59,7 @@ inline constexpr int32_t kUhdRxErrorOverflow = 0x8;
 inline constexpr int32_t kUhdRxErrorAlignment = 0xc;
 inline constexpr int32_t kUhdRxErrorBadPacket = 0xf;
 
-// radio::async_metadata_t::event_code_t (bitmask; USER_PAYLOAD = 0x40 is
+// ::uhd::async_metadata_t::event_code_t (bitmask; USER_PAYLOAD = 0x40 is
 // informational, not an error).
 inline constexpr uint32_t kUhdAsyncBurstAck = 0x1;
 inline constexpr uint32_t kUhdAsyncUnderflow = 0x2;
@@ -177,10 +178,11 @@ inline bool validate_fragment_flags(const radio::BurstFragment* frags,
 // Strict sample-rate readback policy
 // ---------------------------------------------------------------------------
 
-// Strict native-rate read-back: the required rate is 737.28 MS/s (or
-// 491.52 MS/s for CG400) exactly; a difference beyond the tolerance is a
+// Strict sample-rate read-back: the radio layer accepts any finite positive
+// requested rate (the DSP/PHY/runtime resampler whitelist owns the supported
+// native set), and a hardware read-back difference beyond the tolerance is a
 // hard prepare() failure so silent UHD coercion is never accepted.  The
-// shared vocabulary lives in <openuwb/support/sample_rate.h>.
+// shared read-back vocabulary lives in <openuwb/support/sample_rate.h>.
 inline constexpr double kUhdTxFreqReadbackTolHz = 100.0;
 
 // ---------------------------------------------------------------------------
@@ -288,6 +290,13 @@ struct UhdBurstBackendConfig {
     // the EchoTimer's rx_collect_wait_ms.
     double send_timeout_s = 0.1;
     double recv_timeout_s = 0.1;
+
+    // Optional multi-device / multi-rate controls (safe defaults keep the
+    // historical native-rate behaviour bit-exact when left at 0/false).
+    RadioDeviceModel device_model = RadioDeviceModel::AutoDetect;
+    double master_clock_rate_hz = 0.0; // 0 = device default
+    bool allow_rate_coercion = false;  // false = strict read-back, fail closed
+    RadioTransportTuning transport;
 };
 
 // Compat conversion: legacy scalars → one entry; non-empty tx_channels
@@ -347,8 +356,6 @@ inline bool validate_uhd_burst_backend_config(
     };
     if (!(cfg.sample_rate_hz > 0.0) || !std::isfinite(cfg.sample_rate_hz))
         return fail("sample_rate_hz must be > 0 and finite");
-    if (!support::is_supported_uhd_native_rate(cfg.sample_rate_hz))
-        return fail("sample_rate_hz must be 737.28e6 or 491.52e6");
     if (!(cfg.rate_tolerance_rel > 0.0) ||
         !(cfg.rate_tolerance_rel < 1e-3) ||
         !std::isfinite(cfg.rate_tolerance_rel))
@@ -377,6 +384,17 @@ inline bool validate_uhd_burst_backend_config(
     if (!cfg.tx_channels.empty() &&
         !validate_tx_channels(cfg.tx_channels, error))
         return false;
+    if (!std::isfinite(cfg.master_clock_rate_hz) ||
+        cfg.master_clock_rate_hz < 0.0)
+        return fail("master_clock_rate_hz must be finite and >= 0");
+    {
+        std::string transport_err;
+        if (!validate_radio_transport_tuning(cfg.transport, &transport_err)) {
+            if (error)
+                *error = transport_err;
+            return false;
+        }
+    }
     return true;
 }
 

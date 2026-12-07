@@ -13,6 +13,7 @@
 #include <openuwb/radio/trx_echo_backend.h>
 #include <openuwb/radio/echo_multitx.h>
 #include <openuwb/radio/uhd_config.h>
+#include <openuwb/radio/radio_device_config.h>
 
 #include <cmath>
 #include <cstddef>
@@ -33,6 +34,12 @@ struct TxBurstConfig {
     double send_timeout_s = 0.2;
     uint64_t max_fragment_size = 65536;
     bool timed_mode = true;
+    // Optional multi-device / multi-rate controls (safe defaults keep the
+    // historical native-rate behaviour bit-exact when left at 0/false).
+    RadioDeviceModel device_model = RadioDeviceModel::AutoDetect;
+    double master_clock_rate_hz = 0.0; // 0 = device default
+    bool allow_rate_coercion = false;  // false = strict read-back, fail closed
+    RadioTransportTuning transport;
 };
 
 inline bool validate_tx_burst_config(const TxBurstConfig& cfg,
@@ -43,8 +50,11 @@ inline bool validate_tx_burst_config(const TxBurstConfig& cfg,
             *error = msg;
         return false;
     };
-    if (!support::is_supported_uhd_native_rate(cfg.rate_hz))
-        return fail("rate_hz must be 737.28 MS/s or 491.52 MS/s");
+    // The radio layer accepts any finite positive rate; hardware read-back
+    // strictness (and the resampler-rate whitelist in dsp/phy/runtime) is
+    // enforced elsewhere.
+    if (!std::isfinite(cfg.rate_hz) || !(cfg.rate_hz > 0.0))
+        return fail("rate_hz must be finite and > 0");
     if (!(cfg.rate_tol_rel > 0.0) || !std::isfinite(cfg.rate_tol_rel))
         return fail("rate_tol_rel must be finite and > 0");
     if (!(cfg.send_timeout_s > 0.0) || !std::isfinite(cfg.send_timeout_s))
@@ -53,6 +63,18 @@ inline bool validate_tx_burst_config(const TxBurstConfig& cfg,
         return fail("max_fragment_size must be > 0");
     if (cfg.channels.empty() || cfg.channels.size() > radio::kEchoMaxTxChannels)
         return fail("channels size must be in 1..4");
+
+    RadioDeviceOptions opts;
+    opts.device_model = cfg.device_model;
+    opts.master_clock_rate_hz = cfg.master_clock_rate_hz;
+    opts.allow_rate_coercion = cfg.allow_rate_coercion;
+    opts.transport = cfg.transport;
+    std::string dev_err;
+    if (!validate_radio_device_options(opts, &dev_err)) {
+        if (error)
+            *error = dev_err;
+        return false;
+    }
 
     for (size_t i = 0; i < cfg.channels.size(); ++i) {
         const auto& c = cfg.channels[i];
@@ -110,6 +132,13 @@ public:
     virtual radio::TxAsyncCounts tx_async_counts() const = 0;
     virtual void request_stop() = 0;
     virtual bool stop_requested() const = 0;
+
+    // Device capabilities (UHD-free description).  Real backends override
+    // with the prepared device truth; fakes/files keep the neutral default.
+    virtual RadioDeviceCapabilities capabilities() const
+    {
+        return RadioDeviceCapabilities{};
+    }
 };
 
 } // namespace radio

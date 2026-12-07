@@ -369,6 +369,7 @@ set(UWB_UNIT_QA_SOURCES
     ${UWB_UNIT_DIR}/dsp/qa_uwb_sc16_quantize.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_sparse_pulse_kernels.cc
     ${UWB_UNIT_DIR}/radio/qa_uwb_tx_pipeline.cc
+    ${UWB_UNIT_DIR}/radio/qa_uwb_radio_capabilities.cc
     ${UWB_UNIT_DIR}/phy/qa_uwb_tx_pulse_events.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_tx_sparse_synth.cc
     ${UWB_UNIT_DIR}/tx/qa_uwb_tx_frame_source.cc
@@ -925,6 +926,10 @@ if(TEST uwb_qa_uwb_sparse_pulse_kernels.cc)
 endif()
 if(TEST uwb_qa_uwb_tx_pipeline.cc)
     set_tests_properties(uwb_qa_uwb_tx_pipeline.cc PROPERTIES LABELS "radio_tx")
+endif()
+if(TEST uwb_qa_uwb_radio_capabilities.cc)
+    set_tests_properties(uwb_qa_uwb_radio_capabilities.cc
+        PROPERTIES LABELS "radio_tx")
 endif()
 if(TEST uwb_qa_uwb_tx_rx_loopback.cc)
     set_tests_properties(uwb_qa_uwb_tx_rx_loopback.cc PROPERTIES

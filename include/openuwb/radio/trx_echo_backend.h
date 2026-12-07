@@ -37,6 +37,7 @@
 #include <string>
 
 #include <openuwb/radio/echo_multitx.h>
+#include <openuwb/radio/radio_device_config.h>
 
 namespace openuwb {
 namespace radio {
@@ -208,6 +209,13 @@ public:
     // TX async counters (§5.6).  Default zero so legacy backends compile;
     // real backends override with live ring/thread-safe snapshots.
     virtual TxAsyncCounts tx_async_counts() const { return TxAsyncCounts{}; }
+
+    // Device capabilities (UHD-free description).  Backends with real
+    // hardware override this; fakes/files keep the neutral default.
+    virtual RadioDeviceCapabilities capabilities() const
+    {
+        return RadioDeviceCapabilities{};
+    }
 };
 
 inline const char* burst_status_to_string(BurstStatus s)

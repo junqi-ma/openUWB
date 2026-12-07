@@ -1,0 +1,199 @@
+/* -*- c++ -*- */
+/*
+ * Copyright 2026
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Radio capability / multi-rate contract QA (Phase R-B).
+ *
+ * Covers the UHD-free device capability vocabulary, the arbitrary-positive
+ * sample-rate acceptance of the radio layer, and the capability reporting of
+ * the fake backends.  No hardware and no UHD is touched.
+ */
+
+#include <boost/test/unit_test.hpp>
+
+#include <openuwb/radio/file_tx_burst_sink.h>
+#include <openuwb/radio/fake_trx_echo_backend.h>
+#include <openuwb/radio/fake_tx_burst_sink.h>
+#include <openuwb/radio/radio_device_config.h>
+#include <openuwb/radio/tx_burst_sink.h>
+#include <openuwb/radio/uhd_config.h>
+
+#include <cstdio>
+#include <limits>
+#include <string>
+
+using namespace openuwb;
+
+BOOST_AUTO_TEST_CASE(radio_device_model_detection)
+{
+    BOOST_CHECK(radio::detect_radio_device_model("X410") ==
+                radio::RadioDeviceModel::X410);
+    BOOST_CHECK(radio::detect_radio_device_model("x440") ==
+                radio::RadioDeviceModel::X440);
+    BOOST_CHECK(radio::detect_radio_device_model("X300") ==
+                radio::RadioDeviceModel::X310);
+    BOOST_CHECK(radio::detect_radio_device_model("n310") ==
+                radio::RadioDeviceModel::N310);
+    BOOST_CHECK(radio::detect_radio_device_model("N320") ==
+                radio::RadioDeviceModel::N320);
+    BOOST_CHECK(radio::detect_radio_device_model("B210") ==
+                radio::RadioDeviceModel::B210);
+    BOOST_CHECK(radio::detect_radio_device_model("unknown-board") ==
+                radio::RadioDeviceModel::Generic);
+    BOOST_CHECK(radio::detect_radio_device_model("") ==
+                radio::RadioDeviceModel::Generic);
+}
+
+BOOST_AUTO_TEST_CASE(radio_samples_per_cycle)
+{
+    // Only the X410 has the 8-sample cycle; every other family is 1.
+    BOOST_CHECK_EQUAL(
+        radio::default_rx_samples_per_cycle(radio::RadioDeviceModel::X410),
+        8u);
+    for (auto m : {radio::RadioDeviceModel::X440,
+                   radio::RadioDeviceModel::X310,
+                   radio::RadioDeviceModel::N310,
+                   radio::RadioDeviceModel::N320,
+                   radio::RadioDeviceModel::B210,
+                   radio::RadioDeviceModel::Generic}) {
+        BOOST_CHECK_EQUAL(radio::default_rx_samples_per_cycle(m), 1u);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(radio_transport_tuning_validation)
+{
+    radio::RadioTransportTuning ok;
+    std::string err;
+    BOOST_CHECK(radio::validate_radio_transport_tuning(ok, &err));
+    BOOST_CHECK(err.empty());
+
+    ok.spp = 1024;
+    ok.recv_frame_size = 8000;
+    ok.send_frame_size = 8192;
+    ok.num_recv_frames = 32;
+    ok.num_send_frames = 32;
+    BOOST_CHECK(radio::validate_radio_transport_tuning(ok, &err));
+
+    radio::RadioTransportTuning bad;
+    bad.spp = radio::kRadioMaxSpp + 1;
+    BOOST_CHECK(!radio::validate_radio_transport_tuning(bad, &err));
+    BOOST_CHECK(!err.empty());
+
+    bad = radio::RadioTransportTuning{};
+    bad.recv_frame_size = radio::kRadioMaxFrameSize + 1;
+    BOOST_CHECK(!radio::validate_radio_transport_tuning(bad, &err));
+}
+
+BOOST_AUTO_TEST_CASE(tx_burst_config_accepts_arbitrary_positive_rate)
+{
+    for (double rate : {245.76e6, 122.88e6, 200.0e6, 100.0e6, 61.44e6,
+                        30.72e6}) {
+        radio::TxBurstConfig cfg;
+        cfg.rate_hz = rate;
+        cfg.channels.push_back(radio::UhdTxChannelConfig{0, "", -1.0, 0.0});
+        std::string err;
+        BOOST_CHECK_MESSAGE(radio::validate_tx_burst_config(cfg, &err),
+                            "rate " << rate << " rejected: " << err);
+    }
+
+    radio::TxBurstConfig bad;
+    bad.channels.push_back(radio::UhdTxChannelConfig{0, "", -1.0, 0.0});
+    bad.rate_hz = 0.0;
+    std::string err;
+    BOOST_CHECK(!radio::validate_tx_burst_config(bad, &err));
+    bad.rate_hz = -1.0;
+    BOOST_CHECK(!radio::validate_tx_burst_config(bad, &err));
+    bad.rate_hz = std::numeric_limits<double>::infinity();
+    BOOST_CHECK(!radio::validate_tx_burst_config(bad, &err));
+}
+
+BOOST_AUTO_TEST_CASE(tx_burst_config_device_options)
+{
+    radio::TxBurstConfig cfg;
+    cfg.channels.push_back(radio::UhdTxChannelConfig{0, "", -1.0, 0.0});
+    cfg.master_clock_rate_hz = 245.76e6;
+    cfg.device_model = radio::RadioDeviceModel::X410;
+    cfg.transport.spp = 2048;
+    std::string err;
+    BOOST_CHECK(radio::validate_tx_burst_config(cfg, &err));
+
+    cfg.master_clock_rate_hz = -1.0;
+    BOOST_CHECK(!radio::validate_tx_burst_config(cfg, &err));
+
+    cfg.master_clock_rate_hz = 0.0;
+    cfg.transport.spp = radio::kRadioMaxSpp + 1;
+    BOOST_CHECK(!radio::validate_tx_burst_config(cfg, &err));
+}
+
+BOOST_AUTO_TEST_CASE(uhd_backend_config_accepts_arbitrary_positive_rate)
+{
+    for (double rate : {245.76e6, 122.88e6, 200.0e6, 998.4e6}) {
+        radio::UhdBurstBackendConfig cfg;
+        cfg.sample_rate_hz = rate;
+        std::string err;
+        BOOST_CHECK_MESSAGE(radio::validate_uhd_burst_backend_config(cfg, &err),
+                            "rate " << rate << " rejected: " << err);
+    }
+
+    radio::UhdBurstBackendConfig bad;
+    bad.sample_rate_hz = 0.0;
+    std::string err;
+    BOOST_CHECK(!radio::validate_uhd_burst_backend_config(bad, &err));
+    bad.sample_rate_hz = std::numeric_limits<double>::infinity();
+    BOOST_CHECK(!radio::validate_uhd_burst_backend_config(bad, &err));
+
+    radio::UhdBurstBackendConfig mcr;
+    mcr.master_clock_rate_hz = -1.0;
+    BOOST_CHECK(!radio::validate_uhd_burst_backend_config(mcr, &err));
+    mcr.master_clock_rate_hz = 0.0;
+    mcr.transport.num_send_frames = radio::kRadioMaxFrames + 1;
+    BOOST_CHECK(!radio::validate_uhd_burst_backend_config(mcr, &err));
+}
+
+BOOST_AUTO_TEST_CASE(file_tx_burst_sink_accepts_non_native_rate)
+{
+    radio::FileTxBurstSink::Config cfg;
+    cfg.output_sc16_path = "qa_uwb_radio_capabilities_tmp.sc16";
+    cfg.rate_hz = 200.0e6; // not 737.28 / 491.52
+    cfg.trailing_zeros_samples = 0;
+    cfg.write_metadata_json = false;
+
+    radio::FileTxBurstSink sink(cfg);
+    std::string err;
+    BOOST_CHECK_MESSAGE(sink.prepare(err), err);
+    sink.finalize();
+    std::remove(cfg.output_sc16_path.c_str());
+
+    radio::FileTxBurstSink::Config bad = cfg;
+    bad.rate_hz = 0.0;
+    radio::FileTxBurstSink sink2(bad);
+    BOOST_CHECK(!sink2.prepare(err));
+}
+
+BOOST_AUTO_TEST_CASE(fake_backends_report_capabilities)
+{
+    radio::FakeTrxEchoBackend::Config fcfg;
+    fcfg.device_model = radio::RadioDeviceModel::X410;
+    fcfg.sample_rate_hz = 245.76e6;
+    fcfg.master_clock_rate_hz = 245.76e6;
+    radio::FakeTrxEchoBackend echo(fcfg);
+    auto ecaps = echo.capabilities();
+    BOOST_CHECK(ecaps.model == radio::RadioDeviceModel::X410);
+    BOOST_CHECK_EQUAL(ecaps.rx_samples_per_cycle, 8u);
+    BOOST_CHECK_EQUAL(ecaps.actual_rx_rate_hz, 245.76e6);
+    BOOST_CHECK_EQUAL(ecaps.actual_tx_rate_hz, 245.76e6);
+    BOOST_CHECK_EQUAL(ecaps.master_clock_rate_hz, 245.76e6);
+
+    radio::FakeTxBurstSink::Config tcfg;
+    tcfg.device_model = radio::RadioDeviceModel::X310;
+    tcfg.sample_rate_hz = 200.0e6;
+    tcfg.master_clock_rate_hz = 200.0e6;
+    radio::FakeTxBurstSink sink(tcfg);
+    auto tcaps = sink.capabilities();
+    BOOST_CHECK(tcaps.model == radio::RadioDeviceModel::X310);
+    BOOST_CHECK_EQUAL(tcaps.rx_samples_per_cycle, 1u);
+    BOOST_CHECK_EQUAL(tcaps.actual_tx_rate_hz, 200.0e6);
+    BOOST_CHECK_EQUAL(tcaps.master_clock_rate_hz, 200.0e6);
+}

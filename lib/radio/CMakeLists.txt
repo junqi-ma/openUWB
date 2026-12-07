@@ -1,7 +1,12 @@
 # radio: stream sources and device backends.
-set(sources uhd_rx_stream_source.cc file_tx_burst_sink.cc)
+# Fake backends are implementation-only QA instruments (their headers stay
+# out of the install tree) but their bodies live in openuwb_radio so every QA
+# TU that includes the declarations does not recompile the full implementation.
+set(sources uhd_rx_stream_source.cc file_tx_burst_sink.cc
+            fake_trx_echo_backend.cc fake_tx_burst_sink.cc)
 if(UWB_HAVE_UHD)
-    list(APPEND sources uhd_trx_echo_backend.cc uhd_tx_burst_sink.cc)
+    list(APPEND sources uhd_trx_echo_backend.cc uhd_tx_burst_sink.cc
+         uhd/uhd_device_session.cc uhd/uhd_tx_async_monitor.cc)
 endif()
 add_library(openuwb_radio ${UWB_LIBRARY_TYPE} ${sources})
 target_link_libraries(openuwb_radio PUBLIC openuwb_support)

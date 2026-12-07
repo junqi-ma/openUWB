@@ -62,8 +62,6 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -127,16 +125,8 @@ std::vector<std::string> split_csv(const char* s)
     return out;
 }
 
-// M2 transitional mirror of radio::multitx_detail::has_tx_channels (see
-// uwb_uhd_burst_backend.h): this TU must also build UHD-free
-// (ENABLE_UHD_BACKEND=OFF), so it cannot include that UHD-gated header.
-template <typename C, typename = void>
-struct HasTxChannels : std::false_type {};
-template <typename C>
-struct HasTxChannels<
-    C,
-    std::void_t<decltype(std::declval<const C&>().tx_channels)>>
-    : std::true_type {};
+// M2 multi-TX channel resolution is the stable UhdBurstBackendConfig::tx_channels
+// vector; no transitional SFINAE/mirror remains.
 
 std::string to_string_u128(unsigned __int128 v)
 {
@@ -359,19 +349,17 @@ int main(int argc, char** argv)
     cfg.tx_gain_db = tx_gains[0];
     if (tx_freqs[0] > 0.0)
         cfg.center_freq_hz = tx_freqs[0];
-    // M1 vector fill when the member exists (same field names as
-    // radio::assign_tx_channels; this TU mirrors it to stay UHD-free).
-    if constexpr (HasTxChannels<
-                      openuwb::radio::UhdBurstBackendConfig>::value) {
-        cfg.tx_channels.clear();
-        for (size_t i = 0; i < ntx; ++i) {
-            typename std::decay_t<decltype(cfg.tx_channels)>::value_type e;
-            e.channel = tx_chs[i];
-            e.antenna = tx_ants[i];
-            e.gain_db = tx_gains[i];
-            e.center_freq_hz = tx_freqs[i];
-            cfg.tx_channels.push_back(e);
-        }
+    // Multi-TX channel vector (UhdBurstBackendConfig::tx_channels is the
+    // stable post-M1 contract; the legacy scalars above remain for the
+    // single-channel device section).
+    cfg.tx_channels.clear();
+    for (size_t i = 0; i < ntx; ++i) {
+        openuwb::radio::UhdTxChannelConfig e;
+        e.channel = tx_chs[i];
+        e.antenna = tx_ants[i];
+        e.gain_db = tx_gains[i];
+        e.center_freq_hz = tx_freqs[i];
+        cfg.tx_channels.push_back(e);
     }
 
     openuwb::support::BurstSchedulePrepared grid;

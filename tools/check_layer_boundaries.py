@@ -132,6 +132,61 @@ def domain_of(rel_path: str) -> str:
 # an option such as `--tone-when-locked` when documenting behaviour).
 CLI_LITERAL_RE = re.compile(r"--[a-z][a-z0-9-]*")
 
+# P0 regression guard: native UHD types must never be referenced through the
+# openuwb::radio namespace (a past refactor mis-rewrote ::uhd:: -> ::radio::
+# in 51 places and only a UHD-enabled build could catch it).
+UHD_MISPLACED_NS_RE = re.compile(
+    r"\bradio::(?:usrp|rx_streamer|tx_streamer|rx_metadata_t|tx_metadata_t|"
+    r"async_metadata_t|stream_args_t|stream_cmd_t|tune_request_t|time_spec_t|"
+    r"device_addr_t|ref_vector)\b"
+)
+
+
+def strip_comments_and_strings(text: str) -> str:
+    """Blank out comments and string/char literals, keeping newlines intact.
+
+    Line numbers therefore stay aligned with the original source, and the
+    UHD-namespace guard only sees executable code (a comment or an error
+    string that mentions ``radio::...`` cannot trip it).
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            if j < 0:
+                j = n
+            out.append(" " * (j - i))
+            i = j
+        elif c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            end = n if j < 0 else j + 2
+            out.append(
+                "".join("\n" if ch == "\n" else " " for ch in text[i:end])
+            )
+            i = end
+        elif c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(
+                "".join("\n" if ch == "\n" else " " for ch in text[i:j])
+            )
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 
 def iter_string_literals(text: str):
     """Yield (line_number, literal_body) for C++ string literals outside comments."""
@@ -323,6 +378,21 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[RTCLI] {rel}:{lineno}: runtime layer must not embed CLI "
                     f"option text '{m.group(0)}'"
+                )
+
+    # 4g. Misplaced UHD namespace guard ([UHDNS]): the native UHD types must be
+    # referenced as ::uhd::, never as radio:: (executable code only; comments
+    # and string literals are blanked first so documentation cannot trip it).
+    for rel, path in iter_cpp_files(root, ("include/openuwb", "lib")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, code_line in enumerate(
+            strip_comments_and_strings(text).splitlines(), 1
+        ):
+            m = UHD_MISPLACED_NS_RE.search(code_line)
+            if m:
+                errors.append(
+                    f"[UHDNS] {rel}:{lineno}: native UHD type referenced via "
+                    f"radio namespace (use ::uhd::): {m.group(0)}"
                 )
 
     # 5. CMake link boundary checks

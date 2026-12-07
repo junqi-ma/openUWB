@@ -22,9 +22,15 @@
 namespace openuwb {
 namespace radio {
 
+namespace detail {
+class UhdDeviceSession;
+} // namespace detail
+
 class UWB_API UhdTxBurstSink : public ITxBurstSink {
 public:
     explicit UhdTxBurstSink(const TxBurstConfig& cfg);
+    UhdTxBurstSink(const TxBurstConfig& cfg,
+                   std::shared_ptr<detail::UhdDeviceSession> session);
     ~UhdTxBurstSink() override;
 
     bool prepare(std::string& error) override;
@@ -42,6 +48,7 @@ public:
     radio::TxAsyncCounts tx_async_counts() const override;
     void request_stop() override;
     bool stop_requested() const override;
+    RadioDeviceCapabilities capabilities() const override;
 
     double center_freq_hz(size_t logical_channel = 0) const;
 

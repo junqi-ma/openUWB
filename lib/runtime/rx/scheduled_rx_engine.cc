@@ -43,10 +43,6 @@
 #include <sched.h>
 #endif
 
-#if defined(__AVX2__) && defined(__FMA__)
-#include <immintrin.h>
-#endif
-
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "testdata"
 #endif

@@ -247,6 +247,11 @@ function(uwb_qa_in_scope qa_source out_var)
            OR _dir STREQUAL "radio")
             set(_in_scope TRUE)
         endif()
+        # qa_uwb_tx_pipeline.cc lives under radio/ but links the TX runtime,
+        # which the radar-only preset does not build.
+        if(_name STREQUAL "qa_uwb_tx_pipeline.cc")
+            set(_in_scope FALSE)
+        endif()
     elseif(UWB_DEV_SCOPE STREQUAL "twr")
         if(_dir STREQUAL "twr")
             set(_in_scope TRUE)

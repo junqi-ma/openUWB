@@ -17,7 +17,7 @@
 #include <vector>
 
 
-namespace openuwb::demod::core::detail {
+namespace openuwb::hrp::rx::core::detail {
 void vitdec_cl3(const int8_t* rx, size_t N, std::vector<int8_t>& out)
 {
     const int INF = 1000000;
@@ -1536,9 +1536,9 @@ bool decode_phr_biorth_soft(const float* m0p,
     return true;
 }
 
-} // namespace openuwb::demod::core::detail
+} // namespace openuwb::hrp::rx::core::detail
 
-namespace openuwb::demod::core::detail {
+namespace openuwb::hrp::rx::core::detail {
 namespace {
 // CL-3 Viterbi reference implementation (truncated mode): the double
 // `for (st) for (u)` ACS loop kept as the bit-exact reference for the
@@ -1581,4 +1581,4 @@ inline void vitdec_cl3_truncated(size_t N, Metric inf,
     }
 }
 } // namespace
-} // namespace openuwb::demod::core::detail
+} // namespace openuwb::hrp::rx::core::detail

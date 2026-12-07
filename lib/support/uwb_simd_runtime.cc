@@ -25,7 +25,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace support {
 namespace simd {
 
 const char* backend_name() noexcept
@@ -72,5 +72,5 @@ void require_simd_backend()
 }
 
 } // namespace simd
-} // namespace core
+} // namespace support
 } // namespace openuwb

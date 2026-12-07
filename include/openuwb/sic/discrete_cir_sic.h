@@ -42,8 +42,8 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/rx_matched_filter.h>
+#include <openuwb/phy/hrp/rx/rx_sync_opt.h>
 
 #include <array>
 #include <complex>
@@ -175,7 +175,7 @@ struct DiscreteCirScratch {
     size_t active_radius = 1;
 
     std::vector<std::complex<float>> sync_norm;
-    demod::rxopt::RealSyncTemplate sync_real;
+    openuwb::hrp::rx::rxopt::RealSyncTemplate sync_real;
     std::vector<std::complex<float>> train;
     std::vector<std::complex<double>> gram;   // full max-support Gram
     std::vector<DiscreteCirActiveFactor> factor_cache;
@@ -192,12 +192,12 @@ struct DiscreteCirScratch {
     std::vector<std::complex<float>> accumulator;     // tap-major FIR accumulator
     std::vector<std::complex<float>> fir_tmp;          // CFO scalar-multiply temp
     std::vector<int8_t> expected_phr;
-    mod::HrpModScratch modulator;
+    openuwb::hrp::tx::HrpModScratch modulator;
     bool ipatov_correlation = false;
     bool sparse_pulse_reconstruct = false;
     std::vector<std::complex<float>> impulse_sync;
-    mod::HrpModConfig impulse_profile;
-    demod::rxopt::SparseCirTemplate cir_sparse_tmpl;
+    openuwb::hrp::tx::HrpModConfig impulse_profile;
+    openuwb::hrp::rx::rxopt::SparseCirTemplate cir_sparse_tmpl;
     std::vector<std::complex<float>> cir_avg_cf;
     std::vector<std::complex<float>> cir_corr_vals;
 
@@ -325,7 +325,7 @@ UWB_API bool apply_discrete_cir(const std::complex<float>* y,
                                 DiscreteCirResult* result = nullptr);
 
 // Sparse-pulse apply.  `pulses` must be the unit-impulse packet produced by
-// mod::modulate_pulse_list from the same Ipatov profile.  The reconstruction
+// openuwb::hrp::tx::modulate_pulse_list from the same Ipatov profile.  The reconstruction
 // uses the exact discrete model
 //
 //   c_i              = sign_i * exp(j*w*(q + m_i - anchor))
@@ -339,7 +339,7 @@ UWB_API bool apply_discrete_cir(const std::complex<float>* y,
 UWB_API bool apply_discrete_cir_pulses(
     const std::complex<float>* y,
     size_t n,
-    const mod::PulseList& pulses,
+    const openuwb::hrp::tx::PulseList& pulses,
     const std::complex<float>* reference_sync,
     size_t sync_n,
     const DiscreteCirModel& model,
@@ -356,7 +356,7 @@ UWB_API bool apply_discrete_cir_pulses(
 UWB_API bool apply_discrete_cir_pulses_ex(
     const std::complex<float>* y,
     size_t n,
-    const mod::PulseList& pulses,
+    const openuwb::hrp::tx::PulseList& pulses,
     const std::complex<float>* reference_sync,
     size_t sync_n,
     const DiscreteCirModel& model,
@@ -377,7 +377,7 @@ UWB_API DiscreteCirResult fullpacket_cancel_discrete(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const mod::HrpModConfig& profile,
+    const openuwb::hrp::tx::HrpModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,
@@ -396,7 +396,7 @@ UWB_API DiscreteCirResult fullpacket_cancel_discrete_ex(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const mod::HrpModConfig& profile,
+    const openuwb::hrp::tx::HrpModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,

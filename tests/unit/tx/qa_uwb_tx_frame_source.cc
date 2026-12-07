@@ -120,9 +120,9 @@ uint16_t read_le16(const std::vector<uint8_t>& b, size_t off)
            static_cast<uint16_t>(b[off + 1] << 8);
 }
 
-mod::HrpModConfig base_mod_cfg()
+openuwb::hrp::tx::HrpModConfig base_mod_cfg()
 {
-    mod::HrpModConfig cfg;
+    openuwb::hrp::tx::HrpModConfig cfg;
     cfg.code_index = 9;
     cfg.sync_repetitions = 64;
     cfg.sfd_mode = "4z2";
@@ -134,7 +134,7 @@ size_t n_sfd_4z2()
 {
     const int8_t* data = nullptr;
     size_t n = 0;
-    BOOST_REQUIRE(mod::detail::sfd_lookup("4z2", data, n));
+    BOOST_REQUIRE(openuwb::hrp::tx::detail::sfd_lookup("4z2", data, n));
     return n;
 }
 
@@ -157,9 +157,9 @@ void check_capacity_reuse(tx::ITxFrameSource& src,
 struct StubSource : public tx::ITxFrameSource {
     tx::TxFrameStatus status = tx::TxFrameStatus::Ready;
     std::vector<uint8_t> psdu{0x51, 0x52};
-    mod::HrpModConfig cfg = base_mod_cfg();
+    openuwb::hrp::tx::HrpModConfig cfg = base_mod_cfg();
     bool append_fcs = false;
-    dsp::TxGainMode gain = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain = hrp::tx::TxGainMode::FixedNominal;
     float scale = 1.0f;
     double cfo = 0.0;
     int64_t pri = 0;
@@ -194,13 +194,13 @@ struct StubSource : public tx::ITxFrameSource {
 
 BOOST_AUTO_TEST_CASE(tx_frame_source_estimate_native_samples)
 {
-    mod::HrpModConfig cfg = base_mod_cfg();
+    openuwb::hrp::tx::HrpModConfig cfg = base_mod_cfg();
     const size_t nsfd = n_sfd_4z2();
 
     for (size_t psdu : {size_t(0), size_t(1), size_t(125)}) {
         const size_t wire = psdu + 2;
         const size_t work =
-            mod::packet_samples_998p4(cfg.sync_repetitions, nsfd, wire, false,
+            openuwb::hrp::tx::packet_samples_998p4(cfg.sync_repetitions, nsfd, wire, false,
                                       &cfg.pulse);
         BOOST_CHECK_EQUAL(
             tx::estimate_native_tx_samples(cfg, psdu, true, 737280000.0),
@@ -241,7 +241,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_static)
     cfg.mod_cfg.code_index = 10;
     cfg.psdu = {0x01, 0x02, 0x03, 0x04, 0x05};
     cfg.append_fcs = false;
-    cfg.gain_mode = dsp::TxGainMode::AutoPeak;
+    cfg.gain_mode = hrp::tx::TxGainMode::AutoPeak;
     cfg.amplitude_scale = 0.75f;
     cfg.digital_cfo_hz = 1250.0;
 
@@ -260,7 +260,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_static)
     BOOST_CHECK_EQUAL(out.seq, 7u);
     BOOST_CHECK(out.psdu == cfg.psdu);
     BOOST_CHECK_EQUAL(out.append_fcs, false);
-    BOOST_CHECK(out.gain_mode == dsp::TxGainMode::AutoPeak);
+    BOOST_CHECK(out.gain_mode == hrp::tx::TxGainMode::AutoPeak);
     BOOST_CHECK_CLOSE(out.amplitude_scale, 0.75f, 1e-6);
     BOOST_CHECK_CLOSE(out.digital_cfo_hz, 1250.0, 1e-9);
     BOOST_CHECK_EQUAL(out.mod_cfg.code_index, 10u);
@@ -826,7 +826,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_jsonl)
     BOOST_CHECK_EQUAL(out.pri_ticks_override,
                       static_cast<int64_t>(
                           std::llround(1.5e-3 * 737280000.0)));
-    BOOST_CHECK(out.gain_mode == dsp::TxGainMode::AutoPeak);
+    BOOST_CHECK(out.gain_mode == hrp::tx::TxGainMode::AutoPeak);
     BOOST_CHECK_CLOSE(out.amplitude_scale, 0.5f, 1e-6);
     BOOST_REQUIRE_EQUAL(out.psdu.size(), 3u);
 
@@ -887,7 +887,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_composite)
             c.mod_cfg.sync_repetitions = 16;
             c.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
             c.append_fcs = false;
-            c.gain_mode = dsp::TxGainMode::AutoPeak;
+            c.gain_mode = hrp::tx::TxGainMode::AutoPeak;
             c.amplitude_scale = 0.9f;
             c.digital_cfo_hz = 0.0;
             return c;
@@ -1026,7 +1026,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_preserves_base_gain_and_cfo)
     cfg.base_mod_cfg = base_mod_cfg();
     cfg.base_psdu.assign(8, 0x42);
     cfg.native_rate_hz = 737280000.0;
-    cfg.gain_mode = dsp::TxGainMode::ExplicitScale;
+    cfg.gain_mode = hrp::tx::TxGainMode::ExplicitScale;
     cfg.base_amplitude_scale = 0.5f;
     cfg.base_sc16_scale = 1234.0f;
     cfg.base_nominal_peak = 0.75f;
@@ -1039,7 +1039,7 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_preserves_base_gain_and_cfo)
     openuwb::hrp::tx::TxFrameSpec out;
     BOOST_REQUIRE_MESSAGE(src.next_frame(0, out, err) == tx::TxFrameStatus::Ready,
                           err);
-    BOOST_CHECK(out.gain_mode == dsp::TxGainMode::ExplicitScale);
+    BOOST_CHECK(out.gain_mode == hrp::tx::TxGainMode::ExplicitScale);
     BOOST_CHECK_CLOSE(out.amplitude_scale, 0.5f, 1e-6f);
     BOOST_CHECK_CLOSE(out.sc16_scale, 1234.0f, 1e-6f);
     BOOST_CHECK_CLOSE(out.nominal_peak, 0.75f, 1e-6f);

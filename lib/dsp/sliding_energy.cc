@@ -31,7 +31,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 void uwb_window_power(const std::complex<float>* in,
                       size_t n,
@@ -538,5 +538,5 @@ void uwb_coarse_peaks_sc16(
         peak = scan_start + peak * D;
 }
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

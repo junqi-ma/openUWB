@@ -5,7 +5,7 @@
 #include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/phy/hrp/rx/rx_softchip_opt.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 5 — NS-SFD location in the soft-chip stream (R3).
 // Matches MATLAB locateNsSfd: spread = kron(sfd_sequence, spread_code), search
@@ -100,4 +100,4 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          uint64_t& decode_ns,
                          size_t& symbols_out);
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 
 // ---------------------------------------------------------------------------
 // Per-stage status.  Each job emits exactly one of these in its result.
@@ -509,5 +509,5 @@ inline openuwb::cir::CirRecord make_rx_cir_record(
     return rec;
 }
 
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

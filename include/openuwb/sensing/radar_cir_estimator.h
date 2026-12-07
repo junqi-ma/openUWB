@@ -28,7 +28,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace radar {
+namespace sensing {
 
 enum class CirStatus : uint8_t { Ok = 0, CirFailed = 1, InvalidInput = 2 };
 
@@ -375,5 +375,5 @@ inline openuwb::cir::CirRecord make_cir_record(
     return rec;
 }
 
-} // namespace radar
+} // namespace sensing
 } // namespace openuwb

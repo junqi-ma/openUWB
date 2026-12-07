@@ -24,9 +24,9 @@
 
 namespace {
 
-using namespace openuwb::demod;
-using openuwb::demod::core::DemodScratch;
-using openuwb::demod::core::stage_timing;
+using namespace openuwb::hrp::rx;
+using openuwb::hrp::rx::core::DemodScratch;
+using openuwb::hrp::rx::core::stage_timing;
 
 constexpr size_t kReps = 256;
 constexpr double kWorkBandHz = 998.4e6;
@@ -39,7 +39,7 @@ std::vector<gr_complex> load_normalized_sync()
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     BOOST_REQUIRE_EQUAL(raw.size(), kSym);
     auto tmpl = raw;
-    openuwb::core::uwb_l2_normalize(tmpl);
+    openuwb::dsp::uwb_l2_normalize(tmpl);
     return tmpl;
 }
 

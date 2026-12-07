@@ -36,15 +36,15 @@
 namespace openuwb {
 namespace runtime {
 
-using live::PacketJob;
-using live::PacketProcessingResult;
-using live::PacketRequest;
-using live::PacketSicOptions;
-using live::RxBurstProcessor;
-using live::make_lock_observation;
-using live::verify_packet_crc;
+using openuwb::runtime::rx::PacketJob;
+using openuwb::runtime::rx::PacketProcessingResult;
+using openuwb::runtime::rx::PacketRequest;
+using openuwb::runtime::rx::PacketSicOptions;
+using openuwb::runtime::rx::RxBurstProcessor;
+using openuwb::runtime::rx::make_lock_observation;
+using openuwb::runtime::rx::verify_packet_crc;
 
-const char* rx_status_name(demod::DemodStatus s)
+const char* rx_status_name(openuwb::hrp::rx::DemodStatus s)
 {
     static const char* names[] = {
         "OK", "INVALID_INPUT", "TIMING_FAILED", "CFO_FAILED", "SFD_FAILED",
@@ -82,7 +82,7 @@ using steady_clock = std::chrono::steady_clock;
 
 hrp::rx::LockObservation build_lock_observation(
     const ContinuousRxConfig& cfg, const PacketRequest& job,
-    const demod::DemodResult& r, double group_delay)
+    const openuwb::hrp::rx::DemodResult& r, double group_delay)
 {
     hrp::rx::LockObservation obs;
     obs.packet_id = job.id;
@@ -241,7 +241,7 @@ private:
                          elapsed_us(job.ready, compute_end) / 1000, retry,
                          &cost, tag.str());
             if (cfg_.rx_cir_sink && r.cir.ok) {
-                const auto cir_rec = demod::make_rx_cir_record(
+                const auto cir_rec = openuwb::hrp::rx::make_rx_cir_record(
                     r, job.id, cfg_.cir_center_freq_hz, job.window_start);
                 cfg_.rx_cir_sink->emit(cir_rec);
             }
@@ -883,7 +883,7 @@ bool interrupted(const ContinuousRxConfig& cfg,
 } // namespace
 
 bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
-                             std::unique_ptr<pipeline::ISc16StreamSource> custom_source)
+                             std::unique_ptr<radio::ISc16StreamSource> custom_source)
 {
     stats_ = ContinuousRxStats{};
     error_.clear();
@@ -903,7 +903,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         throw std::runtime_error("ContinuousRxEngine window/block must be non-zero");
 
     // ---- source ----------------------------------------------------------
-    std::unique_ptr<pipeline::ISc16StreamSource> inner;
+    std::unique_ptr<radio::ISc16StreamSource> inner;
     TimedReplaySc16Source* timed = nullptr;
     if (custom_source) {
         inner = std::move(custom_source);
@@ -915,30 +915,30 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             timed = ts.get();
             inner = std::move(ts);
         } else {
-            inner = std::make_unique<pipeline::ReplaySc16Source>(
+            inner = std::make_unique<runtime::rx::ReplaySc16Source>(
                 cfg_.replay_file, fs, cfg_.paced_replay);
         }
     } else {
         auto uhd = cfg_.uhd;
         uhd.native_rate = fs;
-        inner = std::make_unique<pipeline::UhdDeviceSc16Source>(uhd);
+        inner = std::make_unique<radio::UhdDeviceSc16Source>(uhd);
     }
 
     // ---- fixed-tone cancellation -----------------------------------------
-    std::unique_ptr<pipeline::ISc16StreamSource> source_owner;
-    pipeline::FixedToneCancelSc16Source* decorator = nullptr;
-    pipeline::ISc16StreamSource* src = nullptr;
+    std::unique_ptr<radio::ISc16StreamSource> source_owner;
+    runtime::rx::FixedToneCancelSc16Source* decorator = nullptr;
+    radio::ISc16StreamSource* src = nullptr;
     if (!cfg_.tone_enable) {
         source_owner = std::move(inner);
         src = source_owner.get();
     } else {
-        core::FixedToneCancelConfig tone;
+        openuwb::dsp::FixedToneCancelConfig tone;
         tone.enable = true;
         tone.sample_rate = fs;
         tone.tone_frequency_hz = cfg_.tone_frequency_hz;
         tone.period_s = cfg_.tone_period_s;
         tone.training_s = cfg_.tone_training_s;
-        auto dec = std::make_unique<pipeline::FixedToneCancelSc16Source>(
+        auto dec = std::make_unique<runtime::rx::FixedToneCancelSc16Source>(
             std::move(inner), tone, block, cfg_.tone_raw_blocks);
         decorator = dec.get();
         source_owner = std::move(dec);
@@ -946,10 +946,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     }
 
     const bool tone_window = cfg_.tone_window_policy;
-    const auto source_stats = [&]() -> pipeline::FixedToneCancelStats {
+    const auto source_stats = [&]() -> runtime::rx::FixedToneCancelStats {
         if (decorator)
             return decorator->stats();
-        pipeline::FixedToneCancelStats z{};
+        runtime::rx::FixedToneCancelStats z{};
         z.source_samples = uint64_t(timed ? timed->delivered_samples() : 0);
         return z;
     };
@@ -1133,7 +1133,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             std::chrono::duration<double>(steady_clock::now() - started).count() <
                 cfg_.duration_s) &&
            (cfg_.max_windows == 0 || stats_.windows_submitted < cfg_.max_windows)) {
-        pipeline::StreamReadMeta meta;
+        radio::StreamReadMeta meta;
         const size_t at0 = size_t(end) & (history_size - 1);
         const bool direct = (at0 + block <= history_size);
         std::complex<int16_t>* dst = direct ? ring.data() + at0 : incoming.data();

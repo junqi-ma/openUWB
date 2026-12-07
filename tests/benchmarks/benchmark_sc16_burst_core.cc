@@ -78,10 +78,10 @@ namespace {
 using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
-using openuwb::core::RationalResampler32_65Core;
-using openuwb::core::RationalResampler48_65Core;
-using openuwb::core::RationalResampler65_32Core;
-using openuwb::core::RationalResampler65_48Core;
+using openuwb::dsp::RationalResampler32_65Core;
+using openuwb::dsp::RationalResampler48_65Core;
+using openuwb::dsp::RationalResampler65_32Core;
+using openuwb::dsp::RationalResampler65_48Core;
 
 // ------------------------------------------------------------------ utils --
 

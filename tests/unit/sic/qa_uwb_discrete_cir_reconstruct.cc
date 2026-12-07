@@ -110,7 +110,7 @@ size_t count_nonzero(const std::vector<cf>& v, int64_t lo, int64_t hi)
 // A locally modulated packet.  `reference` is the public one-SYNC reference
 // scaled by kRefScale, so the exact waveform scale is kRefScale.
 struct Packet {
-    mod::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModConfig profile;
     std::vector<uint8_t> psdu; // includes the FCS appended by the QA
     std::vector<uint8_t> phr;
     std::vector<cf> wave;
@@ -122,18 +122,18 @@ struct Packet {
         profile.sfd_mode = "4z2";
         profile.peak_amplitude = 0.8f;
         BOOST_REQUIRE_GT(wire_len, 2);
-        psdu = mod::make_random_psdu(wire_len - 2, seed, true);
+        psdu = openuwb::hrp::tx::make_random_psdu(wire_len - 2, seed, true);
         BOOST_REQUIRE_EQUAL(psdu.size(), wire_len);
         std::vector<int8_t> bits;
-        mod::detail::encode_phr19(psdu.size(), profile.sync_repetitions, false, bits);
+        openuwb::hrp::tx::detail::encode_phr19(psdu.size(), profile.sync_repetitions, false, bits);
         phr.assign(bits.begin(), bits.end());
-        mod::HrpModScratch ms;
+        openuwb::hrp::tx::HrpModScratch ms;
         const size_t cap =
-            mod::packet_samples_998p4(64, 8, psdu.size(), false, &profile.pulse) + 64;
+            openuwb::hrp::tx::packet_samples_998p4(64, 8, psdu.size(), false, &profile.pulse) + 64;
         ms.reserve(127, cap);
         wave.resize(cap);
         size_t produced = 0;
-        BOOST_REQUIRE(mod::modulate_one(psdu.data(), psdu.size(), profile, ms,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile, ms,
                                         wave.data(), cap, produced));
         BOOST_REQUIRE_GT(produced, kSyncSamples);
         wave.resize(produced);
@@ -244,7 +244,7 @@ struct TransactionRig {
     }
 
     sic::DiscreteCirResult cancel(bool fcs = true,
-                                  const mod::HrpModConfig* prof = nullptr,
+                                  const openuwb::hrp::tx::HrpModConfig* prof = nullptr,
                                   const std::vector<uint8_t>* phr = nullptr,
                                   const std::vector<uint8_t>* psdu = nullptr)
     {
@@ -267,10 +267,10 @@ struct TransactionRig {
 // scratch.
 struct SparseRig {
     std::vector<uint8_t> wire;
-    mod::HrpModConfig unit;
-    mod::HrpModScratch ms;
-    mod::PulseList pl;
-    std::vector<mod::PulseEvent> events;
+    openuwb::hrp::tx::HrpModConfig unit;
+    openuwb::hrp::tx::HrpModScratch ms;
+    openuwb::hrp::tx::PulseList pl;
+    std::vector<openuwb::hrp::tx::PulseEvent> events;
     std::vector<cf> unit_wave; // the same packet as a real unit-impulse waveform
     size_t n = 0;
     int64_t q = 2048;
@@ -278,18 +278,18 @@ struct SparseRig {
 
     explicit SparseRig(size_t wire_len = 30, uint32_t seed = 909)
     {
-        wire = mod::make_random_psdu(wire_len, seed, true);
+        wire = openuwb::hrp::tx::make_random_psdu(wire_len, seed, true);
         unit.code_index = 10;
         unit.sync_repetitions = 64;
         unit.sfd_mode = "4z2";
         unit.peak_amplitude = 1.f;
-        unit.pulse.shape = mod::PulseShape::External;
+        unit.pulse.shape = openuwb::hrp::tx::PulseShape::External;
         unit.pulse.external_n_taps = 2;
         unit.external_taps = { 1.f, 0.f };
         const size_t cap = 300000;
         ms.reserve(127, cap);
         BOOST_REQUIRE(
-            mod::modulate_pulse_list(wire.data(), wire.size(), unit, ms, cap, pl));
+            openuwb::hrp::tx::modulate_pulse_list(wire.data(), wire.size(), unit, ms, cap, pl));
         events.assign(pl.events, pl.events + pl.count);
         pl.events = events.data();
         n = pl.packet_samples + 4096;
@@ -668,7 +668,7 @@ BOOST_AUTO_TEST_CASE(discrete_transaction_validates_fcs_phr_profile_and_length)
 
     // Unsupported profiles (same gate as the frozen full-packet core).
     {
-        mod::HrpModConfig p = rig.pkt.profile;
+        openuwb::hrp::tx::HrpModConfig p = rig.pkt.profile;
         p.sfd_mode = "ieee";
         BOOST_CHECK_EQUAL(std::string(rig.cancel(true, &p).reason),
                           "unsupported_profile");
@@ -694,7 +694,7 @@ BOOST_AUTO_TEST_CASE(discrete_transaction_validates_fcs_phr_profile_and_length)
                           "unsupported_profile");
         rig.expect_bypass();
         p = rig.pkt.profile;
-        p.pulse.shape = mod::PulseShape::Gaussian;
+        p.pulse.shape = openuwb::hrp::tx::PulseShape::Gaussian;
         BOOST_CHECK_EQUAL(std::string(rig.cancel(true, &p).reason),
                           "unsupported_profile");
         rig.expect_bypass();
@@ -1025,7 +1025,7 @@ BOOST_AUTO_TEST_CASE(sparse_pulse_apply_matches_exact_cfo_reference)
     SparseRig rig;
     const int64_t q = rig.q;
     const size_t n = rig.n;
-    const std::vector<mod::PulseEvent>& events = rig.events;
+    const std::vector<openuwb::hrp::tx::PulseEvent>& events = rig.events;
 
     for (double cfo : { 0.0, -50000.0, 50000.0, 100000.0 }) {
         sic::DiscreteCirModel m = rig.model(q, -2, 10);
@@ -1128,7 +1128,7 @@ BOOST_AUTO_TEST_CASE(sparse_pulse_apply_matches_exact_cfo_reference)
         m.impulse_template = true;
         set_active(m, { { 0, cf(0.5f, 0.0f) } });
         std::vector<cf> y(n, cf(0.02f, 0.01f)), out(n), ihat(n);
-        auto check_fail = [&](const mod::PulseList& bad, const char* reason) {
+        auto check_fail = [&](const openuwb::hrp::tx::PulseList& bad, const char* reason) {
             sic::DiscreteCirResult r;
             BOOST_CHECK(!sic::apply_discrete_cir_pulses(
                 y.data(), n, bad, rig.scratch.impulse_sync.data(),
@@ -1142,13 +1142,13 @@ BOOST_AUTO_TEST_CASE(sparse_pulse_apply_matches_exact_cfo_reference)
         auto duplicate = events;
         if (duplicate.size() > 1)
             duplicate[1].sample_offset = duplicate[0].sample_offset;
-        mod::PulseList bad{ duplicate.data(), duplicate.size(),
+        openuwb::hrp::tx::PulseList bad{ duplicate.data(), duplicate.size(),
                             rig.pl.packet_samples };
         check_fail(bad, "invalid_pulse_list");
 
         auto wrong_sync = events;
         wrong_sync[0].sign = static_cast<int8_t>(-wrong_sync[0].sign);
-        mod::PulseList bad_sync{ wrong_sync.data(), wrong_sync.size(),
+        openuwb::hrp::tx::PulseList bad_sync{ wrong_sync.data(), wrong_sync.size(),
                                  rig.pl.packet_samples };
         check_fail(bad_sync, "pulse_template_mismatch");
 

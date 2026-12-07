@@ -23,7 +23,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace runtime {
 
 struct DumpWindowMeta {
     int64_t packet_id = -1;
@@ -323,5 +323,5 @@ inline std::string json_bool(bool v)
     return v ? "true" : "false";
 }
 
-} // namespace core
+} // namespace runtime
 } // namespace openuwb

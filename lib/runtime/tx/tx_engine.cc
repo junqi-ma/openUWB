@@ -29,8 +29,8 @@ namespace {
 
 using SteadyClock = std::chrono::steady_clock;
 
-void accumulate_profile(dsp::TxSparseSynthProfile& dst,
-                        const dsp::TxSparseSynthProfile& src)
+void accumulate_profile(hrp::tx::TxSparseSynthProfile& dst,
+                        const hrp::tx::TxSparseSynthProfile& src)
 {
     dst.setup_us += src.setup_us;
     dst.kernel_us += src.kernel_us;
@@ -57,7 +57,7 @@ struct TxSlot {
     double synth_us = 0.0;
     double build_us = 0.0;
     double event_gen_us = 0.0;
-    dsp::TxSparseSynthProfile profile;
+    hrp::tx::TxSparseSynthProfile profile;
     size_t events = 0;
     size_t prefix_samples = 0;
     bool used_sparse = false;
@@ -206,7 +206,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         }
 
         const size_t n_ch = cfg_.burst.channels.size();
-        if (n_ch == 0 || n_ch > echo::kEchoMaxTxChannels) {
+        if (n_ch == 0 || n_ch > radio::kEchoMaxTxChannels) {
             error = "burst channels count must be in 1..kEchoMaxTxChannels";
             return false;
         }
@@ -217,8 +217,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         if (cfg_.dynamic_seq && dyn_psdu.size() < 4)
             dyn_psdu.resize(4, 0);
 
-        std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
-        std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
+        std::array<radio::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
+        std::array<radio::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
             multi_frags{};
 
         const auto t_start = SteadyClock::now();
@@ -281,12 +281,12 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
                     std::min<uint64_t>(max_frag, total_samps - off);
                 unsigned flags = 0;
                 if (i == 0) {
-                    flags |= echo::kFlagStartOfBurst;
+                    flags |= radio::kFlagStartOfBurst;
                     if (cfg_.burst.timed_mode)
-                        flags |= echo::kFlagTimeSpec;
+                        flags |= radio::kFlagTimeSpec;
                 }
                 if (i + 1 == n_frags)
-                    flags |= echo::kFlagEndOfBurst;
+                    flags |= radio::kFlagEndOfBurst;
 
                 if (n_ch == 1) {
                     frags[i].tx_data = raw_ptr + 2 * off;
@@ -320,15 +320,15 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             TxSendResult res;
             ++stats_out.pulses_attempted;
             const auto bst = backend_.send_burst(req, res);
-            if (bst == echo::BurstStatus::Ok ||
-                bst == echo::BurstStatus::PartialHandled) {
+            if (bst == radio::BurstStatus::Ok ||
+                bst == radio::BurstStatus::PartialHandled) {
                 ++stats_out.pulses_sent;
                 stats_out.total_samples_sent += res.samples_sent;
-            } else if (bst == echo::BurstStatus::StopDuringIo) {
+            } else if (bst == radio::BurstStatus::StopDuringIo) {
                 break;
             } else {
                 ++stats_out.pulses_failed;
-                if (bst == echo::BurstStatus::LateCommand)
+                if (bst == radio::BurstStatus::LateCommand)
                     ++stats_out.late_commands;
             }
             ++seq;
@@ -347,7 +347,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         return false;
     }
     if (cfg_.burst.channels.empty() ||
-        cfg_.burst.channels.size() > echo::kEchoMaxTxChannels) {
+        cfg_.burst.channels.size() > radio::kEchoMaxTxChannels) {
         error = "burst channels count must be in 1..kEchoMaxTxChannels";
         return false;
     }
@@ -589,8 +589,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     }
 
     // ---- send thread (this thread) ----
-    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
-    std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
+    std::array<radio::BurstFragment, support::kBurstMaxFragmentsPerBurst> frags{};
+    std::array<radio::TxBurstFragment, support::kBurstMaxFragmentsPerBurst>
         multi_frags{};
 
     support::BurstScheduleGrid grid(sched_prep);
@@ -694,12 +694,12 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             }
             unsigned flags = 0;
             if (i == 0) {
-                flags |= echo::kFlagStartOfBurst;
+                flags |= radio::kFlagStartOfBurst;
                 if (timed)
-                    flags |= echo::kFlagTimeSpec;
+                    flags |= radio::kFlagTimeSpec;
             }
             if (i + 1 == n_frags)
-                flags |= echo::kFlagEndOfBurst;
+                flags |= radio::kFlagEndOfBurst;
 
             if (n_ch == 1) {
                 frags[i].tx_data = src;
@@ -799,7 +799,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             std::string terr;
             const auto tst = backend_.tune_channel(
                 0, slot.spec.center_freq_hz_override, actual, terr);
-            if (tst != echo::BurstStatus::Ok) {
+            if (tst != radio::BurstStatus::Ok) {
                 std::unique_lock<std::mutex> lk(m);
                 slot.state = TxSlot::State::Free;
                 cv_space.notify_all();
@@ -925,19 +925,19 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             cv_space.notify_all();
         }
 
-        if (bst == echo::BurstStatus::Ok ||
-            bst == echo::BurstStatus::PartialHandled) {
+        if (bst == radio::BurstStatus::Ok ||
+            bst == radio::BurstStatus::PartialHandled) {
             ++stats_out.pulses_sent;
             stats_out.total_samples_sent += res.samples_sent;
             if (timed) {
                 last_tx = tx_ticks;
                 have_last_tx = true;
             }
-        } else if (bst == echo::BurstStatus::StopDuringIo) {
+        } else if (bst == radio::BurstStatus::StopDuringIo) {
             break;
         } else {
             ++stats_out.pulses_failed;
-            if (bst == echo::BurstStatus::LateCommand)
+            if (bst == radio::BurstStatus::LateCommand)
                 ++stats_out.late_commands;
             if (timed)
                 grid_valid = false;

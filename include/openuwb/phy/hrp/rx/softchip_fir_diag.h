@@ -34,7 +34,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace core {
 namespace detail {
 
@@ -196,5 +196,5 @@ inline bool diagnose_softchip_fir_segments(
 
 } // namespace detail
 } // namespace core
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

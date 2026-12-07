@@ -23,7 +23,7 @@
 #include <string>
 
 namespace openuwb {
-namespace pipeline {
+namespace radio {
 
 struct StreamReadMeta {
     int64_t start_sample_abs = 0;
@@ -67,5 +67,5 @@ public:
     virtual bool is_eof() const = 0;
 };
 
-} // namespace pipeline
+} // namespace radio
 } // namespace openuwb

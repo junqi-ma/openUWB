@@ -113,7 +113,7 @@ struct LockWindowGeometry {
  *   pulse_halo       pulse-shaping tail + resampler filter halo
  *
  * Callers derive the four spans from the active PHY profile (see
- * mod::packet_samples_998p4 for the 998.4 MS/s work grid) and pass them here so
+ * openuwb::hrp::tx::packet_samples_998p4 for the 998.4 MS/s work grid) and pass them here so
  * this core stays rate- and PHY-independent and unit-testable.
  */
 inline LockWindowGeometry target_window_geometry(size_t sync_span,

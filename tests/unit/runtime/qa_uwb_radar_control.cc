@@ -84,7 +84,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
-    jcfg.delay_mode = echo::JamDelayMode::Uniform;
+    jcfg.delay_mode = radio::JamDelayMode::Uniform;
     jcfg.delay_us = 0.0;
     jcfg.delay_random_us = 0.5;
     jcfg.freq_offsets_hz = {0.0, 245.67e3};
@@ -93,21 +93,21 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
     runtime::JamPlanController jam(jcfg, sense_wave, jam_wave);
     BOOST_REQUIRE_MESSAGE(jam.prepare(err), err);
 
-    echo::FakeBurstBackend::Config bcfg;
+    radio::FakeBurstBackend::Config bcfg;
     bcfg.device_time_start = 0;
     bcfg.device_time_auto_advance = 3686400;
-    echo::FakeBurstBackend backend(bcfg);
+    radio::FakeBurstBackend backend(bcfg);
     BOOST_REQUIRE(backend.prepare(err));
 
     std::vector<std::complex<int16_t>> rx_buf(sense_wave.size() + 4096);
-    echo::BurstFragment rx_frag{nullptr, reinterpret_cast<int16_t*>(rx_buf.data()), 0,
-                                rx_buf.size(), echo::kFlagTimeSpec | echo::kFlagStartOfBurst | echo::kFlagEndOfBurst, 1000};
+    radio::BurstFragment rx_frag{nullptr, reinterpret_cast<int16_t*>(rx_buf.data()), 0,
+                                rx_buf.size(), radio::kFlagTimeSpec | radio::kFlagStartOfBurst | radio::kFlagEndOfBurst, 1000};
 
     for (uint64_t idx = 0; idx < 2; ++idx) {
         runtime::RadarBurstMeta meta;
         meta.schedule_index = idx;
         meta.center_freq_hz = 6489.6e6;
-        echo::TxCommand tx_cmd;
+        radio::TxCommand tx_cmd;
         tx_cmd.schedule_index = idx;
         tx_cmd.tx_ticks = 2000 + static_cast<int64_t>(idx) * 3686400;
         BOOST_REQUIRE_MESSAGE(
@@ -115,10 +115,10 @@ BOOST_AUTO_TEST_CASE(jam_plan_controller_dual_tx_and_peak_align)
         BOOST_CHECK_EQUAL(tx_cmd.tx_channel_count, 2u);
         BOOST_CHECK_CLOSE(meta.freq_offset_hz, jcfg.freq_offsets_hz[idx], 1e-6);
 
-        echo::RxCommand rx_cmd{idx, tx_cmd.tx_ticks - 1000, rx_buf.size(), &rx_frag, 1};
-        BOOST_CHECK(backend.issue_rx(rx_cmd, err) == echo::BurstStatus::Ok);
-        BOOST_CHECK(backend.issue_tx(tx_cmd, err) == echo::BurstStatus::Ok);
-        echo::BurstResult bres;
+        radio::RxCommand rx_cmd{idx, tx_cmd.tx_ticks - 1000, rx_buf.size(), &rx_frag, 1};
+        BOOST_CHECK(backend.issue_rx(rx_cmd, err) == radio::BurstStatus::Ok);
+        BOOST_CHECK(backend.issue_tx(tx_cmd, err) == radio::BurstStatus::Ok);
+        radio::BurstResult bres;
         BOOST_REQUIRE(backend.collect_result(idx, 100, bres));
         BOOST_CHECK_EQUAL(bres.tx_channel_count, 2u);
     }
@@ -155,7 +155,7 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
-    jcfg.delay_mode = echo::JamDelayMode::Fixed;
+    jcfg.delay_mode = radio::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;
 
@@ -164,16 +164,16 @@ BOOST_AUTO_TEST_CASE(jam_plan_nonzero_delay_exposes_sense_offset)
     BOOST_CHECK_GT(jam.sense_begin_native(), 0u);
     BOOST_CHECK_GT(jam.phys_tx_len_native(), sense_wave.size());
 
-    echo::FakeBurstBackend::Config bcfg;
+    radio::FakeBurstBackend::Config bcfg;
     bcfg.device_time_start = 0;
     bcfg.device_time_auto_advance = 3686400;
-    echo::FakeBurstBackend backend(bcfg);
+    radio::FakeBurstBackend backend(bcfg);
     BOOST_REQUIRE(backend.prepare(err));
 
     runtime::RadarBurstMeta meta;
     meta.schedule_index = 0;
     meta.center_freq_hz = 6489.6e6;
-    echo::TxCommand tx_cmd;
+    radio::TxCommand tx_cmd;
     tx_cmd.schedule_index = 0;
     tx_cmd.tx_ticks = 2000;
     BOOST_REQUIRE_MESSAGE(

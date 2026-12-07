@@ -81,8 +81,8 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     openuwb::hrp::rx::HrpDemodConfig profile;
     profile.code_index = 10; profile.timing_search_margin = 256;
     profile.timing_coarse_stride = 1;
-    demod::core::DemodScratch decode_scratch; decode_scratch.reserve(n);
-    mod::HrpModConfig tx;
+    openuwb::hrp::rx::core::DemodScratch decode_scratch; decode_scratch.reserve(n);
+    openuwb::hrp::tx::HrpModConfig tx;
     tx.code_index = 10; tx.sync_repetitions = 64; tx.sfd_mode = "4z2";
     tx.peak_amplitude = .8f;
     sic::FullPacketScratch full; full.reserve(n);
@@ -103,7 +103,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
         if (!sic::estimate_model(iq.data(), n, cfg.observed_end_sample, templates,
                                  cfg, estimator, model) || !model.valid)
             throw std::runtime_error("source model failed: " + windows[index].string());
-        const auto decoded = demod::core::demodulate_one(
+        const auto decoded = openuwb::hrp::rx::core::demodulate_one(
             iq.data(), n, profile, index, model.origin, 0, sync, decode_scratch);
         if (!decoded.payload.fcs_pass)
             throw std::runtime_error("source FCS failed: " + windows[index].string());
@@ -123,16 +123,16 @@ std::vector<Snapshot> capture(const fs::path& input_case)
 
 void self_test() {
     for(size_t length:{size_t(16),size_t(32),size_t(127)}) {
-        const size_t cap=mod::packet_samples_998p4(64,8,length,false)+512;
+        const size_t cap=openuwb::hrp::tx::packet_samples_998p4(64,8,length,false)+512;
         sic::FullPacketScratch original,segmented;
         original.reserve(cap);segmented.reserve(cap);
         if(!original.prepare_prefix_cache()||!segmented.prepare_prefix_cache())throw std::runtime_error("cache init");
-        mod::HrpModConfig tx;tx.code_index=10;tx.sync_repetitions=64;tx.sfd_mode="4z2";tx.peak_amplitude=.8f;
-        std::vector<uint8_t> bytes(length-2,37);mod::append_ieee_fcs(bytes);
-        std::vector<int8_t> bits;mod::detail::encode_phr19(length,64,false,bits);
+        openuwb::hrp::tx::HrpModConfig tx;tx.code_index=10;tx.sync_repetitions=64;tx.sfd_mode="4z2";tx.peak_amplitude=.8f;
+        std::vector<uint8_t> bytes(length-2,37);openuwb::hrp::tx::append_ieee_fcs(bytes);
+        std::vector<int8_t> bits;openuwb::hrp::tx::detail::encode_phr19(length,64,false,bits);
         std::vector<uint8_t> phr(bits.begin(),bits.end());
         size_t count=0;
-        if(!mod::modulate_one(bytes.data(),bytes.size(),tx,original.modulator,original.waveform.data(),cap,count))throw std::runtime_error("modulate");
+        if(!openuwb::hrp::tx::modulate_one(bytes.data(),bytes.size(),tx,original.modulator,original.waveform.data(),cap,count))throw std::runtime_error("modulate");
         std::vector<cf> sync(original.waveform.begin(),original.waveform.begin()+1016);
         std::vector<cf> iq(cap,cf(.001f,-.002f)),out(cap),other(cap),a(cap),b(cap);
         sic::SicModel m;m.valid=true;m.state=sic::SicState::Committed;m.n_paths=2;
@@ -165,7 +165,7 @@ int main(int argc,char** argv) try {
     const auto snapshots=capture(input_case);const auto sync=read_iq(input_case/"comm_sync.cf32");const size_t n=snapshots.front().iq.size();
     sic::FullPacketScratch original,segmented;original.reserve(n);segmented.reserve(n);
     if(!original.prepare_prefix_cache()||!segmented.prepare_prefix_cache())throw std::runtime_error("cache init");
-    mod::HrpModConfig tx;tx.code_index=10;tx.sync_repetitions=64;tx.sfd_mode="4z2";tx.peak_amplitude=.8f;
+    openuwb::hrp::tx::HrpModConfig tx;tx.code_index=10;tx.sync_repetitions=64;tx.sfd_mode="4z2";tx.peak_amplitude=.8f;
     std::vector<cf> out(n),ihat(n);double worst=0,relative=0;size_t checks=0,exact=0;
     std::ofstream log(outdir/"windows.jsonl");log<<std::setprecision(15);
     auto replay=[&](const Snapshot& source,bool split,const char* temperature,size_t round,size_t index,bool emit){

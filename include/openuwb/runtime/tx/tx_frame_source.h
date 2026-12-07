@@ -77,7 +77,7 @@ public:
 };
 
 /// High-level native sample estimate for one frame configuration.
-UWB_API size_t estimate_native_tx_samples(const mod::HrpModConfig& cfg,
+UWB_API size_t estimate_native_tx_samples(const openuwb::hrp::tx::HrpModConfig& cfg,
                                           size_t psdu_bytes,
                                           bool append_fcs,
                                           double native_rate_hz);
@@ -86,10 +86,10 @@ UWB_API size_t estimate_native_tx_samples(const mod::HrpModConfig& cfg,
 // StaticFrameSource: one frozen frame looped forever (legacy default path).
 // ---------------------------------------------------------------------------
 struct StaticFrameSourceConfig {
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     std::vector<uint8_t> psdu;
     bool append_fcs = true;
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::AutoPeak;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::AutoPeak;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     double digital_cfo_hz = 0.0;
@@ -115,10 +115,10 @@ private:
 // DynamicSeqFrameSource: legacy --dynamic-seq (first 4 PSDU bytes = seq).
 // ---------------------------------------------------------------------------
 struct DynamicSeqFrameSourceConfig {
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     std::vector<uint8_t> psdu;
     bool append_fcs = true;
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     double digital_cfo_hz = 0.0;
@@ -161,8 +161,8 @@ struct StreamFrameSourceConfig {
     TxUnderrunPolicy underrun = TxUnderrunPolicy::Block;
     size_t queue_depth = 64;  // PushQueue / UDP backlog bound
 
-    mod::HrpModConfig mod_cfg;
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     float nominal_peak = 0.0f;
@@ -219,7 +219,7 @@ private:
 // ScheduleFrameSource: CLI rotation lists + JSONL / control-stream overrides.
 // ---------------------------------------------------------------------------
 struct TxScheduleConfig {
-    mod::HrpModConfig base_mod_cfg;
+    openuwb::hrp::tx::HrpModConfig base_mod_cfg;
     std::vector<uint8_t> base_psdu;
     bool append_fcs = true;
 
@@ -246,7 +246,7 @@ struct TxScheduleConfig {
     std::string control_udp_bind = "0.0.0.0";
     uint16_t control_udp_port = 0;
 
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
     float base_amplitude_scale = 1.0f;
     float base_sc16_scale = 0.0f;
     float base_nominal_peak = 0.0f;

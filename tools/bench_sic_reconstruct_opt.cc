@@ -14,7 +14,7 @@
  *   sic::reconstruct_and_subtract_unified
  *   sic::compute_roi_energies
  *   sic::estimate_discrete_cir / apply_discrete_cir / apply_discrete_cir_pulses
- *   mod::modulate_one / modulate_pulse_list / make_random_psdu
+ *   openuwb::hrp::tx::modulate_one / modulate_pulse_list / make_random_psdu
  *
  * The new *_ex / DiscreteCirApplyOptions entry points are intentionally NOT
  * used, so the same translation unit links against the baseline library.
@@ -225,8 +225,8 @@ void emit_text(const Measured& m, int reps, int warmup)
 // ---------------------------------------------------------------------------
 
 struct Packet {
-    mod::HrpModConfig profile;
-    mod::HrpModScratch scratch;
+    openuwb::hrp::tx::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModScratch scratch;
     std::vector<uint8_t> wire;
     std::vector<cf> wave;
     std::vector<cf> sync;
@@ -238,11 +238,11 @@ struct Packet {
         profile.sync_repetitions = reps;
         profile.sfd_mode = sfd;
         profile.peak_amplitude = 0.8f;
-        wire = mod::make_random_psdu(wire_bytes - 2, seed, true);
+        wire = openuwb::hrp::tx::make_random_psdu(wire_bytes - 2, seed, true);
         scratch.reserve(127, cap);
         wave.resize(cap);
         size_t produced = 0;
-        if (!mod::modulate_one(wire.data(), wire.size(), profile, scratch,
+        if (!openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), profile, scratch,
                                wave.data(), cap, produced))
             die("modulate_one failed");
         wave.resize(produced);
@@ -596,27 +596,27 @@ struct SparseRig {
     size_t n = 0;
     int64_t q = 2048;
     std::vector<uint8_t> wire;
-    mod::HrpModConfig unit;
-    mod::HrpModScratch ms;
-    mod::PulseList pl{};
-    std::vector<mod::PulseEvent> events;
+    openuwb::hrp::tx::HrpModConfig unit;
+    openuwb::hrp::tx::HrpModScratch ms;
+    openuwb::hrp::tx::PulseList pl{};
+    std::vector<openuwb::hrp::tx::PulseEvent> events;
     std::vector<cf> unit_wave;
     std::vector<cf> impulse_sync;
     sic::DiscreteCirScratch scratch;
 
     explicit SparseRig(size_t wire_len, uint32_t seed, size_t extra)
     {
-        wire = mod::make_random_psdu(wire_len, seed, true);
+        wire = openuwb::hrp::tx::make_random_psdu(wire_len, seed, true);
         unit.code_index = 10;
         unit.sync_repetitions = 64;
         unit.sfd_mode = "4z2";
         unit.peak_amplitude = 1.f;
-        unit.pulse.shape = mod::PulseShape::External;
+        unit.pulse.shape = openuwb::hrp::tx::PulseShape::External;
         unit.pulse.external_n_taps = 2;
         unit.external_taps = { 1.f, 0.f };
         const size_t cap = 400000;
         ms.reserve(127, cap);
-        if (!mod::modulate_pulse_list(wire.data(), wire.size(), unit, ms, cap, pl))
+        if (!openuwb::hrp::tx::modulate_pulse_list(wire.data(), wire.size(), unit, ms, cap, pl))
             die("modulate_pulse_list failed");
         events.assign(pl.events, pl.events + pl.count);
         pl.events = events.data();

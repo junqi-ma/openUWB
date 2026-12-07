@@ -26,7 +26,12 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace hrp { namespace rx {
+
+using openuwb::dsp::uwb_coarse_peaks_sc16;
+using openuwb::dsp::uwb_full_rate_peak;
+using openuwb::dsp::uwb_l2_normalize;
+using openuwb::dsp::uwb_template_energy;
 
 class UwbPreambleVerifierSc16 {
 public:
@@ -619,5 +624,5 @@ using UwbDetectorStateMachineSc16 =
 extern template class UwbDetectorStateMachineT<std::complex<float>>;
 extern template class UwbDetectorStateMachineT<std::complex<int16_t>>;
 
-} // namespace core
+} } // namespace hrp::rx
 } // namespace openuwb

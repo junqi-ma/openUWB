@@ -52,7 +52,9 @@
 #endif
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
+
+using openuwb::radio::UhdDeviceSc16Source;
 
 namespace {
 
@@ -165,15 +167,15 @@ std::vector<std::complex<float>> build_normalized_sync_template(
     size_t code_index,
     const char* sfd_mode)
 {
-    mod::HrpModConfig mcfg;
+    openuwb::hrp::tx::HrpModConfig mcfg;
     mcfg.code_index = code_index;
     mcfg.sync_repetitions = 1;
     mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
-    mod::HrpModScratch mscratch;
+    openuwb::hrp::tx::HrpModScratch mscratch;
     mscratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;
-    if (!mod::modulate_prefix_waveform(
+    if (!openuwb::hrp::tx::modulate_prefix_waveform(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
         prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
@@ -182,7 +184,7 @@ std::vector<std::complex<float>> build_normalized_sync_template(
     std::vector<std::complex<float>> tmpl(
         prefix.begin(),
         prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
-    openuwb::core::uwb_l2_normalize(tmpl);
+    openuwb::dsp::uwb_l2_normalize(tmpl);
     return tmpl;
 }
 
@@ -190,16 +192,16 @@ std::vector<std::complex<float>> build_sic_sync_template(
     size_t code_index,
     const char* sfd_mode)
 {
-    mod::HrpModConfig mcfg;
+    openuwb::hrp::tx::HrpModConfig mcfg;
     mcfg.code_index = code_index;
     mcfg.sync_repetitions = 1;
     mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
     mcfg.peak_amplitude = 0.8f;
-    mod::HrpModScratch mscratch;
+    openuwb::hrp::tx::HrpModScratch mscratch;
     mscratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;
-    if (!mod::modulate_prefix_waveform(
+    if (!openuwb::hrp::tx::modulate_prefix_waveform(
             mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
         prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
@@ -529,7 +531,7 @@ bool ScheduledRxEngine::initialize(std::unique_ptr<ISc16StreamSource> custom_sou
     // wrapped, so the original data path stays bit-identical.
     fixed_tone_source_ = nullptr;
     if (cfg_.fixed_tone_cancel_enable) {
-        core::FixedToneCancelConfig tone_cfg;
+        openuwb::dsp::FixedToneCancelConfig tone_cfg;
         tone_cfg.enable = true;
         tone_cfg.sample_rate = cfg_.native_rate;
         tone_cfg.tone_frequency_hz = cfg_.fixed_tone_cancel_frequency_hz;
@@ -1618,8 +1620,8 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     // kernel) reports "none" because nothing was actually applied.
     bool experiment_applied_to_core = false;
 
-    std::unique_ptr<core::RationalResampler65_48Core> resamp_65_48;
-    std::unique_ptr<core::RationalResampler65_32Core> resamp_65_32;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> resamp_65_48;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> resamp_65_32;
     size_t work_capacity = native_capacity;
 
     std::vector<std::complex<float>> cf32_native;
@@ -1634,11 +1636,11 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     std::vector<std::complex<float>> sic_sync_tmpl;
     std::vector<std::complex<float>> sic_preamble_tmpl;
 
-    radar::RadarCirCoreScratch radar_scratch;
+    sensing::RadarCirCoreScratch radar_scratch;
     std::vector<std::complex<float>> radar_sync_tmpl;
 
     openuwb::hrp::rx::HrpDemodConfig demod_prof = cfg_.demod_profile;
-    demod::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch;
     std::vector<std::complex<float>> demod_tmpl;
     cir::PreparedSyncCode sync_code;
     cir::SyncCirScratch sync_cir_scratch;
@@ -1680,7 +1682,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                                      << "will be wrong");
                     taps.resize(65 * 64, 1.0f / 48.0f);
                 }
-                resamp_65_48 = std::make_unique<core::RationalResampler65_48Core>(taps);
+                resamp_65_48 = std::make_unique<openuwb::dsp::RationalResampler65_48Core>(taps);
                 // Contract C3: a burst worker must never nest the resampler
                 // thread pool.  num_workers == 1 forces the flat
                 // run_macroblock_sc16 + fir_avx2_sc16_4x path on this core.
@@ -1691,14 +1693,14 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     resamp_65_48->set_kernel("transposed");
                 }
                 experiment_applied_to_core = true;
-                work_capacity = core::RationalResampler65_48Core::expected_output_length(
+                work_capacity = openuwb::dsp::RationalResampler65_48Core::expected_output_length(
                     native_capacity, taps.size()) + 256;
             } else if (std::abs(cfg_.native_rate - 491.52e6) < 1e5) {
                 auto taps = load_resampler_taps("resampler_65_32", profile);
                 if (taps.empty()) {
                     taps.resize(65 * 64, 1.0f / 32.0f);
                 }
-                resamp_65_32 = std::make_unique<core::RationalResampler65_32Core>(taps);
+                resamp_65_32 = std::make_unique<openuwb::dsp::RationalResampler65_32Core>(taps);
                 resamp_65_32->set_num_workers(1);
                 // Phase-C experiment switch (default "none" => no call).
                 apply_resampler_experiment(*resamp_65_32, exp_fixed_phase);
@@ -1706,7 +1708,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     resamp_65_32->set_kernel("transposed");
                 }
                 experiment_applied_to_core = true;
-                work_capacity = core::RationalResampler65_32Core::expected_output_length(
+                work_capacity = openuwb::dsp::RationalResampler65_32Core::expected_output_length(
                     native_capacity, taps.size()) + 256;
             } else {
                 work_capacity = static_cast<size_t>(std::ceil(
@@ -1877,11 +1879,11 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
         if (need_resample) {
             auto t_resamp_start = std::chrono::steady_clock::now();
             if (resamp_65_48) {
-                dsp_n = core::resample_sc16_window(*resamp_65_48,
+                dsp_n = openuwb::dsp::resample_sc16_window(*resamp_65_48,
                     slot->sc16_samples.data(), slot->native_count, scale, cf32_work);
                 dsp_in = cf32_work.data();
             } else if (resamp_65_32) {
-                dsp_n = core::resample_sc16_window(*resamp_65_32,
+                dsp_n = openuwb::dsp::resample_sc16_window(*resamp_65_32,
                     slot->sc16_samples.data(), slot->native_count, scale, cf32_work);
                 dsp_in = cf32_work.data();
             } else {
@@ -1993,14 +1995,14 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
             int64_t pred_sfd = static_cast<int64_t>(std::llround(static_cast<double>(cfg_.pre_guard_samples) * rate_ratio)) +
                                static_cast<int64_t>(cfg_.radar_cfg.sync_repetitions * cfg_.radar_cfg.samples_per_symbol);
 
-            radar::RadarCirResult cir_res;
-            bool cir_ok = radar::radar_cir_one(
+            sensing::RadarCirResult cir_res;
+            bool cir_ok = sensing::radar_cir_one(
                 dsp_in, dsp_n, pred_sfd, cfg_.radar_cfg, radar_scratch, cir_res);
 
             auto t_sens_end = std::chrono::steady_clock::now();
             res.timing.sensing_us = std::chrono::duration<double, std::micro>(t_sens_end - t_sens_start).count();
 
-            if (cir_ok && cir_res.status == radar::RadarCirStatus::Ok) {
+            if (cir_ok && cir_res.status == sensing::RadarCirStatus::Ok) {
                 res.radar_sfd_found = (cir_res.sfd_start_sample >= 0);
                 res.radar_peak_metric = cir_res.peak_abs;
                 res.radar_detected_start = cir_res.preamble_start_sample;
@@ -2020,7 +2022,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     static_cast<double>(cfg_.radar_cfg.samples_per_symbol);
                 res.cir_estimator_us = static_cast<uint32_t>(res.timing.sensing_us);
                 res.demod_sfd_metric = cir_res.sfd_metric;
-                if (cir_ok && cir_res.status == radar::RadarCirStatus::Ok &&
+                if (cir_ok && cir_res.status == sensing::RadarCirStatus::Ok &&
                     cir_res.tap_count > 0 &&
                     cir_res.tap_count <= radar_scratch.cir.raw_taps.size() &&
                     cir_res.tap_count <= radar_scratch.cir.norm_taps.size()) {
@@ -2037,9 +2039,9 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                         radar_scratch.cir.norm_taps.begin(),
                         radar_scratch.cir.norm_taps.begin() +
                             static_cast<std::ptrdiff_t>(cir_res.tap_count));
-                } else if (cir_res.status == radar::RadarCirStatus::SfdFailed) {
+                } else if (cir_res.status == sensing::RadarCirStatus::SfdFailed) {
                     res.cir_status = cir::CirStatus::SfdFailed;
-                } else if (cir_res.status == radar::RadarCirStatus::TimingFailed) {
+                } else if (cir_res.status == sensing::RadarCirStatus::TimingFailed) {
                     res.cir_status = cir::CirStatus::TimingFailed;
                 } else {
                     res.cir_status = cir::CirStatus::CirFailed;
@@ -2057,7 +2059,7 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                           (cfg_.work_rate / cfg_.native_rate)))
                     : -1;
 
-            demod::DemodResult d_res = demod::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::core::demodulate_one(
                 dsp_in, dsp_n, demod_prof, res.window_id,
                 pred_start, 0, demod_tmpl, demod_scratch);
 
@@ -2142,9 +2144,9 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     } else {
                         res.cir_status = cir::CirStatus::CirFailed;
                     }
-                } else if (d_res.status == demod::DemodStatus::SfdFailed) {
+                } else if (d_res.status == openuwb::hrp::rx::DemodStatus::SfdFailed) {
                     res.cir_status = cir::CirStatus::SfdFailed;
-                } else if (d_res.status == demod::DemodStatus::TimingFailed) {
+                } else if (d_res.status == openuwb::hrp::rx::DemodStatus::TimingFailed) {
                     res.cir_status = cir::CirStatus::TimingFailed;
                 } else {
                     res.cir_status = cir::CirStatus::CirFailed;
@@ -2395,5 +2397,6 @@ void ScheduledRxEngine::flush_pending_results()
     emit_batch_unlocked(batch, diag, lock_wait_ns);
 }
 
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

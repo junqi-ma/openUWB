@@ -44,7 +44,7 @@
 using namespace openuwb;
 
 namespace openuwb {
-namespace live {
+namespace app {
 
 static volatile std::sig_atomic_t interrupted = 0;
 static void on_signal(int) { interrupted = 1; }
@@ -81,18 +81,18 @@ std::shared_ptr<SicTemplateBundle> make_sic_template_bundle(const LiveRxConfig& 
 {
     auto bundle = std::make_shared<SicTemplateBundle>();
 
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     mod_cfg.code_index = o.sic_code;
     mod_cfg.sync_repetitions = 1;
     mod_cfg.sfd_mode = o.sic_sfd.c_str();
     mod_cfg.peak_amplitude = 0.8f;
 
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     const size_t prefix_cap = 64 * 1016;
     mod_scratch.reserve(1, prefix_cap);
     std::vector<std::complex<float>> prefix(prefix_cap);
     size_t prefix_n = 0;
-    if (!mod::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
+    if (!openuwb::hrp::tx::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
                                        prefix.size(), prefix_n) ||
         prefix_n < 1016)
         throw std::runtime_error("cannot build SIC interferer SYNC template");
@@ -152,7 +152,7 @@ int run_live_rx(const LiveRxConfig& o)
     geom.preamble_repetitions = 256;
     geom.sfd_mode = "4z2";
     geom.max_psdu_bytes = 127;
-    const size_t work_span = mod::packet_samples_998p4(
+    const size_t work_span = openuwb::hrp::tx::packet_samples_998p4(
         geom.preamble_repetitions, 8, geom.max_psdu_bytes);
     const size_t native_span =
         size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
@@ -179,7 +179,7 @@ int run_live_rx(const LiveRxConfig& o)
 
     // ---- demodulation profiles ------------------------------------------
     openuwb::hrp::rx::HrpDemodConfig acq;
-    live::apply_realtime_demod_fast_defaults(acq);
+    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(acq);
     acq.code_index = 10;
     acq.preamble_repetitions = 256;
     acq.cir_repetitions = 246;
@@ -337,7 +337,7 @@ int run_live_rx(const LiveRxConfig& o)
         sc.sub_roi_lo = 0;
         sc.sub_roi_hi = 0;
         sc.observed_end_sample = 0;
-        live::apply_realtime_sic_fast_defaults(sc);
+        openuwb::runtime::rx::apply_realtime_sic_fast_defaults(sc);
         sc.rx_timing_sparse = (o.timing_sparse == "on");
         sc.rx_timing_shaped_sparse =
             (o.timing_shaped == "on") ||
@@ -427,5 +427,5 @@ int run_live_rx(const LiveRxConfig& o)
     return engine.failed() ? 2 : 0;
 }
 
-} // namespace live
+} // namespace app
 } // namespace openuwb

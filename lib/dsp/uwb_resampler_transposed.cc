@@ -21,7 +21,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 namespace simd {
 namespace transposed {
 
@@ -31,7 +31,7 @@ TransposedResampler<Interp, Decim>::TransposedResampler(const float* taps, size_
       H_((T + Interp - 1) / Interp),
       taps_(static_cast<size_t>(Interp) * ((T + Interp - 1) / Interp), 0.0f)
 {
-    simd::require_simd_backend();
+    openuwb::support::simd::require_simd_backend();
     if (taps == nullptr || T == 0)
         throw std::invalid_argument(
             "TransposedResampler: taps must be non-empty");
@@ -181,7 +181,7 @@ typename TransposedResampler<Interp, Decim>::Kernel TransposedResampler<Interp, 
     if (kernel_ != Kernel::Auto)
         return kernel_;
 #if UWB_SIMD_HAVE_AVX512
-    if (simd::runtime_supported())
+    if (openuwb::support::simd::runtime_supported())
         return Kernel::Avx512;
 #endif
 #if UWB_SIMD_LEVEL >= 1
@@ -474,5 +474,5 @@ template class TransposedResampler<32, 65>;
 
 } // namespace transposed
 } // namespace simd
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

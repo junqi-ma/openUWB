@@ -19,21 +19,21 @@
 #include <unistd.h>
 #include <vector>
 
-using openuwb::core::DemodResultMeta;
-using openuwb::core::DumpWindowMeta;
-using openuwb::core::json_f64;
-using openuwb::core::json_i64;
-using openuwb::core::json_str;
-using openuwb::core::JsonField;
-using openuwb::core::load_capture_jsonl;
-using openuwb::core::load_demod_jsonl;
-using openuwb::core::parse_demod_jsonl_line;
-using openuwb::core::parse_dump_jsonl_line;
-using openuwb::core::plan_window_crop;
-using openuwb::core::read_sc16_window;
-using openuwb::core::WindowCropGeom;
-using openuwb::core::write_json_object;
-using openuwb::core::write_sc16_window;
+using openuwb::runtime::DemodResultMeta;
+using openuwb::runtime::DumpWindowMeta;
+using openuwb::runtime::json_f64;
+using openuwb::runtime::json_i64;
+using openuwb::runtime::json_str;
+using openuwb::runtime::JsonField;
+using openuwb::runtime::load_capture_jsonl;
+using openuwb::runtime::load_demod_jsonl;
+using openuwb::runtime::parse_demod_jsonl_line;
+using openuwb::runtime::parse_dump_jsonl_line;
+using openuwb::dsp::plan_window_crop;
+using openuwb::runtime::read_sc16_window;
+using openuwb::dsp::WindowCropGeom;
+using openuwb::runtime::write_json_object;
+using openuwb::runtime::write_sc16_window;
 
 BOOST_AUTO_TEST_CASE(test_parse_writer_style_jsonl)
 {

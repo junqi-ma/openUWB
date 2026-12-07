@@ -1,5 +1,5 @@
 /*
- * openuwb::mod implementation: the STS DRBG table and the pulse-shaping
+ * openuwb::hrp::tx implementation: the STS DRBG table and the pulse-shaping
  * lookup tables (kStsDrbgBprf, kPulse48), the RS/PHR/convolution/placement
  * helpers and all modulator entry points.  These bodies were moved out of
  * include/openuwb/phy/hrp/tx/hrp_mod_core.h; the header now declares the
@@ -20,7 +20,7 @@
 #include <volk/volk.h>
 
 namespace openuwb {
-namespace mod {
+namespace hrp { namespace tx {
 
 constexpr uint8_t kStsDrbgBprf[32][16] = {
     { 246, 130, 32, 6, 84, 10, 193, 14, 222, 60, 34, 239, 74, 8, 201, 56 },
@@ -313,10 +313,10 @@ const int* rs_generator()
         poly[0] = 1;
         int deg = 0;
         for (int i = 1; i <= 8; ++i) {
-            const int root = codec::rs_gf_pow(2, i);
+            const int root = hrp::codec::rs_gf_pow(2, i);
             int ng[10] = {};
             for (int j = 0; j <= deg; ++j) {
-                ng[j] ^= codec::rs_gf_mul(poly[j], root);
+                ng[j] ^= hrp::codec::rs_gf_mul(poly[j], root);
                 ng[j + 1] ^= poly[j];
             }
             ++deg;
@@ -330,7 +330,7 @@ const int* rs_generator()
 
 void bits_to_nsyms(const int8_t* bits, int nsym, int* syms)
 {
-    codec::rs_bits_to_syms(bits, nsym, syms);
+    hrp::codec::rs_bits_to_syms(bits, nsym, syms);
 }
 
 void rs_encode_330(const int8_t* data330, int8_t* coded378)
@@ -342,9 +342,9 @@ void rs_encode_330(const int8_t* data330, int8_t* coded378)
     for (int i = 54; i >= 0; --i) {
         const int fb = dsym[i] ^ reg[7];
         int nreg[8];
-        nreg[0] = codec::rs_gf_mul(fb, g[0]);
+        nreg[0] = hrp::codec::rs_gf_mul(fb, g[0]);
         for (int k = 1; k < 8; ++k)
-            nreg[k] = reg[k - 1] ^ codec::rs_gf_mul(fb, g[k]);
+            nreg[k] = reg[k - 1] ^ hrp::codec::rs_gf_mul(fb, g[k]);
         for (int k = 0; k < 8; ++k)
             reg[k] = nreg[k];
     }
@@ -353,7 +353,7 @@ void rs_encode_330(const int8_t* data330, int8_t* coded378)
         cw[i] = dsym[i];
     for (int i = 0; i < 8; ++i)
         cw[55 + i] = reg[i];
-    codec::rs_syms_to_bits(cw, 63, coded378);
+    hrp::codec::rs_syms_to_bits(cw, 63, coded378);
 }
 
 bool rs_encode_stream(const int8_t* data_bits,
@@ -389,7 +389,7 @@ void convenc_cl3(const int8_t* bits, size_t n, std::vector<int8_t>& coded)
     int state = 0;
     coded.resize(2 * n);
     for (size_t t = 0; t < n; ++t) {
-        const auto step = codec::cl3_transition(state, bits[t] & 1);
+        const auto step = hrp::codec::cl3_transition(state, bits[t] & 1);
         coded[2 * t] = static_cast<int8_t>(step.g0);
         coded[2 * t + 1] = static_cast<int8_t>(step.g1);
         state = step.next_state;
@@ -428,7 +428,7 @@ void encode_phr19(size_t psdu_bytes,
         idx = 0;
     sys13[11] = static_cast<int8_t>((idx >> 1) & 1);
     sys13[12] = static_cast<int8_t>(idx & 1);
-    // codec::hrp_secded only accepts std::vector<int8_t>, so calling it would
+    // hrp::codec::hrp_secded only accepts std::vector<int8_t>, so calling it would
     // re-introduce a per-frame heap allocation.  Inline the identical parity
     // computation here; the frozen public header keeps the codec contract.
     static const uint16_t kParity[6] = {
@@ -556,7 +556,7 @@ void copy_sfd_key(char* dst, size_t dst_n, const char* src)
     dst[n] = 0;
 }
 
-using codec::fill_bprf_spread;
+using hrp::codec::fill_bprf_spread;
 
 // Grow `buf` to at least `min_len` (never below its existing capacity) and
 // regenerate the whole BPRF spreading sequence into it.  Filling the complete
@@ -1543,5 +1543,5 @@ void HrpModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
     }
 }
 
-} // namespace mod
+} } // namespace hrp::tx
 } // namespace openuwb

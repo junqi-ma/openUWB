@@ -54,7 +54,8 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace openuwb::pipeline;
+using namespace openuwb::runtime::rx;
+using namespace openuwb::radio;
 
 namespace {
 

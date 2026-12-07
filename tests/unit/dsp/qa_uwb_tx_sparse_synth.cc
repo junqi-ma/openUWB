@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for openuwb::dsp::TxSparseSynth (sparse TX multi-phase synthesizer).
+ * QA for openuwb::hrp::tx::TxSparseSynth (sparse TX multi-phase synthesizer).
  *
  * The reference is built independently: the same real 998.4 MS/s work-grid
  * waveform is assembled by convolving the pulse events with the shaping taps,
@@ -46,13 +46,13 @@
 #include <string>
 #include <vector>
 
-using openuwb::dsp::TxGainMode;
-using openuwb::dsp::TxPulseEvent;
-using openuwb::dsp::TxSparseSynth;
-using openuwb::dsp::TxSparseSynthConfig;
-using openuwb::dsp::TxSparseSynthFrameParams;
-using openuwb::dsp::TxSparseSynthSplitOutput;
-using openuwb::dsp::TxSparseSynthStats;
+using openuwb::hrp::tx::TxGainMode;
+using openuwb::hrp::tx::TxPulseEvent;
+using openuwb::hrp::tx::TxSparseSynth;
+using openuwb::hrp::tx::TxSparseSynthConfig;
+using openuwb::hrp::tx::TxSparseSynthFrameParams;
+using openuwb::hrp::tx::TxSparseSynthSplitOutput;
+using openuwb::hrp::tx::TxSparseSynthStats;
 
 namespace {
 
@@ -242,9 +242,9 @@ std::vector<std::complex<float>> reference_resample(
     const std::vector<std::complex<float>>& x)
 {
     if (interp == 48)
-        return run_resampler<openuwb::core::RationalResampler48_65Core>(taps,
+        return run_resampler<openuwb::dsp::RationalResampler48_65Core>(taps,
                                                                         x);
-    return run_resampler<openuwb::core::RationalResampler32_65Core>(taps, x);
+    return run_resampler<openuwb::dsp::RationalResampler32_65Core>(taps, x);
 }
 
 size_t expected_native_len(uint32_t L,
@@ -268,11 +268,11 @@ size_t expected_native_len(uint32_t L,
 struct SimdGuard {
     int previous;
     explicit SimdGuard(bool disable)
-        : previous(openuwb::dsp::is_tx_sparse_simd_disabled() ? 1 : 0)
+        : previous(openuwb::hrp::tx::is_tx_sparse_simd_disabled() ? 1 : 0)
     {
-        openuwb::dsp::set_tx_sparse_simd_disabled(disable ? 1 : 0);
+        openuwb::hrp::tx::set_tx_sparse_simd_disabled(disable ? 1 : 0);
     }
-    ~SimdGuard() { openuwb::dsp::set_tx_sparse_simd_disabled(previous); }
+    ~SimdGuard() { openuwb::hrp::tx::set_tx_sparse_simd_disabled(previous); }
 };
 
 struct SynthResult {
@@ -948,7 +948,7 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_snapshot_outlives_synth)
     const auto events = make_events(packet, p.size(), 4, true, 77u);
     const size_t prefix_count = events.size() / 2;
 
-    std::shared_ptr<const openuwb::dsp::TxPrefixSnapshot> held_ref;
+    std::shared_ptr<const openuwb::hrp::tx::TxPrefixSnapshot> held_ref;
     std::vector<std::complex<int16_t>> expected_prefix;
     {
         auto h = std::make_unique<SplitHarness>();

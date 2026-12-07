@@ -28,18 +28,18 @@ public:
     ~UhdTxBackend() override;
 
     bool prepare(std::string& error) override;
-    echo::BurstStatus send_burst(const TxSendRequest& req,
+    radio::BurstStatus send_burst(const TxSendRequest& req,
                                  TxSendResult& out) override;
     bool wait_burst_ack(uint64_t schedule_index,
                         uint64_t wait_ms,
-                        echo::BurstStatus& out_status,
+                        radio::BurstStatus& out_status,
                         std::string& error) override;
-    echo::BurstStatus tune_channel(size_t logical_channel,
+    radio::BurstStatus tune_channel(size_t logical_channel,
                                    double hz,
                                    double& actual_hz,
                                    std::string& error) override;
     int64_t device_time_ticks() const override;
-    echo::TxAsyncCounts tx_async_counts() const override;
+    radio::TxAsyncCounts tx_async_counts() const override;
     void request_stop() override;
     bool stop_requested() const override;
 

@@ -10,10 +10,10 @@
 #include "resampler_core_impl.h"
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 template class RationalResamplerLmCore<48, 65>;
 template class RationalResamplerLmCore<32, 65>;
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

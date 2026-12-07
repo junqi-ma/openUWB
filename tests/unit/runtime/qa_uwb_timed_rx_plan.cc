@@ -22,15 +22,15 @@
 
 namespace {
 
-using openuwb::core::merge_physical_rx_intervals;
-using openuwb::core::PhysicalRxInterval;
-using openuwb::core::TimedRxAssembled;
-using openuwb::core::TimedRxChunk;
-using openuwb::core::TimedRxPlanConfig;
-using openuwb::core::TimedRxPlanCore;
-using openuwb::core::TimedRxRequest;
-using openuwb::core::TimedRxTerminal;
-using openuwb::core::TimedRxWindowSpec;
+using openuwb::runtime::merge_physical_rx_intervals;
+using openuwb::runtime::PhysicalRxInterval;
+using openuwb::runtime::TimedRxAssembled;
+using openuwb::runtime::TimedRxChunk;
+using openuwb::runtime::TimedRxPlanConfig;
+using openuwb::runtime::TimedRxPlanCore;
+using openuwb::runtime::TimedRxRequest;
+using openuwb::runtime::TimedRxTerminal;
+using openuwb::runtime::TimedRxWindowSpec;
 
 constexpr double kFs = 737280000.0;
 

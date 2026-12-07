@@ -79,7 +79,7 @@ uint64_t tap_hash(const sic::DiscreteCirModel& m){
  mix(m.active_lags.data(),m.active_count*sizeof(int16_t));
  return h;
 }
-void fill_rx_diag(const demod::DemodResult& d,RxDiag& r){
+void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r){
  r.sfd_bootstrap_us=d.stage_sfd_bootstrap_us;r.sfd_tail_us=d.stage_sfd_tail_retrack_us;
  r.sfd_cfo_refit_us=d.stage_sfd_cfo_refit_us;r.sfd_final_us=d.stage_sfd_final_us;
  r.sfd_other_us=d.stage_sfd_anchor_other_us;r.cfo_fit_us=d.stage_cfo_fit_us;r.cfo_rotate_us=d.stage_cfo_rotate_us;
@@ -221,11 +221,11 @@ void emit(std::ostream& o,const Row&r){
 struct Engine {
  boost::property_tree::ptree pub;
  sic::SicConfig cfg; sic::SicScratch scratch; sic::SicTemplates templ;
- sic::FullPacketScratch full; mod::HrpModConfig modcfg;
+ sic::FullPacketScratch full; openuwb::hrp::tx::HrpModConfig modcfg;
  sic::DiscreteCirConfig dcfg; sic::DiscreteCirScratch dscratch; sic::DiscreteCirTemplates dtempl;
  std::vector<C> sync,pre,ssync,out,ihat;
  std::unique_ptr<openuwb::hrp::rx::BurstDemodulator> comm_rx,sensing_rx;
- radar::RadarCirConfig rc;radar::RadarCirCoreScratch rs;
+ sensing::RadarCirConfig rc;sensing::RadarCirCoreScratch rs;
  int64_t sense_seed;size_t n;double fsamp=998400000.;bool cached_prefix=false;
  bool discrete=false,old_ready=false;
  Engine(const fs::path& p,bool use_prefix_cache=false,bool use_discrete=false,bool need_old=true,
@@ -275,7 +275,7 @@ struct Engine {
   sense_seed=pub.get<int64_t>("sensing_seed");
   modcfg.code_index=10;modcfg.sync_repetitions=64;modcfg.sfd_mode="4z2";modcfg.peak_amplitude=.8f;
   rc.use_predicted_timing=true;
-  if(!radar::prepare_radar_cir_core(rc,ssync.data(),ssync.size(),rc.cir_pre,rc.cir_post,rs))throw std::runtime_error("radar prepare");
+  if(!sensing::prepare_radar_cir_core(rc,ssync.data(),ssync.size(),rc.cir_pre,rc.cir_post,rs))throw std::runtime_error("radar prepare");
  }
  Row process(const std::vector<C>& y,size_t id,size_t source,const std::string& mode,
              Clock::time_point epoch,Clock::time_point arrival,bool realtime,double submit,double scheduled) {
@@ -302,7 +302,7 @@ struct Engine {
     r.copy=us(t,Clock::now());r.committed=false;r.reason=dm.reason?dm.reason:dm.status;
     r.lo=0;r.hi=0;r.first=us(epoch,Clock::now());
    } else {
-    wait_sample(n);t=Clock::now();demod::DemodResult decoded;
+    wait_sample(n);t=Clock::now();openuwb::hrp::rx::DemodResult decoded;
     decoded=comm_rx->run(y.data(),n,id,dm.q,sync);
     r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx);
     r.comm_stages={double(decoded.stage_timing_us),double(decoded.stage_cfo_us),double(decoded.stage_sfd_us),double(decoded.stage_cir_us),double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us)};
@@ -335,9 +335,9 @@ struct Engine {
    r.subtract+=std::max(0.,forward_wall-double(forward.reconstruct_us));r.committed=model.valid;r.reason=model.reason?model.reason:model.status;
    r.lo=model.valid?model.sub_lo:0;r.hi=model.valid?model.sub_hi:0;
   } else {
-   wait_sample(n);t=Clock::now();demod::DemodResult decoded;
+   wait_sample(n);t=Clock::now();openuwb::hrp::rx::DemodResult decoded;
    if(model.valid)decoded=comm_rx->run(y.data(),n,id,model.origin,sync);
-   else decoded.status=demod::DemodStatus::InvalidInput;
+   else decoded.status=openuwb::hrp::rx::DemodStatus::InvalidInput;
    r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx);
    r.comm_stages={double(decoded.stage_timing_us),double(decoded.stage_cfo_us),double(decoded.stage_sfd_us),double(decoded.stage_cir_us),double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us)};
    r.comm_status=int(decoded.status);r.comm_fcs=model.valid&&decoded.payload.fcs_pass;r.comm_hex=hex(decoded.payload.bytes);r.phr_length=decoded.phr.psdu_length;
@@ -351,7 +351,7 @@ struct Engine {
   r.sic=r.estimate+r.comm+r.validate+r.tx+r.channel+r.subtract+r.copy;
   }
   r.finish=us(epoch,Clock::now());r.ready=us(epoch,arrival)+(realtime?r.required*1e6/fsamp:0);
-  t=Clock::now();radar::RadarCirResult cr;radar::radar_cir_one(out.data(),n,sense_seed+64*1016,rc,rs,cr);r.cir=us(t,Clock::now());r.cir_status=int(cr.status);
+  t=Clock::now();sensing::RadarCirResult cr;sensing::radar_cir_one(out.data(),n,sense_seed+64*1016,rc,rs,cr);r.cir=us(t,Clock::now());r.cir_status=int(cr.status);
   t=Clock::now();auto sd=sensing_rx->run(out.data(),n,id,sense_seed,ssync);r.sense=us(t,Clock::now());r.sense_status=int(sd.status);r.sense_fcs=sd.payload.fcs_pass;r.sense_hex=hex(sd.payload.bytes);
   service=r.sic+r.cir+r.sense;r.service=service;r.result=us(epoch,Clock::now());r.thread_cpu=cpu_us()-cpu_begin;return r;
  }

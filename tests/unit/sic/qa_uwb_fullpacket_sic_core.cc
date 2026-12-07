@@ -9,8 +9,8 @@ namespace {
 using namespace openuwb;
 using cf=std::complex<float>;
 struct Fixture {
-    mod::HrpModConfig p;
-    mod::HrpModScratch ms;
+    openuwb::hrp::tx::HrpModConfig p;
+    openuwb::hrp::tx::HrpModScratch ms;
     std::vector<uint8_t> bytes,phr;
     std::vector<cf> wave,sync,y,out,ihat;
     sic::SicModel m;
@@ -19,13 +19,13 @@ struct Fixture {
         p.code_index=10;p.sync_repetitions=64;p.sfd_mode="4z2";p.peak_amplitude=.8f;
         bytes.resize(len-2);
         for(size_t i=0;i<bytes.size();++i) bytes[i]=uint8_t(17*i+7);
-        mod::append_ieee_fcs(bytes);
+        openuwb::hrp::tx::append_ieee_fcs(bytes);
         std::vector<int8_t> pb;
-        mod::detail::encode_phr19(bytes.size(),64,false,pb);
+        openuwb::hrp::tx::detail::encode_phr19(bytes.size(),64,false,pb);
         phr.assign(pb.begin(),pb.end());
-        const size_t cap=mod::packet_samples_998p4(64,8,bytes.size(),false,&p.pulse)+512;
+        const size_t cap=openuwb::hrp::tx::packet_samples_998p4(64,8,bytes.size(),false,&p.pulse)+512;
         ms.reserve(127,cap);wave.resize(cap);size_t count=0;
-        BOOST_REQUIRE(mod::modulate_one(bytes.data(),bytes.size(),p,ms,wave.data(),cap,count));
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(bytes.data(),bytes.size(),p,ms,wave.data(),cap,count));
         wave.resize(count);sync.assign(wave.begin(),wave.begin()+1016);
         for(auto&v:sync)v*=.37f;
         y.assign(count+512,cf(.001f,-.002f));out.resize(y.size());ihat.resize(y.size());

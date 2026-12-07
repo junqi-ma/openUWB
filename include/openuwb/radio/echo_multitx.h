@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace echo {
+namespace radio {
 
 // Fixed upper bound on TX channels (§5.1).  All hot-path arrays are
 // sized by this constant; configured counts are 1..kEchoMaxTxChannels.
@@ -745,7 +745,7 @@ multitx_jam_ptr(const MultiTxWindowBank& bank, int64_t delta,
     return bank.jam_backing.data() + static_cast<size_t>(win) * 2;
 }
 
-} // namespace echo
+} // namespace radio
 } // namespace openuwb
 
 #endif /* INCLUDED_OPENUWB_RADIO_ECHO_MULTITX_H */

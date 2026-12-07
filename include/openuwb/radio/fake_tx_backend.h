@@ -28,14 +28,14 @@ public:
         int64_t device_time_start = 0;
         int64_t device_time_auto_advance = 0;
         size_t channel_count = 1;
-        std::map<uint64_t, echo::BurstStatus> faults;
+        std::map<uint64_t, radio::BurstStatus> faults;
     };
 
     struct FakeTxRecord {
         uint64_t schedule_index = 0;
         bool timed = true;
         int64_t tx_ticks = 0;
-        echo::BurstStatus status = echo::BurstStatus::Ok;
+        radio::BurstStatus status = radio::BurstStatus::Ok;
         uint64_t samples_requested = 0;
         uint64_t samples_sent = 0;
         uint64_t reissues = 0;
@@ -61,11 +61,11 @@ public:
         device_ticks_.store(cfg_.device_time_start, std::memory_order_relaxed);
         records_.clear();
         consumed_faults_.clear();
-        async_counts_ = echo::TxAsyncCounts{};
+        async_counts_ = radio::TxAsyncCounts{};
         return true;
     }
 
-    echo::BurstStatus send_burst(const TxSendRequest& req,
+    radio::BurstStatus send_burst(const TxSendRequest& req,
                                  TxSendResult& out) override
     {
         out = TxSendResult{};
@@ -75,18 +75,18 @@ public:
 
         std::lock_guard<std::mutex> lk(mutex_);
         if (!prepared_) {
-            out.status = echo::BurstStatus::BackendError;
+            out.status = radio::BurstStatus::BackendError;
             out.error = "backend not prepared";
             return out.status;
         }
         if (stop_requested_.load(std::memory_order_acquire)) {
-            out.status = echo::BurstStatus::StopDuringIo;
+            out.status = radio::BurstStatus::StopDuringIo;
             out.error = "stop requested";
             return out.status;
         }
-        if (req.channel_count == 0 || req.channel_count > echo::kEchoMaxTxChannels ||
+        if (req.channel_count == 0 || req.channel_count > radio::kEchoMaxTxChannels ||
             req.fragment_count == 0) {
-            out.status = echo::BurstStatus::BrokenChain;
+            out.status = radio::BurstStatus::BrokenChain;
             out.error = "invalid channel or fragment count";
             return out.status;
         }
@@ -96,8 +96,8 @@ public:
             consumed_faults_.find(req.schedule_index) == consumed_faults_.end()) {
             consumed_faults_[req.schedule_index] = true;
             out.status = fit->second;
-            out.error = echo::burst_status_to_string(out.status);
-            if (out.status == echo::BurstStatus::LateCommand) {
+            out.error = radio::burst_status_to_string(out.status);
+            if (out.status == radio::BurstStatus::LateCommand) {
                 ++async_counts_.time_error;
             } else {
                 ++async_counts_.underflow;
@@ -106,7 +106,7 @@ public:
         }
 
         if (req.timed && req.tx_ticks <= device_ticks_.load(std::memory_order_relaxed)) {
-            out.status = echo::BurstStatus::LateCommand;
+            out.status = radio::BurstStatus::LateCommand;
             out.error = "tx_ticks <= device_time";
             ++async_counts_.time_error;
             return out.status;
@@ -133,25 +133,25 @@ public:
                 count = req.multi_fragments[i].count;
                 flags = req.multi_fragments[i].flags;
             } else {
-                out.status = echo::BurstStatus::BrokenChain;
+                out.status = radio::BurstStatus::BrokenChain;
                 out.error = "missing fragment pointer";
                 return out.status;
             }
             if (count == 0) {
-                out.status = echo::BurstStatus::BrokenChain;
+                out.status = radio::BurstStatus::BrokenChain;
                 out.error = "zero-length fragment";
                 return out.status;
             }
             if (i == 0) {
-                if (!(flags & echo::kFlagStartOfBurst) ||
-                    (req.timed && !(flags & echo::kFlagTimeSpec))) {
-                    out.status = echo::BurstStatus::BrokenChain;
+                if (!(flags & radio::kFlagStartOfBurst) ||
+                    (req.timed && !(flags & radio::kFlagTimeSpec))) {
+                    out.status = radio::BurstStatus::BrokenChain;
                     out.error = "first fragment missing SOB/time_spec";
                     return out.status;
                 }
             }
-            if (i + 1 == req.fragment_count && !(flags & echo::kFlagEndOfBurst)) {
-                out.status = echo::BurstStatus::BrokenChain;
+            if (i + 1 == req.fragment_count && !(flags & radio::kFlagEndOfBurst)) {
+                out.status = radio::BurstStatus::BrokenChain;
                 out.error = "last fragment missing EOB";
                 return out.status;
             }
@@ -170,7 +170,7 @@ public:
                         ? req.fragments[i].tx_data
                         : req.multi_fragments[i].tx_data[c];
                     if (!ptr) {
-                        out.status = echo::BurstStatus::BrokenChain;
+                        out.status = radio::BurstStatus::BrokenChain;
                         out.error = "null tx_data";
                         return out.status;
                     }
@@ -183,7 +183,7 @@ public:
         }
 
         if (total_sent != req.total_samples) {
-            out.status = echo::BurstStatus::BrokenChain;
+            out.status = radio::BurstStatus::BrokenChain;
             out.error = "fragment sum != total_samples";
             return out.status;
         }
@@ -198,8 +198,8 @@ public:
         out.wire_samples_requested = req.total_samples * req.channel_count;
         out.wire_samples_sent = total_sent * req.channel_count;
         out.reissues = reissues;
-        out.status = (reissues > 0) ? echo::BurstStatus::PartialHandled
-                                    : echo::BurstStatus::Ok;
+        out.status = (reissues > 0) ? radio::BurstStatus::PartialHandled
+                                    : radio::BurstStatus::Ok;
 
         rec.samples_sent = total_sent;
         rec.reissues = reissues;
@@ -210,15 +210,15 @@ public:
 
     bool wait_burst_ack(uint64_t /*schedule_index*/,
                         uint64_t /*wait_ms*/,
-                        echo::BurstStatus& out_status,
+                        radio::BurstStatus& out_status,
                         std::string& error) override
     {
         error.clear();
-        out_status = echo::BurstStatus::Ok;
+        out_status = radio::BurstStatus::Ok;
         return true;
     }
 
-    echo::BurstStatus tune_channel(size_t logical_channel,
+    radio::BurstStatus tune_channel(size_t logical_channel,
                                    double hz,
                                    double& actual_hz,
                                    std::string& error) override
@@ -226,11 +226,11 @@ public:
         std::lock_guard<std::mutex> lk(mutex_);
         if (logical_channel >= channel_freqs_.size()) {
             error = "channel out of range";
-            return echo::BurstStatus::BackendError;
+            return radio::BurstStatus::BackendError;
         }
         channel_freqs_[logical_channel] = hz;
         actual_hz = hz;
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
     }
 
     int64_t device_time_ticks() const override
@@ -243,7 +243,7 @@ public:
         device_ticks_.store(ticks, std::memory_order_relaxed);
     }
 
-    echo::TxAsyncCounts tx_async_counts() const override
+    radio::TxAsyncCounts tx_async_counts() const override
     {
         std::lock_guard<std::mutex> lk(mutex_);
         return async_counts_;
@@ -274,7 +274,7 @@ private:
     std::vector<double> channel_freqs_;
     std::vector<FakeTxRecord> records_;
     std::map<uint64_t, bool> consumed_faults_;
-    echo::TxAsyncCounts async_counts_;
+    radio::TxAsyncCounts async_counts_;
 };
 
 } // namespace tx

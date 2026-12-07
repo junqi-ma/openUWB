@@ -30,7 +30,7 @@
 
 namespace {
 
-using namespace openuwb::demod;
+using namespace openuwb::hrp::rx;
 
 constexpr size_t kSym = openuwb::hrp::kHrpSamplesPerSymbol;
 constexpr double kWorkBandHz = 998.4e6;

@@ -14,7 +14,7 @@
 //                            shaped_ternary_dot_single() near the frame edge;
 //   * SparseCirTemplate    : sparse_ternary_dot_4lag() / SyncMatchedFilter;
 //   * RealSyncTemplate     : real_template_dot_4lag() / ..._single();
-//   * any other waveform   : openuwb::core::conjugate_dot() (VOLK).
+//   * any other waveform   : openuwb::dsp::conjugate_dot() (VOLK).
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
 // DemodScratch and are only rebuilt when their content key changes.
@@ -26,7 +26,7 @@
 #include <complex>
 #include <cstdint>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 
 namespace {
 
@@ -299,4 +299,4 @@ size_t sample_sync_symbols_simd(
     return produced;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

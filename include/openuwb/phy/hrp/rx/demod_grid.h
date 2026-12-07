@@ -6,7 +6,7 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 
 
 // Low-SNR policy gates: normalized correlation metrics (not dB).
@@ -100,4 +100,4 @@ inline bool integer_chip_grid(double samples_per_chip)
 }
 
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -71,7 +71,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace rxfusion {
 
 // BPRF 6.81 Mb/s payload geometry (same constants as bprf_demod()).
@@ -1203,5 +1203,5 @@ bool correlate_phr_known_hop(const std::complex<float>* rx,
                              Timings* timings = nullptr);
 
 } // namespace rxfusion
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

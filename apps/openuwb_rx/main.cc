@@ -15,14 +15,14 @@
 
 int main(int argc, char** argv)
 try {
-    openuwb::live::LiveRxCli cli =
-        openuwb::live::parse_live_rx_cli(argc, argv);
+    openuwb::app::LiveRxCli cli =
+        openuwb::app::parse_live_rx_cli(argc, argv);
     if (cli.help) {
-        openuwb::live::print_live_help();
+        openuwb::app::print_live_help();
         return 0;
     }
-    openuwb::live::validate_live_rx_config(cli.config);
-    return openuwb::live::run_live_rx(cli.config);
+    openuwb::app::validate_live_rx_config(cli.config);
+    return openuwb::app::run_live_rx(cli.config);
 } catch (const std::exception& e) {
     // Top-level diagnostics go to the shared logger (stderr).  The console
     // script only matches substrings and the exit status, and the prefix is

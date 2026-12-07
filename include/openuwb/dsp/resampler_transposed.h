@@ -37,7 +37,7 @@
  * AVX-512 8-macroblock microkernel lives in
  * uwb_resampler_transposed_avx512.cc behind function target
  * attributes, and is dispatched only when
- * UWB_SIMD_HAVE_AVX512 && simd::runtime_supported().
+ * UWB_SIMD_HAVE_AVX512 && openuwb::support::simd::runtime_supported().
  * Implementations of TransposedResampler live in
  * lib/dsp/uwb_resampler_transposed.cc; this header keeps the class
  * declaration and the public types only.
@@ -65,7 +65,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 namespace simd {
 namespace transposed {
 
@@ -247,5 +247,5 @@ using TransposedResampler32_65 = TransposedResampler<32, 65>;
 
 } // namespace transposed
 } // namespace simd
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

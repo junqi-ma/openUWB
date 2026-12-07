@@ -20,7 +20,7 @@
 #include <cstdint>
 
 namespace openuwb {
-namespace radar_meta {
+namespace sensing {
 
 inline constexpr size_t kMaxRadarBurstSamples = 2097152; // 1<<21, 2048-SYNC RX
 
@@ -128,5 +128,5 @@ inline constexpr const char* kLengthKeys[] = {
     "rx_capture_samples",
 };
 
-} // namespace radar_meta
+} // namespace sensing
 } // namespace openuwb

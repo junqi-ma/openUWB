@@ -3,7 +3,7 @@
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
 #include <openuwb/phy/hrp/rx/detail/execution_plan.h>
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 namespace {
 
 struct StageClock {
@@ -1296,4 +1296,4 @@ DemodResult demodulate_one(const std::complex<float>* rx,
 }
 
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

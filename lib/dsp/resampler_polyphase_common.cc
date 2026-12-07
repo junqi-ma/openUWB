@@ -15,7 +15,7 @@
 #include <complex>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 static_assert(sizeof(RationalResampler65_48Core) ==
                   sizeof(RationalResampler65_48Core),
@@ -24,5 +24,5 @@ static_assert(sizeof(RationalResampler48_65Core) ==
                   sizeof(RationalResampler48_65Core),
               "48/65 TX kernel alias must be complete");
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

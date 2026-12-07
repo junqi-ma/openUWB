@@ -107,7 +107,7 @@
 #include <openuwb/dsp/resampler_transposed.h>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 /**
  * RS-3: 64-byte aligned allocator for the resampler coefficient tables.
@@ -878,5 +878,5 @@ using RationalResampler65_32Core = RationalResamplerLmCore<65, 32>;
 using RationalResampler48_65Core = RationalResamplerLmCore<48, 65>;
 using RationalResampler32_65Core = RationalResamplerLmCore<32, 65>;
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

@@ -299,7 +299,7 @@ struct SicUnifiedConfig {
     // Helper conversion methods to backend-specific configs
     UWB_API SicConfig to_sic_config() const;
     UWB_API DiscreteCirConfig to_discrete_cir_config() const;
-    UWB_API mod::HrpModConfig to_hrp_mod_config() const;
+    UWB_API openuwb::hrp::tx::HrpModConfig to_hrp_mod_config() const;
 };
 
 // ---------------------------------------------------------------------------
@@ -443,8 +443,8 @@ struct SicUnifiedScratch {
     DiscreteCirScratch discrete;
     SicScratch fractional;
     FullPacketScratch fullpacket;
-    mod::HrpModScratch modulator;
-    demod::core::DemodScratch demod;
+    openuwb::hrp::tx::HrpModScratch modulator;
+    openuwb::hrp::rx::core::DemodScratch demod;
 
     // Unified working vectors (pre-reserved to capacity)
     std::vector<std::complex<float>> work_waveform;
@@ -460,7 +460,7 @@ struct SicUnifiedScratch {
     size_t cached_preamble_samples = 0;
     std::vector<std::complex<float>> cached_sync_vec;
     std::vector<std::complex<float>> cached_preamble_waveform;
-    std::vector<mod::PulseEvent> cached_preamble_events;
+    std::vector<openuwb::hrp::tx::PulseEvent> cached_preamble_events;
     // Ipatov backend only: the SYNC + SFD prefix as UNIT impulses (+-1 at the
     // pulse positions, 0 elsewhere).  The Ipatov model is fitted against the
     // unit reference SYNC and its taps already contain the pulse shaping, so

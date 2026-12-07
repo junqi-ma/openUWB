@@ -3,7 +3,7 @@
 
 #include <openuwb/phy/hrp/rx/rx_sync_opt.h>
 
-namespace openuwb::demod::rxopt {
+namespace openuwb::hrp::rx::rxopt {
 
 struct SparseCirEntry {
     size_t pos = 0;      // sample index in [0, 1016), always even: 2 * j
@@ -196,8 +196,8 @@ inline void sparse_ternary_dot_16lag(const std::complex<float>* rx,
                                      std::complex<float> out[16])
 {
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::sparse_ternary_dot_16lag(
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
+        openuwb::dsp::simd::avx512::sparse_ternary_dot_16lag(
             rx, tmpl.pos_off, tmpl.pos_count, tmpl.neg_off, tmpl.neg_count,
             out);
         return;
@@ -218,8 +218,8 @@ inline void sparse_ternary_dot_32lag(const std::complex<float>* rx,
                                      std::complex<float> out[32])
 {
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::sparse_ternary_dot_32lag(
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
+        openuwb::dsp::simd::avx512::sparse_ternary_dot_32lag(
             rx, tmpl.pos_off, tmpl.pos_count, tmpl.neg_off, tmpl.neg_count,
             out);
         return;
@@ -255,8 +255,8 @@ inline void pack_even_complex(const std::complex<float>* src,
                               std::complex<float>* dst)
 {
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::pack_even_complex(src, even_count, dst);
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
+        openuwb::dsp::simd::avx512::pack_even_complex(src, even_count, dst);
         return;
     }
 #endif
@@ -436,7 +436,7 @@ public:
             return real_template_dot_single(rx, real_, length_);
         if (volk_complex_)
             return conjugate_dot(rx, dense_, length_);
-        return openuwb::core::conjugate_dot_scalar(rx, dense_, length_);
+        return openuwb::dsp::conjugate_dot_scalar(rx, dense_, length_);
     }
 
     // Visit consecutive lags in increasing order. The caller guarantees
@@ -452,11 +452,11 @@ public:
         if (sparse_) {
             size_t lag = 0;
 #if UWB_SIMD_HAVE_AVX512
-            if (use_avx512(openuwb::core::simd::KernelGroup::Sync))
+            if (use_avx512(openuwb::support::simd::KernelGroup::Sync))
                 lag = visit_batches<32>(
                     rx, lag_count, lag, visit,
                     [&](const auto* in, auto* out) {
-                        openuwb::core::simd::avx512::sparse_ternary_dot_32lag(
+                        openuwb::dsp::simd::avx512::sparse_ternary_dot_32lag(
                             in, sparse_->pos_off, sparse_->pos_count,
                             sparse_->neg_off, sparse_->neg_count, out);
                     });
@@ -607,4 +607,4 @@ void correlate_cir_sparse(const std::complex<float>* corr,
                           size_t tap_count,
                           std::vector<std::complex<float>>& values);
 
-} // namespace openuwb::demod::rxopt
+} // namespace openuwb::hrp::rx::rxopt

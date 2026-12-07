@@ -23,7 +23,7 @@
 #include <limits>
 #include <vector>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -281,7 +281,7 @@ bool stage_sfd(const std::complex<float>* rx,
             1.0 / (static_cast<double>(n_sync) * sync_energy);
         const double sync_metric =
             (std::norm(sync_sum) * sync_scale_sq) /
-            (sync_pwr + static_cast<double>(openuwb::core::kUwbEpsilon));
+            (sync_pwr + static_cast<double>(openuwb::dsp::kUwbEpsilon));
         if (sync_metric < 0.5 * static_cast<double>(kSfdGridPeakFloor))
             return false;
         const double denom = std::sqrt(std::norm(sync_sum) * std::norm(sfd_ref));
@@ -757,7 +757,7 @@ bool stage_sfd(const std::complex<float>* rx,
         if (use_real_sfd_fast)
             best *= sfd_scale * sfd_scale;
         const float power = window_power_8acc(rx + best_j, sfd_len);
-        best /= power + openuwb::core::kUwbEpsilon;
+        best /= power + openuwb::dsp::kUwbEpsilon;
     }
     out.metric = best;
     out.polarity = 1;
@@ -792,4 +792,4 @@ bool stage_sfd(const std::complex<float>* rx,
                      scratch, ensure_derotated);
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -42,14 +42,14 @@
 #include <vector>
 
 namespace openuwb {
-namespace uhd {
+namespace radio {
 
 // ---------------------------------------------------------------------------
 // UHD ABI constants (integer values; cross-checked with static_assert in
 // the UHD-linked TU).
 // ---------------------------------------------------------------------------
 
-// uhd::rx_metadata_t::error_code_t (REAL UHD 4.1 ABI — NOT contiguous:
+// radio::rx_metadata_t::error_code_t (REAL UHD 4.1 ABI — NOT contiguous:
 // late=0x2, broken_chain=0x4, overflow=0x8, alignment=0xc, bad_packet=0xf;
 // cross-checked with static_assert in the UHD-linked TU).
 inline constexpr int32_t kUhdRxErrorNone = 0x0;
@@ -60,7 +60,7 @@ inline constexpr int32_t kUhdRxErrorOverflow = 0x8;
 inline constexpr int32_t kUhdRxErrorAlignment = 0xc;
 inline constexpr int32_t kUhdRxErrorBadPacket = 0xf;
 
-// uhd::async_metadata_t::event_code_t (bitmask; USER_PAYLOAD = 0x40 is
+// radio::async_metadata_t::event_code_t (bitmask; USER_PAYLOAD = 0x40 is
 // informational, not an error).
 inline constexpr uint32_t kUhdAsyncBurstAck = 0x1;
 inline constexpr uint32_t kUhdAsyncUnderflow = 0x2;
@@ -73,23 +73,23 @@ inline constexpr uint32_t kUhdAsyncUserPayload = 0x40;
 // Map one UHD RX stream error code (rx_metadata_t::error_code as int) to
 // the backend BurstStatus the EchoTimer worker understands.  ERROR_CODE_NONE
 // is not an error: it returns Ok (the caller continues its recv loop).
-inline echo::BurstStatus map_uhd_rx_error_code(int32_t code)
+inline radio::BurstStatus map_uhd_rx_error_code(int32_t code)
 {
     switch (code) {
     case kUhdRxErrorNone:
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
     case kUhdRxErrorTimeout:
-        return echo::BurstStatus::Timeout;
+        return radio::BurstStatus::Timeout;
     case kUhdRxErrorOverflow:
-        return echo::BurstStatus::Overflow;
+        return radio::BurstStatus::Overflow;
     case kUhdRxErrorLateCommand:
-        return echo::BurstStatus::LateCommand;
+        return radio::BurstStatus::LateCommand;
     case kUhdRxErrorBrokenChain:
-        return echo::BurstStatus::BrokenChain;
+        return radio::BurstStatus::BrokenChain;
     default:
         // alignment / bad_packet / anything unknown: transport-level
         // failure needing intervention.
-        return echo::BurstStatus::BackendError;
+        return radio::BurstStatus::BackendError;
     }
 }
 
@@ -97,32 +97,32 @@ inline echo::BurstStatus map_uhd_rx_error_code(int32_t code)
 // bitmask) to a BurstStatus.  Multiple bits can be set in one event; the
 // most severe mapping wins.  BURST_ACK / no bits are normal (Ok); any
 // non-ack event is appended to `note` for the per-burst uhd_error string.
-inline echo::BurstStatus map_uhd_tx_async_event(uint32_t event_code,
+inline radio::BurstStatus map_uhd_tx_async_event(uint32_t event_code,
                                                 std::string& note)
 {
     if (event_code == 0 || event_code == kUhdAsyncBurstAck)
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
 
-    echo::BurstStatus worst = echo::BurstStatus::Ok;
-    auto bump = [&](echo::BurstStatus s, const char* what) {
+    radio::BurstStatus worst = radio::BurstStatus::Ok;
+    auto bump = [&](radio::BurstStatus s, const char* what) {
         note += note.empty() ? what : std::string(", ") + what;
         // Severity: LateCommand beats transport errors; any event keeps
         // the burst non-ok.
-        if (s == echo::BurstStatus::LateCommand)
+        if (s == radio::BurstStatus::LateCommand)
             worst = s;
-        else if (worst == echo::BurstStatus::Ok)
+        else if (worst == radio::BurstStatus::Ok)
             worst = s;
     };
     if (event_code & kUhdAsyncTimeError)
-        bump(echo::BurstStatus::LateCommand, "tx_time_error");
+        bump(radio::BurstStatus::LateCommand, "tx_time_error");
     if (event_code & (kUhdAsyncUnderflow | kUhdAsyncUnderflowInPacket))
-        bump(echo::BurstStatus::BackendError, "tx_underflow");
+        bump(radio::BurstStatus::BackendError, "tx_underflow");
     if (event_code & (kUhdAsyncSeqError | kUhdAsyncSeqErrorInBurst))
-        bump(echo::BurstStatus::BackendError, "tx_seq_error");
+        bump(radio::BurstStatus::BackendError, "tx_seq_error");
     // USER_PAYLOAD (0x40) is informational; unknown bits above it are
     // surfaced rather than silently dropped.
     if (event_code & ~uint32_t(0x7F))
-        bump(echo::BurstStatus::BackendError, "tx_unknown_event");
+        bump(radio::BurstStatus::BackendError, "tx_unknown_event");
     return worst;
 }
 
@@ -143,7 +143,7 @@ inline std::string make_device_unavailable_error(const std::string& what)
 // The FIRST fragment of a burst carries kFlagTimeSpec + kFlagStartOfBurst,
 // the LAST fragment carries kFlagEndOfBurst, intermediates carry neither,
 // and every fragment is non-empty.  Violations are broken chains.
-inline bool validate_fragment_flags(const echo::BurstFragment* frags,
+inline bool validate_fragment_flags(const radio::BurstFragment* frags,
                                     size_t count,
                                     std::string* error = nullptr)
 {
@@ -160,15 +160,15 @@ inline bool validate_fragment_flags(const echo::BurstFragment* frags,
         if (frags[i].count == 0)
             return fail("fragment with zero samples");
         if (i == 0) {
-            if (!(f & echo::kFlagTimeSpec) || !(f & echo::kFlagStartOfBurst))
+            if (!(f & radio::kFlagTimeSpec) || !(f & radio::kFlagStartOfBurst))
                 return fail("first fragment lacks time spec + SOB");
-        } else if (f & (echo::kFlagTimeSpec | echo::kFlagStartOfBurst)) {
+        } else if (f & (radio::kFlagTimeSpec | radio::kFlagStartOfBurst)) {
             return fail("SOB / time spec outside the first fragment");
         }
         if (i + 1 == count) {
-            if (!(f & echo::kFlagEndOfBurst))
+            if (!(f & radio::kFlagEndOfBurst))
                 return fail("last fragment lacks EOB");
-        } else if (f & echo::kFlagEndOfBurst) {
+        } else if (f & radio::kFlagEndOfBurst) {
             return fail("EOB outside the last fragment");
         }
     }
@@ -229,7 +229,7 @@ inline bool ticks_from_time_parts(int64_t full, double frac, double rate_hz,
     const int64_t whole = static_cast<int64_t>(whole_d);
     const int64_t frac_ticks = static_cast<int64_t>(
         std::llround(frac * rate_hz));
-    return radar::radar_i64_add(whole, frac_ticks, ticks);
+    return sensing::radar_i64_add(whole, frac_ticks, ticks);
 }
 
 // ---------------------------------------------------------------------------
@@ -320,11 +320,11 @@ inline bool validate_tx_channels(
         return false;
     };
     if (channels.empty() ||
-        channels.size() > echo::kEchoMaxTxChannels)
+        channels.size() > radio::kEchoMaxTxChannels)
         return fail("tx_channels must hold 1..kEchoMaxTxChannels entries");
     for (size_t i = 0; i < channels.size(); ++i) {
         const auto& c = channels[i];
-        if (c.channel >= echo::kEchoMaxTxChannels)
+        if (c.channel >= radio::kEchoMaxTxChannels)
             return fail("tx channel index out of range");
         for (size_t j = 0; j < i; ++j)
             if (channels[j].channel == c.channel)
@@ -471,7 +471,7 @@ inline bool build_uhd_dry_run_plan(const UhdBurstBackendConfig& cfg,
         return fail("burst geometry needs too many fragments");
 
     int64_t rx_ticks = 0;
-    if (!radar::radar_i64_sub(t0_ticks, grid.pre_guard_ticks, rx_ticks) ||
+    if (!sensing::radar_i64_sub(t0_ticks, grid.pre_guard_ticks, rx_ticks) ||
         rx_ticks < 0)
         return fail("t0_ticks must leave room for pre_guard (rx_ticks >= 0)");
 
@@ -613,7 +613,7 @@ inline std::string print_uhd_dry_run_plan(const UhdDryRunPlan& p)
     return os.str();
 }
 
-} // namespace uhd
+} // namespace radio
 } // namespace openuwb
 
 #endif /* INCLUDED_OPENUWB_RADIO_UHD_BACKEND_CONFIG_H */

@@ -111,7 +111,7 @@ const char* canonical_sfd(const char* sfd)
 
 /// Copy an HrpModConfig without the vector reallocation that a plain
 /// assignment would perform once out.mod_cfg already has capacity.
-void copy_mod_cfg(mod::HrpModConfig& dst, const mod::HrpModConfig& src)
+void copy_mod_cfg(openuwb::hrp::tx::HrpModConfig& dst, const openuwb::hrp::tx::HrpModConfig& src)
 {
     dst.code_index = src.code_index;
     dst.sync_repetitions = src.sync_repetitions;
@@ -152,29 +152,29 @@ void resize_psdu_deterministic(std::vector<uint8_t>& v, size_t n)
         v[i] = static_cast<uint8_t>(i & 0xffu);
 }
 
-bool valid_pulse_spec(const mod::PulseSpec& pulse)
+bool valid_pulse_spec(const openuwb::hrp::tx::PulseSpec& pulse)
 {
     switch (pulse.shape) {
-    case mod::PulseShape::Gaussian:
+    case openuwb::hrp::tx::PulseShape::Gaussian:
         return std::isfinite(pulse.gaussian_sigma_ns) &&
                pulse.gaussian_sigma_ns > 0.0f;
-    case mod::PulseShape::Blackman:
+    case openuwb::hrp::tx::PulseShape::Blackman:
         return std::isfinite(pulse.blackman_bw_mhz) &&
                pulse.blackman_bw_mhz > 0.0f &&
                pulse.blackman_bw_mhz < 499.2f;
-    case mod::PulseShape::External:
+    case openuwb::hrp::tx::PulseShape::External:
         return pulse.external_n_taps >= 2 &&
-               pulse.external_n_taps <= mod::kMaxExternalPulseTaps;
+               pulse.external_n_taps <= openuwb::hrp::tx::kMaxExternalPulseTaps;
     default:
         return true;
     }
 }
 
-bool validate_mod_cfg(const mod::HrpModConfig& cfg, std::string& error)
+bool validate_mod_cfg(const openuwb::hrp::tx::HrpModConfig& cfg, std::string& error)
 {
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
-    if (!mod::detail::sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0) {
+    if (!openuwb::hrp::tx::detail::sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0) {
         error = "invalid SFD mode";
         return false;
     }
@@ -186,7 +186,7 @@ bool validate_mod_cfg(const mod::HrpModConfig& cfg, std::string& error)
         error = "invalid pulse specification";
         return false;
     }
-    if (cfg.pulse.shape == mod::PulseShape::External &&
+    if (cfg.pulse.shape == openuwb::hrp::tx::PulseShape::External &&
         cfg.external_taps.size() != cfg.pulse.external_n_taps) {
         error = "external pulse tap count does not match external_n_taps";
         return false;
@@ -402,7 +402,7 @@ struct JsonOverride {
     double freq_hz = 0.0;
 
     bool has_gain_mode = false;
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
 
     void reset()
     {
@@ -579,7 +579,7 @@ struct JsonScanner {
             if (key == "sfd") {
                 const int8_t* data = nullptr;
                 size_t n = 0;
-                if (!mod::detail::sfd_lookup(val.c_str(), data, n) || n == 0) {
+                if (!openuwb::hrp::tx::detail::sfd_lookup(val.c_str(), data, n) || n == 0) {
                     error = "unknown sfd mode: " + val;
                     return false;
                 }
@@ -588,13 +588,13 @@ struct JsonScanner {
             } else if (key == "gain_mode") {
                 if (val == "auto") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = dsp::TxGainMode::AutoPeak;
+                    ov.gain_mode = hrp::tx::TxGainMode::AutoPeak;
                 } else if (val == "fixed") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = dsp::TxGainMode::FixedNominal;
+                    ov.gain_mode = hrp::tx::TxGainMode::FixedNominal;
                 } else if (val == "explicit") {
                     ov.has_gain_mode = true;
-                    ov.gain_mode = dsp::TxGainMode::ExplicitScale;
+                    ov.gain_mode = hrp::tx::TxGainMode::ExplicitScale;
                 } else {
                     error = "unknown gain_mode: " + val;
                     return false;
@@ -774,7 +774,7 @@ bool parse_json_line(const std::string& line,
 // estimate_native_tx_samples
 // ---------------------------------------------------------------------------
 
-size_t estimate_native_tx_samples(const mod::HrpModConfig& cfg,
+size_t estimate_native_tx_samples(const openuwb::hrp::tx::HrpModConfig& cfg,
                                   size_t psdu_bytes,
                                   bool append_fcs,
                                   double native_rate_hz)
@@ -788,12 +788,12 @@ size_t estimate_native_tx_samples(const mod::HrpModConfig& cfg,
 
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
-    if (!mod::detail::sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0)
+    if (!openuwb::hrp::tx::detail::sfd_lookup(cfg.sfd_mode, sfd, n_sfd) || n_sfd == 0)
         return 0;
 
     const size_t wire = psdu_bytes + (append_fcs ? 2u : 0u);
     const size_t work =
-        mod::packet_samples_998p4(cfg.sync_repetitions, n_sfd, wire,
+        openuwb::hrp::tx::packet_samples_998p4(cfg.sync_repetitions, n_sfd, wire,
                                   cfg.insert_sts, &cfg.pulse);
     if (work == 0)
         return 0;
@@ -1599,7 +1599,7 @@ struct ScheduleFrameSource::Impl {
             bool any_sts = cfg.base_mod_cfg.insert_sts;
             for (uint8_t v : cfg.sts_seq)
                 any_sts = any_sts || v != 0;
-            mod::HrpModConfig hcfg = cfg.base_mod_cfg;
+            openuwb::hrp::tx::HrpModConfig hcfg = cfg.base_mod_cfg;
             hcfg.sync_repetitions = max_sync;
             hcfg.insert_sts = any_sts;
             hint = estimate_native_tx_samples(
@@ -1950,7 +1950,7 @@ struct ScheduleFrameSource::Impl {
         if (cfg.base_mod_cfg.sfd_mode) {
             const int8_t* data = nullptr;
             size_t n = 0;
-            if (!mod::detail::sfd_lookup(cfg.base_mod_cfg.sfd_mode, data,
+            if (!openuwb::hrp::tx::detail::sfd_lookup(cfg.base_mod_cfg.sfd_mode, data,
                                          n) || n == 0) {
                 error = "invalid base SFD mode";
                 return false;
@@ -1959,7 +1959,7 @@ struct ScheduleFrameSource::Impl {
         for (const auto& s : cfg.sfd_seq) {
             const int8_t* data = nullptr;
             size_t n = 0;
-            if (!mod::detail::sfd_lookup(s.c_str(), data, n) || n == 0) {
+            if (!openuwb::hrp::tx::detail::sfd_lookup(s.c_str(), data, n) || n == 0) {
                 error = "invalid sfd_seq entry: " + s;
                 return false;
             }
@@ -2019,7 +2019,7 @@ struct ScheduleFrameSource::Impl {
         // can still produce up to 125 bytes on any later frame.
         max_psdu = kMaxPsduBytes;
 
-        mod::HrpModConfig hint_cfg = cfg.base_mod_cfg;
+        openuwb::hrp::tx::HrpModConfig hint_cfg = cfg.base_mod_cfg;
         hint_cfg.sync_repetitions = max_sync;
         hint_cfg.insert_sts = any_sts;
         hint = estimate_native_tx_samples(hint_cfg, hint_psdu, cfg.append_fcs,

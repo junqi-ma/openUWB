@@ -2,7 +2,7 @@
 #pragma once
 #include <openuwb/phy/hrp/rx/demod_phr.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 7 — payload BPM-BPSK + RS + FCS (R4).
 // Mirrors helperUWBPayloadDecode + lrwpan.internal.hrpRS + ieee802154CRC16:
@@ -66,4 +66,4 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
                              const std::vector<float>* phr_llr1 = nullptr,
                              double cfo_w_rad = 0.0);
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace runtime {
 
 const char* timed_rx_terminal_name(TimedRxTerminal t)
 {
@@ -432,5 +432,5 @@ std::vector<PhysicalRxInterval> merge_physical_rx_intervals(
     return out;
 }
 
-} // namespace core
+} // namespace runtime
 } // namespace openuwb

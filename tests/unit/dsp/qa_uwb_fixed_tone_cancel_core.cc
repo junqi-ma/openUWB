@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-using namespace openuwb::core;
+using namespace openuwb::dsp;
 
 namespace {
 

@@ -52,16 +52,16 @@
 #endif
 
 namespace openuwb {
-namespace pipeline {
+namespace radio {
 
 // UhdDeviceSc16Source
 // ---------------------------------------------------------------------------
 #if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
 
 struct UhdDeviceSc16Source::Impl {
-    uhd::usrp::multi_usrp::sptr usrp;
-    uhd::rx_streamer::sptr rx_stream;
-    uhd::rx_metadata_t md;
+    radio::usrp::multi_usrp::sptr usrp;
+    radio::rx_streamer::sptr rx_stream;
+    radio::rx_metadata_t md;
     int64_t current_sample_abs = 0;
 };
 
@@ -85,7 +85,7 @@ bool UhdDeviceSc16Source::open()
     close();
     try {
         impl_ = std::make_unique<Impl>();
-        impl_->usrp = uhd::usrp::multi_usrp::make(cfg_.uhd_args);
+        impl_->usrp = radio::usrp::multi_usrp::make(cfg_.uhd_args);
         if (!cfg_.uhd_subdev.empty()) {
             impl_->usrp->set_rx_subdev_spec(cfg_.uhd_subdev);
         }
@@ -112,7 +112,7 @@ bool UhdDeviceSc16Source::open()
                          << " frequency=" << impl_->usrp->get_rx_freq(channel)
                          << " gain=" << impl_->usrp->get_rx_gain(channel));
 
-        uhd::stream_args_t stream_args("sc16", "sc16");
+        radio::stream_args_t stream_args("sc16", "sc16");
         if (!cfg_.uhd_channel.empty()) {
             stream_args.channels = {static_cast<size_t>(std::stoul(cfg_.uhd_channel))};
         }
@@ -136,7 +136,7 @@ bool UhdDeviceSc16Source::start_stream()
         return false;
     }
     try {
-        uhd::stream_cmd_t cmd(uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
+        radio::stream_cmd_t cmd(radio::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
         cmd.stream_now = true;
         impl_->rx_stream->issue_stream_cmd(cmd);
         return true;
@@ -153,7 +153,7 @@ void UhdDeviceSc16Source::close()
 {
     if (impl_ && impl_->rx_stream) {
         try {
-            uhd::stream_cmd_t cmd(uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
+            radio::stream_cmd_t cmd(radio::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
             impl_->rx_stream->issue_stream_cmd(cmd);
         } catch (...) {}
     }
@@ -180,8 +180,8 @@ size_t UhdDeviceSc16Source::read_samples(std::complex<int16_t>* dest,
     if (impl_->md.has_time_spec) {
         meta.time_spec_s = impl_->md.time_spec.get_real_secs();
     }
-    meta.is_gap = (impl_->md.error_code == uhd::rx_metadata_t::ERROR_CODE_OVERFLOW ||
-                   impl_->md.error_code == uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
+    meta.is_gap = (impl_->md.error_code == radio::rx_metadata_t::ERROR_CODE_OVERFLOW ||
+                   impl_->md.error_code == radio::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
     meta.gap_samples = 0;
     meta.start_sample_abs = impl_->current_sample_abs;
     meta.is_eof = eof_;
@@ -244,5 +244,5 @@ double UhdDeviceSc16Source::actual_rx_rate() const
 
 #endif
 
-} // namespace pipeline
+} // namespace radio
 } // namespace openuwb

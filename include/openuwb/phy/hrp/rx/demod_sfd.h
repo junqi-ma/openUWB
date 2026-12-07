@@ -3,7 +3,7 @@
 #include <openuwb/phy/hrp/rx/demod_sync.h>
 #include <functional>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 3 — SFD timing refinement (R1).
 // Selects the best SFD template (from the profile; golden uses IEEE legacy
@@ -43,4 +43,4 @@ bool stage_sfd(const std::complex<float>* rx,
                DemodScratch& scratch,
                const std::function<void()>& prepare_grid = {});
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

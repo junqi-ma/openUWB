@@ -36,12 +36,16 @@
 
 namespace openuwb {
 namespace core {
-using openuwb::radar::RadarCirConfig;
+using openuwb::sensing::RadarCirConfig;
 }
 }
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
+
+using openuwb::radio::ISc16StreamSource;
+using openuwb::radio::StreamReadMeta;
+using openuwb::radio::UhdDeviceSourceConfig;
 
 // Defined in uwb_fixed_tone_cancel_source.h.  The pipeline owns the stage
 // through source_ (as an ISc16StreamSource) and exposes a non-owning pointer
@@ -192,7 +196,7 @@ struct WindowResult {
 
     // Standard demodulation result (CommDemod / SicAndDemod)
     bool demod_executed = false;
-    demod::DemodStatus demod_status = demod::DemodStatus::InvalidInput;
+    openuwb::hrp::rx::DemodStatus demod_status = openuwb::hrp::rx::DemodStatus::InvalidInput;
     bool demod_fcs_pass = false;
     double demod_cfo_hz = 0.0;
     float demod_sfd_metric = 0.0f;
@@ -382,7 +386,7 @@ struct PipelineConfig {
 
     // DSP configs
     openuwb::sic::SicUnifiedConfig sic_cfg;
-    openuwb::core::RadarCirConfig radar_cfg;
+    openuwb::sensing::RadarCirConfig radar_cfg;
     openuwb::hrp::rx::HrpDemodConfig demod_profile;
     openuwb::runtime::ICirSink* cir_sink = nullptr;
     openuwb::cir::CirSourceMode cir_source_mode =
@@ -745,5 +749,6 @@ private:
     void flush_pending_results();
 };
 
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

@@ -27,7 +27,7 @@
 #include <cstdint>
 
 namespace openuwb {
-namespace dsp {
+namespace hrp { namespace tx {
 
 /// Fast (q, r) decomposition of n*L = q*M + r, shared by both consumers.
 /// For M == 65 the reciprocal magic 66076420 is exact for n*L < 2^28, which
@@ -155,5 +155,5 @@ UWB_API void quantize_cfo_nco_sc16(const float* src,
                                    Sc16QuantAccum& qa,
                                    bool use_simd) noexcept;
 
-} // namespace dsp
+} } // namespace hrp::tx
 } // namespace openuwb

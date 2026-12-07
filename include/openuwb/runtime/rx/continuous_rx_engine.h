@@ -52,6 +52,8 @@
 namespace openuwb {
 namespace runtime {
 
+using openuwb::radio::UhdDeviceSourceConfig;
+
 /// Per-packet cost telemetry (console protocol).
 struct PacketCost {
     double queue_us = 0, resample_us = 0, sic_us = 0, demod_us = 0,
@@ -70,10 +72,10 @@ struct RxSubmissionSummary {
 };
 
 /// Human-readable demod status (PACKET status= field).
-UWB_API const char* rx_status_name(demod::DemodStatus s);
+UWB_API const char* rx_status_name(openuwb::hrp::rx::DemodStatus s);
 
 /// Packet provenance tag (path=... guard=...).
-UWB_API std::string format_request_tag(const live::PacketRequest& req,
+UWB_API std::string format_request_tag(const openuwb::runtime::rx::PacketRequest& req,
                                        bool include_residual = false,
                                        int64_t residual = 0);
 
@@ -86,11 +88,11 @@ public:
     virtual void info(std::string line) = 0;
 
     virtual void result(uint64_t id, int64_t seed, const std::string& state,
-                        const demod::DemodResult* r, double latency_ms,
+                        const openuwb::hrp::rx::DemodResult* r, double latency_ms,
                         bool full_retry, const PacketCost* cost,
                         const std::string& tag) = 0;
 
-    virtual void snapshot(const pipeline::FixedToneCancelStats& st,
+    virtual void snapshot(const runtime::rx::FixedToneCancelStats& st,
                           uint64_t gap_count, size_t backlog) = 0;
 
     virtual void finish(const RxSubmissionSummary& summary) = 0;
@@ -124,9 +126,9 @@ struct ContinuousRxConfig {
     std::string replay_file;
     bool paced_replay = true;
     bool timed_mode = false;
-    core::TimedRxPlanConfig timed_plan{};
+    openuwb::runtime::TimedRxPlanConfig timed_plan{};
     double timed_t0_s = 0.0;
-    pipeline::UhdDeviceSourceConfig uhd{};
+    openuwb::radio::UhdDeviceSourceConfig uhd{};
 
     // Fixed-tone cancellation (continuous mode only).
     bool tone_enable = true;
@@ -171,7 +173,7 @@ struct ContinuousRxConfig {
     ContinuousRxAcquisitionConfig acquisition{};
 
     // Optional SIC stage (one template view shared by every worker).
-    live::PacketSicOptions sic_options{};
+    openuwb::runtime::rx::PacketSicOptions sic_options{};
 
     // Optional per-packet CIR export (openuwb_rx --cir-udp).
     runtime::ICirSink* rx_cir_sink = nullptr;
@@ -195,8 +197,8 @@ struct ContinuousRxConfig {
 
     /// Per-burst hook, called on the worker thread after demodulation.  The
     /// radar engine uses it for ordered CIR emission and payload statistics.
-    std::function<void(const live::PacketRequest&,
-                       const live::PacketProcessingResult&,
+    std::function<void(const openuwb::runtime::rx::PacketRequest&,
+                       const openuwb::runtime::rx::PacketProcessingResult&,
                        const std::complex<float>*, size_t)>
         packet_callback;
 };
@@ -246,8 +248,8 @@ struct ContinuousRxStats {
     uint64_t lock_holdover_length = 0;
 
     // Source / plan diagnostics.
-    pipeline::FixedToneCancelStats source_stats{};
-    core::TimedRxPlanStats timed_stats{};
+    runtime::rx::FixedToneCancelStats source_stats{};
+    openuwb::runtime::TimedRxPlanStats timed_stats{};
     bool timed_valid = false;
 
     double elapsed_s = 0.0;
@@ -263,7 +265,7 @@ public:
     /// Run until EOF / duration / max_windows / stop.  Returns true when the
     /// stream completed without a source or worker failure.
     bool run(ContinuousRxEventSink& sink,
-             std::unique_ptr<pipeline::ISc16StreamSource> custom_source = nullptr);
+             std::unique_ptr<radio::ISc16StreamSource> custom_source = nullptr);
 
     void request_stop();
     bool stop_requested() const;

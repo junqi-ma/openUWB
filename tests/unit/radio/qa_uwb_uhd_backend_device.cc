@@ -29,8 +29,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace openuwb::echo;
-namespace uhd_cfg = openuwb::uhd;
+using namespace openuwb::radio;
+namespace uhd_cfg = openuwb::radio;
 
 BOOST_AUTO_TEST_SUITE(uhd_backend_device)
 
@@ -51,7 +51,7 @@ radar_config()
 bool devices_present(const std::string& args)
 {
     try {
-        return !::uhd::device::find(::uhd::device_addr_t(args)).empty();
+        return !::radio::device::find(::radio::device_addr_t(args)).empty();
     } catch (const std::exception&) {
         return false; // discovery itself failing counts as "unavailable"
     }

@@ -35,8 +35,9 @@
 #include <thread>
 #include <vector>
 
-using namespace openuwb::pipeline;
-namespace core = openuwb::core;
+using namespace openuwb::runtime::rx;
+using namespace openuwb::radio;
+namespace core = openuwb::dsp;
 
 namespace {
 
@@ -207,10 +208,10 @@ private:
     std::atomic<bool> stop_{ false };
 };
 
-core::FixedToneCancelConfig tone_config(size_t training = kTraining,
+openuwb::dsp::FixedToneCancelConfig tone_config(size_t training = kTraining,
                                         size_t crossfade = kCrossfade)
 {
-    core::FixedToneCancelConfig cfg;
+    openuwb::dsp::FixedToneCancelConfig cfg;
     cfg.enable = true;
     cfg.sample_rate = kRate;
     cfg.tone_frequency_hz = kTone;
@@ -671,9 +672,9 @@ BOOST_AUTO_TEST_CASE(test_pipeline_enabled_path_cancels_before_capture)
     // Independently rebuild the model from the raw samples the source would
     // have produced (epoch 0, no cross-fade on the first model) and compare
     // every captured window sample by sample.
-    core::FixedToneCancelCore reference_core;
+    openuwb::dsp::FixedToneCancelCore reference_core;
     std::string err;
-    core::FixedToneCancelConfig ref_cfg = tone_config();
+    openuwb::dsp::FixedToneCancelConfig ref_cfg = tone_config();
     ref_cfg.period_s = double(kPipelinePeriod) / kRate;
     BOOST_REQUIRE_MESSAGE(reference_core.prepare(ref_cfg, &err), err);
     std::vector<int16_t> training(2 * kTraining);
@@ -685,7 +686,7 @@ BOOST_AUTO_TEST_CASE(test_pipeline_enabled_path_cancels_before_capture)
     BOOST_REQUIRE(reference_core.begin_training(0, &err));
     BOOST_REQUIRE(reference_core.add_training_samples(training.data(), kTraining, &err));
     BOOST_REQUIRE(reference_core.finish_training(&err) ==
-                  core::FixedToneTrainingStatus::Ok);
+                  openuwb::dsp::FixedToneTrainingStatus::Ok);
 
     size_t compared = 0;
     size_t windows = 0;

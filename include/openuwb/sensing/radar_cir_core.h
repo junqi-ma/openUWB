@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace radar {
+namespace sensing {
 
 enum class RadarCirStatus : uint8_t {
     Ok = 0,
@@ -237,7 +237,7 @@ inline bool prepare_radar_cir_core(const RadarCirConfig& cfg,
         detail::reset_radar_cir_core_scratch(scratch);
         return false;
     }
-    openuwb::core::uwb_l2_normalize(scratch.sync_template);
+    openuwb::dsp::uwb_l2_normalize(scratch.sync_template);
 
     if (!prepare_radar_cir_code(hrp_code, openuwb::hrp::kHrpIpatovLength, max_pre,
                                 max_post, scratch.cir)) {
@@ -435,5 +435,5 @@ inline openuwb::cir::CirRecord make_cir_record(
     return rec;
 }
 
-} // namespace radar
+} // namespace sensing
 } // namespace openuwb

@@ -653,10 +653,10 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
     // profile uses configured SYNC / 8 SFD / 127 B / legacy pulse; +64 covers shaping
     // and the modulator's convention.  A public capacity never exceeds the
     // prepared window.
-    const mod::PulseSpec default_pulse{};
+    const openuwb::hrp::tx::PulseSpec default_pulse{};
     size_t max_packet = cfg.max_packet_samples;
     if (max_packet == 0) {
-        max_packet = mod::packet_samples_998p4(cfg.sync_reps, 8, 127, false,
+        max_packet = openuwb::hrp::tx::packet_samples_998p4(cfg.sync_reps, 8, 127, false,
                                                &default_pulse) +
                      64;
     }
@@ -689,21 +689,21 @@ bool prepare_discrete_cir(const DiscreteCirConfig& cfg,
         scratch.impulse_sync.assign(sps, cf{});
         for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c)
             scratch.impulse_sync[8*c] = cf(float(code[c]), 0.f);
-        demod::rxopt::build_sparse_cir_template(
+        openuwb::hrp::rx::rxopt::build_sparse_cir_template(
             code, openuwb::hrp::kHrpIpatovLength, scratch.cir_sparse_tmpl);
         scratch.cir_avg_cf.assign(sps + max_taps, cf{});
         scratch.cir_corr_vals.assign(max_taps, cf{});
-        scratch.impulse_profile = mod::HrpModConfig{};
+        scratch.impulse_profile = openuwb::hrp::tx::HrpModConfig{};
         auto& raw = scratch.impulse_profile;
         raw.code_index = cfg.comm_code;
         raw.sync_repetitions = cfg.sync_reps;
         raw.sfd_mode = cfg.sfd_mode;
         raw.peak_amplitude = 1.f;
-        raw.pulse.shape = mod::PulseShape::External;
+        raw.pulse.shape = openuwb::hrp::tx::PulseShape::External;
         raw.external_taps = {1.f, 0.f}; // unit impulses, 2 samples/chip
         raw.pulse.external_n_taps = 2;
         // Ensure pulse storage/cache allocation happens only in preparation.
-        if (!mod::ensure_pulse(raw, scratch.modulator))
+        if (!openuwb::hrp::tx::ensure_pulse(raw, scratch.modulator))
             return fail("impulse pulse preparation failed");
         scratch.sparse_pulse_reconstruct = cfg.sparse_pulse_reconstruct;
         if (cfg.sparse_pulse_reconstruct) {
@@ -965,7 +965,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
             const cf* const seg = y + d;
             cf dot(0.f, 0.f);
             if (scratch.sync_real.is_real) {
-                dot = demod::rxopt::real_template_dot_single(
+                dot = openuwb::hrp::rx::rxopt::real_template_dot_single(
                     seg, scratch.sync_real.taps_dup.data(), Ls);
             } else {
                 volk_32fc_x2_conjugate_dot_prod_32fc_u(
@@ -997,7 +997,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
                         break;
                     }
                     cf dots[4];
-                    demod::rxopt::real_template_dot_4lag(y + d, taps_dup, Ls, dots);
+                    openuwb::hrp::rx::rxopt::real_template_dot_4lag(y + d, taps_dup, Ls, dots);
                     for (int j = 0; j < 4; ++j) {
                         const int64_t cur_d = d + j;
                         const double e = get_energy(cur_d, Ls);
@@ -1181,7 +1181,7 @@ bool estimate_discrete_cir(const std::complex<float>* y,
         const float inv_valid = 1.0f / static_cast<float>(valid);
         for (size_t j = 0; j < width; ++j)
             scratch.cir_avg_cf[j] = cf(avg[j]);
-        demod::rxopt::correlate_cir_sparse(
+        openuwb::hrp::rx::rxopt::correlate_cir_sparse(
             scratch.cir_avg_cf.data(), scratch.cir_sparse_tmpl, taps, scratch.cir_corr_vals);
         for (size_t d = 0; d < taps; ++d) {
             model.taps[d] = scratch.cir_corr_vals[d] * inv_valid;

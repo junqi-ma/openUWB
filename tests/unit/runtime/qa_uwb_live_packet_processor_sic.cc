@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * QA for the optional SIC stage inside live::RxBurstProcessor.
+ * QA for the optional SIC stage inside openuwb::runtime::rx::RxBurstProcessor.
  *
  * Coverage:
  *   1. --sic off is bit-for-bit the pre-SIC packet path (no SIC state, no
@@ -128,21 +128,21 @@ size_t sfd_symbols(const char* sfd)
 WavePacket make_packet(const PacketSpec& spec)
 {
     WavePacket p;
-    p.wire = mod::make_random_psdu(spec.psdu_bytes - 2, spec.seed, true);
+    p.wire = openuwb::hrp::tx::make_random_psdu(spec.psdu_bytes - 2, spec.seed, true);
 
-    mod::HrpModConfig cfg;
+    openuwb::hrp::tx::HrpModConfig cfg;
     cfg.code_index = spec.code;
     cfg.sync_repetitions = spec.reps;
     cfg.sfd_mode = spec.sfd;
     cfg.peak_amplitude = 0.8f;
 
-    const size_t count = mod::packet_samples_998p4(
+    const size_t count = openuwb::hrp::tx::packet_samples_998p4(
         spec.reps, sfd_symbols(spec.sfd), p.wire.size(), false, &cfg.pulse);
-    mod::HrpModScratch scratch;
+    openuwb::hrp::tx::HrpModScratch scratch;
     scratch.reserve(127, count);
     p.wave.resize(count);
     size_t written = 0;
-    BOOST_REQUIRE(mod::modulate_one(p.wire.data(), p.wire.size(), cfg, scratch,
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(p.wire.data(), p.wire.size(), cfg, scratch,
                                     p.wave.data(), p.wave.size(), written));
     BOOST_REQUIRE_EQUAL(written, count);
     return p;
@@ -153,7 +153,7 @@ WavePacket make_packet(const PacketSpec& spec)
 // exercises the real live path instead of injecting work-rate samples.
 std::vector<sc16> to_native_sc16(const std::vector<cf>& work)
 {
-    core::RationalResampler48_65Core tx(tx_taps());
+    openuwb::dsp::RationalResampler48_65Core tx(tx_taps());
     tx.reset();
     std::vector<cf> out(tx.expected_output_length(work.size()));
     auto r = tx.process(work.data(), work.size(), out.data(), out.size());
@@ -188,10 +188,10 @@ openuwb::hrp::rx::HrpDemodConfig target_profile()
     return p;
 }
 
-live::PacketSicOptions make_sic_options(sic::SicPolicy policy,
+openuwb::runtime::rx::PacketSicOptions make_sic_options(sic::SicPolicy policy,
                                         bool shaped_sparse = false)
 {
-    live::PacketSicOptions options;
+    openuwb::runtime::rx::PacketSicOptions options;
     options.enabled = true;
     auto& cfg = options.config;
     cfg.policy = policy;
@@ -219,23 +219,23 @@ live::PacketSicOptions make_sic_options(sic::SicPolicy policy,
 // One SYNC symbol of the interferer, tiled into a preamble template.  Kept
 // local to the test so the PacketSicOptions contract does not depend on the
 // application's resource-root resolver.
-void attach_sic_templates(live::PacketSicOptions& options)
+void attach_sic_templates(openuwb::runtime::rx::PacketSicOptions& options)
 {
     static std::vector<cf> sync;
     static std::vector<cf> preamble;
     static bool ready = false;
     if (!ready) {
-        mod::HrpModConfig cfg;
+        openuwb::hrp::tx::HrpModConfig cfg;
         cfg.code_index = options.config.comm_code;
         cfg.sync_repetitions = 1;
         cfg.sfd_mode = options.config.sfd_mode;
         cfg.peak_amplitude = 0.8f;
-        mod::HrpModScratch scratch;
+        openuwb::hrp::tx::HrpModScratch scratch;
         const size_t cap = 64 * kSps;
         scratch.reserve(1, cap);
         std::vector<cf> prefix(cap);
         size_t n = 0;
-        BOOST_REQUIRE(mod::modulate_prefix_waveform(cfg, scratch, prefix.data(),
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_prefix_waveform(cfg, scratch, prefix.data(),
                                                     prefix.size(), n));
         BOOST_REQUIRE_GE(n, kSps);
         sync.assign(prefix.begin(), prefix.begin() + kSps);
@@ -250,9 +250,9 @@ void attach_sic_templates(live::PacketSicOptions& options)
     options.templates.preamble_len = preamble.size();
 }
 
-live::PacketRequest request_at(size_t target_work_sample, uint64_t id)
+openuwb::runtime::rx::PacketRequest request_at(size_t target_work_sample, uint64_t id)
 {
-    live::PacketRequest req;
+    openuwb::runtime::rx::PacketRequest req;
     req.id = id;
     req.seed = static_cast<int64_t>(target_work_sample);
     req.window_start = 0;
@@ -337,15 +337,15 @@ std::vector<sc16> make_target_only_native(uint32_t seed)
     return to_native_sc16(work);
 }
 
-bool decoded_ok(const demod::DemodResult& r)
+bool decoded_ok(const openuwb::hrp::rx::DemodResult& r)
 {
-    return r.status == demod::DemodStatus::Success && r.payload.fcs_pass &&
-           live::verify_packet_crc(r.payload.bytes);
+    return r.status == openuwb::hrp::rx::DemodStatus::Success && r.payload.fcs_pass &&
+           openuwb::runtime::rx::verify_packet_crc(r.payload.bytes);
 }
 
 // Everything a deterministic run must reproduce.  Stage timings are excluded.
-void require_same_decode(const demod::DemodResult& a,
-                         const demod::DemodResult& b)
+void require_same_decode(const openuwb::hrp::rx::DemodResult& a,
+                         const openuwb::hrp::rx::DemodResult& b)
 {
     BOOST_REQUIRE_EQUAL(int(a.status), int(b.status));
     BOOST_REQUIRE_EQUAL(a.payload.fcs_pass, b.payload.fcs_pass);
@@ -372,9 +372,9 @@ BOOST_AUTO_TEST_CASE(disabled_sic_is_packet_equivalent)
     const auto native = make_target_only_native(0x1234u);
     const auto profile = target_profile();
 
-    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
-    live::RxBurstProcessor off(rx_taps(), reference_sync(), 450000,
-                              live::PacketSicOptions{});
+    openuwb::runtime::rx::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    openuwb::runtime::rx::RxBurstProcessor off(rx_taps(), reference_sync(), 450000,
+                              openuwb::runtime::rx::PacketSicOptions{});
 
     for (uint64_t id = 1; id <= 3; ++id) {
         const auto req = request_at(4096, id);
@@ -396,8 +396,8 @@ BOOST_AUTO_TEST_CASE(fail_open_without_interferer_keeps_target)
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
 
-    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
-    live::RxBurstProcessor sic(rx_taps(), reference_sync(), 450000,
+    openuwb::runtime::rx::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    openuwb::runtime::rx::RxBurstProcessor sic(rx_taps(), reference_sync(), 450000,
                               std::move(options));
 
     const auto req = request_at(4096, 11);
@@ -421,7 +421,7 @@ BOOST_AUTO_TEST_CASE(collision_requires_sic_and_recovers_target)
     const auto mixed = make_mixed_window(0x3456u, 6.0f);
     const auto profile = target_profile();
 
-    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    openuwb::runtime::rx::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
     const auto req = request_at(mixed.target_work, 21);
     const auto off = baseline.process(req, mixed.native.data(),
                                       mixed.native.size(), profile, false);
@@ -435,7 +435,7 @@ BOOST_AUTO_TEST_CASE(collision_requires_sic_and_recovers_target)
                                   sic::SicPolicy::AutoFallback}) {
             auto options = make_sic_options(policy, shaped_sparse);
             attach_sic_templates(options);
-            live::RxBurstProcessor processor(rx_taps(), reference_sync(),
+            openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(),
                                             450000, std::move(options));
             const auto r = processor.process(req, mixed.native.data(),
                                              mixed.native.size(), profile, false);
@@ -477,7 +477,7 @@ BOOST_AUTO_TEST_CASE(wide_probe_collision_offsets_and_cfo_recover)
                                           sic::SicPolicy::AutoFallback}) {
                     auto options = make_sic_options(policy, shaped_sparse);
                     attach_sic_templates(options);
-                    live::RxBurstProcessor processor(
+                    openuwb::runtime::rx::RxBurstProcessor processor(
                         rx_taps(), reference_sync(), 450000,
                         std::move(options));
                     const auto req = request_at(
@@ -519,7 +519,7 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_collision_recovers_repeated_targets)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback, true);
     attach_sic_templates(options);
-    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
+    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
 
     // Same geometry as the dense collision test, but with the shaped-sparse
@@ -555,9 +555,9 @@ BOOST_AUTO_TEST_CASE(repeated_sic_windows_have_no_state_residue)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
-    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
+    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
-    live::RxBurstProcessor clean_processor(rx_taps(), reference_sync(), 450000);
+    openuwb::runtime::rx::RxBurstProcessor clean_processor(rx_taps(), reference_sync(), 450000);
 
     // Different payloads on every repetition so a stale PSDU/pulse cache would
     // show up as an FCS mismatch, not just a re-decoded old packet.
@@ -588,7 +588,7 @@ BOOST_AUTO_TEST_CASE(inplace_l2_collision_reports_fused_suppression)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::FullPacket);
     attach_sic_templates(options);
-    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
+    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
 
     const auto req = request_at(mixed.target_work, 401);
@@ -625,9 +625,9 @@ BOOST_AUTO_TEST_CASE(inplace_sic_alternating_clean_and_collision_windows)
     const auto profile = target_profile();
     auto options = make_sic_options(sic::SicPolicy::AutoFallback);
     attach_sic_templates(options);
-    live::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
+    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
                                     std::move(options));
-    live::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
+    openuwb::runtime::rx::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
 
     unsigned clean_fcs = 0;
     unsigned collision_fcs = 0;

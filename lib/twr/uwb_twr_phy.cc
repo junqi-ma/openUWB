@@ -12,10 +12,10 @@
  * is the ONE production pipeline; it never re-implements a core.  Each stage
  * calls the repository's existing header-only core:
  *
- *   hrp_mod      : openuwb::mod::modulate_one (+ append_ieee_fcs exactly once)
- *   tx_resample  : openuwb::core::RationalResampler48_65Core / <32,65>
- *   rx_resample  : openuwb::core::RationalResampler65_48Core / <65,32>
- *   demod        : openuwb::demod::core::demodulate_one
+ *   hrp_mod      : openuwb::hrp::tx::modulate_one (+ append_ieee_fcs exactly once)
+ *   tx_resample  : openuwb::dsp::RationalResampler48_65Core / <32,65>
+ *   rx_resample  : openuwb::dsp::RationalResampler65_48Core / <65,32>
+ *   demod        : openuwb::hrp::rx::core::demodulate_one
  *   codec        : openuwb::twr::encode_into / mac_payload_from_psdu / decode
  *
  * Numeric contract: docs/twr/M2-A_G0接口与数字坐标.md (G0) §3 (causal upfirdn,
@@ -279,8 +279,8 @@ bool build_sync_template(const M2aConfig& cfg,
         return false;
     }
 
-    mod::HrpModConfig mc = cfg.hrp_config();
-    const size_t n_out = mod::packet_samples_998p4(
+    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
+    const size_t n_out = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, 0, cfg.insert_sts, &mc.pulse);
     if (n_out < openuwb::hrp::kHrpSamplesPerSymbol) {
         why = "template waveform shorter than one SYNC symbol";
@@ -291,11 +291,11 @@ bool build_sync_template(const M2aConfig& cfg,
         return false;
     }
 
-    mod::HrpModScratch scratch;
+    openuwb::hrp::tx::HrpModScratch scratch;
     scratch.reserve(0, n_out);
     std::vector<std::complex<float>> wf(n_out);
     size_t got = 0;
-    if (!mod::modulate_one(nullptr, 0, mc, scratch, wf.data(), wf.size(), got) ||
+    if (!openuwb::hrp::tx::modulate_one(nullptr, 0, mc, scratch, wf.data(), wf.size(), got) ||
         got < openuwb::hrp::kHrpSamplesPerSymbol) {
         why = "modulate_one refused the template preamble";
         return false;
@@ -307,30 +307,30 @@ bool build_sync_template(const M2aConfig& cfg,
 
 // Progress rank of a demod status, used only to keep the most advanced failed
 // attempt's DemodResult for diagnostics when no placement decodes.
-int demod_progress(demod::DemodStatus s)
+int demod_progress(openuwb::hrp::rx::DemodStatus s)
 {
     switch (s) {
-    case demod::DemodStatus::Success:
+    case openuwb::hrp::rx::DemodStatus::Success:
         return 100;
-    case demod::DemodStatus::FcsFailed:
+    case openuwb::hrp::rx::DemodStatus::FcsFailed:
         return 9;
-    case demod::DemodStatus::PayloadFailed:
+    case openuwb::hrp::rx::DemodStatus::PayloadFailed:
         return 8;
-    case demod::DemodStatus::PhrFailed:
+    case openuwb::hrp::rx::DemodStatus::PhrFailed:
         return 7;
-    case demod::DemodStatus::SfdFailed:
+    case openuwb::hrp::rx::DemodStatus::SfdFailed:
         return 6;
-    case demod::DemodStatus::CirFailed:
+    case openuwb::hrp::rx::DemodStatus::CirFailed:
         return 5;
-    case demod::DemodStatus::CfoFailed:
+    case openuwb::hrp::rx::DemodStatus::CfoFailed:
         return 4;
-    case demod::DemodStatus::TimingFailed:
+    case openuwb::hrp::rx::DemodStatus::TimingFailed:
         return 3;
-    case demod::DemodStatus::InvalidInput:
+    case openuwb::hrp::rx::DemodStatus::InvalidInput:
         return 1;
-    case demod::DemodStatus::QueueFull:
+    case openuwb::hrp::rx::DemodStatus::QueueFull:
         return 0;
-    case demod::DemodStatus::InternalError:
+    case openuwb::hrp::rx::DemodStatus::InternalError:
         return 0;
     }
     return 0;
@@ -345,7 +345,7 @@ int demod_progress(demod::DemodStatus s)
 bool modulate_with_scratch(const uint8_t* mac_bytes,
                            size_t mac_len,
                            const M2aConfig& cfg,
-                           mod::HrpModScratch& scratch,
+                           openuwb::hrp::tx::HrpModScratch& scratch,
                            std::vector<std::complex<float>>& out,
                            M2aStageTrace& trace,
                            std::string& why)
@@ -391,8 +391,8 @@ bool modulate_with_scratch(const uint8_t* mac_bytes,
     // The HRP layer appends the ONE FCS.  The codec never writes it (G0 §4).
     const std::vector<uint8_t> psdu = m2a_psdu_with_fcs(mac_bytes, mac_len);
 
-    mod::HrpModConfig mc = cfg.hrp_config();
-    const size_t n_out = mod::packet_samples_998p4(
+    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
+    const size_t n_out = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, n_sfd, psdu.size(), cfg.insert_sts, &mc.pulse);
     if (n_out == 0) {
         why = "modulated packet length is zero";
@@ -409,7 +409,7 @@ bool modulate_with_scratch(const uint8_t* mac_bytes,
     scratch.reserve(psdu.size(), n_out);
     out.resize(n_out);
     size_t got = 0;
-    if (!mod::modulate_one(psdu.data(), psdu.size(), mc, scratch, out.data(),
+    if (!openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), mc, scratch, out.data(),
                            out.size(), got) ||
         got != n_out) {
         out.clear();
@@ -428,13 +428,13 @@ bool demod_with_resources(const std::complex<float>* work,
                           size_t n,
                           const M2aConfig& cfg,
                           const std::vector<std::complex<float>>& tmpl,
-                          demod::core::DemodScratch& scratch,
+                          openuwb::hrp::rx::core::DemodScratch& scratch,
                           std::vector<std::complex<float>>& search,
-                          demod::DemodResult& out,
+                          openuwb::hrp::rx::DemodResult& out,
                           M2aStageTrace& trace,
                           std::string& why)
 {
-    out = demod::DemodResult{};
+    out = openuwb::hrp::rx::DemodResult{};
     trace = M2aStageTrace{};
     trace.name = "demod";
     trace.unit = "samples";
@@ -515,9 +515,9 @@ bool demod_with_resources(const std::complex<float>* work,
         search.assign(buf_n, std::complex<float>(0.0f, 0.0f));
         std::memcpy(search.data() + gf, work, n * sizeof(std::complex<float>));
         scratch.reserve(buf_n);
-        demod::DemodResult r;
+        openuwb::hrp::rx::DemodResult r;
         try {
-            r = demod::core::demodulate_one(search.data(), buf_n, profile,
+            r = openuwb::hrp::rx::core::demodulate_one(search.data(), buf_n, profile,
                                             /*packet_id=*/1,
                                             /*predicted_start=*/-1,
                                             /*window_start=*/0, tmpl, scratch);
@@ -538,7 +538,7 @@ bool demod_with_resources(const std::complex<float>* work,
             best_gb = gb;
             best_buf_n = buf_n;
         }
-        if (out.status == demod::DemodStatus::Success)
+        if (out.status == openuwb::hrp::rx::DemodStatus::Success)
             break;
     }
 
@@ -563,7 +563,7 @@ bool demod_with_resources(const std::complex<float>* work,
             return -1; // inside the back guard / past the input
         return r;
     };
-    if (out.status == demod::DemodStatus::Success) {
+    if (out.status == openuwb::hrp::rx::DemodStatus::Success) {
         out.timing.preamble_start_sample =
             rebase(out.timing.preamble_start_sample);
         out.sfd.sfd_start_sample = rebase(out.sfd.sfd_start_sample);
@@ -655,7 +655,7 @@ std::string M2aResult::to_string() const
 static std::vector<uint8_t> m2a_psdu_with_fcs(const uint8_t* mac, size_t mac_len)
 {
     std::vector<uint8_t> psdu(mac, mac + mac_len);
-    mod::append_ieee_fcs(psdu);
+    openuwb::hrp::tx::append_ieee_fcs(psdu);
     return psdu;
 }
 
@@ -670,7 +670,7 @@ bool m2a_modulate_to_work(const uint8_t* mac_bytes,
                           M2aStageTrace& trace,
                           std::string& why)
 {
-    mod::HrpModScratch scratch;
+    openuwb::hrp::tx::HrpModScratch scratch;
     return modulate_with_scratch(mac_bytes, mac_len, cfg, scratch, out, trace,
                                  why);
 }
@@ -730,11 +730,11 @@ bool m2a_tx_resample(const std::complex<float>* work,
     bool ok = false;
     switch (cfg.native_rate) {
     case M2aNativeRate::Uc200_737280000:
-        ok = resample_causal<core::RationalResampler48_65Core>(
+        ok = resample_causal<openuwb::dsp::RationalResampler48_65Core>(
             work, n, cfg.tx_taps, lout, native, why);
         break;
     case M2aNativeRate::Cg400_491520000:
-        ok = resample_causal<core::RationalResampler32_65Core>(
+        ok = resample_causal<openuwb::dsp::RationalResampler32_65Core>(
             work, n, cfg.tx_taps, lout, native, why);
         break;
     }
@@ -805,11 +805,11 @@ bool m2a_rx_resample(const std::complex<float>* native,
     bool ok = false;
     switch (cfg.native_rate) {
     case M2aNativeRate::Uc200_737280000:
-        ok = resample_causal<core::RationalResampler65_48Core>(
+        ok = resample_causal<openuwb::dsp::RationalResampler65_48Core>(
             native, n, cfg.rx_taps, lout, work, why);
         break;
     case M2aNativeRate::Cg400_491520000:
-        ok = resample_causal<core::RationalResampler65_32Core>(
+        ok = resample_causal<openuwb::dsp::RationalResampler65_32Core>(
             native, n, cfg.rx_taps, lout, work, why);
         break;
     }
@@ -895,11 +895,11 @@ bool m2a_sc16_roundtrip(const std::complex<float>* in,
 bool m2a_demod_work(const std::complex<float>* work,
                     size_t n,
                     const M2aConfig& cfg,
-                    demod::DemodResult& out,
+                    openuwb::hrp::rx::DemodResult& out,
                     M2aStageTrace& trace,
                     std::string& why)
 {
-    out = demod::DemodResult{};
+    out = openuwb::hrp::rx::DemodResult{};
     trace = M2aStageTrace{};
     trace.name = "demod";
     trace.unit = "samples";
@@ -922,7 +922,7 @@ bool m2a_demod_work(const std::complex<float>* work,
     if (!build_sync_template(cfg, tmpl, why))
         return false;
 
-    demod::core::DemodScratch scratch;
+    openuwb::hrp::rx::core::DemodScratch scratch;
     std::vector<std::complex<float>> search;
     return demod_with_resources(work, n, cfg, tmpl, scratch, search, out, trace,
                                 why);
@@ -939,14 +939,14 @@ struct M2aContext::Impl {
     // Owned cores.  Exactly one TX and one RX are non-null after prepare();
     // both directions are the SAME causal upfirdn core, only the template
     // parameters differ.
-    std::unique_ptr<core::RationalResampler48_65Core> tx_uc;
-    std::unique_ptr<core::RationalResampler32_65Core> tx_cg;
-    std::unique_ptr<core::RationalResampler65_48Core> rx_uc;
-    std::unique_ptr<core::RationalResampler65_32Core> rx_cg;
+    std::unique_ptr<openuwb::dsp::RationalResampler48_65Core> tx_uc;
+    std::unique_ptr<openuwb::dsp::RationalResampler32_65Core> tx_cg;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> rx_uc;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rx_cg;
 
     // Owned scratch + template, built once.
-    mod::HrpModScratch mod_scratch;
-    demod::core::DemodScratch demod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch;
     std::vector<std::complex<float>> tmpl;
 
     // Owned buffers, reserved to the frozen capacity in prepare().
@@ -1027,14 +1027,14 @@ bool M2aContext::Impl::build(const M2aConfig& c, std::string& why)
     // Cores (same template parameters as the one-shot stage helpers).
     try {
         if (c.native_rate == M2aNativeRate::Uc200_737280000) {
-            tx_uc.reset(new core::RationalResampler48_65Core(c.tx_taps.data(),
+            tx_uc.reset(new openuwb::dsp::RationalResampler48_65Core(c.tx_taps.data(),
                                                              c.tx_taps.size()));
-            rx_uc.reset(new core::RationalResampler65_48Core(c.rx_taps.data(),
+            rx_uc.reset(new openuwb::dsp::RationalResampler65_48Core(c.rx_taps.data(),
                                                              c.rx_taps.size()));
         } else {
-            tx_cg.reset(new core::RationalResampler32_65Core(c.tx_taps.data(),
+            tx_cg.reset(new openuwb::dsp::RationalResampler32_65Core(c.tx_taps.data(),
                                                              c.tx_taps.size()));
-            rx_cg.reset(new core::RationalResampler65_32Core(c.rx_taps.data(),
+            rx_cg.reset(new openuwb::dsp::RationalResampler65_32Core(c.rx_taps.data(),
                                                              c.rx_taps.size()));
         }
     } catch (const std::exception& e) {
@@ -1280,7 +1280,7 @@ bool M2aContext::Impl::run(const Frame& frame,
     }
 
     // --- 7. demodulate (owned template/scratch/search) ---------------------
-    demod::DemodResult dr;
+    openuwb::hrp::rx::DemodResult dr;
     M2aStageTrace dt;
     {
         std::string swhy;
@@ -1321,11 +1321,11 @@ bool M2aContext::Impl::run(const Frame& frame,
         return false;
     };
 
-    if (dr.status == demod::DemodStatus::FcsFailed) {
+    if (dr.status == openuwb::hrp::rx::DemodStatus::FcsFailed) {
         return fail(M2aStatus::FcsFailed,
                     "demod decoded a frame whose FCS failed");
     }
-    if (dr.status != demod::DemodStatus::Success) {
+    if (dr.status != openuwb::hrp::rx::DemodStatus::Success) {
         return fail(M2aStatus::DemodFailed,
                     std::string("demod status is not Success: ") +
                         std::to_string(static_cast<int>(dr.status)));

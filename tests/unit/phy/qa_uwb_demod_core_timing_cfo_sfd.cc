@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(integer_chip_grid_tolerance_matches_the_drift_budget)
 {
-    using namespace openuwb::demod::core;
+    using namespace openuwb::hrp::rx::core;
 
     // Default admission is 1.5 ppm = 0.23 samples of drift over a 127 B
     // payload.  The hard ceiling is 1 sample = 6.468 ppm.

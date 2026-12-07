@@ -27,7 +27,7 @@
 #include <openuwb/support/simd_config.h>
 
 namespace openuwb {
-namespace core {
+namespace support {
 namespace simd {
 
 /** Resolved backend name: "scalar", "avx2" or "avx512". */
@@ -50,5 +50,5 @@ bool runtime_supported() noexcept;
 void require_simd_backend();
 
 } // namespace simd
-} // namespace core
+} // namespace support
 } // namespace openuwb

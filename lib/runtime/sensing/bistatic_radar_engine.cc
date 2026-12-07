@@ -86,7 +86,7 @@ bool BistaticRadarEngine::stop_requested() const
 
 bool BistaticRadarEngine::run(
     BistaticRxStats& stats_out, std::string& error,
-    std::unique_ptr<pipeline::ISc16StreamSource> custom_source)
+    std::unique_ptr<radio::ISc16StreamSource> custom_source)
 {
     stats_out = BistaticRxStats{};
     error.clear();
@@ -111,7 +111,7 @@ bool BistaticRadarEngine::run(
         return false;
     }
     if (!custom_source && cfg_.replay_file.empty() &&
-        !pipeline::UhdDeviceSc16Source::is_supported()) {
+        !radio::UhdDeviceSc16Source::is_supported()) {
         error = "UHD disabled and replay_file is empty (fail-closed)";
         return false;
     }
@@ -145,7 +145,7 @@ bool BistaticRadarEngine::run(
             ? cfg_.radar_cfg.cir_post
             : 30;
     const size_t work_span = cfg_.decode_payload
-        ? mod::packet_samples_998p4(
+        ? openuwb::hrp::tx::packet_samples_998p4(
               cfg_.radar_cfg.sync_repetitions, n_sfd,
               std::max<size_t>(16, cfg_.max_psdu_bytes))
         : ((cfg_.radar_cfg.sync_repetitions + n_sfd + 2) *
@@ -225,15 +225,15 @@ bool BistaticRadarEngine::run(
     // 4. Shared read-only templates & profiles
     std::vector<std::complex<float>> demod_tmpl;
     {
-        mod::HrpModConfig mod_cfg;
+        openuwb::hrp::tx::HrpModConfig mod_cfg;
         mod_cfg.code_index = cfg_.radar_cfg.code_index;
         mod_cfg.sync_repetitions = 1;
         mod_cfg.sfd_mode = sfd_str.c_str();
-        mod::HrpModScratch mod_scratch;
+        openuwb::hrp::tx::HrpModScratch mod_scratch;
         mod_scratch.reserve(1, 32 * 1016);
         std::vector<std::complex<float>> prefix(32 * 1016);
         size_t prefix_n = 0;
-        if (!mod::modulate_prefix_waveform(
+        if (!openuwb::hrp::tx::modulate_prefix_waveform(
                 mod_cfg, mod_scratch, prefix.data(), prefix.size(), prefix_n) ||
             prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
             error = "failed to synthesize SYNC template for BistaticRadarEngine";
@@ -243,7 +243,7 @@ bool BistaticRadarEngine::run(
             prefix.begin(),
             prefix.begin() +
                 static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
-        openuwb::core::uwb_l2_normalize(demod_tmpl);
+        openuwb::dsp::uwb_l2_normalize(demod_tmpl);
     }
 
     const bool need_external_cir =
@@ -267,21 +267,21 @@ bool BistaticRadarEngine::run(
     std::string sic_sfd_storage =
         cfg_.sic_sfd_mode.empty() ? "4z2" : cfg_.sic_sfd_mode;
     const size_t max_work =
-        core::RationalResampler65_48Core::expected_output_length(
+        openuwb::dsp::RationalResampler65_48Core::expected_output_length(
             max_window, rx_taps.size()) + 256;
 
-    live::PacketSicOptions sic_options;
+    openuwb::runtime::rx::PacketSicOptions sic_options;
     if (cfg_.sic_enable) {
-        mod::HrpModConfig sic_mod;
+        openuwb::hrp::tx::HrpModConfig sic_mod;
         sic_mod.code_index = cfg_.sic_code_index;
         sic_mod.sync_repetitions = 1;
         sic_mod.sfd_mode = sic_sfd_storage.c_str();
         sic_mod.peak_amplitude = 0.8f;
-        mod::HrpModScratch mod_scratch;
+        openuwb::hrp::tx::HrpModScratch mod_scratch;
         mod_scratch.reserve(1, 32 * 1016);
         std::vector<std::complex<float>> sic_prefix(32 * 1016);
         size_t sic_prefix_n = 0;
-        if (!mod::modulate_prefix_waveform(sic_mod, mod_scratch,
+        if (!openuwb::hrp::tx::modulate_prefix_waveform(sic_mod, mod_scratch,
                                            sic_prefix.data(), sic_prefix.size(),
                                            sic_prefix_n) ||
             sic_prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
@@ -302,7 +302,7 @@ bool BistaticRadarEngine::run(
         sic_templates.preamble = sic_preamble_tmpl.data();
         sic_templates.preamble_len = sic_preamble_tmpl.size();
 
-        live::apply_realtime_sic_fast_defaults(base_sic_cfg);
+        openuwb::runtime::rx::apply_realtime_sic_fast_defaults(base_sic_cfg);
         base_sic_cfg.comm_code = cfg_.sic_code_index;
         base_sic_cfg.sync_reps = sic_reps;
         base_sic_cfg.sfd_mode = sic_sfd_storage.c_str();
@@ -335,7 +335,7 @@ bool BistaticRadarEngine::run(
 
     openuwb::hrp::rx::HrpDemodConfig acq_prof =
         openuwb::hrp::rx::HrpDemodConfig::Default();
-    live::apply_realtime_demod_fast_defaults(acq_prof);
+    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(acq_prof);
     acq_prof.code_index = cfg_.radar_cfg.code_index;
     acq_prof.preamble_repetitions = cfg_.radar_cfg.sync_repetitions;
     acq_prof.sfd_mode = sfd_str.c_str();
@@ -489,8 +489,8 @@ bool BistaticRadarEngine::run(
     ecfg.min_preamble_native = min_preamble_native;
 
     ecfg.packet_callback =
-        [&](const live::PacketRequest& job,
-            const live::PacketProcessingResult& processed,
+        [&](const openuwb::runtime::rx::PacketRequest& job,
+            const openuwb::runtime::rx::PacketProcessingResult& processed,
             const std::complex<float>* work, size_t work_len) {
             const bool target = job.target_slot;
             const auto& prof = target ? locked_prof : acq_prof;
@@ -614,9 +614,9 @@ bool BistaticRadarEngine::run(
                 } else {
                     rec.status = cir::CirStatus::CirFailed;
                 }
-            } else if (d_res.status == demod::DemodStatus::SfdFailed) {
+            } else if (d_res.status == openuwb::hrp::rx::DemodStatus::SfdFailed) {
                 rec.status = cir::CirStatus::SfdFailed;
-            } else if (d_res.status == demod::DemodStatus::TimingFailed) {
+            } else if (d_res.status == openuwb::hrp::rx::DemodStatus::TimingFailed) {
                 rec.status = cir::CirStatus::TimingFailed;
             } else {
                 rec.status = cir::CirStatus::CirFailed;
@@ -629,7 +629,7 @@ bool BistaticRadarEngine::run(
                 cir_ok_count.fetch_add(1, std::memory_order_relaxed);
             else
                 cir_fail_count.fetch_add(1, std::memory_order_relaxed);
-            if (out->demod_status == demod::DemodStatus::Success) {
+            if (out->demod_status == openuwb::hrp::rx::DemodStatus::Success) {
                 demod_ok_count.fetch_add(1, std::memory_order_relaxed);
                 if (out->demod_fcs_pass)
                     demod_fcs_ok_count.fetch_add(1, std::memory_order_relaxed);
@@ -646,9 +646,9 @@ bool BistaticRadarEngine::run(
     struct NullRxSink : ContinuousRxEventSink {
         void info(std::string) override {}
         void result(uint64_t, int64_t, const std::string&,
-                    const demod::DemodResult*, double, bool,
+                    const openuwb::hrp::rx::DemodResult*, double, bool,
                     const PacketCost*, const std::string&) override {}
-        void snapshot(const pipeline::FixedToneCancelStats&, uint64_t,
+        void snapshot(const runtime::rx::FixedToneCancelStats&, uint64_t,
                       size_t) override {}
         void finish(const RxSubmissionSummary&) override {}
     } null_sink;

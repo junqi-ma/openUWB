@@ -3,7 +3,7 @@
 #include <openuwb/phy/hrp/rx/demod_sync.h>
 #include <openuwb/phy/hrp/rx/rx_cfo_opt.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 2 — CFO estimation + compensation (R1).
 // Uses the stable SYNC peaks after the startup transient to fit phase vs time
@@ -124,4 +124,4 @@ bool estimate_cfo_ml(
     DemodScratch& scratch,
     CfoMlResult& out);
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

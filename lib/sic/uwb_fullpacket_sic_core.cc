@@ -114,7 +114,7 @@ bool FullPacketScratch::prepare_prefix_cache() {
 
 FullPacketResult fullpacket_cancel(
  const cf* y,size_t n,const std::vector<uint8_t>& phr,
- const std::vector<uint8_t>& psdu,bool fcs_pass,const mod::HrpModConfig& profile,
+ const std::vector<uint8_t>& psdu,bool fcs_pass,const openuwb::hrp::tx::HrpModConfig& profile,
  const SicModel& m,const cf* reference_sync,size_t sync_n,
  int64_t roi_lo,int64_t roi_hi,FullPacketScratch& s,cf* out,cf* ihat) {
     FullPacketResult r;
@@ -132,7 +132,7 @@ FullPacketResult fullpacket_cancel(
        !hrp::is_valid_hrp_code_index(profile.code_index) ||
        !hrp::sync_reps_supported(profile.sync_repetitions) ||
        openuwb::hrp::GetSfdSequence(profile.sfd_mode).empty() ||
-       profile.pulse.shape!=mod::PulseShape::Legacy)
+       profile.pulse.shape!=openuwb::hrp::tx::PulseShape::Legacy)
         return fail("unsupported_profile");
     // Direct legacy callers keep the frozen code10/64/4z2 contract; unified
     // SIC opts into its own validated public profile.
@@ -144,7 +144,7 @@ FullPacketResult fullpacket_cancel(
         return fail("invalid_frame_length");
     if(crc(psdu.data(),psdu.size()-2)!=(uint16_t(psdu[psdu.size()-2])|(uint16_t(psdu.back())<<8)))
         return fail("fcs_failed");
-    mod::detail::encode_phr19(psdu.size(),profile.sync_repetitions,profile.ranging,s.expected_phr);
+    openuwb::hrp::tx::detail::encode_phr19(psdu.size(),profile.sync_repetitions,profile.ranging,s.expected_phr);
     for(size_t i=0;i<19;++i)
         if(phr[i]>1 || phr[i]!=uint8_t(s.expected_phr[i])) return fail("unsupported_phr");
     if(!m.valid || m.state!=SicState::Committed || !m.n_paths || m.n_paths>kSicMaxPaths ||
@@ -160,7 +160,7 @@ FullPacketResult fullpacket_cancel(
     r.validate_us=us(tv);
     const auto tt=Clock::now();
     size_t plen=0;
-    if(!mod::modulate_one(psdu.data(),psdu.size(),profile,s.modulator,
+    if(!openuwb::hrp::tx::modulate_one(psdu.data(),psdu.size(),profile,s.modulator,
                          s.waveform.data(),s.capacity,plen) || plen<sync_n) {
         r.reason="tx_failed";r.tx_us=us(tt);return r;
     }

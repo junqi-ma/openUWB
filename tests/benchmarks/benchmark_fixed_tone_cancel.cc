@@ -40,7 +40,7 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace openuwb::core;
+using namespace openuwb::dsp;
 
 namespace {
 

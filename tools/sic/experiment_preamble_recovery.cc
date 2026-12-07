@@ -18,22 +18,22 @@ constexpr size_t sps = 1016, q = 512;
 constexpr double fs = 998.4e6, pi = 3.14159265358979323846;
 
 struct Packet {
-    mod::HrpModConfig cfg;
-    mod::HrpModScratch scratch;
+    openuwb::hrp::tx::HrpModConfig cfg;
+    openuwb::hrp::tx::HrpModScratch scratch;
     std::vector<uint8_t> bytes;
     std::vector<cf> wave, sync, prefix;
     Packet(size_t code, unsigned seed, size_t repetitions=64, size_t psdu_bytes=32) {
         cfg.code_index = code; cfg.sync_repetitions = repetitions;
         cfg.sfd_mode = "4z2"; cfg.peak_amplitude = .8f;
         if(psdu_bytes<2 || psdu_bytes>127) throw std::runtime_error("PSDU must include FCS and fit 127 bytes");
-        bytes = mod::make_random_psdu(psdu_bytes-2, seed, true);
-        const size_t cap = mod::packet_samples_998p4(repetitions, 8, bytes.size(), false, &cfg.pulse) + 512;
+        bytes = openuwb::hrp::tx::make_random_psdu(psdu_bytes-2, seed, true);
+        const size_t cap = openuwb::hrp::tx::packet_samples_998p4(repetitions, 8, bytes.size(), false, &cfg.pulse) + 512;
         scratch.reserve(127, cap); wave.resize(cap); prefix.resize(cap);
         size_t len = 0;
-        if (!mod::modulate_one(bytes.data(), bytes.size(), cfg, scratch, wave.data(), cap, len))
+        if (!openuwb::hrp::tx::modulate_one(bytes.data(), bytes.size(), cfg, scratch, wave.data(), cap, len))
             throw std::runtime_error("packet generation failed");
         wave.resize(len); sync.assign(wave.begin(), wave.begin()+sps);
-        if (!mod::modulate_prefix_waveform(cfg, scratch, prefix.data(), cap, len))
+        if (!openuwb::hrp::tx::modulate_prefix_waveform(cfg, scratch, prefix.data(), cap, len))
             throw std::runtime_error("prefix generation failed");
         prefix.resize(len);
     }
@@ -55,16 +55,16 @@ Observation observe(const std::vector<cf>& y, const Packet& target, int64_t pred
     profile.rx_fast_sfd = true; profile.rx_fast_cfo_rotation = true;
     profile.rx_seed_refine_tail = true; profile.rx_softchip_on_demand = true;
     profile.rx_fused_payload_cmf = true; profile.rx_fused_phr_cmf = true;
-    demod::core::DemodScratch ds; ds.reserve(y.size());
-    auto d = demod::core::demodulate_one(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
-    radar::RadarCirConfig cfg; cfg.code_index = target.cfg.code_index;
+    openuwb::hrp::rx::core::DemodScratch ds; ds.reserve(y.size());
+    auto d = openuwb::hrp::rx::core::demodulate_one(y.data(), y.size(), profile, 0, predicted, 0, target.sync, ds);
+    sensing::RadarCirConfig cfg; cfg.code_index = target.cfg.code_index;
     cfg.sync_repetitions=target.cfg.sync_repetitions;
     cfg.cir_repetitions=cfg.sync_repetitions-cfg.cir_skip_initial;
-    radar::RadarCirCoreScratch scratch;
-    if (!radar::prepare_radar_cir_core(cfg, target.sync.data(), sps, cfg.cir_pre, cfg.cir_post, scratch))
+    sensing::RadarCirCoreScratch scratch;
+    if (!sensing::prepare_radar_cir_core(cfg, target.sync.data(), sps, cfg.cir_pre, cfg.cir_post, scratch))
         throw std::runtime_error("radar preparation failed");
-    radar::RadarCirResult r;
-    radar::radar_cir_one(y.data(), y.size(), predicted + cfg.sync_repetitions*sps, cfg, scratch, r);
+    sensing::RadarCirResult r;
+    sensing::radar_cir_one(y.data(), y.size(), predicted + cfg.sync_repetitions*sps, cfg, scratch, r);
     return {int(d.status), d.sfd.ok, d.payload.fcs_pass, d.payload.bytes == target.bytes,
             int(r.status), r.preamble_start_sample, r.peak_tap, r.peak_abs,
             std::vector<cf>(scratch.cir.raw_taps.begin(), scratch.cir.raw_taps.begin()+r.tap_count)};
@@ -169,7 +169,7 @@ int main(int argc,char** argv) {
                     file.read(reinterpret_cast<char*>(&scale),sizeof(scale));
                     if(!file || count==0 || count>10000000 || !(scale>0))
                         throw std::runtime_error("invalid native header: "+stem);
-                    core::RationalResampler65_48Core resampler(taps);
+                    openuwb::dsp::RationalResampler65_48Core resampler(taps);
                     resampler.set_num_workers(1); resampler.set_fixed_phase_schedule(true);
                     auto convert=[&](std::vector<cf>& output) {
                         std::vector<std::complex<int16_t>> input(count);

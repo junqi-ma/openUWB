@@ -22,7 +22,7 @@
 #include <vector>
 
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Worker scratch: one per worker thread.  Pre-allocated at construction and
 // reused across jobs to avoid per-packet allocation in the hot path.
@@ -366,4 +366,4 @@ struct DemodScratch {
 };
 
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -26,7 +26,7 @@
 
 // ---- rx_softchip_opt.h ----
 
-namespace openuwb::demod::rxopt {
+namespace openuwb::hrp::rx::rxopt {
 bool sync_phase_gain(const std::complex<float>* rx, size_t n,
                      int64_t base, const std::complex<float>* h,
                      size_t taps, const std::vector<int8_t>& spread,
@@ -157,11 +157,11 @@ size_t final_chip_budget(const openuwb::hrp::rx::HrpDemodConfig& profile,
         wanted, static_cast<uint64_t>(cap)));
 }
 
-} // namespace openuwb::demod::rxopt
+} // namespace openuwb::hrp::rx::rxopt
 
 // ---- demod_execution.h ----
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
     const openuwb::hrp::rx::HrpDemodConfig& profile,
     int64_t frame_start,
@@ -372,11 +372,11 @@ PacketExecutionPlan plan_packet_execution(
     return plan;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
 // ---- demod_softchips.h ----
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 bool estimate_cir(const std::complex<float>* rx,
                   size_t n,
                   const openuwb::hrp::rx::HrpDemodConfig& profile,
@@ -597,7 +597,7 @@ bool estimate_cir(const std::complex<float>* rx,
                                     tap_count, values);
     }
     const float nrm = std::sqrt(
-        openuwb::core::sample_power_sum(values, tap_count));
+        openuwb::dsp::sample_power_sum(values, tap_count));
     if (!(nrm > 0.0f))
         return false;
 
@@ -1102,11 +1102,11 @@ bool stage_cir_softchips(const std::complex<float>* rx,
                                     max_chips, begin_chip);
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
 // ---- demod_phr.h ----
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 bool stage_ns_sfd(const std::vector<float>& soft_chips,
                   const openuwb::hrp::rx::HrpDemodConfig& profile,
                   const std::vector<int8_t>& sfd_sequence,
@@ -1254,9 +1254,9 @@ bool stage_ns_sfd(const std::vector<float>& soft_chips,
     return true;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
-namespace openuwb::demod::core::detail {
+namespace openuwb::hrp::rx::core::detail {
 bool phr_secded_parse(const std::vector<int8_t>& decoded,
                       const std::vector<float>& soft_chips,
                       const NsSfdResult& ns_sfd,
@@ -1353,9 +1353,9 @@ bool phr_secded_parse(const std::vector<int8_t>& decoded,
     return true;
 }
 
-} // namespace openuwb::demod::core::detail
+} // namespace openuwb::hrp::rx::core::detail
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 bool decode_phr_decisions(const std::vector<int8_t>& g0,
                           const std::vector<int8_t>& g1,
                           const std::vector<float>& soft_chips,
@@ -1640,12 +1640,8 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         // mean-phase rotation, whose error does not scale with d.  Both gates
         // are env-overridable for ablation; the defaults keep the production
         // (rx_phr_phase_refine off) behaviour untouched.
-        double cfo_prod_gate = 0.997;
-        if (const char* g = std::getenv("UWB_BPM_REFINE_PROD"))
-            cfo_prod_gate = std::atof(g);
-        double phase_prod_gate = 0.90;
-        if (const char* g = std::getenv("UWB_BPM_REFINE_PHASE_PROD"))
-            phase_prod_gate = std::atof(g);
+        const double cfo_prod_gate = profile.bpm_refine_prod_gate;
+        const double phase_prod_gate = profile.bpm_refine_phase_gate;
         if (prod < phase_prod_gate) {
             scratch.phr_refine.applied = false;
             scratch.phr_refine.rot_at_payload_start = scratch.softchip.rot;
@@ -1694,11 +1690,11 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     return true;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
 // ---- demod_payload.h ----
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 bool stage_payload_fcs(const std::vector<float>& soft_chips,
                        const openuwb::hrp::rx::HrpDemodConfig& profile,
                        const PhrResult& phr,
@@ -2309,11 +2305,11 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
     return false;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
 // ---- rx_fused_cmf.h ----
 
-namespace openuwb::demod::rxfusion {
+namespace openuwb::hrp::rx::rxfusion {
 bool correlate_field(const std::complex<float>* rx,
                      size_t n,
                      const std::complex<float>* fir_taps,
@@ -3334,4 +3330,4 @@ void denoise_cir_taps(const std::complex<float>* src,
     }
 }
 
-} // namespace openuwb::demod::rxfusion
+} // namespace openuwb::hrp::rx::rxfusion

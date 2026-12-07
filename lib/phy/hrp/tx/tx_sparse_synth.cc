@@ -64,7 +64,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace dsp {
+namespace hrp { namespace tx {
 
 namespace {
 
@@ -720,12 +720,9 @@ bool TxSparseSynth::prepare(const TxSparseSynthConfig& cfg,
     s.max_native = max_native_samples;
 
     // Opt-in per-stage profiling.  Keep the hot path untouched unless asked.
-    if (const char* env = std::getenv("UWB_TX_SPARSE_PROFILE")) {
-        const std::string v(env);
-        s.profile_enabled =
-            !(v.empty() || v == "0" || v == "no" || v == "false" ||
-              v == "off");
-    }
+    // The baseband layer never reads the environment; the caller passes the
+    // explicit TxSparseSynthConfig::enable_stage_profile switch.
+    s.profile_enabled = cfg.enable_stage_profile;
     if (s.profile_enabled) {
         // Calibrate rdtsc against steady_clock once (~2 ms), prepare() only.
         using CalClock = std::chrono::steady_clock;
@@ -1443,5 +1440,5 @@ bool is_tx_sparse_simd_disabled()
     return g_tx_sparse_simd_disabled.load(std::memory_order_relaxed) != 0;
 }
 
-} // namespace dsp
+} } // namespace hrp::tx
 } // namespace openuwb

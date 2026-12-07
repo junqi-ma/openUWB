@@ -24,7 +24,7 @@
  *    ExchangeStatus.  Nothing is silently reinterpreted or ignored.
  * 4. FCS HAS EXACTLY ONE PRODUCER.  The codec output is 14 / 24 / 29 bytes; the
  *    two FCS bytes are added by UwbHrpPacketSource(append_fcs=true) through
- *    mod::append_ieee_fcs, giving 16 / 26 / 31.  A tree scan fails the QA if a
+ *    openuwb::hrp::tx::append_ieee_fcs, giving 16 / 26 / 31.  A tree scan fails the QA if a
  *    second production layer ever appears, and decoding a buffer that still
  *    carries its FCS is rejected instead of being reinterpreted.
  * 5. PROFILE-PARAMETRIC TIMESTAMPS.  Width and tick rate are profile
@@ -1738,7 +1738,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_fcs_has_exactly_one_producer)
         std::vector<uint8_t> out;
         BOOST_REQUIRE(encode(make_golden_frame(kGoldens[gi]), p, out, err, &code));
         const std::vector<uint8_t> codec_only = out;
-        openuwb::mod::append_ieee_fcs(out); // what UwbHrpPacketSource does
+        openuwb::hrp::tx::append_ieee_fcs(out); // what UwbHrpPacketSource does
         BOOST_CHECK_EQUAL(out.size(), want[gi] + kFrameFcsBytes);
         // The FCS is appended, nothing is rewritten.
         BOOST_REQUIRE(out.size() > codec_only.size());
@@ -1786,7 +1786,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_only_one_source_file_appends_the_fcs)
     // Structural guard for "只由一层追加 FCS" (REQ-API-01).  Walk every
     // production source in gr-uwb and collect the lines that append an FCS.
     // The invariant is about PRODUCTION code, so the codec's own QA -- which
-    // legitimately calls mod::append_ieee_fcs to check the resulting length --
+    // legitimately calls openuwb::hrp::tx::append_ieee_fcs to check the resulting length --
     // is excluded.  Everything else must be the single modulation-layer site.
     const std::string root = repo_root();
     BOOST_REQUIRE_MESSAGE(!root.empty(),
@@ -1843,7 +1843,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_only_one_source_file_appends_the_fcs)
             ++defs;
         } else if (in_core) {
             ++core_helper;
-        } else if (in_m2a && h.text.find("mod::append_ieee_fcs(") != std::string::npos) {
+        } else if (in_m2a && h.text.find("openuwb::hrp::tx::append_ieee_fcs(") != std::string::npos) {
             ++production_m2a;
             // Require the single file-local HRP helper for native insertion.
             std::string raw;
@@ -2152,7 +2152,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_profile_geometry_matches_frozen_constants)
     // symbol count: kPhrSymbols = 19 coded bits + 2 trailing bits.
     BOOST_CHECK_EQUAL(kPhrStandardInfoBytes, 2u);
     BOOST_CHECK_EQUAL(kPhrStandardCodedBits, 19u);
-    BOOST_CHECK_EQUAL(openuwb::mod::kPhrSymbols,
+    BOOST_CHECK_EQUAL(openuwb::hrp::tx::kPhrSymbols,
                       static_cast<size_t>(kPhrStandardCodedBits) + 2u);
 
     // The MAC-appends variant: describeable, 2 reserved FCS bytes, and NOT
@@ -2246,7 +2246,7 @@ BOOST_AUTO_TEST_CASE(uwb_twr_frame_on_air_length_comes_from_one_place)
             BOOST_REQUIRE_MESSAGE(encode(f, q, out, err, &code), err);
             BOOST_CHECK_EQUAL(out.size(), g.mac_payload_bytes(kGoldens[gi].type, q));
             // The modulation layer then appends exactly the two FCS bytes.
-            openuwb::mod::append_ieee_fcs(out);
+            openuwb::hrp::tx::append_ieee_fcs(out);
             BOOST_CHECK_EQUAL(out.size(), g.on_air_bytes(kGoldens[gi].type, q));
         }
     }

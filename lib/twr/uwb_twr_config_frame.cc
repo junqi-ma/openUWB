@@ -3096,7 +3096,7 @@ std::string preamble_length_unsupported_reason(uint16_t symbols)
     const std::string n = std::to_string(symbols);
     if (symbols == 32)
         return "preamble length " + n +
-               " SYNC is refused: mod::encode_phr19 advertises preamble-duration index 1 "
+               " SYNC is refused: openuwb::hrp::tx::encode_phr19 advertises preamble-duration index 1 "
                "(= 64) "
                "for it, so the PHR does not self-describe a 32-symbol preamble";
     if (symbols == 128 || symbols == 256 || symbols == 512)
@@ -3108,7 +3108,7 @@ std::string preamble_length_unsupported_reason(uint16_t symbols)
                "that leak "
                "into the least-squares CFO fit number max(0, reps - 64) -- measured at "
                "128 SYNC as "
-               "an injected 20 kHz offset coming back as 3791 Hz; and mod::encode_phr19 "
+               "an injected 20 kHz offset coming back as 3791 Hz; and openuwb::hrp::tx::encode_phr19 "
                "maps " +
                n +
                " to preamble-duration index 1 (= 64), so the PHR does not self-describe "
@@ -3128,7 +3128,7 @@ std::string preamble_length_unsupported_reason(uint16_t symbols)
     if (symbols == 2048)
         return "preamble length " + n +
                " SYNC exceeds the work-grid TX buffer this build sizes for one frame "
-               "(mod::kMaxHrpTxSamples); a length this large is a buffer and scheduling "
+               "(openuwb::hrp::tx::kMaxHrpTxSamples); a length this large is a buffer and scheduling "
                "decision, not a hardware capability statement";
     if (symbols == 1 || symbols == 2)
         return "preamble length " + n +

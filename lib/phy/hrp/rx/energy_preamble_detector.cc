@@ -8,10 +8,10 @@
 #include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
 
 namespace openuwb {
-namespace core {
+namespace hrp { namespace rx {
 
 template class UwbDetectorStateMachineT<std::complex<float>>;
 template class UwbDetectorStateMachineT<std::complex<int16_t>>;
 
-} // namespace core
+} } // namespace hrp::rx
 } // namespace openuwb

@@ -25,7 +25,7 @@
 #include <immintrin.h>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 namespace simd {
 namespace transposed {
 namespace avx512 {
@@ -268,7 +268,7 @@ void transposed_process_window(const float* taps, size_t H, size_t Interp,
 } // namespace avx512
 } // namespace transposed
 } // namespace simd
-} // namespace core
+} // namespace dsp
 } // namespace openuwb
 
 #endif // UWB_SIMD_HAVE_AVX512

@@ -28,7 +28,7 @@ int main(int argc,char**argv)try {
     const std::string source=argv[1],prefix=argv[4],res=argv[5];
     int64_t start=std::stoll(argv[2]);size_t count=std::stoull(argv[3]);
     auto x=read(source,start,count);
-    core::FixedToneCancelCore tone;core::FixedToneCancelConfig cfg;cfg.enable=true;
+    openuwb::dsp::FixedToneCancelCore tone;openuwb::dsp::FixedToneCancelConfig cfg;cfg.enable=true;
     std::string error;if(!tone.prepare(cfg,&error))throw std::runtime_error(error);
     size_t done=0;
     while(done<count) {
@@ -41,7 +41,7 @@ int main(int argc,char**argv)try {
             auto training=read(source,at,tone.training_length_samples());
             if(!tone.begin_training(at)||!tone.add_training_samples(
                 reinterpret_cast<int16_t*>(training.data()),training.size())||
-                tone.finish_training()!=core::FixedToneTrainingStatus::Ok)
+                tone.finish_training()!=openuwb::dsp::FixedToneTrainingStatus::Ok)
                 throw std::runtime_error("training");
         }
         size_t n=std::min<size_t>(count-done,epoch+tone.period_length_samples()-start-done);
@@ -52,9 +52,9 @@ int main(int argc,char**argv)try {
     std::ofstream native(prefix+"_tone_cancelled.sc16",std::ios::binary);
     native.write(reinterpret_cast<char*>(x.data()),x.size()*4);
     auto taps=load<float>(res+"/resampler_65_48/taps_realtime_eq16.txt");
-    core::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
+    openuwb::dsp::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
-    const size_t made = core::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
+    const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
     std::ofstream work(prefix+"_tone_cancelled_resampled.cf32",std::ios::binary);
     work.write(reinterpret_cast<char*>(y.data()),made*8);
     if(!native||!work)throw std::runtime_error("write");

@@ -275,15 +275,15 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         echo_cfg.rx_window_samples = min_rx_window;
     }
 
-    std::unique_ptr<echo::IRadioBurstBackend> backend;
+    std::unique_ptr<radio::IRadioBurstBackend> backend;
     if (opts.use_fake_backend) {
-        echo::FakeBurstBackend::Config fcfg;
+        radio::FakeBurstBackend::Config fcfg;
         fcfg.device_time_start = 0;
         fcfg.device_time_auto_advance = opts.echo_cfg.scheduler.pri_num;
-        backend = std::make_unique<echo::FakeBurstBackend>(fcfg);
+        backend = std::make_unique<radio::FakeBurstBackend>(fcfg);
     } else {
 #ifdef UWB_HAVE_UHD
-        backend = std::make_unique<uhd::UhdBurstBackend>(opts.uhd_cfg);
+        backend = std::make_unique<radio::UhdBurstBackend>(opts.uhd_cfg);
 #else
         std::cerr << "openuwb_radar: UHD disabled in this build; use --fake-backend or --dry-run.\n";
         return 2;
@@ -305,9 +305,9 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
     if (opts.freq_plan.mode != "fixed" || opts.jam_plan.enable ||
         opts.peak_align.enable) {
         pipeline.set_boundary_hook([&](uint64_t schedule_index,
-                                       echo::IRadioBurstBackend& bkend,
+                                       radio::IRadioBurstBackend& bkend,
                                        runtime::RadarBurstMeta& meta,
-                                       echo::TxCommand& tx_cmd,
+                                       radio::TxCommand& tx_cmd,
                                        std::string& hook_err) -> bool {
             if (opts.peak_align.enable) {
                 meta.cal_delay_native = peak_align.cal_delay_native();
@@ -319,7 +319,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                     return false;
                 }
                 if (std::abs(target_hz - tuned_center_freq_hz) > 0.5) {
-                    if (bkend.tune(target_hz, hook_err) != echo::BurstStatus::Ok)
+                    if (bkend.tune(target_hz, hook_err) != radio::BurstStatus::Ok)
                         return false;
                     tuned_center_freq_hz = target_hz;
                 }

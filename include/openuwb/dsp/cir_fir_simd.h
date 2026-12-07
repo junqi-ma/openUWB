@@ -50,7 +50,7 @@
 #endif
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace cir_fir {
 
 // Default max CIR taps used by QM35825 (pre=8 + post=30).  Kernels that
@@ -179,7 +179,7 @@ dot_volk(const std::complex<float>* rx_win,
          const std::complex<float>* values_natural,
          size_t tap_count)
 {
-    return openuwb::core::conjugate_dot(rx_win, values_natural, tap_count);
+    return openuwb::dsp::conjugate_dot(rx_win, values_natural, tap_count);
 }
 
 // Zero-padded edge of a forward FIR window. Sparse tap indices, when
@@ -393,5 +393,5 @@ static constexpr Kernel kDefaultKernel = Kernel::MultiAcc8;
 #endif
 
 } // namespace cir_fir
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

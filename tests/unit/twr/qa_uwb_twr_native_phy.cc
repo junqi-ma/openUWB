@@ -14,7 +14,7 @@
  * public entry points:
  *
  *     twr::encode()                     -- real frame codec (no FCS)
- *     mod::append_ieee_fcs()            -- the ONE FCS layer
+ *     openuwb::hrp::tx::append_ieee_fcs()            -- the ONE FCS layer
  *     twr::m2a_modulate_to_work()       -- MAC -> work IQ (998.4 MS/s)
  *     twr::m2a_tx_resample()            -- work -> native
  *     twr::m2a_rx_resample()            -- native -> work
@@ -66,8 +66,6 @@
 #endif
 
 namespace twr = openuwb::twr;
-namespace mod = openuwb::mod;
-namespace demod = openuwb::demod;
 
 using gr_complex = std::complex<float>;
 
@@ -239,13 +237,13 @@ twr::M2aConfig make_cfg(twr::M2aNativeRate rate, twr::M2aIqFormat fmt)
 bool modulate_psdu(const std::vector<uint8_t>& psdu, const twr::M2aConfig& cfg,
                    std::vector<gr_complex>& work, std::string& why)
 {
-    mod::HrpModScratch ms;
+    openuwb::hrp::tx::HrpModScratch ms;
     const size_t cap = expected_work_samples(psdu.size());
     ms.reserve(psdu.size(), cap);
     work.assign(cap, gr_complex(0, 0));
     size_t n = 0;
-    mod::HrpModConfig mc = cfg.hrp_config();
-    if (!mod::modulate_one(psdu.data(), psdu.size(), mc, ms, work.data(),
+    openuwb::hrp::tx::HrpModConfig mc = cfg.hrp_config();
+    if (!openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), mc, ms, work.data(),
                            work.size(), n)) {
         why = "modulate_one refused the PSDU";
         work.clear();
@@ -287,7 +285,7 @@ void check_clean_roundtrip(const twr::Frame& f, const twr::FrameProfile& prof,
 
     const uint16_t ref_fcs = crc16_ref(mac.data(), mac.size());
     std::vector<uint8_t> expect = mac;
-    mod::append_ieee_fcs(expect);
+    openuwb::hrp::tx::append_ieee_fcs(expect);
     BOOST_REQUIRE_EQUAL(expect.size(), mac.size() + 2);
     BOOST_CHECK_EQUAL(expect[mac.size()], static_cast<uint8_t>(ref_fcs & 0xff));
     BOOST_CHECK_EQUAL(expect[mac.size() + 1], static_cast<uint8_t>(ref_fcs >> 8));
@@ -320,7 +318,7 @@ void check_clean_roundtrip(const twr::Frame& f, const twr::FrameProfile& prof,
                         label + ": decoded bytes differ from the input PSDU");
     BOOST_CHECK_MESSAGE(out.fcs_pass, label + ": fcs_pass false");
     BOOST_CHECK_MESSAGE(out.bytes_exact, label + ": bytes_exact false");
-    BOOST_CHECK_MESSAGE(out.demod_status == demod::DemodStatus::Success,
+    BOOST_CHECK_MESSAGE(out.demod_status == openuwb::hrp::rx::DemodStatus::Success,
                         label + ": demod_status not Success");
     BOOST_CHECK_MESSAGE(!out.measurement_valid,
                         label + ": measurement_valid must be false");
@@ -586,16 +584,16 @@ void check_resample_coordinates(twr::M2aNativeRate rate, bool tx, const char* na
         BOOST_CHECK_EQUAL(frozen_map(-1000, L, M, T), int64_t(0));
     };
     if (tx && rate == twr::M2aNativeRate::Uc200_737280000) {
-        openuwb::core::RationalResampler48_65Core c(cfg.tx_taps);
+        openuwb::dsp::RationalResampler48_65Core c(cfg.tx_taps);
         map_check(c);
     } else if (tx) {
-        openuwb::core::RationalResampler32_65Core c(cfg.tx_taps);
+        openuwb::dsp::RationalResampler32_65Core c(cfg.tx_taps);
         map_check(c);
     } else if (rate == twr::M2aNativeRate::Uc200_737280000) {
-        openuwb::core::RationalResampler65_48Core c(cfg.rx_taps);
+        openuwb::dsp::RationalResampler65_48Core c(cfg.rx_taps);
         map_check(c);
     } else {
-        openuwb::core::RationalResampler65_32Core c(cfg.rx_taps);
+        openuwb::dsp::RationalResampler65_32Core c(cfg.rx_taps);
         map_check(c);
     }
 
@@ -721,7 +719,7 @@ BOOST_AUTO_TEST_CASE(m2a_a02_fcs_ownership_and_malformed_rejection)
     // Independent CRC and LE append order.
     const uint16_t ref = crc16_ref(mac.data(), mac.size());
     std::vector<uint8_t> psdu = mac;
-    mod::append_ieee_fcs(psdu);
+    openuwb::hrp::tx::append_ieee_fcs(psdu);
     BOOST_CHECK_MESSAGE(psdu.size() == mac.size() + 2,
                         "append_ieee_fcs must add exactly 2 bytes");
     BOOST_CHECK_EQUAL(psdu[mac.size()], static_cast<uint8_t>(ref & 0xff));
@@ -753,7 +751,7 @@ BOOST_AUTO_TEST_CASE(m2a_a02_fcs_ownership_and_malformed_rejection)
     // Double FCS is also rejected.
     {
         std::vector<uint8_t> twice = psdu;
-        mod::append_ieee_fcs(twice);
+        openuwb::hrp::tx::append_ieee_fcs(twice);
         twr::Frame out;
         std::string e;
         twr::FrameError code = twr::FrameError::None;
@@ -804,13 +802,13 @@ BOOST_AUTO_TEST_CASE(m2a_a02_fcs_ownership_and_malformed_rejection)
 // ===========================================================================
 BOOST_AUTO_TEST_CASE(m2a_a04_chunk_capacity_reset)
 {
-    check_core_chunk_invariance<openuwb::core::RationalResampler48_65Core>(
+    check_core_chunk_invariance<openuwb::dsp::RationalResampler48_65Core>(
         "tx_48_65", 48, 65, tx_taps_for(twr::M2aNativeRate::Uc200_737280000));
-    check_core_chunk_invariance<openuwb::core::RationalResampler32_65Core>(
+    check_core_chunk_invariance<openuwb::dsp::RationalResampler32_65Core>(
         "tx_32_65", 32, 65, tx_taps_for(twr::M2aNativeRate::Cg400_491520000));
-    check_core_chunk_invariance<openuwb::core::RationalResampler65_48Core>(
+    check_core_chunk_invariance<openuwb::dsp::RationalResampler65_48Core>(
         "rx_65_48", 65, 48, rx_taps_for(twr::M2aNativeRate::Uc200_737280000));
-    check_core_chunk_invariance<openuwb::core::RationalResampler65_32Core>(
+    check_core_chunk_invariance<openuwb::dsp::RationalResampler65_32Core>(
         "rx_65_32", 65, 32, rx_taps_for(twr::M2aNativeRate::Cg400_491520000));
 
     check_helper_stateless_bursts(twr::M2aNativeRate::Uc200_737280000, "uc200");
@@ -1086,7 +1084,7 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
         mac127[i] = static_cast<uint8_t>((0x5a + 7 * i) & 0xff);
     std::vector<uint8_t> expect127 = mac127;
     const uint16_t ref127 = crc16_ref(mac127.data(), mac127.size());
-    mod::append_ieee_fcs(expect127);
+    openuwb::hrp::tx::append_ieee_fcs(expect127);
     BOOST_REQUIRE_EQUAL(expect127.size(), size_t(127));
     BOOST_CHECK_EQUAL(expect127[125], static_cast<uint8_t>(ref127 & 0xff));
 
@@ -1106,11 +1104,11 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
         twr::m2a_rx_resample(native127.data(), native127.size(), cfg, rx127, tr, why),
         "127 B rx resample: " + why);
     {
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         BOOST_REQUIRE_MESSAGE(
             twr::m2a_demod_work(rx127.data(), rx127.size(), cfg, res, tr, why),
             "127 B demod: " + why);
-        BOOST_CHECK_MESSAGE(res.status == demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                             "127 B status=" +
                                 std::to_string(static_cast<int>(res.status)));
         BOOST_CHECK_MESSAGE(res.payload.fcs_pass, "127 B fcs_pass false");
@@ -1124,15 +1122,15 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
         std::string err;
         BOOST_REQUIRE(twr::encode(make_frame(twr::FrameType::Poll, 0), prof, mac, err));
         std::vector<uint8_t> expect = mac;
-        mod::append_ieee_fcs(expect);
+        openuwb::hrp::tx::append_ieee_fcs(expect);
         std::vector<gr_complex> w, nat, rwx;
         BOOST_REQUIRE(twr::m2a_modulate_to_work(mac.data(), mac.size(), cfg, w, tr, why));
         BOOST_CHECK_EQUAL(w.size(), expected_work_samples(16));
         BOOST_REQUIRE(twr::m2a_tx_resample(w.data(), w.size(), cfg, nat, tr, why));
         BOOST_REQUIRE(twr::m2a_rx_resample(nat.data(), nat.size(), cfg, rwx, tr, why));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         BOOST_REQUIRE(twr::m2a_demod_work(rwx.data(), rwx.size(), cfg, res, tr, why));
-        BOOST_CHECK_MESSAGE(res.status == demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                             "minimal PSDU status=" +
                                 std::to_string(static_cast<int>(res.status)));
         BOOST_CHECK(res.payload.bytes == expect);
@@ -1140,12 +1138,12 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
 
     // ---- Truncated input: must not decode ----
     {
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         const bool ok = twr::m2a_demod_work(work127.data(), 64, cfg, res, tr, e);
         // The frozen stage contract leaves `out` unspecified when the stage
         // fails, so only constrain it when the call claims success.
-        BOOST_CHECK_MESSAGE(!ok || res.status != demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(!ok || res.status != openuwb::hrp::rx::DemodStatus::Success,
                             "demod reported Success for a 64-sample truncated buffer");
     }
 
@@ -1155,14 +1153,14 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
         std::string e;
         (void)twr::m2a_tx_resample(empty.data(), 0, cfg, out, tr, e);
         BOOST_CHECK_MESSAGE(out.empty(), "tx_resample N=0 produced a transient");
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         const bool ok = twr::m2a_demod_work(empty.data(), 0, cfg, res, tr, e);
-        BOOST_CHECK_MESSAGE(!ok || res.status != demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(!ok || res.status != openuwb::hrp::rx::DemodStatus::Success,
                             "demod reported Success for an empty buffer");
     }
 
     // ---- Bad FCS (a valid PSDU with a wrong CRC) vs no packet ----
-    demod::DemodStatus bad_fcs_status = demod::DemodStatus::Success;
+    openuwb::hrp::rx::DemodStatus bad_fcs_status = openuwb::hrp::rx::DemodStatus::Success;
     {
         std::vector<uint8_t> mac;
         std::string err;
@@ -1178,12 +1176,12 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
                               "bad-FCS modulate refused: " + why);
         BOOST_REQUIRE(twr::m2a_tx_resample(w.data(), w.size(), cfg, nat, tr, why));
         BOOST_REQUIRE(twr::m2a_rx_resample(nat.data(), nat.size(), cfg, rwx, tr, why));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         (void)twr::m2a_demod_work(rwx.data(), rwx.size(), cfg, res, tr, why);
         BOOST_CHECK_MESSAGE(!res.payload.fcs_pass,
                             "a deliberately wrong FCS was reported as passing");
         bad_fcs_status = res.status;
-        BOOST_CHECK_MESSAGE(res.status == demod::DemodStatus::FcsFailed,
+        BOOST_CHECK_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::FcsFailed,
                             "bad-FCS status must be FcsFailed, got " +
                                 std::to_string(static_cast<int>(res.status)));
         BOOST_CHECK_MESSAGE(res.payload.bytes == bad,
@@ -1197,12 +1195,12 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
         std::uniform_real_distribution<float> d(-0.3f, 0.3f);
         for (auto& c : noise)
             c = gr_complex(d(rng), d(rng));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         (void)twr::m2a_demod_work(noise.data(), noise.size(), cfg, res, tr, e);
-        BOOST_CHECK_MESSAGE(res.status != demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(res.status != openuwb::hrp::rx::DemodStatus::Success,
                             "a noise-only window decoded as Success");
-        BOOST_CHECK_MESSAGE(res.status != demod::DemodStatus::FcsFailed,
+        BOOST_CHECK_MESSAGE(res.status != openuwb::hrp::rx::DemodStatus::FcsFailed,
                             "noise reported FcsFailed; must be a demod failure");
         BOOST_CHECK_MESSAGE(res.status != bad_fcs_status,
                             "bad-FCS and no-packet are not distinguishable");
@@ -1227,13 +1225,13 @@ BOOST_AUTO_TEST_CASE(m2a_a08_boundaries_and_error_distinction)
     {
         // Same property for the demod stage.  Use the band-limited waveform the
         // demod actually consumes (rx127), not the raw modulator output.
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         BOOST_REQUIRE(twr::m2a_demod_work(rx127.data(), rx127.size(), cfg, res, tr, e));
-        BOOST_REQUIRE(res.status == demod::DemodStatus::Success);
+        BOOST_REQUIRE(res.status == openuwb::hrp::rx::DemodStatus::Success);
         std::vector<gr_complex> noise(work127.size(), gr_complex(0.2f, -0.2f));
         (void)twr::m2a_demod_work(noise.data(), noise.size(), cfg, res, tr, e);
-        BOOST_CHECK_MESSAGE(res.status != demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(res.status != openuwb::hrp::rx::DemodStatus::Success,
                             "a stale demod Success survived a failed decode");
     }
 }
@@ -1252,7 +1250,7 @@ BOOST_AUTO_TEST_CASE(m2a_a09_random_leading_blank_search)
     std::string err;
     BOOST_REQUIRE(twr::encode(make_frame(twr::FrameType::Poll, 0), prof, mac_a, err));
     std::vector<uint8_t> expect_a = mac_a;
-    mod::append_ieee_fcs(expect_a);
+    openuwb::hrp::tx::append_ieee_fcs(expect_a);
 
     // The demod's input in the M2-A chain is the band-limited waveform that
     // comes out of the RX resampler, so that is what is embedded here.
@@ -1265,9 +1263,9 @@ BOOST_AUTO_TEST_CASE(m2a_a09_random_leading_blank_search)
 
     // POSITIVE CONTROL: no leading blank decodes.
     {
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         (void)twr::m2a_demod_work(frame_a.data(), frame_a.size(), cfg, res, tr, why);
-        BOOST_REQUIRE_MESSAGE(res.status == demod::DemodStatus::Success,
+        BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                               "clean frame did not decode: " + why);
         BOOST_REQUIRE(res.payload.bytes == expect_a);
     }
@@ -1284,11 +1282,11 @@ BOOST_AUTO_TEST_CASE(m2a_a09_random_leading_blank_search)
                 c = gr_complex(d(rng), d(rng));
         }
         buf.insert(buf.end(), frame_a.begin(), frame_a.end());
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         (void)twr::m2a_demod_work(buf.data(), buf.size(), cfg, res, tr, e);
         BOOST_CHECK_MESSAGE(
-            res.status == demod::DemodStatus::Success,
+            res.status == openuwb::hrp::rx::DemodStatus::Success,
             "leading blank N=" + std::to_string(N) +
                 " was not found: status=" +
                 std::to_string(static_cast<int>(res.status)) + " why=" + e);
@@ -1306,10 +1304,10 @@ BOOST_AUTO_TEST_CASE(m2a_a09_random_leading_blank_search)
         std::uniform_real_distribution<float> d(-0.3f, 0.3f);
         for (auto& c : noise)
             c = gr_complex(d(rng), d(rng));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         (void)twr::m2a_demod_work(noise.data(), noise.size(), cfg, res, tr, e);
-        BOOST_CHECK_MESSAGE(res.status != demod::DemodStatus::Success,
+        BOOST_CHECK_MESSAGE(res.status != openuwb::hrp::rx::DemodStatus::Success,
                             "a window with no packet decoded as Success");
     }
 
@@ -1318,13 +1316,13 @@ BOOST_AUTO_TEST_CASE(m2a_a09_random_leading_blank_search)
         std::vector<uint8_t> mac_b;
         BOOST_REQUIRE(twr::encode(make_frame(twr::FrameType::Poll, 1), prof, mac_b, err));
         std::vector<uint8_t> expect_b = mac_b;
-        mod::append_ieee_fcs(expect_b);
+        openuwb::hrp::tx::append_ieee_fcs(expect_b);
         BOOST_CHECK_MESSAGE(expect_a != expect_b,
                             "the two variants must actually differ");
         std::vector<gr_complex> frame_b;
         BOOST_REQUIRE_MESSAGE(make_bandlimited_work(mac_b, cfg, frame_b, why),
                               "A09 frame B build: " + why);
-        demod::DemodResult ra, rb;
+        openuwb::hrp::rx::DemodResult ra, rb;
         (void)twr::m2a_demod_work(frame_a.data(), frame_a.size(), cfg, ra, tr, why);
         (void)twr::m2a_demod_work(frame_b.data(), frame_b.size(), cfg, rb, tr, why);
         BOOST_CHECK_MESSAGE(ra.payload.bytes == expect_a,
@@ -1348,13 +1346,13 @@ BOOST_AUTO_TEST_CASE(m2a_a05_stage_coordinates_polyphase_and_chunking)
     check_resample_coordinates(twr::M2aNativeRate::Cg400_491520000, false, "rx_65_32");
 
     // Chunked vs one-shot must publish the SAME output coordinate (length).
-    check_chunked_length_matches_formula<openuwb::core::RationalResampler48_65Core>(
+    check_chunked_length_matches_formula<openuwb::dsp::RationalResampler48_65Core>(
         tx_taps_for(twr::M2aNativeRate::Uc200_737280000), 257, 48, 65, "tx_48_65");
-    check_chunked_length_matches_formula<openuwb::core::RationalResampler32_65Core>(
+    check_chunked_length_matches_formula<openuwb::dsp::RationalResampler32_65Core>(
         tx_taps_for(twr::M2aNativeRate::Cg400_491520000), 257, 32, 65, "tx_32_65");
-    check_chunked_length_matches_formula<openuwb::core::RationalResampler65_48Core>(
+    check_chunked_length_matches_formula<openuwb::dsp::RationalResampler65_48Core>(
         rx_taps_for(twr::M2aNativeRate::Uc200_737280000), 257, 65, 48, "rx_65_48");
-    check_chunked_length_matches_formula<openuwb::core::RationalResampler65_32Core>(
+    check_chunked_length_matches_formula<openuwb::dsp::RationalResampler65_32Core>(
         rx_taps_for(twr::M2aNativeRate::Cg400_491520000), 257, 65, 32, "rx_65_32");
 
     // Every stage of a real prepared-context run must publish consistent
@@ -1479,7 +1477,7 @@ BOOST_AUTO_TEST_CASE(m2a_a05_demod_guard_rebase_and_failure_clear)
     BOOST_REQUIRE_MESSAGE(
         twr::encode(make_frame(twr::FrameType::Poll, 0), prof, mac, err), err);
     std::vector<uint8_t> expect = mac;
-    mod::append_ieee_fcs(expect);
+    openuwb::hrp::tx::append_ieee_fcs(expect);
     std::vector<gr_complex> frame;
     std::string why;
     BOOST_REQUIRE_MESSAGE(make_bandlimited_work(mac, cfg, frame, why), why);
@@ -1488,11 +1486,11 @@ BOOST_AUTO_TEST_CASE(m2a_a05_demod_guard_rebase_and_failure_clear)
     // POSITIVE CONTROL: a clean frame decodes; guards are recorded; the
     // coordinates land in the UN-GUARDED [0, n) grid.
     {
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         twr::M2aStageTrace tr;
         BOOST_REQUIRE_MESSAGE(twr::m2a_demod_work(frame.data(), n, cfg, res, tr, why),
                               why);
-        BOOST_REQUIRE_MESSAGE(res.status == demod::DemodStatus::Success,
+        BOOST_REQUIRE_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::Success,
                               "clean frame did not decode: " + why);
         BOOST_CHECK(res.payload.bytes == expect);
 
@@ -1549,12 +1547,12 @@ BOOST_AUTO_TEST_CASE(m2a_a05_demod_guard_rebase_and_failure_clear)
         std::uniform_real_distribution<float> d(-0.3f, 0.3f);
         for (auto& c : noise)
             c = gr_complex(d(rng), d(rng));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         twr::M2aStageTrace tr;
         std::string e;
         const bool ok = twr::m2a_demod_work(noise.data(), n, cfg, res, tr, e);
         BOOST_REQUIRE_MESSAGE(ok, "noise demod returned false: " + e);
-        BOOST_CHECK(res.status != demod::DemodStatus::Success);
+        BOOST_CHECK(res.status != openuwb::hrp::rx::DemodStatus::Success);
         BOOST_CHECK_MESSAGE(res.timing.preamble_start_sample == -1,
                             "failed decode kept packet_start_sample=" +
                                 std::to_string(res.timing.preamble_start_sample));
@@ -1579,11 +1577,11 @@ BOOST_AUTO_TEST_CASE(m2a_a05_demod_guard_rebase_and_failure_clear)
                               "bad-FCS modulate: " + why);
         BOOST_REQUIRE(twr::m2a_tx_resample(w.data(), w.size(), cfg, nat, tr, why));
         BOOST_REQUIRE(twr::m2a_rx_resample(nat.data(), nat.size(), cfg, rwx, tr, why));
-        demod::DemodResult res;
+        openuwb::hrp::rx::DemodResult res;
         std::string e;
         const bool ok = twr::m2a_demod_work(rwx.data(), rwx.size(), cfg, res, tr, e);
         BOOST_REQUIRE_MESSAGE(ok, "bad-FCS demod returned false: " + e);
-        BOOST_CHECK_MESSAGE(res.status == demod::DemodStatus::FcsFailed,
+        BOOST_CHECK_MESSAGE(res.status == openuwb::hrp::rx::DemodStatus::FcsFailed,
                             "bad-FCS status=" +
                                 std::to_string(static_cast<int>(res.status)));
         BOOST_CHECK_MESSAGE(!res.payload.fcs_pass, "bad FCS reported as passing");

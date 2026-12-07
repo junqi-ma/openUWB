@@ -141,7 +141,7 @@
 #include <limits>
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace rxopt {
 
 struct PhrPhaseRefineResult {
@@ -213,5 +213,5 @@ inline void decompose_sfo_position(double pos_samples,
 }
 
 } // namespace rxopt
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

@@ -23,7 +23,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 namespace {
 
@@ -728,5 +728,5 @@ FixedToneProcessCounts FixedToneCancelCore::cancel_in_place(int16_t* iq,
     return copy_cancel(iq, iq, n, start_abs);
 }
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

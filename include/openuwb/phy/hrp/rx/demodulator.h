@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // Full-packet entry point. rx uses work-rate samples. predicted_start and
 // window_start are absolute work coordinates; stages use window-relative
 // coordinates internally. Published origin fields are rebased once; soft-chip
@@ -34,7 +34,7 @@ inline DemodResult demodulate_burst(
                           sync_template, scratch);
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
 namespace openuwb {
 namespace hrp {
@@ -109,23 +109,23 @@ public:
 
     const HrpDemodConfig& config() const { return profile_; }
     HrpDemodConfig& config() { return profile_; }
-    demod::core::DemodScratch& scratch() { return scratch_; }
+    openuwb::hrp::rx::core::DemodScratch& scratch() { return scratch_; }
 
-    demod::DemodResult run(const std::complex<float>* iq, size_t n,
+    openuwb::hrp::rx::DemodResult run(const std::complex<float>* iq, size_t n,
                            uint64_t packet_id, int64_t seed,
                            const std::vector<std::complex<float>>& sync)
     {
         if (!iq || n == 0 || n > capacity_ || seed < 0 ||
             seed >= static_cast<int64_t>(n) || sync.size() != 1016) {
-            demod::DemodResult result;
-            result.status = demod::DemodStatus::InvalidInput;
+            openuwb::hrp::rx::DemodResult result;
+            result.status = openuwb::hrp::rx::DemodStatus::InvalidInput;
             result.packet_id = packet_id;
             result.predicted_start_sample = seed;
             result.window_start_sample = 0;
             result.input_sample_count = n;
             return result;
         }
-        return demod::core::demodulate_one(
+        return openuwb::hrp::rx::core::demodulate_one(
             iq, n, profile_, packet_id, seed, 0, sync, scratch_);
     }
 
@@ -138,7 +138,7 @@ public:
 private:
     size_t capacity_;
     HrpDemodConfig profile_;
-    demod::core::DemodScratch scratch_;
+    openuwb::hrp::rx::core::DemodScratch scratch_;
 };
 
 } // namespace rx

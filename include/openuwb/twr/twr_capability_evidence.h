@@ -43,7 +43,7 @@
  * enumeration includes 128/256/512 as "non-standard preamble lengths").  What
  * fails here is THIS decoder: `uwb_demod_core.h` re-measures only the last
  * max(cfo_min_fit_repetitions, 40) SYNCs while `cfo_skip_initial_repetitions`
- * stays 24, and `mod::encode_phr19` maps the length onto the 4-value
+ * stays 24, and `openuwb::hrp::tx::encode_phr19` maps the length onto the 4-value
  * preamble-duration index.  `preamble_length_reject_note()` emits that
  * distinction together with the citation, and the word "structurally
  * impossible" is not used anywhere in this header.

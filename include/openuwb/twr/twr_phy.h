@@ -354,9 +354,9 @@ struct M2aConfig {
     }
 
     // The HRP modulation config this snapshot implies.
-    mod::HrpModConfig hrp_config() const
+    openuwb::hrp::tx::HrpModConfig hrp_config() const
     {
-        mod::HrpModConfig c;
+        openuwb::hrp::tx::HrpModConfig c;
         c.code_index = code_index;
         c.sync_repetitions = sync_repetitions;
         c.sfd_mode = sfd_mode.c_str();
@@ -509,7 +509,7 @@ struct M2aResult {
     size_t sc16_saturated = 0;
 
     // Decode outcome.
-    demod::DemodStatus demod_status = demod::DemodStatus::InvalidInput;
+    openuwb::hrp::rx::DemodStatus demod_status = openuwb::hrp::rx::DemodStatus::InvalidInput;
     bool fcs_pass = false;
     size_t expected_psdu_length = 0;
     std::vector<uint8_t> decoded_bytes;
@@ -551,7 +551,7 @@ inline size_t m2a_expected_work_samples(size_t psdu_bytes, const M2aConfig& cfg)
         return 0;
     if (psdu_bytes > hrp::kMaxPsduBytes)
         return 0;
-    return mod::packet_samples_998p4(cfg.sync_repetitions, n_sfd, psdu_bytes,
+    return openuwb::hrp::tx::packet_samples_998p4(cfg.sync_repetitions, n_sfd, psdu_bytes,
                                      cfg.insert_sts, nullptr);
 }
 
@@ -606,7 +606,7 @@ bool m2a_sc16_roundtrip(const std::complex<float>* in, size_t n, float scale,
 
 // work IQ -> demodulate_one -> DemodResult (real PHR / payload / FCS).
 bool m2a_demod_work(const std::complex<float>* work, size_t n, const M2aConfig& cfg,
-                    demod::DemodResult& out, M2aStageTrace& trace, std::string& why);
+                    openuwb::hrp::rx::DemodResult& out, M2aStageTrace& trace, std::string& why);
 
 // ===========================================================================
 // Prepared context (G0 A.1)

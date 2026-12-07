@@ -42,7 +42,7 @@ tx::TxEngineConfig make_base_cfg()
     cfg.burst.timed_mode = true;
     cfg.burst.max_fragment_size = 32768;
     cfg.burst.channels.push_back(
-        uhd::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
+        radio::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
     cfg.scheduler.pri_num = 368640; // 0.5 ms @ 737.28 MS/s
     cfg.scheduler.pri_den = 1;
     cfg.scheduler.pre_guard_ticks = 0;
@@ -68,7 +68,7 @@ public:
             out.mod_cfg.sfd_mode = "4z2";
             out.psdu.assign({0x10, 0x20, 0x30, 0x40});
             out.append_fcs = true;
-            out.gain_mode = dsp::TxGainMode::FixedNominal;
+            out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
             return tx::TxFrameStatus::Ready;
         }
         if (seq == 1)
@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_dynamic_seq_untimed)
     dc.mod_cfg.sync_repetitions = 16;
     dc.mod_cfg.sfd_mode = "4z2";
     dc.psdu = {0, 0, 0, 0, 0x55};
-    dc.gain_mode = dsp::TxGainMode::FixedNominal;
+    dc.gain_mode = hrp::tx::TxGainMode::FixedNominal;
 
     auto cfg = make_base_cfg();
     cfg.burst.timed_mode = false;
@@ -192,7 +192,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_static_source_fast_path)
     sc.mod_cfg.sync_repetitions = 16;
     sc.mod_cfg.sfd_mode = "4z2";
     sc.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
-    sc.gain_mode = dsp::TxGainMode::AutoPeak;
+    sc.gain_mode = hrp::tx::TxGainMode::AutoPeak;
 
     auto cfg = make_base_cfg();
     cfg.max_pulses = 2;
@@ -236,16 +236,16 @@ openuwb::hrp::tx::WaveformSynthConfig make_builder_cfg(size_t sync_reps)
     return cfg;
 }
 
-openuwb::hrp::tx::TxFrameSpec make_fixed_nominal_spec(const mod::HrpModConfig& mod_cfg,
+openuwb::hrp::tx::TxFrameSpec make_fixed_nominal_spec(const openuwb::hrp::tx::HrpModConfig& mod_cfg,
                                         const std::vector<uint8_t>& psdu,
-                                        mod::PulseShape shape)
+                                        openuwb::hrp::tx::PulseShape shape)
 {
     openuwb::hrp::tx::TxFrameSpec spec;
     spec.mod_cfg = mod_cfg;
     spec.mod_cfg.pulse.shape = shape;
     spec.psdu = psdu;
     spec.append_fcs = true;
-    spec.gain_mode = dsp::TxGainMode::FixedNominal;
+    spec.gain_mode = hrp::tx::TxGainMode::FixedNominal;
     spec.nominal_peak = 0.8f;
     spec.amplitude_scale = 1.0f;
     return spec;
@@ -266,8 +266,8 @@ std::vector<std::complex<int16_t>> concat_split(const openuwb::hrp::tx::TxSplitW
 }
 
 struct ScopedTxSparseScalar {
-    ScopedTxSparseScalar() { dsp::set_tx_sparse_simd_disabled(1); }
-    ~ScopedTxSparseScalar() { dsp::set_tx_sparse_simd_disabled(0); }
+    ScopedTxSparseScalar() { hrp::tx::set_tx_sparse_simd_disabled(1); }
+    ~ScopedTxSparseScalar() { hrp::tx::set_tx_sparse_simd_disabled(0); }
     ScopedTxSparseScalar(const ScopedTxSparseScalar&) = delete;
     ScopedTxSparseScalar& operator=(const ScopedTxSparseScalar&) = delete;
 };
@@ -319,7 +319,7 @@ public:
         return true;
     }
 
-    echo::BurstStatus send_burst(const tx::TxSendRequest& req,
+    radio::BurstStatus send_burst(const tx::TxSendRequest& req,
                                  tx::TxSendResult& out) override
     {
         out = tx::TxSendResult{};
@@ -331,7 +331,7 @@ public:
         auto fail = [&](const char* msg) {
             errors_.push_back(std::string("seq ") +
                               std::to_string(req.schedule_index) + ": " + msg);
-            out.status = echo::BurstStatus::BrokenChain;
+            out.status = radio::BurstStatus::BrokenChain;
             out.error = msg;
             return out.status;
         };
@@ -340,7 +340,7 @@ public:
         if (stop_.load(std::memory_order_acquire))
             return fail("stop requested");
         if (req.channel_count == 0 ||
-            req.channel_count > echo::kEchoMaxTxChannels ||
+            req.channel_count > radio::kEchoMaxTxChannels ||
             req.fragment_count == 0)
             return fail("invalid channel/fragment count");
         if (req.channel_count == 1 && !req.fragments)
@@ -369,14 +369,14 @@ public:
             int64_t device_ticks = 0;
             const int16_t* ptr = nullptr;
             if (req.channel_count == 1) {
-                const echo::BurstFragment& f = req.fragments[i];
+                const radio::BurstFragment& f = req.fragments[i];
                 count = f.count;
                 offset = f.offset;
                 flags = f.flags;
                 device_ticks = f.device_ticks;
                 ptr = f.tx_data;
             } else {
-                const echo::TxBurstFragment& f = req.multi_fragments[i];
+                const radio::TxBurstFragment& f = req.multi_fragments[i];
                 count = f.count;
                 offset = f.offset;
                 flags = f.flags;
@@ -391,22 +391,22 @@ public:
                 return fail("non-contiguous fragment offset");
             expected_offset += count;
             if (i == 0) {
-                if (!(flags & echo::kFlagStartOfBurst))
+                if (!(flags & radio::kFlagStartOfBurst))
                     return fail("first fragment missing StartOfBurst");
-                if (req.timed && !(flags & echo::kFlagTimeSpec))
+                if (req.timed && !(flags & radio::kFlagTimeSpec))
                     return fail("first fragment missing TimeSpec");
                 if (req.timed && device_ticks != req.tx_ticks)
                     return fail("first fragment device_ticks mismatch");
             } else {
-                if (flags & echo::kFlagStartOfBurst)
+                if (flags & radio::kFlagStartOfBurst)
                     return fail("StartOfBurst on non-first fragment");
                 if (device_ticks != 0)
                     return fail("device_ticks on non-first fragment");
             }
             if (i + 1 == req.fragment_count) {
-                if (!(flags & echo::kFlagEndOfBurst))
+                if (!(flags & radio::kFlagEndOfBurst))
                     return fail("last fragment missing EndOfBurst");
-            } else if (flags & echo::kFlagEndOfBurst) {
+            } else if (flags & radio::kFlagEndOfBurst) {
                 return fail("EndOfBurst on non-last fragment");
             }
 
@@ -427,28 +427,28 @@ public:
         out.samples_sent = req.total_samples;
         out.wire_samples_requested = req.total_samples * req.channel_count;
         out.wire_samples_sent = out.samples_sent * req.channel_count;
-        out.status = echo::BurstStatus::Ok;
+        out.status = radio::BurstStatus::Ok;
         bursts_.push_back(std::move(b));
         return out.status;
     }
 
-    bool wait_burst_ack(uint64_t, uint64_t, echo::BurstStatus& out_status,
+    bool wait_burst_ack(uint64_t, uint64_t, radio::BurstStatus& out_status,
                         std::string& error) override
     {
         error.clear();
-        out_status = echo::BurstStatus::Ok;
+        out_status = radio::BurstStatus::Ok;
         return true;
     }
 
-    echo::BurstStatus tune_channel(size_t logical_channel, double hz,
+    radio::BurstStatus tune_channel(size_t logical_channel, double hz,
                                    double& actual_hz, std::string&) override
     {
         std::lock_guard<std::mutex> lk(m_);
-        if (logical_channel >= echo::kEchoMaxTxChannels)
-            return echo::BurstStatus::BackendError;
+        if (logical_channel >= radio::kEchoMaxTxChannels)
+            return radio::BurstStatus::BackendError;
         last_freq_ = hz;
         actual_hz = hz;
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
     }
 
     int64_t device_time_ticks() const override
@@ -456,10 +456,10 @@ public:
         return device_ticks_.load(std::memory_order_relaxed);
     }
 
-    echo::TxAsyncCounts tx_async_counts() const override
+    radio::TxAsyncCounts tx_async_counts() const override
     {
         std::lock_guard<std::mutex> lk(m_);
-        echo::TxAsyncCounts c;
+        radio::TxAsyncCounts c;
         c.ack = acks_;
         return c;
     }
@@ -519,10 +519,10 @@ public:
         out.mod_cfg.sfd_mode = "4z2";
         out.mod_cfg.insert_sts = false;
         out.mod_cfg.peak_amplitude = 0.8f;
-        out.mod_cfg.pulse.shape = mod::PulseShape::Legacy;
+        out.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
         out.psdu.assign(psdu_.begin(), psdu_.end());
         out.append_fcs = true;
-        out.gain_mode = dsp::TxGainMode::FixedNominal;
+        out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
         out.nominal_peak = 0.8f;
         out.amplitude_scale = 1.0f;
         out.sc16_scale = 0.0f;
@@ -543,9 +543,9 @@ private:
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
 {
-    const mod::PulseShape shapes[] = {mod::PulseShape::Legacy,
-                                      mod::PulseShape::Gaussian};
-    for (mod::PulseShape shape : shapes) {
+    const openuwb::hrp::tx::PulseShape shapes[] = {openuwb::hrp::tx::PulseShape::Legacy,
+                                      openuwb::hrp::tx::PulseShape::Gaussian};
+    for (openuwb::hrp::tx::PulseShape shape : shapes) {
         auto cfg = make_builder_cfg(16);
         openuwb::hrp::tx::WaveformSynthesizer full(cfg);
         openuwb::hrp::tx::WaveformSynthesizer split(cfg);
@@ -567,7 +567,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
         BOOST_REQUIRE_MESSAGE(
             split.build_frame_split(spec, warm_split, &warm_stats, &err), err);
         BOOST_REQUIRE(warm_split.prefix_ref);
-        const dsp::TxPrefixSnapshot* first_prefix = warm_split.prefix_ref.get();
+        const hrp::tx::TxPrefixSnapshot* first_prefix = warm_split.prefix_ref.get();
 
         std::vector<std::complex<int16_t>> ref;
         openuwb::hrp::tx::TxSplitWaveform out;
@@ -604,9 +604,9 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_bit_exact)
 
 BOOST_AUTO_TEST_CASE(tx_pipeline_build_frame_split_scalar_parity)
 {
-    const mod::PulseShape shapes[] = {mod::PulseShape::Legacy,
-                                      mod::PulseShape::Gaussian};
-    for (mod::PulseShape shape : shapes) {
+    const openuwb::hrp::tx::PulseShape shapes[] = {openuwb::hrp::tx::PulseShape::Legacy,
+                                      openuwb::hrp::tx::PulseShape::Gaussian};
+    for (openuwb::hrp::tx::PulseShape shape : shapes) {
         auto cfg = make_builder_cfg(16);
         const openuwb::hrp::tx::TxFrameSpec spec =
             make_fixed_nominal_spec(cfg.mod_cfg, cfg.psdu, shape);
@@ -676,8 +676,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
     for (const auto& b : bursts) {
         BOOST_REQUIRE_GT(b.fragments.size(), 2u);
         BOOST_CHECK_EQUAL(b.fragments.front().offset, 0u);
-        BOOST_CHECK(b.fragments.front().flags & echo::kFlagStartOfBurst);
-        BOOST_CHECK(b.fragments.back().flags & echo::kFlagEndOfBurst);
+        BOOST_CHECK(b.fragments.front().flags & radio::kFlagStartOfBurst);
+        BOOST_CHECK(b.fragments.back().flags & radio::kFlagEndOfBurst);
         uint64_t acc = 0;
         for (const auto& f : b.fragments) {
             BOOST_CHECK_EQUAL(f.offset, acc);
@@ -692,7 +692,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_scatter_gather_fragment_boundary)
     openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
     const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
-        ref_cfg.mod_cfg, psdu, mod::PulseShape::Legacy);
+        ref_cfg.mod_cfg, psdu, openuwb::hrp::tx::PulseShape::Legacy);
     openuwb::hrp::tx::TxSplitWaveform ref_split;
     BOOST_REQUIRE_MESSAGE(
         ref_builder.build_frame_split(ref_spec, ref_split, nullptr, &err), err);
@@ -759,8 +759,8 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
         BOOST_CHECK_GT(r.samples_sent, 0u);
         BOOST_REQUIRE_EQUAL(r.stitched_ch.size(), 1u);
         BOOST_REQUIRE(!r.flags.empty());
-        BOOST_CHECK(r.flags.front() & echo::kFlagStartOfBurst);
-        BOOST_CHECK(r.flags.back() & echo::kFlagEndOfBurst);
+        BOOST_CHECK(r.flags.front() & radio::kFlagStartOfBurst);
+        BOOST_CHECK(r.flags.back() & radio::kFlagEndOfBurst);
     }
 
     // seq 1 and seq 5 both carry code 10 with the same spec.
@@ -770,7 +770,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_scatter_gather_stress)
     openuwb::hrp::tx::WaveformSynthesizer ref_builder(ref_cfg);
     BOOST_REQUIRE_MESSAGE(ref_builder.prepare(err), err);
     const openuwb::hrp::tx::TxFrameSpec ref_spec = make_fixed_nominal_spec(
-        ref_cfg.mod_cfg, psdu, mod::PulseShape::Legacy);
+        ref_cfg.mod_cfg, psdu, openuwb::hrp::tx::PulseShape::Legacy);
 
     std::vector<std::complex<int16_t>> ref_full;
     BOOST_REQUIRE_MESSAGE(
@@ -845,41 +845,41 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
     class RetuneAdvancingBackend : public tx::ITxBurstBackend {
     public:
         bool prepare(std::string&) override { return true; }
-        echo::BurstStatus send_burst(const tx::TxSendRequest& req,
+        radio::BurstStatus send_burst(const tx::TxSendRequest& req,
                                      tx::TxSendResult& out) override
         {
             out = tx::TxSendResult{};
             const int64_t now = ticks_.load(std::memory_order_relaxed);
             if (req.timed && req.tx_ticks <= now) {
-                out.status = echo::BurstStatus::LateCommand;
+                out.status = radio::BurstStatus::LateCommand;
                 return out.status;
             }
             sent_ticks_.push_back(req.tx_ticks);
             post_tune_ticks_.push_back(now);
             ticks_.fetch_add(100000, std::memory_order_relaxed);
             out.samples_sent = req.total_samples;
-            out.status = echo::BurstStatus::Ok;
+            out.status = radio::BurstStatus::Ok;
             return out.status;
         }
-        bool wait_burst_ack(uint64_t, uint64_t, echo::BurstStatus& s,
+        bool wait_burst_ack(uint64_t, uint64_t, radio::BurstStatus& s,
                             std::string&) override
         {
-            s = echo::BurstStatus::Ok;
+            s = radio::BurstStatus::Ok;
             return true;
         }
-        echo::BurstStatus tune_channel(size_t, double hz, double& actual,
+        radio::BurstStatus tune_channel(size_t, double hz, double& actual,
                                        std::string&) override
         {
             actual = hz;
             // Simulate a 1-second retune latency at 737.28 MHz.
             ticks_.fetch_add(737280000, std::memory_order_relaxed);
-            return echo::BurstStatus::Ok;
+            return radio::BurstStatus::Ok;
         }
         int64_t device_time_ticks() const override
         {
             return ticks_.load(std::memory_order_relaxed);
         }
-        echo::TxAsyncCounts tx_async_counts() const override { return {}; }
+        radio::TxAsyncCounts tx_async_counts() const override { return {}; }
         void request_stop() override { stop_.store(true); }
         bool stop_requested() const override { return stop_.load(); }
 
@@ -907,10 +907,10 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
             out.mod_cfg.sfd_mode = "4z2";
             out.mod_cfg.insert_sts = false;
             out.mod_cfg.peak_amplitude = 0.8f;
-            out.mod_cfg.pulse.shape = mod::PulseShape::Legacy;
+            out.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
             out.psdu = { 0x01, 0x02, 0x03, 0x04 };
             out.append_fcs = true;
-            out.gain_mode = dsp::TxGainMode::FixedNominal;
+            out.gain_mode = hrp::tx::TxGainMode::FixedNominal;
             out.nominal_peak = 0.8f;
             out.amplitude_scale = 1.0f;
             out.center_freq_hz_override = (seq == 1) ? 6520.0e6 : 6489.6e6;

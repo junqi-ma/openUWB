@@ -455,7 +455,7 @@ inline constexpr size_t kPhrRateCount = sizeof(kAllPhrRates) / sizeof(kAllPhrRat
 inline bool phr_rate_is_implemented(PhrRate v) { return v == PhrRate::Standard850k; }
 
 // PHR symbols per frame of the implemented PHR: 21 SEC-DED(13,13)-coded
-// symbols carrying 13 information bits (mod::kPhrSymbols).  0 for a rate with
+// symbols carrying 13 information bits (openuwb::hrp::tx::kPhrSymbols).  0 for a rate with
 // no implementation, so it can never be mistaken for a real budget.
 inline uint16_t phr_rate_symbols(PhrRate v)
 {
@@ -497,7 +497,7 @@ inline std::string phr_rate_unsupported_reason(PhrRate v)
 //     SYNCs and synthesises the earlier peaks at phase 0, so the number of
 //     zero-phase points that leak into the least-squares fit is
 //     max(0, reps - 64) and 64 is the first clean length.  Separately,
-//     mod::encode_phr19 maps 128 / 256 / 512 to preamble-duration index 1
+//     openuwb::hrp::tx::encode_phr19 maps 128 / 256 / 512 to preamble-duration index 1
 //     (= 64), so the PHR does not self-describe those lengths.
 //   * 16 is the other measured-clean length (its tail covers the whole
 //     preamble, so no zero-phase point reaches the fit) and it is

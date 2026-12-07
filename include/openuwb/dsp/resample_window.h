@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace openuwb::core {
+namespace openuwb { namespace dsp {
 // One independent native SC16 window -> work-rate CF32, including FIR tail.
 // Worker owns resampler/output. Resets filter history between windows, keeps
 // output capacity across calls. Caller chooses scaling and resampler policy.
@@ -36,4 +36,4 @@ size_t resample_sc16_window(Resampler& rs, const std::complex<int16_t>* input,
     }
     return produced;
 }
-} // namespace openuwb::core
+} } // namespace openuwb::dsp

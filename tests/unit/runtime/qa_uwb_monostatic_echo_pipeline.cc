@@ -41,7 +41,7 @@ static void attach_tx_taps(openuwb::hrp::tx::WaveformSynthConfig& cfg)
 }
 
 
-class LoopbackEchoBackend : public echo::IRadioBurstBackend {
+class LoopbackEchoBackend : public radio::IRadioBurstBackend {
 public:
     LoopbackEchoBackend(size_t delay_native, float phase_rad)
         : delay_native_(delay_native), phase_rad_(phase_rad)
@@ -58,23 +58,23 @@ public:
         return true;
     }
 
-    echo::BurstStatus issue_rx(const echo::RxCommand& cmd, std::string& error) override
+    radio::BurstStatus issue_rx(const radio::RxCommand& cmd, std::string& error) override
     {
         error.clear();
         rx_cmd_ = cmd;
         rx_armed_ = true;
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
     }
 
-    echo::BurstStatus issue_tx(const echo::TxCommand& cmd, std::string& error) override
+    radio::BurstStatus issue_tx(const radio::TxCommand& cmd, std::string& error) override
     {
         error.clear();
         if (!rx_armed_ || cmd.schedule_index != rx_cmd_.schedule_index)
-            return echo::BurstStatus::BrokenChain;
+            return radio::BurstStatus::BrokenChain;
 
         const int64_t tx_rel = cmd.tx_ticks - rx_cmd_.rx_ticks;
         if (tx_rel < 0)
-            return echo::BurstStatus::BrokenChain;
+            return radio::BurstStatus::BrokenChain;
 
         // Gather TX SC16 into linear buffer (channel 0 for multi-TX)
         std::vector<std::complex<int16_t>> tx_buf(cmd.total_samples);
@@ -121,16 +121,16 @@ public:
 
         last_tx_ticks_ = cmd.tx_ticks;
         last_tx_total_ = cmd.total_samples;
-        return echo::BurstStatus::Ok;
+        return radio::BurstStatus::Ok;
     }
 
     bool collect_result(uint64_t schedule_index,
                         uint64_t /*wait_ms*/,
-                        echo::BurstResult& out) override
+                        radio::BurstResult& out) override
     {
-        out = echo::BurstResult{};
+        out = radio::BurstResult{};
         out.schedule_index = schedule_index;
-        out.status = echo::BurstStatus::Ok;
+        out.status = radio::BurstStatus::Ok;
         out.tx_ticks = last_tx_ticks_;
         out.rx_ticks = rx_cmd_.rx_ticks;
         out.rx_time_ticks = rx_cmd_.rx_ticks;
@@ -147,7 +147,7 @@ public:
     void request_stop() override { stop_ = true; }
     bool stop_requested() const override { return stop_; }
     int64_t device_time_ticks() const override { return now_ticks_; }
-    echo::BurstStatus tune(double, std::string&) override { return echo::BurstStatus::Ok; }
+    radio::BurstStatus tune(double, std::string&) override { return radio::BurstStatus::Ok; }
 
 private:
     size_t delay_native_ = 0;
@@ -157,7 +157,7 @@ private:
     int64_t now_ticks_ = 0;
     int64_t last_tx_ticks_ = 0;
     uint64_t last_tx_total_ = 0;
-    echo::RxCommand rx_cmd_;
+    radio::RxCommand rx_cmd_;
 };
 
 class CaptureCirSink : public runtime::ICirSink {
@@ -418,9 +418,9 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
     // 1. Default fail-open: FakeBurstBackend returns non-UWB data; demod fails
     //    but fixed TX zero-point CIR still succeeds.
     {
-        echo::FakeBurstBackend::Config fcfg;
+        radio::FakeBurstBackend::Config fcfg;
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
-        echo::FakeBurstBackend backend(fcfg);
+        radio::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = false;
         runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::MonostaticEchoStats stats;
@@ -432,9 +432,9 @@ BOOST_AUTO_TEST_CASE(monostatic_fail_open_and_require_sfd_gate)
 
     // 2. Gate enabled: require_sfd=true rejects non-UWB bursts.
     {
-        echo::FakeBurstBackend::Config fcfg;
+        radio::FakeBurstBackend::Config fcfg;
         fcfg.device_time_auto_advance = ecfg.scheduler.pri_num;
-        echo::FakeBurstBackend backend(fcfg);
+        radio::FakeBurstBackend backend(fcfg);
         ecfg.require_sfd = true;
         runtime::MonostaticRadarEngine pipe(ecfg, backend, nullptr);
         runtime::MonostaticEchoStats stats;
@@ -533,8 +533,8 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
         }
     } sink;
 
-    pipeline::PipelineConfig pcfg;
-    pcfg.source_type = pipeline::StreamSourceType::Replay;
+    runtime::rx::PipelineConfig pcfg;
+    pcfg.source_type = runtime::rx::StreamSourceType::Replay;
     pcfg.replay_file = tmp_path;
     pcfg.native_rate = support::kNativeRate737p28MHz;
     pcfg.work_rate = openuwb::hrp::kHrpWorkSampleRateHz;
@@ -542,7 +542,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.pre_guard_samples = pre_guard;
     pcfg.capture_samples = capture;
     pcfg.post_guard_samples = post_guard;
-    pcfg.consumer_mode = pipeline::ConsumerMode::CommDemod;
+    pcfg.consumer_mode = runtime::rx::ConsumerMode::CommDemod;
     pcfg.dsp_workers = 2;
     pcfg.max_windows = 2;
     pcfg.radar_cfg.code_index = 9;
@@ -566,7 +566,7 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.cir_sink = &sink;
     pcfg.cir_source_mode = cir::CirSourceMode::BistaticSensing;
 
-    pipeline::ScheduledRxEngine pipe(pcfg);
+    runtime::rx::ScheduledRxEngine pipe(pcfg);
     BOOST_REQUIRE(pipe.initialize());
     pipe.start();
     pipe.wait();
@@ -621,7 +621,7 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     runtime::JamPlanConfig jcfg;
     jcfg.enable = true;
     jcfg.native_rate_hz = support::kNativeRate737p28MHz;
-    jcfg.delay_mode = echo::JamDelayMode::Fixed;
+    jcfg.delay_mode = radio::JamDelayMode::Fixed;
     jcfg.delay_us = -2.0;
     jcfg.delay_random_us = 0.0;
 
@@ -649,9 +649,9 @@ BOOST_AUTO_TEST_CASE(monostatic_jam_nonzero_delay_keeps_cir_zero_point)
     CaptureCirSink sink;
     runtime::MonostaticRadarEngine pipe(ecfg, backend, &sink);
     pipe.set_boundary_hook([&](uint64_t schedule_index,
-                               echo::IRadioBurstBackend& bkend,
+                               radio::IRadioBurstBackend& bkend,
                                runtime::RadarBurstMeta& meta,
-                               echo::TxCommand& tx_cmd,
+                               radio::TxCommand& tx_cmd,
                                std::string& hook_err) -> bool {
         return jam_ctrl.on_burst_boundary(
             schedule_index, bkend, meta, tx_cmd, hook_err);

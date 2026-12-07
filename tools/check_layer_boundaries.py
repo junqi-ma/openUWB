@@ -44,6 +44,28 @@ UHD_INC_RE = re.compile(r'#\s*include\s+[<"]uhd/[^>"]+[>"]')
 LEGACY_INC_RE = re.compile(r'#\s*include\s+[<"](?:gnuradio/uwb|pmt)/[^>"]+[>"]')
 STALE_GUARD_RE = re.compile(r"INCLUDED_GNURADIO_UWB_")
 
+# Phase 4: the historical flat namespaces are gone.  `core` is still allowed as
+# a nested implementation namespace (e.g. openuwb::hrp::rx::core), so only the
+# fully-qualified openuwb::core spelling is rejected.
+LEGACY_NS_RE = re.compile(
+    r"\bopenuwb::(?:mod|demod|live|pipeline|uhd|echo|radar|radar_meta|core|codec)\b"
+)
+LEGACY_NS_DECL_RE = re.compile(
+    r"\bnamespace\s+(?:mod|demod|live|pipeline|uhd|echo|radar|radar_meta|codec)\s*\{"
+)
+
+# Layer 1A is pure: no file, environment or filesystem access.
+BASEBAND_IO_RE = re.compile(
+    r"#\s*include\s*<fstream>|\bstd::ifstream\b|\bstd::ofstream\b|"
+    r"\bstd::getenv\b|\bgetenv\s*\(|\bfopen\s*\(|\bstd::filesystem\b"
+)
+
+# Internal RX stage headers are private to the PHY implementation and its
+# single-stage QA; no other domain or installed consumer may include them.
+DETAIL_INC_RE = re.compile(
+    r'#\s*include\s+[<"]openuwb/phy/hrp/rx/detail/[^>"]+[>"]'
+)
+
 TWR_CORE_SOURCES = {
     "lib/twr/uwb_twr_core.cc",
     "lib/twr/uwb_twr_config_frame.cc",
@@ -151,6 +173,41 @@ def check_repo(root: Path) -> list[str]:
                     f"{line.strip()}"
                 )
 
+    # 4b. Phase 4 namespace normalisation: no historical flat namespaces.
+    for rel, path in iter_cpp_files(root, ("include", "lib", "apps", "tests")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if LEGACY_NS_RE.search(line) or LEGACY_NS_DECL_RE.search(line):
+                errors.append(
+                    f"[NAMESPACE] {rel}:{lineno}: legacy namespace: {line.strip()}"
+                )
+
+    # 4c. Layer 1A purity: dsp/phy must not read files or the environment.
+    for rel, path in iter_cpp_files(
+        root, ("include/openuwb/dsp", "lib/dsp", "include/openuwb/phy", "lib/phy")
+    ):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if BASEBAND_IO_RE.search(line):
+                errors.append(
+                    f"[PURE] {rel}:{lineno}: file/environment I/O in baseband: "
+                    f"{line.strip()}"
+                )
+
+    # 4d. Private RX detail headers must not leak across domains/apps.
+    for rel, path in iter_cpp_files(root, ("include", "lib", "apps")):
+        if rel.startswith("include/openuwb/phy/hrp/rx/") or rel.startswith(
+            "lib/phy/hrp/"
+        ):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if DETAIL_INC_RE.search(line):
+                errors.append(
+                    f"[DETAIL] {rel}:{lineno}: private RX detail include outside PHY: "
+                    f"{line.strip()}"
+                )
+
     # 5. CMake link boundary checks
     radio_cm = root / "lib/radio/CMakeLists.txt"
     if radio_cm.exists():
@@ -189,8 +246,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"OK: domain DAG, twr_core/UHD/CMake isolation, legacy-compat removal, and radio header "
-        f"guards verified ({root})."
+        f"OK: domain DAG, twr_core/UHD/CMake isolation, legacy-compat removal, "
+        f"namespace normalisation, Layer-1A purity, private detail headers and "
+        f"radio header guards verified ({root})."
     )
     return 0
 

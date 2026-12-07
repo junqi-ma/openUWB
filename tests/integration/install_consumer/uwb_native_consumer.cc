@@ -66,11 +66,11 @@ bool replay_source_roundtrip()
         f.write(reinterpret_cast<const char*>(v.data()),
                 static_cast<std::streamsize>(v.size() * sizeof(v[0])));
     }
-    pipeline::ReplaySc16Source src(path, 737.28e6, /*paced=*/false);
+    runtime::rx::ReplaySc16Source src(path, 737.28e6, /*paced=*/false);
     check(src.open(), "ReplaySc16Source::open");
     check(src.start_stream(), "ReplaySc16Source::start_stream");
     std::vector<std::complex<int16_t>> buf(4096);
-    pipeline::StreamReadMeta meta;
+    radio::StreamReadMeta meta;
     const size_t n = src.read_samples(buf.data(), buf.size(), meta);
     check(n == 4096, "ReplaySc16Source reads 4096 samples");
     const size_t n2 = src.read_samples(buf.data(), buf.size(), meta);
@@ -89,10 +89,10 @@ int main()
         // 65/48-style taps: a flat boxcar is fine for a contract check; the
         // point is the length formula and produced/consumed accounting.
         std::vector<float> taps(65 * 48, 1.0f / 48.0f);
-        core::RationalResampler65_48Core rs(taps);
+        openuwb::dsp::RationalResampler65_48Core rs(taps);
         const size_t N = 4800;
         const size_t expect =
-            core::RationalResampler65_48Core::expected_output_length(N, taps.size());
+            openuwb::dsp::RationalResampler65_48Core::expected_output_length(N, taps.size());
         // (N-1)*65 + T taps, rounded up to whole Decim=48 groups.
         const size_t expect_ref =
             (static_cast<size_t>((N - 1) * 65 + taps.size()) + 47) / 48;
@@ -112,7 +112,7 @@ int main()
 
     // ---- pipeline ledger conservation contract ---------------------------
     {
-        pipeline::PipelineLedger led;
+        runtime::rx::PipelineLedger led;
         led.offered_windows = 10;
         led.admitted_windows = 8;
         led.completed_windows = 6;
@@ -125,7 +125,7 @@ int main()
         check(led.verify_invariants(&err), "PipelineLedger conservation invariant");
         if (!err.empty())
             std::printf("  ledger error: %s\n", err.c_str());
-        pipeline::PipelineLedger bad;
+        runtime::rx::PipelineLedger bad;
         bad.offered_windows = 5;
         bad.admitted_windows = 9; // inconsistent
         check(!bad.verify_invariants(), "PipelineLedger rejects inconsistent state");
@@ -140,14 +140,14 @@ int main()
             f.write(reinterpret_cast<const char*>(v.data()),
                     static_cast<std::streamsize>(v.size() * sizeof(v[0])));
         }
-        auto inner = std::make_unique<pipeline::ReplaySc16Source>(path, 737.28e6);
-        core::FixedToneCancelConfig cfg;
+        auto inner = std::make_unique<runtime::rx::ReplaySc16Source>(path, 737.28e6);
+        openuwb::dsp::FixedToneCancelConfig cfg;
         cfg.enable = true;
         cfg.sample_rate = 737.28e6;
         cfg.tone_frequency_hz = -232.96e6;
         cfg.period_s = 20.0e-3;
         cfg.training_s = 0.5e-3;
-        pipeline::FixedToneCancelSc16Source dec(std::move(inner), cfg, 65536, 32);
+        runtime::rx::FixedToneCancelSc16Source dec(std::move(inner), cfg, 65536, 32);
         check(dec.open(), "FixedToneCancelSc16Source::open (decorator header usable standalone)");
         dec.close();
         std::remove(path.c_str());
@@ -172,12 +172,12 @@ int main()
     // installed header closure and the external symbol, without any stage header.
     {
         const uint8_t known[] = {'1','2','3','4','5','6','7','8','9'};
-        check(codec::crc16_802154(known, 9) == 0x2189, "shared codec known CRC");
-        demod::core::DemodScratch scratch;
+        check(hrp::codec::crc16_802154(known, 9) == 0x2189, "shared codec known CRC");
+        openuwb::hrp::rx::core::DemodScratch scratch;
         const std::vector<std::complex<float>> input(64), tmpl(1016);
-        const auto decoded = demod::core::demodulate_one(input.data(), input.size(),
+        const auto decoded = openuwb::hrp::rx::core::demodulate_one(input.data(), input.size(),
             openuwb::hrp::rx::HrpDemodConfig::Default(), 1, 0, 0, tmpl, scratch);
-        check(decoded.status == demod::DemodStatus::TimingFailed,
+        check(decoded.status == openuwb::hrp::rx::DemodStatus::TimingFailed,
               "installed compiled packet API links and rejects short input");
     }
 

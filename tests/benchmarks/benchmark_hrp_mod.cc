@@ -34,12 +34,12 @@
 #include <string>
 #include <vector>
 
-using openuwb::mod::HrpModConfig;
-using openuwb::mod::HrpModScratch;
-using openuwb::mod::kMaxHrpTxSamples;
-using openuwb::mod::make_random_psdu;
-using openuwb::mod::modulate_one;
-using openuwb::mod::packet_samples_998p4;
+using openuwb::hrp::tx::HrpModConfig;
+using openuwb::hrp::tx::HrpModScratch;
+using openuwb::hrp::tx::kMaxHrpTxSamples;
+using openuwb::hrp::tx::make_random_psdu;
+using openuwb::hrp::tx::modulate_one;
+using openuwb::hrp::tx::packet_samples_998p4;
 using gr_complex = std::complex<float>;
 
 namespace {

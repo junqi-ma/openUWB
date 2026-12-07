@@ -46,8 +46,8 @@
 namespace {
 
 using cf = std::complex<float>;
-namespace simd = openuwb::core::simd;
-namespace rxopt = openuwb::demod::rxopt;
+namespace simd = openuwb::support::simd;
+namespace rxopt = openuwb::hrp::rx::rxopt;
 
 /** RAII: force one group for the duration of a scope, then restore. */
 struct ScopedBackend {
@@ -1014,7 +1014,7 @@ BOOST_AUTO_TEST_CASE(shaped_sparse_factorization_matches_dense)
                        1e-5 * rms);
 
     // Normalized metric and winner: the shaped path must not lower the peak.
-    const float pw = openuwb::core::sample_power_sum(rx.data(), L);
+    const float pw = openuwb::dsp::sample_power_sum(rx.data(), L);
     const float Et = shaped.energy;
     const auto pd = rxopt::scan_normalized_sync(dense, rx.data(), lags, pw, Et);
     const auto pf = rxopt::scan_normalized_sync(fast, rx.data(), lags, pw, Et);

@@ -6,7 +6,7 @@
  *
  * IEEE 802.15.4a HRP BPRF modulator (work grid 998.4 MS/s).
  *
- * Inverse of demod::core for the frozen P1 profile: no STS, BPM-BPSK
+ * Inverse of openuwb::hrp::rx::core for the frozen P1 profile: no STS, BPM-BPSK
  * 0.85 Mb/s PHR + 6.81 Mb/s payload.  MATLAB lrwpanWaveformGenerator is
  * the sample-level golden (testdata/realtime_demod_golden/window.cfile).
  *
@@ -39,7 +39,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace mod {
+namespace hrp { namespace tx {
 
 inline constexpr size_t kPulseTaps = 48;
 inline constexpr size_t kPhrSymbols = 21;
@@ -108,9 +108,9 @@ struct HrpModConfig {
 // One non-zero unit impulse of the BPRF chip sequence.  Positions are relative
 // to the packet origin on the work grid; every impulse is exactly +/-1 and the
 // expansion places it at `sample_offset`, never at an interpolated position.
-// The POD layout is shared with openuwb_dsp (dsp::TxPulseEvent) so the sparse
+// The POD layout is shared with openuwb_dsp (hrp::tx::TxPulseEvent) so the sparse
 // synthesizer can consume the list without a PHY dependency.
-using PulseEvent = dsp::TxPulseEvent;
+using PulseEvent = hrp::tx::TxPulseEvent;
 
 // Read-only view returned by modulate_pulse_list().  The storage is owned by
 // HrpModScratch and stays valid until the next modulation call on that scratch.
@@ -224,7 +224,7 @@ struct HrpModScratch {
 inline void append_ieee_fcs(std::vector<uint8_t>& bytes)
 {
     const uint16_t crc =
-        codec::crc16_802154(bytes.data(), bytes.size());
+        hrp::codec::crc16_802154(bytes.data(), bytes.size());
     bytes.push_back(static_cast<uint8_t>(crc & 0xff));
     bytes.push_back(static_cast<uint8_t>((crc >> 8) & 0xff));
 }
@@ -269,7 +269,7 @@ struct HrpCodedGeometry {
     size_t phr_chip0 = 0;
 };
 
-using codec::fill_bprf_spread;
+using hrp::codec::fill_bprf_spread;
 
 bool sfd_lookup(const char* mode, const int8_t*& data, size_t& n);
 void encode_phr19(size_t psdu_bytes,
@@ -360,5 +360,5 @@ bool modulate_prefix_waveform(const HrpModConfig& cfg,
                               size_t out_cap,
                               size_t& out_n);
 
-} // namespace mod
+} } // namespace hrp::tx
 } // namespace openuwb

@@ -20,19 +20,19 @@ struct Packet {
         wire.resize(bytes - 2);
         for (size_t j = 0; j < wire.size(); ++j)
             wire[j] = uint8_t(19 * j + code);
-        mod::append_ieee_fcs(wire);
-        mod::HrpModConfig cfg;
+        openuwb::hrp::tx::append_ieee_fcs(wire);
+        openuwb::hrp::tx::HrpModConfig cfg;
         cfg.code_index = code;
         cfg.sync_repetitions = 64;
         cfg.sfd_mode = "4z2";
         cfg.peak_amplitude = .8f;
-        const size_t count = mod::packet_samples_998p4(
+        const size_t count = openuwb::hrp::tx::packet_samples_998p4(
             64, 8, wire.size(), false, &cfg.pulse);
-        mod::HrpModScratch scratch;
+        openuwb::hrp::tx::HrpModScratch scratch;
         scratch.reserve(127, count);
         std::vector<cf> wave(count);
         size_t written = 0;
-        BOOST_REQUIRE(mod::modulate_one(wire.data(), wire.size(), cfg,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
                                        scratch, wave.data(), wave.size(), written));
         BOOST_REQUIRE_EQUAL(written, count);
         sync.assign(wave.begin(), wave.begin() + 1016);
@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_decodes_complete_wire_psdu)
         openuwb::hrp::rx::BurstDemodulator receiver(packet.iq.size(), spec.second);
         const auto result = receiver.run(packet.iq.data(), packet.iq.size(),
                                          7, Packet::seed, packet.sync);
-        BOOST_REQUIRE_EQUAL(int(result.status), int(demod::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(result.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_REQUIRE(result.payload.fcs_pass);
         BOOST_CHECK(result.payload.bytes == packet.wire);
         BOOST_CHECK_EQUAL(result.phr.psdu_length, packet.wire.size());
@@ -64,13 +64,13 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_rejects_invalid_bounds_and_recovers)
     openuwb::hrp::rx::BurstDemodulator receiver(packet.iq.size(), 10);
     const auto null_input = receiver.run(nullptr, packet.iq.size(),
                                          1, Packet::seed, packet.sync);
-    BOOST_CHECK_EQUAL(int(null_input.status), int(demod::DemodStatus::InvalidInput));
+    BOOST_CHECK_EQUAL(int(null_input.status), int(openuwb::hrp::rx::DemodStatus::InvalidInput));
     const auto oversized = receiver.run(packet.iq.data(), packet.iq.size() + 1,
                                         2, Packet::seed, packet.sync);
-    BOOST_CHECK_EQUAL(int(oversized.status), int(demod::DemodStatus::InvalidInput));
+    BOOST_CHECK_EQUAL(int(oversized.status), int(openuwb::hrp::rx::DemodStatus::InvalidInput));
     const auto valid = receiver.run(packet.iq.data(), packet.iq.size(),
                                     3, Packet::seed, packet.sync);
-    BOOST_REQUIRE_EQUAL(int(valid.status), int(demod::DemodStatus::Success));
+    BOOST_REQUIRE_EQUAL(int(valid.status), int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(valid.payload.fcs_pass);
     BOOST_CHECK(valid.payload.bytes == packet.wire);
 }
@@ -90,8 +90,8 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
                                   11, Packet::seed, packet.sync);
         const auto b = fast.run(packet.iq.data(), packet.iq.size(),
                                 12, Packet::seed, packet.sync);
-        BOOST_REQUIRE_EQUAL(int(a.status), int(demod::DemodStatus::Success));
-        BOOST_REQUIRE_EQUAL(int(b.status), int(demod::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(a.payload.fcs_pass);
         BOOST_CHECK(b.payload.fcs_pass);
         BOOST_CHECK(a.payload.bytes == b.payload.bytes);
@@ -125,7 +125,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
     const auto b = fast.run(packet.iq.data(), packet.iq.size(),
                             22, Packet::seed, packet.sync);
     BOOST_CHECK_EQUAL(int(a.status), int(b.status));
-    BOOST_CHECK(b.status != demod::DemodStatus::Success);
+    BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
     BOOST_CHECK_EQUAL(b.stage_softchip_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.cir.on_demand_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.ns_sfd.sfd_start_chip, a.ns_sfd.sfd_start_chip);
@@ -146,19 +146,19 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     profile.code_index = 10;
     profile.timing_search_margin = 256;
     profile.timing_coarse_stride = 1;
-    demod::core::DemodScratch legacy_scratch;
-    demod::core::DemodScratch fast_scratch;
+    openuwb::hrp::rx::core::DemodScratch legacy_scratch;
+    openuwb::hrp::rx::core::DemodScratch fast_scratch;
     legacy_scratch.reserve(n);
     fast_scratch.reserve(n);
-    const auto a = demod::core::demodulate_one(
+    const auto a = openuwb::hrp::rx::core::demodulate_one(
         iq.data(), n, profile, 31, Packet::seed, 0, packet.sync, legacy_scratch);
     auto fast_profile = profile;
     fast_profile.rx_softchip_on_demand = true;
-    const auto b = demod::core::demodulate_one(
+    const auto b = openuwb::hrp::rx::core::demodulate_one(
         iq.data(), n, fast_profile, 32, Packet::seed, 0, packet.sync,
         fast_scratch);
-    BOOST_REQUIRE_EQUAL(int(a.status), int(demod::DemodStatus::Success));
-    BOOST_REQUIRE_EQUAL(int(b.status), int(demod::DemodStatus::Success));
+    BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
+    BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(a.payload.bytes == b.payload.bytes);
     BOOST_REQUIRE_GT(b.cir.soft_chip_count, 0u);
     BOOST_REQUIRE_LE(b.cir.soft_chip_count, legacy_scratch.soft_chips.size());

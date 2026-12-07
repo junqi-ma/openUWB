@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include <openuwb/dsp/sliding_energy.h> // openuwb::core::uwb_l2_normalize
+#include <openuwb/dsp/sliding_energy.h> // openuwb::dsp::uwb_l2_normalize
 #include <openuwb/dsp/simd_kernels_avx512.h> // phase-2 wide kernels
 #include <openuwb/support/api.h>              // UWB_API
 #include <openuwb/support/kernel_backend.h>   // per-group backend policy
@@ -50,10 +50,10 @@
 #endif
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace rxopt {
 
-using openuwb::core::conjugate_dot;
+using openuwb::dsp::conjugate_dot;
 
 // ---------------------------------------------------------------------------
 // Pre-duplicated real-valued SYNC template for AVX2 fast dot product.
@@ -427,13 +427,13 @@ inline void vector_scale_complex_avx2(std::complex<float>* dst,
 // batch boundaries: once per 8-lag dot, once per whole fold, once per whole
 // vector op -- never per tap, chip or sample.
 // ---------------------------------------------------------------------------
-inline bool use_avx512(const openuwb::core::simd::KernelGroup group)
+inline bool use_avx512(const openuwb::support::simd::KernelGroup group)
 {
 #if UWB_SIMD_HAVE_AVX512
     // The wide translation unit only exists in an AVX-512 build, so the call
     // sites below are compiled out otherwise (no dangling link reference).
-    return openuwb::core::simd::resolve_backend(group) ==
-           openuwb::core::simd::Backend::Avx512;
+    return openuwb::support::simd::resolve_backend(group) ==
+           openuwb::support::simd::Backend::Avx512;
 #else
     (void)group;
     return false;
@@ -449,8 +449,8 @@ inline void real_template_dot_8lag(const std::complex<float>* rx,
                                    std::complex<float> out[8])
 {
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
-        openuwb::core::simd::avx512::real_template_dot_8lag(rx, taps_dup, L,
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
+        openuwb::dsp::simd::avx512::real_template_dot_8lag(rx, taps_dup, L,
                                                             out);
         return;
     }
@@ -776,5 +776,5 @@ inline int64_t seed_refine_radius(size_t configured_radius, size_t stride)
 }
 
 } // namespace rxopt
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

@@ -22,11 +22,11 @@ namespace tx {
 
 struct TxFrameSpec {
     uint64_t seq = 0;
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     std::vector<uint8_t> psdu; // 0..125 bytes (FCS appended by the synthesizer)
     bool append_fcs = true;
 
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
     float amplitude_scale = 1.0f;
     float sc16_scale = 0.0f;
     float nominal_peak = 0.0f;

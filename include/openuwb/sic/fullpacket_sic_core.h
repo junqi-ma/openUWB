@@ -3,7 +3,7 @@
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 namespace openuwb { namespace sic {
 struct FullPacketScratch {
-    mod::HrpModScratch modulator;
+    openuwb::hrp::tx::HrpModScratch modulator;
     std::vector<std::complex<float>> waveform, model;
     std::vector<std::complex<float>> phase0, phase1;
     std::vector<std::complex<double>> accum, phase_tmp;
@@ -40,7 +40,7 @@ struct FullPacketResult {
 UWB_API FullPacketResult fullpacket_cancel(
  const std::complex<float>* y, size_t n,
  const std::vector<uint8_t>& phr_bits, const std::vector<uint8_t>& wire_psdu,
- bool fcs_pass, const mod::HrpModConfig& profile,
+ bool fcs_pass, const openuwb::hrp::tx::HrpModConfig& profile,
  const SicModel& frozen, const std::complex<float>* reference_sync, size_t sync_n,
  int64_t roi_lo, int64_t roi_hi, FullPacketScratch& scratch,
  std::complex<float>* out, std::complex<float>* ihat);

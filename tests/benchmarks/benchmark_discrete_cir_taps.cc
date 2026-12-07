@@ -14,17 +14,17 @@ using cd=std::complex<double>;
 using Clock = openuwb::timing::Clock;
 int main() {
  try {
-  mod::HrpModConfig profile;
+  openuwb::hrp::tx::HrpModConfig profile;
   profile.code_index=10; profile.sync_repetitions=64;
   profile.sfd_mode="4z2"; profile.peak_amplitude=0.8f;
-  auto bytes=mod::make_random_psdu(30,20261106,true);
+  auto bytes=openuwb::hrp::tx::make_random_psdu(30,20261106,true);
   std::vector<int8_t> bits;
-  mod::detail::encode_phr19(bytes.size(),64,false,bits);
+  openuwb::hrp::tx::detail::encode_phr19(bytes.size(),64,false,bits);
   std::vector<uint8_t> phr(bits.begin(),bits.end());
-  const size_t cap=mod::packet_samples_998p4(64,8,bytes.size(),false,&profile.pulse)+64;
-  mod::HrpModScratch ms; ms.reserve(127,cap);
+  const size_t cap=openuwb::hrp::tx::packet_samples_998p4(64,8,bytes.size(),false,&profile.pulse)+64;
+  openuwb::hrp::tx::HrpModScratch ms; ms.reserve(127,cap);
   std::vector<cf> wave(cap); size_t plen=0;
-  if(!mod::modulate_one(bytes.data(),bytes.size(),profile,ms,wave.data(),cap,plen))
+  if(!openuwb::hrp::tx::modulate_one(bytes.data(),bytes.size(),profile,ms,wave.data(),cap,plen))
    throw std::runtime_error("modulation failed");
   wave.resize(plen);
   const size_t n=plen+4096;

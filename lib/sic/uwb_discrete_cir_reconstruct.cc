@@ -247,7 +247,7 @@ inline bool has_avx2_fma() { return false; }
 // CFO).  set_b3_simd_disabled(1) forces the scalar reference so the QA parity
 // comparison stays real.
 void accumulate_pulses_range(cf* dst, int64_t delta,
-                             const mod::PulseEvent* events, size_t count,
+                             const openuwb::hrp::tx::PulseEvent* events, size_t count,
                              const cf* taps, size_t tap_count, double cfo_hz,
                              double omega,
                              const std::array<cf, kCfoBlock>& rotation,
@@ -261,11 +261,11 @@ void accumulate_pulses_range(cf* dst, int64_t delta,
     // it is bit-identical per element and avoids a second local copy.  For
     // zero CFO both paths reproduce the historical add/sub order exactly.
     if (cfo_hz == 0.0) {
-        dsp::accumulate_complex_zero_cfo(dst, delta, events, count, taps,
+        hrp::tx::accumulate_complex_zero_cfo(dst, delta, events, count, taps,
                                          tap_count, disable_simd);
         return;
     }
-    dsp::accumulate_complex_cfo(dst, delta, events, count, taps, tap_count,
+    hrp::tx::accumulate_complex_cfo(dst, delta, events, count, taps, tap_count,
                                 rotation.data(), omega, block_step.real(),
                                 block_step.imag(), disable_simd);
 }
@@ -356,7 +356,7 @@ const char* transaction_scratch_failure(const DiscreteCirScratch& s, size_t n)
 // For internal just-generated pulse list transactions (transaction_prepared),
 // the full event order/sign scan is skipped while prefix SYNC match and bounds
 // are verified.
-const char* pulse_list_failure(const mod::PulseList& p,
+const char* pulse_list_failure(const openuwb::hrp::tx::PulseList& p,
                                size_t n,
                                const DiscreteCirScratch& s,
                                size_t sync_n,
@@ -369,7 +369,7 @@ const char* pulse_list_failure(const mod::PulseList& p,
     if (!s.sparse_pulse_reconstruct || !s.ipatov_correlation)
         return "sparse_pulse_unprepared";
     if (!p.events || p.count == 0 || p.packet_samples == 0 ||
-        p.packet_samples > mod::kMaxHrpTxSamples)
+        p.packet_samples > openuwb::hrp::tx::kMaxHrpTxSamples)
         return "invalid_pulse_list";
 
     if (transaction_prepared) {
@@ -377,7 +377,7 @@ const char* pulse_list_failure(const mod::PulseList& p,
         // Still verify the prefix SYNC match and basic packet bounds.
         size_t first_sync_events = 0;
         for (size_t i = 0; i < p.count; ++i) {
-            const mod::PulseEvent& e = p.events[i];
+            const openuwb::hrp::tx::PulseEvent& e = p.events[i];
             if (e.sample_offset >= sync_n)
                 break;
             const cf expected = s.impulse_sync[e.sample_offset];
@@ -398,7 +398,7 @@ const char* pulse_list_failure(const mod::PulseList& p,
     uint32_t last = 0;
     size_t first_sync_events = 0;
     for (size_t i = 0; i < p.count; ++i) {
-        const mod::PulseEvent& e = p.events[i];
+        const openuwb::hrp::tx::PulseEvent& e = p.events[i];
         if (e.sign != 1 && e.sign != -1)
             return "invalid_pulse_list";
         if (e.sample_offset >= p.packet_samples)
@@ -722,14 +722,14 @@ static bool apply_discrete_cir_impl(
     const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
     if (opts.compute_roi_energy) {
         double e_y = 0.0, e_out = 0.0;
-        demod::rxopt::vector_sub3_energy_complex(out + sub_lo, y + sub_lo,
+        openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(out + sub_lo, y + sub_lo,
                                                  recon + sub_lo, sub_count,
                                                  e_y, e_out);
         r.roi_energy_valid = true;
         r.roi_e_y = e_y;
         r.roi_e_out = e_out;
     } else {
-        demod::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+        openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                           recon + sub_lo, sub_count);
     }
     r.subtract_us = us(t_subtract);
@@ -758,7 +758,7 @@ bool apply_discrete_cir(const std::complex<float>* y, size_t n,
 static bool apply_discrete_cir_pulses_impl(
     const std::complex<float>* y,
     size_t n,
-    const mod::PulseList& pulses,
+    const openuwb::hrp::tx::PulseList& pulses,
     const std::complex<float>* reference_sync,
     size_t sync_n,
     const DiscreteCirModel& model,
@@ -922,7 +922,7 @@ static bool apply_discrete_cir_pulses_impl(
                             max_abs_y <= kTileAmplitudeLimit);
 
     // Event phase for the cold fragment path.
-    auto event_phase = [&](const mod::PulseEvent& e) {
+    auto event_phase = [&](const openuwb::hrp::tx::PulseEvent& e) {
         if (model.cfo_hz == 0.0)
             return cf(static_cast<float>(e.sign), 0.f);
         const double ph = omega * static_cast<double>(e.sample_offset);
@@ -942,7 +942,7 @@ static bool apply_discrete_cir_pulses_impl(
         const auto t_conv = Clock::now();
         if (clipped) {
             for (size_t i = 0; i < pulses.count; ++i) {
-                const mod::PulseEvent& e = pulses.events[i];
+                const openuwb::hrp::tx::PulseEvent& e = pulses.events[i];
                 const int64_t pos = lo + int64_t(e.sample_offset);
                 if (pos >= clip_hi)
                     break; // events are strictly increasing
@@ -979,14 +979,14 @@ static bool apply_discrete_cir_pulses_impl(
         }
         const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
         if (opts.compute_roi_energy) {
-            demod::rxopt::vector_sub3_energy_complex(
+            openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
                 out + sub_lo, y + sub_lo, ihat + sub_lo, sub_count, total_ey,
                 total_eout);
             r.roi_energy_valid = true;
             r.roi_e_y = total_ey;
             r.roi_e_out = total_eout;
         } else {
-            demod::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+            openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                               ihat + sub_lo, sub_count);
         }
         r.subtract_us = us(t_subtract);
@@ -1059,7 +1059,7 @@ static bool apply_discrete_cir_pulses_impl(
             const int64_t s1 = std::min(tile_lo + int64_t(tile_len), sub_hi);
             if (s1 > s0) {
                 double tile_ey = 0.0, tile_eout = 0.0;
-                demod::rxopt::vector_sub3_energy_complex(
+                openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
                     out + s0, y + s0, tile_buf + (s0 - tile_lo),
                     static_cast<size_t>(s1 - s0), tile_ey, tile_eout);
                 total_ey += tile_ey;
@@ -1104,7 +1104,7 @@ static bool apply_discrete_cir_pulses_impl(
         const auto t_conv = Clock::now();
         if (clipped) {
             for (size_t i = 0; i < pulses.count; ++i) {
-                const mod::PulseEvent& e = pulses.events[i];
+                const openuwb::hrp::tx::PulseEvent& e = pulses.events[i];
                 const int64_t pos = lo + int64_t(e.sample_offset);
                 if (pos >= clip_hi)
                     break;
@@ -1143,14 +1143,14 @@ static bool apply_discrete_cir_pulses_impl(
         const cf* const sub_recon = recon + (sub_lo - clip_lo);
         const size_t sub_count = static_cast<size_t>(sub_hi - sub_lo);
         if (opts.compute_roi_energy) {
-            demod::rxopt::vector_sub3_energy_complex(
+            openuwb::hrp::rx::rxopt::vector_sub3_energy_complex(
                 out + sub_lo, y + sub_lo, sub_recon, sub_count, total_ey,
                 total_eout);
             r.roi_energy_valid = true;
             r.roi_e_y = total_ey;
             r.roi_e_out = total_eout;
         } else {
-            demod::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
+            openuwb::hrp::rx::rxopt::vector_sub3_complex(out + sub_lo, y + sub_lo,
                                               sub_recon, sub_count);
         }
         r.subtract_us = us(t_subtract);
@@ -1165,7 +1165,7 @@ static bool apply_discrete_cir_pulses_impl(
 
 // Public standalone entry retains its own bypass preparation and IQ scan.
 bool apply_discrete_cir_pulses(
-    const std::complex<float>* y, size_t n, const mod::PulseList& pulses,
+    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseList& pulses,
     const std::complex<float>* reference_sync, size_t sync_n,
     const DiscreteCirModel& model, int64_t roi_lo, int64_t roi_hi,
     DiscreteCirScratch& scratch, std::complex<float>* out,
@@ -1177,7 +1177,7 @@ bool apply_discrete_cir_pulses(
 }
 
 bool apply_discrete_cir_pulses_ex(
-    const std::complex<float>* y, size_t n, const mod::PulseList& pulses,
+    const std::complex<float>* y, size_t n, const openuwb::hrp::tx::PulseList& pulses,
     const std::complex<float>* reference_sync, size_t sync_n,
     const DiscreteCirModel& model, int64_t roi_lo, int64_t roi_hi,
     const DiscreteCirApplyOptions& opts, DiscreteCirScratch& scratch,
@@ -1194,7 +1194,7 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const mod::HrpModConfig& profile,
+    const openuwb::hrp::tx::HrpModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,
@@ -1236,7 +1236,7 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
         !hrp::sync_reps_supported(profile.sync_repetitions) ||
         openuwb::hrp::GetSfdSequence(profile.sfd_mode).empty() ||
         (!model.impulse_template &&
-         profile.pulse.shape != mod::PulseShape::Legacy))
+         profile.pulse.shape != openuwb::hrp::tx::PulseShape::Legacy))
         return fail("unsupported_profile");
     // Historical contract for direct callers: only code10 / 64 SYNC / 4z2 is
     // exercised by the frozen full-packet core.  Unified SIC opts in through
@@ -1253,9 +1253,9 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     const uint16_t crc_expected =
         static_cast<uint16_t>(wire_psdu[crc_len]) |
         static_cast<uint16_t>(static_cast<uint16_t>(wire_psdu[crc_len + 1]) << 8);
-    if (codec::crc16_802154(wire_psdu.data(), crc_len) != crc_expected)
+    if (hrp::codec::crc16_802154(wire_psdu.data(), crc_len) != crc_expected)
         return fail("fcs_failed");
-    mod::detail::encode_phr19(wire_psdu.size(),
+    openuwb::hrp::tx::detail::encode_phr19(wire_psdu.size(),
                               profile.sync_repetitions,
                               profile.ranging,
                               scratch.expected_phr);
@@ -1291,8 +1291,8 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
     if (real_only && scratch.sparse_pulse_reconstruct) {
         // Sparse experiment: the decoded packet is generated as positions and
         // signs only.  No real/complex waveform is materialized.
-        mod::PulseList pulses;
-        const bool tx_ok = mod::modulate_pulse_list(
+        openuwb::hrp::tx::PulseList pulses;
+        const bool tx_ok = openuwb::hrp::tx::modulate_pulse_list(
             wire_psdu.data(), wire_psdu.size(), scratch.impulse_profile,
             scratch.modulator, scratch.waveform.size(), pulses);
         if (!tx_ok || pulses.count == 0) {
@@ -1317,10 +1317,10 @@ DiscreteCirResult fullpacket_cancel_discrete_ex(
 
     size_t packet_n = 0;
     const bool tx_ok = real_only
-        ? mod::modulate_unit_impulses(wire_psdu.data(), wire_psdu.size(),
+        ? openuwb::hrp::tx::modulate_unit_impulses(wire_psdu.data(), wire_psdu.size(),
                                     scratch.impulse_profile, scratch.modulator,
                                     scratch.waveform.size(), packet_n)
-        : mod::modulate_one(wire_psdu.data(), wire_psdu.size(), profile,
+        : openuwb::hrp::tx::modulate_one(wire_psdu.data(), wire_psdu.size(), profile,
                             scratch.modulator, scratch.waveform.data(),
                             scratch.waveform.size(), packet_n);
     if (!tx_ok || packet_n == 0 || packet_n > scratch.waveform.size()) {
@@ -1358,7 +1358,7 @@ DiscreteCirResult fullpacket_cancel_discrete(
     const std::vector<uint8_t>& phr_bits,
     const std::vector<uint8_t>& wire_psdu,
     bool fcs_pass,
-    const mod::HrpModConfig& profile,
+    const openuwb::hrp::tx::HrpModConfig& profile,
     const DiscreteCirModel& model,
     const std::complex<float>* reference_sync,
     size_t sync_n,

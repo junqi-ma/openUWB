@@ -12,7 +12,7 @@
 #include <limits>
 
 namespace openuwb {
-namespace radar {
+namespace sensing {
 
 // Checked integer coordinate operations shared by the header-only radar
 // cores. A failed conversion or operation is an InvalidInput condition at
@@ -77,5 +77,5 @@ inline bool radar_i64_sub(int64_t a, int64_t b, int64_t& out)
     return true;
 }
 
-} // namespace radar
+} // namespace sensing
 } // namespace openuwb

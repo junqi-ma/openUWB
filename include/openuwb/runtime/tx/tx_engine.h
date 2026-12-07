@@ -78,7 +78,7 @@ struct TxEngineStats {
     uint64_t total_samples_sent = 0;
     uint64_t burst_samples = 0;
     double elapsed_s = 0.0;
-    echo::TxAsyncCounts tx_async;
+    radio::TxAsyncCounts tx_async;
 
     // Real-time path counters.
     uint64_t frames_generated = 0;
@@ -92,7 +92,7 @@ struct TxEngineStats {
     uint64_t synth_us_max = 0;
     uint64_t synth_us_min = 0;
     /// Opt-in per-stage sums, filled when UWB_TX_SPARSE_PROFILE=1.
-    dsp::TxSparseSynthProfile profile_total;
+    hrp::tx::TxSparseSynthProfile profile_total;
     double build_us_total = 0.0;
     double event_gen_us_total = 0.0;
     uint64_t events_total = 0;

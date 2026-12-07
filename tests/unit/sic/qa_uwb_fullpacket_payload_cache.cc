@@ -23,8 +23,8 @@ bool byte_equal(const std::vector<cf>& a, const std::vector<cf>& b)
 }
 
 struct CacheFixture {
-    mod::HrpModConfig profile;
-    mod::HrpModScratch tx;
+    openuwb::hrp::tx::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModScratch tx;
     sic::SicModel model;
     sic::FullPacketScratch reference, cached;
     std::vector<uint8_t> wire, phr;
@@ -36,7 +36,7 @@ struct CacheFixture {
         profile.sync_repetitions = 64;
         profile.sfd_mode = "4z2";
         profile.peak_amplitude = .8f;
-        const size_t n = mod::packet_samples_998p4(64, 8, 127, false,
+        const size_t n = openuwb::hrp::tx::packet_samples_998p4(64, 8, 127, false,
                                                   &profile.pulse) + 1024;
         tx.reserve(127, n);
         reference.reserve(n);
@@ -73,13 +73,13 @@ struct CacheFixture {
         std::mt19937 rng(seed);
         wire.resize(bytes - 2);
         for (auto& b : wire) b = static_cast<uint8_t>(rng());
-        mod::append_ieee_fcs(wire);
+        openuwb::hrp::tx::append_ieee_fcs(wire);
         std::vector<int8_t> p;
-        mod::detail::encode_phr19(wire.size(), 64, false, p);
+        openuwb::hrp::tx::detail::encode_phr19(wire.size(), 64, false, p);
         phr.assign(p.begin(), p.end());
         waveform.resize(input.size());
         size_t written = 0;
-        BOOST_REQUIRE(mod::modulate_one(wire.data(), wire.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), profile,
                                         tx, waveform.data(), waveform.size(), written));
         waveform.resize(written);
         // Keep estimator-template normalization fixed while packet amplitude,

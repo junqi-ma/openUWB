@@ -21,7 +21,7 @@
 #include <cstdint>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 struct WindowCropGeom {
     int64_t pre = 7373;
@@ -118,5 +118,5 @@ inline WindowCropPlan plan_window_crop(int64_t window_start,
     return p;
 }
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

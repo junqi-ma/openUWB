@@ -25,17 +25,17 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
     const int8_t* hrp_code = openuwb::hrp::GetPreambleCode(code_idx);
     const size_t hrp_code_len = openuwb::hrp::kHrpIpatovLength;
 
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     mod_cfg.code_index = code_idx;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     mod_scratch.reserve(16, 128 * 1024);
 
     std::vector<std::complex<float>> tx(128 * 1024);
     size_t tx_n = 0;
     const uint8_t psdu[] = {0x11, 0x22, 0x33, 0x44};
-    BOOST_REQUIRE(mod::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
         psdu, sizeof(psdu), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t delay = 40;
@@ -68,14 +68,14 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
     BOOST_CHECK_EQUAL(sync_out.tap_count, tap_count);
 
     // 2. Radar estimator
-    radar::RadarCirScratch radar_scratch;
-    BOOST_REQUIRE(radar::prepare_radar_cir_code(
+    sensing::RadarCirScratch radar_scratch;
+    BOOST_REQUIRE(sensing::prepare_radar_cir_code(
         hrp_code, hrp_code_len, pre, post, radar_scratch));
-    radar::RadarCirEstimate radar_est;
-    BOOST_REQUIRE(radar::estimate_radar_cir(
+    sensing::RadarCirEstimate radar_est;
+    BOOST_REQUIRE(sensing::estimate_radar_cir(
         rx.data(), rx.size(), 0, openuwb::hrp::kHrpSamplesPerSymbol,
         pre, post, 10, 54, 64, radar_est, radar_scratch));
-    BOOST_CHECK(radar_est.status == radar::CirStatus::Ok);
+    BOOST_CHECK(radar_est.status == sensing::CirStatus::Ok);
     BOOST_CHECK_EQUAL(sync_out.peak_tap, radar_est.peak_tap);
     BOOST_CHECK_EQUAL(sync_out.valid_repetitions, radar_est.valid_repetitions);
 
@@ -111,19 +111,19 @@ BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
 #ifdef UWB_TEST_WITH_RX_DEMOD
 BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
 {
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     mod_cfg.code_index = 10;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     mod_scratch.reserve(32, 256 * 1024);
 
     std::vector<uint8_t> psdu = {0x41, 0x88, 0x01, 0xCA, 0xFE, 0xBA, 0xBE};
-    mod::append_ieee_fcs(psdu);
+    openuwb::hrp::tx::append_ieee_fcs(psdu);
 
     std::vector<std::complex<float>> tx(256 * 1024);
     size_t tx_n = 0;
-    BOOST_REQUIRE(mod::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
         psdu.data(), psdu.size(), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t lead = 2048;
@@ -138,11 +138,11 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
     prof.sfd_mode = "4z2";
     prof.cir_soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
 
-    demod::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = demod::core::demodulate_one(
+    const auto res = openuwb::hrp::rx::core::demodulate_one(
         rx.data(), rx.size(), prof, 42, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
     BOOST_REQUIRE(res.cir.ok);
@@ -151,7 +151,7 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
     BOOST_CHECK_EQUAL(res.cir.cir_norm_taps.size(), res.cir.cir_raw_taps.size());
     BOOST_CHECK_GT(res.cir.raw_l2_norm, 0.0f);
 
-    const auto rx_rec = demod::make_rx_cir_record(res, 42, 6489.6e6, 12345);
+    const auto rx_rec = openuwb::hrp::rx::make_rx_cir_record(res, 42, 6489.6e6, 12345);
     BOOST_CHECK(rx_rec.status == cir::CirStatus::Ok);
     BOOST_CHECK(rx_rec.source_mode == cir::CirSourceMode::CommRx);
     BOOST_CHECK_EQUAL(rx_rec.seq_id, 42u);
@@ -162,19 +162,19 @@ BOOST_AUTO_TEST_CASE(rx_demod_exposes_complex_cir_record)
 
 BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
 {
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     mod_cfg.code_index = 9;
     mod_cfg.sync_repetitions = 64;
     mod_cfg.sfd_mode = "4z2";
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     mod_scratch.reserve(32, 256 * 1024);
 
     std::vector<uint8_t> psdu = {0x11, 0x22, 0x33, 0x44};
-    mod::append_ieee_fcs(psdu);
+    openuwb::hrp::tx::append_ieee_fcs(psdu);
 
     std::vector<std::complex<float>> tx(256 * 1024);
     size_t tx_n = 0;
-    BOOST_REQUIRE(mod::modulate_one(
+    BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(
         psdu.data(), psdu.size(), mod_cfg, mod_scratch, tx.data(), tx.size(), tx_n));
 
     const size_t lead = 2048;
@@ -196,15 +196,15 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     prof.rx_fused_phr_cmf = true;
     prof.rx_fused_payload_cmf = true;
 
-    demod::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());
     std::vector<std::complex<float>> tmpl(
         tx.begin(), tx.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
-    const auto res = demod::core::demodulate_one(
+    const auto res = openuwb::hrp::rx::core::demodulate_one(
         rx.data(), rx.size(), prof, 99, static_cast<int64_t>(lead), 0,
         tmpl, demod_scratch);
 
-    BOOST_REQUIRE(res.status == demod::DemodStatus::Success);
+    BOOST_REQUIRE(res.status == openuwb::hrp::rx::DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.cfo.cfo_hz, 0.0);
     BOOST_REQUIRE(res.cir.ok);

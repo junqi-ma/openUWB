@@ -28,7 +28,7 @@
 #include <limits>
 
 namespace openuwb {
-namespace radar {
+namespace sensing {
 
 enum class TimingStatus : uint8_t { Ok = 0, TimingFailed = 1, InvalidInput = 2 };
 
@@ -147,12 +147,12 @@ inline bool refine_sync_origin(const std::complex<float>* rx,
             const size_t js = static_cast<size_t>(j);
             pwr += std::norm(rx[js + sync_len - 1]) - std::norm(rx[js - 1]);
         }
-        const auto acc = openuwb::core::conjugate_dot_scalar(rx + j, sync_template, sync_len);
+        const auto acc = openuwb::dsp::conjugate_dot_scalar(rx + j, sync_template, sync_len);
         if (out.refine_correlations <
             std::numeric_limits<uint32_t>::max())
             ++out.refine_correlations;
         const float m =
-            std::norm(acc) / (pwr + openuwb::core::kUwbEpsilon);
+            std::norm(acc) / (pwr + openuwb::dsp::kUwbEpsilon);
         if (m > best) {
             best = m;
             best_j = j;
@@ -174,5 +174,5 @@ inline bool refine_sync_origin(const std::complex<float>* rx,
     return true;
 }
 
-} // namespace radar
+} // namespace sensing
 } // namespace openuwb

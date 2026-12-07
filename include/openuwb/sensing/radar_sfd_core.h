@@ -6,7 +6,7 @@
  *
  * Header-only monostatic-radar SFD search at 998.4 MS/s.
  *
- * Unlike demod::core::stage_sfd this does not take TimingResult, does not
+ * Unlike openuwb::hrp::rx::core::stage_sfd this does not take TimingResult, does not
  * hunt ±1..±4 extra symbols, and does not realloc a correlation buffer.
  * The caller supplies a predicted SFD start (known TX time) and a margin;
  * only integer starts in the clipped [predicted-margin, predicted+margin]
@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace radar {
+namespace sensing {
 
 enum class SfdStatus : uint8_t { Ok = 0, SfdFailed = 1, InvalidInput = 2 };
 
@@ -87,7 +87,7 @@ inline bool prepare_sfd_template(const int8_t* sfd_sequence,
         scratch.sfd_template.clear();
         return false;
     }
-    openuwb::core::uwb_l2_normalize(scratch.sfd_template);
+    openuwb::dsp::uwb_l2_normalize(scratch.sfd_template);
     return true;
 }
 
@@ -160,10 +160,10 @@ inline bool search_sfd(const std::complex<float>* rx,
             const size_t js = static_cast<size_t>(j);
             pwr += std::norm(rx[js + sfd_len - 1]) - std::norm(rx[js - 1]);
         }
-        const auto acc = openuwb::core::conjugate_dot_scalar(rx + j, tmpl, sfd_len);
+        const auto acc = openuwb::dsp::conjugate_dot_scalar(rx + j, tmpl, sfd_len);
         if (out.fine_correlations < std::numeric_limits<uint32_t>::max())
             ++out.fine_correlations;
-        const float m = std::norm(acc) / (pwr + openuwb::core::kUwbEpsilon);
+        const float m = std::norm(acc) / (pwr + openuwb::dsp::kUwbEpsilon);
         if (m > best) {
             best = m;
             best_j = j;
@@ -185,5 +185,5 @@ inline bool search_sfd(const std::complex<float>* rx,
     return true;
 }
 
-} // namespace radar
+} // namespace sensing
 } // namespace openuwb

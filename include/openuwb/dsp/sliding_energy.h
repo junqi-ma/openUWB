@@ -52,7 +52,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 // ---------------------------------------------------------------------------
 // IEEE 802.15.4a HRP PHY constants (code index 9, mean PRF 62.4 MHz, fs
@@ -255,7 +255,7 @@ void uwb_coarse_peaks_sc16(
     std::vector<size_t>& peaks,
     float* max_metric);
 
-} // namespace core
+} // namespace dsp
 
 // ---------------------------------------------------------------------------
 // Packet extraction core (SEARCH → CAPTURE → HOLD_OFF). Kept GR-independent so

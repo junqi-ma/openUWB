@@ -148,7 +148,7 @@ bool JamPlanController::prepare(std::string& error)
         std::abs(cfg_.delay_random_us) * 1e-6 * cfg_.native_rate_hz);
     half_span_D_ = std::max<int64_t>(0, std::abs(fixed_delay) + rand_span);
 
-    if (!echo::prepare_multitx_geometry(
+    if (!radio::prepare_multitx_geometry(
             sense_wave_.size(), jam_wave_.size(),
             static_cast<uint64_t>(half_span_D_), geom_, &error)) {
         return false;
@@ -162,9 +162,9 @@ bool JamPlanController::prepare(std::string& error)
 }
 
 bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
-                                          echo::IRadioBurstBackend& backend,
+                                          radio::IRadioBurstBackend& backend,
                                           RadarBurstMeta& meta_inout,
-                                          echo::TxCommand& tx_cmd_inout,
+                                          radio::TxCommand& tx_cmd_inout,
                                           std::string& error)
 {
     if (!cfg_.enable)
@@ -181,7 +181,7 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
             double actual_hz = 0.0;
             const auto st = backend.tune_tx_channel(
                 1, meta_inout.center_freq_hz + current_offset_hz_, actual_hz, error);
-            if (st != echo::BurstStatus::Ok) {
+            if (st != radio::BurstStatus::Ok) {
                 return false;
             }
         }
@@ -189,7 +189,7 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
 
     // 2. Compute per-pulse jammer delay
     int64_t delay_native = std::llround(cfg_.delay_us * 1e-6 * cfg_.native_rate_hz);
-    if (cfg_.delay_mode == echo::JamDelayMode::Uniform && cfg_.delay_random_us > 0.0) {
+    if (cfg_.delay_mode == radio::JamDelayMode::Uniform && cfg_.delay_random_us > 0.0) {
         const int64_t rand_span = std::llround(
             cfg_.delay_random_us * 1e-6 * cfg_.native_rate_hz);
         delay_native += rng_.next_range_inclusive(-rand_span, rand_span);
@@ -227,7 +227,7 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
             }
             const uint64_t cnt = std::min<uint64_t>(max_frag, seg_hi - cur);
             auto& mf = multi_frags_[frag_idx];
-            mf = echo::TxBurstFragment{};
+            mf = radio::TxBurstFragment{};
             mf.offset = cur;
             mf.count = cnt;
             mf.tx_data[0] = (cur >= sense_begin && cur < sense_end)
@@ -244,11 +244,11 @@ bool JamPlanController::on_burst_boundary(uint64_t schedule_index,
     for (size_t i = 0; i < frag_idx; ++i) {
         unsigned flags = 0;
         if (i == 0) {
-            flags |= echo::kFlagTimeSpec | echo::kFlagStartOfBurst;
+            flags |= radio::kFlagTimeSpec | radio::kFlagStartOfBurst;
             multi_frags_[i].device_ticks = tx_cmd_inout.tx_ticks;
         }
         if (i + 1 == frag_idx)
-            flags |= echo::kFlagEndOfBurst;
+            flags |= radio::kFlagEndOfBurst;
         multi_frags_[i].flags = flags;
     }
 

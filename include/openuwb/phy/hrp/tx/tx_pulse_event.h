@@ -8,14 +8,14 @@
  *
  * This lives in the DSP layer so the sparse synthesizer can consume the
  * pulse list directly without openuwb_dsp depending on openuwb_phy_hrp.
- * mod::PulseEvent is an alias of this type.
+ * openuwb::hrp::tx::PulseEvent is an alias of this type.
  */
 #pragma once
 
 #include <cstdint>
 
 namespace openuwb {
-namespace dsp {
+namespace hrp { namespace tx {
 
 /// One non-zero unit impulse of the BPRF chip sequence on the 998.4 MS/s
 /// work grid.  `sign` is exactly +1 or -1.
@@ -24,5 +24,5 @@ struct TxPulseEvent {
     int8_t sign = 1;
 };
 
-} // namespace dsp
+} } // namespace hrp::tx
 } // namespace openuwb

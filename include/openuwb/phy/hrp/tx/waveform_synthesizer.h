@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Native TX waveform builder:
- *   998.4 MS/s HRP modulation (mod::generate_pulse_events +
- *   dsp::TxSparseSynth) OR the legacy mod::modulate_one
+ *   998.4 MS/s HRP modulation (openuwb::hrp::tx::generate_pulse_events +
+ *   hrp::tx::TxSparseSynth) OR the legacy openuwb::hrp::tx::modulate_one
  *   -> 48/65 (737.28 MS/s) or 32/65 (491.52 MS/s) rational resampling
  *   -> CF32 -> SC16 quantization with peak scaling and saturation accounting.
  *
@@ -36,7 +36,7 @@ namespace hrp {
 namespace tx {
 
 struct WaveformSynthConfig {
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
     std::vector<float> resampler_taps; // required: loaded by the caller
     float sc16_scale = 0.0f;    // <=0 = auto-scale to 32767 * 0.99 / peak
@@ -47,6 +47,8 @@ struct WaveformSynthConfig {
     /// false, or when the pulse is longer than TxSparseSynth::supports_pulse,
     /// build_frame() uses the legacy modulate_one + resampler path.
     bool enable_sparse_synth = true;
+    /// Opt-in sparse-synth per-stage profiling (no environment access).
+    bool enable_sparse_profile = false;
     /// Lower bound used to size the sparse synth output buffer at prepare().
     /// 0 lets the builder derive it from kMaxHrpTxSamples.
     size_t max_native_samples_hint = 0;
@@ -59,14 +61,14 @@ struct TxFrameBuildStats {
     double build_us = 0.0;
     /// PSDU/FCS encoding, pulse shaping and sparse event generation, us.
     double event_gen_us = 0.0;
-    dsp::TxSparseSynthStats synth;
+    hrp::tx::TxSparseSynthStats synth;
 };
 
 /// Split waveform for the zero-copy scatter-gather sender.  `prefix_ref` is
 /// null when the frame took the legacy dense path (or the sparse synthesizer
 /// was unavailable); in that case `tail_sc16` holds the whole waveform.
 struct TxSplitWaveform {
-    std::shared_ptr<const dsp::TxPrefixSnapshot> prefix_ref;
+    std::shared_ptr<const hrp::tx::TxPrefixSnapshot> prefix_ref;
     std::vector<std::complex<int16_t>> tail_sc16;
     size_t total_samples = 0;
 };
@@ -120,12 +122,12 @@ public:
     bool sparse_synth_enabled() const { return sparse_synth_ != nullptr; }
 
 private:
-    bool build_legacy(const mod::HrpModConfig& mod_cfg,
+    bool build_legacy(const openuwb::hrp::tx::HrpModConfig& mod_cfg,
                       const uint8_t* psdu,
                       size_t psdu_len,
                       bool append_fcs,
                       float sc16_scale,
-                      dsp::TxGainMode gain_mode,
+                      hrp::tx::TxGainMode gain_mode,
                       float amplitude_scale,
                       double digital_cfo_hz,
                       float nominal_peak,
@@ -135,10 +137,10 @@ private:
 
     WaveformSynthConfig cfg_;
     bool prepared_ = false;
-    mod::HrpModScratch mod_scratch_;
-    std::unique_ptr<core::RationalResampler48_65Core> rs_48_65_;
-    std::unique_ptr<core::RationalResampler32_65Core> rs_32_65_;
-    std::unique_ptr<dsp::TxSparseSynth> sparse_synth_;
+    openuwb::hrp::tx::HrpModScratch mod_scratch_;
+    std::unique_ptr<openuwb::dsp::RationalResampler48_65Core> rs_48_65_;
+    std::unique_ptr<openuwb::dsp::RationalResampler32_65Core> rs_32_65_;
+    std::unique_ptr<hrp::tx::TxSparseSynth> sparse_synth_;
     std::vector<std::complex<float>> work_cf32_;
     std::vector<std::complex<float>> native_cf32_;
     std::vector<uint8_t> psdu_buf_;

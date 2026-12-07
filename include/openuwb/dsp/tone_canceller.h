@@ -26,7 +26,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 struct ToneEstimate {
     double baseband_hz = 0.0;
@@ -374,5 +374,5 @@ inline void sc16_to_cf32(const int16_t* interleaved,
     }
 }
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

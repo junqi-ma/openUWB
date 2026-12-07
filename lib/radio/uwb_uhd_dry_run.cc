@@ -127,7 +127,7 @@ std::vector<std::string> split_csv(const char* s)
     return out;
 }
 
-// M2 transitional mirror of uhd::multitx_detail::has_tx_channels (see
+// M2 transitional mirror of radio::multitx_detail::has_tx_channels (see
 // uwb_uhd_burst_backend.h): this TU must also build UHD-free
 // (ENABLE_UHD_BACKEND=OFF), so it cannot include that UHD-gated header.
 template <typename C, typename = void>
@@ -154,7 +154,7 @@ std::string to_string_u128(unsigned __int128 v)
 
 int main(int argc, char** argv)
 {
-    openuwb::uhd::UhdBurstBackendConfig cfg;
+    openuwb::radio::UhdBurstBackendConfig cfg;
     cfg.clock_source = "internal";
     cfg.time_source = "internal";
 
@@ -274,9 +274,9 @@ int main(int argc, char** argv)
             tx_chs.push_back(static_cast<size_t>(u));
         }
         if (tx_chs.empty() ||
-            tx_chs.size() > openuwb::echo::kEchoMaxTxChannels) {
+            tx_chs.size() > openuwb::radio::kEchoMaxTxChannels) {
             std::cerr << "dry-run: --tx-channels needs 1.."
-                      << openuwb::echo::kEchoMaxTxChannels << " entries\n";
+                      << openuwb::radio::kEchoMaxTxChannels << " entries\n";
             return 2;
         }
         for (size_t i = 0; i < tx_chs.size(); ++i) {
@@ -360,9 +360,9 @@ int main(int argc, char** argv)
     if (tx_freqs[0] > 0.0)
         cfg.center_freq_hz = tx_freqs[0];
     // M1 vector fill when the member exists (same field names as
-    // uhd::assign_tx_channels; this TU mirrors it to stay UHD-free).
+    // radio::assign_tx_channels; this TU mirrors it to stay UHD-free).
     if constexpr (HasTxChannels<
-                      openuwb::uhd::UhdBurstBackendConfig>::value) {
+                      openuwb::radio::UhdBurstBackendConfig>::value) {
         cfg.tx_channels.clear();
         for (size_t i = 0; i < ntx; ++i) {
             typename std::decay_t<decltype(cfg.tx_channels)>::value_type e;
@@ -381,15 +381,15 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    openuwb::uhd::UhdDryRunPlan plan;
-    if (!openuwb::uhd::build_uhd_dry_run_plan(
+    openuwb::radio::UhdDryRunPlan plan;
+    if (!openuwb::radio::build_uhd_dry_run_plan(
             cfg, grid, t0_ticks, schedule_index, tx_samples, rx_samples,
             plan, &err)) {
         std::cerr << "dry-run: invalid contract: " << err << "\n";
         return 2;
     }
 
-    std::cout << openuwb::uhd::print_uhd_dry_run_plan(plan);
+    std::cout << openuwb::radio::print_uhd_dry_run_plan(plan);
 
     // [multitx] section (M2 §6.3): logical→physical map, per-channel and
     // aggregate (wire) SC16 bytes, active-waveform placeholder, worst-case

@@ -22,7 +22,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 namespace {
 
 constexpr int64_t kGuardBandSamples = 40;
@@ -109,8 +109,8 @@ PreparedTimingFilter prepare_timing_filter(
     float dense_Et = 0.0f;
     if (!sparse_tmpl && !shaped_tmpl) {
         scratch.work.assign(template_wf.begin(), template_wf.end());
-        openuwb::core::uwb_l2_normalize(scratch.work);
-        dense_Et = openuwb::core::uwb_template_energy(scratch.work);
+        openuwb::dsp::uwb_l2_normalize(scratch.work);
+        dense_Et = openuwb::dsp::uwb_template_energy(scratch.work);
         rxopt::ensure_real_sync_template(scratch.work,
                                          scratch.real_sync_template);
     }
@@ -1294,4 +1294,4 @@ bool stage_timing(const std::complex<float>* rx,
     return ok;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

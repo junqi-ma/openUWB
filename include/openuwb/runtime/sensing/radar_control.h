@@ -65,7 +65,7 @@ struct JamPlanConfig {
     bool enable = false;
     double native_rate_hz = support::kNativeRate737p28MHz;
     size_t jam_channel = 1;
-    echo::JamDelayMode delay_mode = echo::JamDelayMode::Fixed;
+    radio::JamDelayMode delay_mode = radio::JamDelayMode::Fixed;
     double delay_us = 0.0;
     double delay_random_us = 0.0;
     uint64_t delay_seed = 20261205ULL;
@@ -86,9 +86,9 @@ public:
 
     /// Build multi-TX fragments and retune jammer channel on dwell boundaries.
     bool on_burst_boundary(uint64_t schedule_index,
-                           echo::IRadioBurstBackend& backend,
+                           radio::IRadioBurstBackend& backend,
                            RadarBurstMeta& meta_inout,
-                           echo::TxCommand& tx_cmd_inout,
+                           radio::TxCommand& tx_cmd_inout,
                            std::string& error);
 
     uint64_t sense_begin_native() const { return geom_.sense_begin; }
@@ -99,9 +99,9 @@ private:
     std::vector<std::complex<int16_t>> sense_wave_;
     std::vector<std::complex<int16_t>> jam_wave_;
     std::vector<int16_t> zero_scratch_;
-    echo::MultiTxGeometry geom_;
-    echo::JamDelayRng rng_;
-    std::array<echo::TxBurstFragment, support::kBurstMaxFragmentsPerBurst> multi_frags_{};
+    radio::MultiTxGeometry geom_;
+    radio::JamDelayRng rng_;
+    std::array<radio::TxBurstFragment, support::kBurstMaxFragmentsPerBurst> multi_frags_{};
     size_t last_dwell_idx_ = static_cast<size_t>(-1);
     double current_offset_hz_ = 0.0;
     int64_t half_span_D_ = 0;

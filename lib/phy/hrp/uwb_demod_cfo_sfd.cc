@@ -16,7 +16,7 @@
 #include <limits>
 #include <numeric>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 
 bool fit_cfo(const std::complex<float>* rx,
              size_t n,
@@ -290,9 +290,9 @@ bool stage_cfo(const std::complex<float>* rx,
     return true;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core
 
-namespace openuwb::demod::rxopt {
+namespace openuwb::hrp::rx::rxopt {
 
 namespace detail {
 
@@ -734,4 +734,4 @@ bool build_fractional_cir_bank(const std::complex<float>* fir_taps,
     return true;
 }
 
-} // namespace openuwb::demod::rxopt
+} // namespace openuwb::hrp::rx::rxopt

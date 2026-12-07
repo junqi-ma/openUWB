@@ -7,7 +7,7 @@
  * Sparse TX waveform synthesizer (openuwb_dsp).
  *
  * Turns the unit-impulse pulse list produced by
- * mod::generate_pulse_events() into native-rate complex<int16_t> samples
+ * openuwb::hrp::tx::generate_pulse_events() into native-rate complex<int16_t> samples
  * without ever materialising the complex baseband waveform or the
  * per-frame full-rate float buffer.
  *
@@ -45,7 +45,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace dsp {
+namespace hrp { namespace tx {
 
 enum class TxGainMode : uint8_t {
     /// Scan the current frame's real peak and scale to
@@ -65,6 +65,10 @@ struct TxSparseSynthConfig {
     double native_rate_hz = 737280000.0;
     std::vector<float> resampler_taps; // T taps (2707 for the shipped profiles)
     size_t max_pulse_taps = 512;       // P > this falls back to the legacy path
+    /// Opt-in per-stage profiling.  Replaces the historical
+    /// UWB_TX_SPARSE_PROFILE environment probe: the baseband layer performs no
+    /// environment access, the caller (runtime TX engine) sets it explicitly.
+    bool enable_stage_profile = false;
 };
 
 /// Opt-in per-stage timing breakdown.  Enable with the environment variable
@@ -172,13 +176,13 @@ public:
                  std::string& error);
 
     /// Sparse kernels cover P <= max_pulse_taps.  Longer External pulses
-    /// must fall back to mod::modulate_one + RationalResampler.
+    /// must fall back to openuwb::hrp::tx::modulate_one + RationalResampler.
     bool supports_pulse(size_t pulse_len) const;
 
     /// Synthesize one frame.  out_sc16 is resized to the exact native
     /// length; reserve(max_native_samples()) before the hot path to avoid
     /// reallocation.  `events` is the strictly increasing pulse list returned
-    /// by mod::generate_pulse_events(); `packet_samples` is the work-grid
+    /// by openuwb::hrp::tx::generate_pulse_events(); `packet_samples` is the work-grid
     /// packet length from the same PulseList.
     bool synthesize_sc16(const TxPulseEvent* events,
                          size_t event_count,
@@ -223,5 +227,5 @@ private:
 UWB_API void set_tx_sparse_simd_disabled(int disabled);
 UWB_API bool is_tx_sparse_simd_disabled();
 
-} // namespace dsp
+} } // namespace hrp::tx
 } // namespace openuwb

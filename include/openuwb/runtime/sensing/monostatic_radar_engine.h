@@ -89,7 +89,7 @@ struct MonostaticEchoConfig {
     std::string rx_taps_path;
     std::string resource_dir;
     support::BurstScheduleConfig scheduler;
-    radar::RadarCirConfig radar_cfg;
+    sensing::RadarCirConfig radar_cfg;
     size_t rx_window_samples = 65536;
     double cal_delay_native = 0.0;
     double sc16_scale = 1.0 / 32768.0;
@@ -125,7 +125,7 @@ struct MonostaticEchoStats {
     uint64_t demod_fail = 0;
     uint64_t sic_committed = 0;
     double elapsed_s = 0.0;
-    echo::TxAsyncCounts tx_async;
+    radio::TxAsyncCounts tx_async;
 };
 
 struct RadarBurstOutput {
@@ -133,7 +133,7 @@ struct RadarBurstOutput {
     cir::CirRecord cir_rec;
     std::vector<std::complex<float>> raw_taps;
     std::vector<std::complex<float>> norm_taps;
-    demod::DemodStatus demod_status = demod::DemodStatus::InvalidInput;
+    openuwb::hrp::rx::DemodStatus demod_status = openuwb::hrp::rx::DemodStatus::InvalidInput;
     bool demod_sfd_ok = false;
     bool demod_fcs_pass = false;
     std::vector<uint8_t> demod_psdu;
@@ -174,7 +174,7 @@ public:
 
 private:
     double native_rate_hz_ = 0.0;
-    radar::RadarCirConfig radar_cfg_;
+    sensing::RadarCirConfig radar_cfg_;
     double sc16_scale_ = 1.0 / 32768.0;
     MonostaticCirOrigin cir_origin_ = MonostaticCirOrigin::TxClock;
     bool reuse_demod_cir_ = false;
@@ -187,13 +187,13 @@ private:
     std::vector<std::complex<float>> sic_preamble_tmpl_;
     sic::SicUnifiedScratch sic_scratch_;
 
-    std::unique_ptr<core::RationalResampler65_48Core> rs_65_48_;
-    std::unique_ptr<core::RationalResampler65_32Core> rs_65_32_;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> rs_65_48_;
+    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> rs_65_32_;
     std::vector<std::complex<float>> work_;
 
     openuwb::hrp::rx::HrpDemodConfig demod_profile_;
     std::vector<std::complex<float>> demod_tmpl_;
-    demod::core::DemodScratch demod_scratch_;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch_;
     cir::PreparedSyncCode sync_code_;
     cir::SyncCirScratch sync_cir_scratch_;
 };
@@ -230,15 +230,15 @@ private:
 /// Optional burst-boundary control hook (used by Phase 4 FreqPlan / JamPlan).
 using BurstBoundaryHook = std::function<bool(
     uint64_t schedule_index,
-    echo::IRadioBurstBackend& backend,
+    radio::IRadioBurstBackend& backend,
     RadarBurstMeta& meta_inout,
-    echo::TxCommand& tx_cmd_inout,
+    radio::TxCommand& tx_cmd_inout,
     std::string& error)>;
 
 class UWB_API MonostaticRadarEngine {
 public:
     MonostaticRadarEngine(const MonostaticEchoConfig& cfg,
-                           echo::IRadioBurstBackend& backend,
+                           radio::IRadioBurstBackend& backend,
                            ICirSink* sink);
 
     void set_boundary_hook(BurstBoundaryHook hook)
@@ -259,7 +259,7 @@ public:
 
 private:
     MonostaticEchoConfig cfg_;
-    echo::IRadioBurstBackend& backend_;
+    radio::IRadioBurstBackend& backend_;
     ICirSink* sink_ = nullptr;
     BurstBoundaryHook boundary_hook_;
     BurstOutputCallback output_cb_;

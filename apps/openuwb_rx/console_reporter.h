@@ -37,7 +37,7 @@
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 
 namespace openuwb {
-namespace live {
+namespace app {
 
 inline const char* sic_level_name(int level) {
     switch (level) {
@@ -48,7 +48,7 @@ inline const char* sic_level_name(int level) {
 }
 
 inline bool crc_ok(const std::vector<uint8_t>& b) {
-    return live::verify_packet_crc(b);
+    return openuwb::runtime::rx::verify_packet_crc(b);
 }
 
 // Every completed attempt (including queue/gap drops) contributes to a batch.
@@ -124,10 +124,10 @@ struct ConsoleReporter : public runtime::ContinuousRxEventSink {
         batch_sic.clear();
     }
     void result(uint64_t id, int64_t seed, const std::string& state,
-                const demod::DemodResult* r, double latency_ms, bool full_retry,
+                const openuwb::hrp::rx::DemodResult* r, double latency_ms, bool full_retry,
                 const runtime::PacketCost* cost,
                 const std::string& tag) override {
-        const bool good = r && r->status == demod::DemodStatus::Success
+        const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
         std::lock_guard<std::mutex> l(mutex);
         ++count; pass += good; batch_pass += good;
@@ -286,7 +286,7 @@ struct ConsoleReporter : public runtime::ContinuousRxEventSink {
         if (print_packets) line_locked(s.str());
         if (count % interval == 0) batch_locked("SUMMARY", interval);
     }
-    void snapshot(const pipeline::FixedToneCancelStats& st, uint64_t gap_count,
+    void snapshot(const runtime::rx::FixedToneCancelStats& st, uint64_t gap_count,
                   size_t q) override {
         std::lock_guard<std::mutex> l(mutex);
         received = st.source_samples; source_errors = st.source_error_reads;
@@ -353,7 +353,7 @@ struct ConsoleReporter : public runtime::ContinuousRxEventSink {
 /// The --help text.  The only direct stdout literal in the receiver.
 void print_live_help();
 
-} // namespace live
+} // namespace app
 } // namespace openuwb
 
 #endif /* GR_UWB_CONSOLE_REPORTER_H */

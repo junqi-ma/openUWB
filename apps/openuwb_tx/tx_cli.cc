@@ -162,20 +162,20 @@ bool parse_sfd_list(const std::string& s,
     return !out.empty();
 }
 
-bool parse_gain_mode(const char* s, dsp::TxGainMode& out)
+bool parse_gain_mode(const char* s, hrp::tx::TxGainMode& out)
 {
     if (!s)
         return false;
     if (std::string(s) == "auto") {
-        out = dsp::TxGainMode::AutoPeak;
+        out = hrp::tx::TxGainMode::AutoPeak;
         return true;
     }
     if (std::string(s) == "fixed") {
-        out = dsp::TxGainMode::FixedNominal;
+        out = hrp::tx::TxGainMode::FixedNominal;
         return true;
     }
     if (std::string(s) == "explicit") {
-        out = dsp::TxGainMode::ExplicitScale;
+        out = hrp::tx::TxGainMode::ExplicitScale;
         return true;
     }
     return false;
@@ -326,7 +326,7 @@ bool parse_openuwb_tx_args(int argc,
     double pri_ms = 5.0;
 
     bool gain_mode_set = false;
-    dsp::TxGainMode gain_mode = dsp::TxGainMode::FixedNominal;
+    hrp::tx::TxGainMode gain_mode = hrp::tx::TxGainMode::FixedNominal;
     double amplitude_scale = 1.0;
     double digital_cfo_hz = 0.0;
 
@@ -618,9 +618,9 @@ bool parse_openuwb_tx_args(int argc,
         return false;
     }
 
-    if (pulse_shape == "legacy") wf.mod_cfg.pulse.shape = mod::PulseShape::Legacy;
-    else if (pulse_shape == "gaussian") wf.mod_cfg.pulse.shape = mod::PulseShape::Gaussian;
-    else if (pulse_shape == "blackman") wf.mod_cfg.pulse.shape = mod::PulseShape::Blackman;
+    if (pulse_shape == "legacy") wf.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
+    else if (pulse_shape == "gaussian") wf.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Gaussian;
+    else if (pulse_shape == "blackman") wf.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Blackman;
     else {
         error = "unsupported --pulse: " + pulse_shape;
         return false;
@@ -632,14 +632,14 @@ bool parse_openuwb_tx_args(int argc,
         if (!parse_hex_bytes(psdu_hex, wf.psdu, error))
             return false;
     } else if (psdu_bytes_set || out.pipeline.waveform_file.empty()) {
-        wf.psdu = mod::make_random_psdu(psdu_bytes, 20261205u, false);
+        wf.psdu = openuwb::hrp::tx::make_random_psdu(psdu_bytes, 20261205u, false);
     }
     if (wf.psdu.size() + (append_fcs ? 2 : 0) > 127) {
         error = "PSDU (+ optional FCS) exceeds 127 bytes";
         return false;
     }
 
-    if (gain_mode_set && gain_mode == dsp::TxGainMode::ExplicitScale &&
+    if (gain_mode_set && gain_mode == hrp::tx::TxGainMode::ExplicitScale &&
         !(wf.sc16_scale > 0.0f)) {
         error = "--gain-mode explicit requires --sc16-scale > 0";
         return false;
@@ -650,7 +650,7 @@ bool parse_openuwb_tx_args(int argc,
     b.rate_hz = rate_hz;
     b.clock_source = clock_source;
     b.time_source = time_source;
-    b.channels.push_back(uhd::UhdTxChannelConfig{
+    b.channels.push_back(radio::UhdTxChannelConfig{
         static_cast<size_t>(channel), antenna, gain_db, freq_hz});
 
     if (!tx::validate_tx_burst_config(b, &error))
@@ -690,8 +690,8 @@ bool parse_openuwb_tx_args(int argc,
 
     if (!gain_mode_set) {
         gain_mode = (has_stream || has_schedule || out.pipeline.dynamic_seq)
-            ? dsp::TxGainMode::FixedNominal
-            : dsp::TxGainMode::AutoPeak;
+            ? hrp::tx::TxGainMode::FixedNominal
+            : hrp::tx::TxGainMode::AutoPeak;
     }
 
     const float amp = static_cast<float>(amplitude_scale);

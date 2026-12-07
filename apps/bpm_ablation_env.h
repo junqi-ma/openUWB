@@ -90,6 +90,12 @@ inline void apply_bpm_ablation(openuwb::hrp::rx::HrpDemodConfig& p, bool fused_b
     p.rx_phr_phase_refine =
         env_flag("UWB_BPM_PHR_REFINE", p.rx_phr_phase_refine);
     p.rx_fused_sfo_track = env_flag("UWB_BPM_SFO", p.rx_fused_sfo_track);
+    // PHR pilot-refine coherence gates (app-level ablation only; the baseband
+    // layer receives these as plain HrpDemodConfig fields).
+    if (const char* g = std::getenv("UWB_BPM_REFINE_PROD"); g && *g)
+        p.bpm_refine_prod_gate = std::atof(g);
+    if (const char* g = std::getenv("UWB_BPM_REFINE_PHASE_PROD"); g && *g)
+        p.bpm_refine_phase_gate = std::atof(g);
 }
 
 } // namespace openuwb::apps

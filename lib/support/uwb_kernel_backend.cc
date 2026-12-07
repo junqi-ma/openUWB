@@ -23,7 +23,7 @@
 #include <string>
 
 namespace openuwb {
-namespace core {
+namespace support {
 namespace simd {
 
 namespace {
@@ -211,5 +211,5 @@ void reset_kernel_backends() noexcept
 }
 
 } // namespace simd
-} // namespace core
+} // namespace support
 } // namespace openuwb

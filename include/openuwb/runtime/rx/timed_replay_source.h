@@ -29,10 +29,10 @@
 namespace openuwb {
 namespace runtime {
 
-class TimedReplaySc16Source : public pipeline::ISc16StreamSource {
+class TimedReplaySc16Source : public radio::ISc16StreamSource {
 public:
     TimedReplaySc16Source(const std::string& file, double rate,
-                          const core::TimedRxPlanConfig& cfg, bool paced = true)
+                          const openuwb::runtime::TimedRxPlanConfig& cfg, bool paced = true)
         : file_(file), rate_(rate), plan_(cfg), paced_(paced) {}
     bool open() override {
         f_.open(file_, std::ios::binary | std::ios::ate);
@@ -53,21 +53,21 @@ public:
     // than one recv block, and the queue side must never observe a half-built
     // plan.
     bool queue_window(int64_t start, size_t samples, uint64_t generation) {
-        core::TimedRxRequest r;
+        openuwb::runtime::TimedRxRequest r;
         r.logical_start = start;
         r.logical_samples = samples;
         r.generation = generation;
         std::lock_guard<std::mutex> l(plan_mutex_);
         return plan_.queue_request(r);
     }
-    core::TimedRxPlanStats plan_stats() {
+    openuwb::runtime::TimedRxPlanStats plan_stats() {
         std::lock_guard<std::mutex> l(plan_mutex_);
         return plan_.stats();
     }
     uint64_t delivered_samples() const { return delivered_.load(); }
     size_t read_samples(std::complex<int16_t>* dest, size_t max_samples,
-                        pipeline::StreamReadMeta& meta) override {
-        meta = pipeline::StreamReadMeta{};
+                        radio::StreamReadMeta& meta) override {
+        meta = radio::StreamReadMeta{};
         if (!f_.is_open() || max_samples == 0) { eof_ = true; meta.is_eof = true; return 0; }
         std::lock_guard<std::mutex> l(plan_mutex_);
         // Serve the tail of an assembled window first: a planned window is far
@@ -92,7 +92,7 @@ public:
         // has no real-time constraint, so "now" is placed just before the
         // requested start and the lead time is always satisfied.
         for (;;) {
-            core::TimedRxWindowSpec spec;
+            openuwb::runtime::TimedRxWindowSpec spec;
             if (!plan_.next_command(next_issue_s_ - 1.0, spec)) break;
             // Read the planned window from the file and deliver it in chunks.
             size_t remaining = spec.device_samples;
@@ -100,7 +100,7 @@ public:
             while (remaining > 0) {
                 const size_t n = std::min(remaining, chunk.size());
                 const size_t got = read_file(pos, chunk.data(), n);
-                core::TimedRxChunk c;
+                openuwb::runtime::TimedRxChunk c;
                 c.device_start = pos;
                 c.count = got;
                 c.data = chunk.data();
@@ -113,7 +113,7 @@ public:
             }
             next_issue_s_ = double(spec.device_start + int64_t(spec.device_samples)) / rate_;
         }
-        core::TimedRxAssembled w;
+        openuwb::runtime::TimedRxAssembled w;
         if (!plan_.take_assembled(w)) {
             if (at_file_end_) { eof_ = true; meta.is_eof = true; }
             return 0;
@@ -165,7 +165,7 @@ private:
     std::string file_;
     double rate_;
     std::mutex plan_mutex_;
-    core::TimedRxPlanCore plan_;
+    openuwb::runtime::TimedRxPlanCore plan_;
     std::ifstream f_;
     size_t total_ = 0;
     bool eof_ = false;

@@ -45,8 +45,8 @@ std::string reason_of(const sic::DiscreteCirModel& m)
 // Public shaped packet.  The first `kReps` SYNC symbols are the finite train
 // (start transient + inter-symbol tail), not a tiled single symbol.
 struct Packet {
-    mod::HrpModConfig profile;
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     std::vector<cf> wave;
     std::vector<cf> train;
     std::vector<cf> sync;
@@ -57,15 +57,15 @@ struct Packet {
         profile.sync_repetitions = 64;
         profile.sfd_mode = "4z2";
         profile.peak_amplitude = 0.8f;
-        std::vector<uint8_t> psdu = mod::make_random_psdu(
+        std::vector<uint8_t> psdu = openuwb::hrp::tx::make_random_psdu(
             psdu_len - 2, static_cast<uint32_t>(1000 + code), true);
-        const size_t cap = mod::packet_samples_998p4(
+        const size_t cap = openuwb::hrp::tx::packet_samples_998p4(
                                64, 8, psdu.size(), false, &profile.pulse) +
                            512;
         mod_scratch.reserve(127, cap);
         wave.resize(cap);
         size_t plen = 0;
-        BOOST_REQUIRE(mod::modulate_one(psdu.data(), psdu.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile,
                                         mod_scratch, wave.data(), cap, plen));
         wave.resize(plen);
         BOOST_REQUIRE(wave.size() >= kTrainLen);
@@ -697,8 +697,8 @@ BOOST_AUTO_TEST_CASE(ipatov_cir_response_and_impulse_reconstruction)
     s.z.resize(original_z_size);
     std::vector<cf> out(n),ihat(n);
     // A complete decoded packet exercises the impulse remodulator too.
-    auto wire=mod::make_random_psdu(30,1010,true);
-    mod::detail::encode_phr19(wire.size(),64,false,s.expected_phr);
+    auto wire=openuwb::hrp::tx::make_random_psdu(30,1010,true);
+    openuwb::hrp::tx::detail::encode_phr19(wire.size(),64,false,s.expected_phr);
     const std::vector<uint8_t> phr(s.expected_phr.begin(),s.expected_phr.end());
     // The unit-real wrapper must not read/write obsolete complex packet
     // intermediates. Leave them poisoned to catch accidental reuse.
@@ -880,12 +880,12 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_real_vs_complex_template_equivalence)
 
         cf dot_single[4];
         for (size_t j = 0; j < 4; ++j) {
-            dot_single[j] = demod::rxopt::real_template_dot_single(
+            dot_single[j] = openuwb::hrp::rx::rxopt::real_template_dot_single(
                 y.data() + lag + j, scratch_real.sync_real.taps_dup.data(), Ls);
         }
 
         cf dot_4lag[4];
-        demod::rxopt::real_template_dot_4lag(
+        openuwb::hrp::rx::rxopt::real_template_dot_4lag(
             y.data() + lag, scratch_real.sync_real.taps_dup.data(), Ls, dot_4lag);
 
         for (size_t j = 0; j < 4; ++j) {

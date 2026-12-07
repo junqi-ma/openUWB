@@ -36,11 +36,11 @@ namespace {
 using openuwb::hrp::GetSfdSequence;
 using openuwb::hrp::kHrpSamplesPerSymbol;
 using openuwb::hrp::rx::HrpDemodConfig;
-using openuwb::radar::prepare_sfd_template;
-using openuwb::radar::RadarSfdResult;
-using openuwb::radar::RadarSfdScratch;
-using openuwb::radar::search_sfd;
-using openuwb::radar::SfdStatus;
+using openuwb::sensing::prepare_sfd_template;
+using openuwb::sensing::RadarSfdResult;
+using openuwb::sensing::RadarSfdScratch;
+using openuwb::sensing::search_sfd;
+using openuwb::sensing::SfdStatus;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "../../../testdata"

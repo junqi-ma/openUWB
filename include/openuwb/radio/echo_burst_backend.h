@@ -41,7 +41,7 @@
 #include <openuwb/radio/echo_multitx.h>
 
 namespace openuwb {
-namespace echo {
+namespace radio {
 
 // Per-burst I/O status.  Exactly one aggregated status per schedule index
 // reaches the scheduler worker: either Ok / PartialHandled (burst
@@ -235,7 +235,7 @@ inline const char* burst_status_to_string(BurstStatus s)
     return "internal_error";
 }
 
-} // namespace echo
+} // namespace radio
 } // namespace openuwb
 
 #endif /* INCLUDED_OPENUWB_RADIO_ECHO_BURST_BACKEND_H */

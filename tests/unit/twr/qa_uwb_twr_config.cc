@@ -55,7 +55,7 @@
 #include <vector>
 
 namespace twr = openuwb::twr;
-namespace uhd_cfg = openuwb::uhd;
+namespace uhd_cfg = openuwb::radio;
 
 using namespace openuwb::twr;
 

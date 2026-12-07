@@ -20,7 +20,7 @@
 #include <string>
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/phy/hrp/rx/acq/scan_gate.h>
 
 #include <stdexcept>
@@ -28,7 +28,7 @@
 #include <openuwb/support/timing.h>
 
 namespace openuwb {
-namespace live {
+namespace app {
 
 // Parse exactly "scan", "suspend" or "auto"; anything else is a configuration
 // error (fail-closed, no silent default).
@@ -146,7 +146,7 @@ struct LiveRxConfig {
     // Integer chip-grid admission tolerance in ppm.  Defaults to the physical
     // ceiling (1 sample of drift over the 127 B payload); see
     // openuwb::hrp::rx::HrpDemodConfig::fused_gate_ppm for why a tighter gate is counterproductive.
-    double fused_gate_ppm = demod::core::kIntegerGridCeilingPpm;
+    double fused_gate_ppm = openuwb::hrp::rx::core::kIntegerGridCeilingPpm;
     // On-demand soft-chip prefix.  Tri-state: "auto" follows --fused, because
     // the short prefix only pays off together with the fused CMF.  Measured on
     // the X410 1 s capture with fused=off, the on-demand prefix always failed
@@ -232,7 +232,7 @@ void validate_live_rx_config(LiveRxConfig& cfg);
 /// Runtime resource root (taps + preamble template); throws when not found.
 std::string resolve_res_dir(const LiveRxConfig& cfg);
 
-} // namespace live
+} // namespace app
 } // namespace openuwb
 
 #endif /* GR_UWB_LIVE_RX_CONFIG_H */

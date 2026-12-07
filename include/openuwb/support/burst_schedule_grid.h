@@ -128,7 +128,7 @@ inline bool prepare_burst_schedule(const BurstScheduleConfig& cfg,
         return fail("pre_guard_ticks must be >= 0");
     // RX windows must not overlap: pre_guard < pri (exact rational compare).
     int64_t pg_scaled = 0;
-    if (!radar::radar_i64_mul(cfg.pre_guard_ticks, cfg.pri_den, pg_scaled))
+    if (!sensing::radar_i64_mul(cfg.pre_guard_ticks, cfg.pri_den, pg_scaled))
         return fail("pre_guard_ticks overflow");
     if (pg_scaled >= cfg.pri_num)
         return fail("pre_guard_ticks must be smaller than the PRI");
@@ -158,10 +158,10 @@ inline bool burst_slot_offset(uint64_t k,
                              int64_t& rem)
 {
     int64_t k64 = 0;
-    if (!radar::radar_i64_from_u64(k, k64))
+    if (!sensing::radar_i64_from_u64(k, k64))
         return false;
     int64_t prod = 0;
-    if (!radar::radar_i64_mul(k64, num, prod))
+    if (!sensing::radar_i64_mul(k64, num, prod))
         return false;
     whole = prod / den;
     rem = prod % den;
@@ -188,7 +188,7 @@ public:
         if (!d_p)
             return false;
         int64_t t_rx = 0;
-        if (!radar::radar_i64_sub(t0_ticks, d_p->pre_guard_ticks, t_rx) ||
+        if (!sensing::radar_i64_sub(t0_ticks, d_p->pre_guard_ticks, t_rx) ||
             t_rx < 0)
             return false;
         d_whole = t0_ticks;
@@ -227,7 +227,7 @@ public:
         out.t_tx_whole = d_whole;
         out.t_tx_rem_num = d_rem;
         out.t_tick_den = d_p->pri_den;
-        if (!radar::radar_i64_sub(d_whole, d_p->pre_guard_ticks,
+        if (!sensing::radar_i64_sub(d_whole, d_p->pre_guard_ticks,
                                   out.t_rx_whole))
             return BurstScheduleStatus::GridOverflow;
 
@@ -253,10 +253,10 @@ private:
     {
         int64_t rem = d_rem + d_p->pri_rem;
         int64_t whole = d_whole;
-        if (!radar::radar_i64_add(whole, d_p->pri_whole, whole))
+        if (!sensing::radar_i64_add(whole, d_p->pri_whole, whole))
             return false;
         if (rem >= d_p->pri_den) {
-            if (!radar::radar_i64_add(whole, int64_t(1), whole))
+            if (!sensing::radar_i64_add(whole, int64_t(1), whole))
                 return false;
             rem -= d_p->pri_den;
         }

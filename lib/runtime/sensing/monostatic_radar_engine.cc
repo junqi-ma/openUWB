@@ -9,7 +9,6 @@
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/hrp_mod_core.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
@@ -118,29 +117,29 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         support::kNativeRate491p52MHz, native_rate_hz_, support::kUhdReadbackRateRelTol);
     size_t max_work = 0;
     if (cg400) {
-        rs_65_32_ = std::make_unique<core::RationalResampler65_32Core>(rx_taps);
+        rs_65_32_ = std::make_unique<openuwb::dsp::RationalResampler65_32Core>(rx_taps);
         rs_65_32_->set_num_workers(1);
         rs_65_32_->set_kernel("transposed");
         max_work = rs_65_32_->expected_output_length(cfg.rx_window_samples) + 64;
     } else {
-        rs_65_48_ = std::make_unique<core::RationalResampler65_48Core>(rx_taps);
+        rs_65_48_ = std::make_unique<openuwb::dsp::RationalResampler65_48Core>(rx_taps);
         rs_65_48_->set_num_workers(1);
         rs_65_48_->set_kernel("transposed");
         max_work = rs_65_48_->expected_output_length(cfg.rx_window_samples) + 64;
     }
     work_.resize(max_work);
 
-    mod::HrpModConfig mod_cfg;
+    openuwb::hrp::tx::HrpModConfig mod_cfg;
     mod_cfg.code_index = radar_cfg_.code_index;
     mod_cfg.sync_repetitions = 1;
     mod_cfg.sfd_mode = (radar_cfg_.sfd_mode && *radar_cfg_.sfd_mode)
         ? radar_cfg_.sfd_mode
         : "4z2";
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     mod_scratch.reserve(1, 32 * 1016);
     std::vector<std::complex<float>> prefix(32 * 1016);
     size_t prefix_n = 0;
-    if (!mod::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
+    if (!openuwb::hrp::tx::modulate_prefix_waveform(mod_cfg, mod_scratch, prefix.data(),
                                        prefix.size(), prefix_n) ||
         prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
         throw std::runtime_error(
@@ -149,10 +148,10 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     demod_tmpl_.assign(
         prefix.begin(),
         prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
-    openuwb::core::uwb_l2_normalize(demod_tmpl_);
+    openuwb::dsp::uwb_l2_normalize(demod_tmpl_);
 
     demod_profile_ = openuwb::hrp::rx::HrpDemodConfig::Default();
-    live::apply_realtime_demod_fast_defaults(demod_profile_);
+    openuwb::runtime::rx::apply_realtime_demod_fast_defaults(demod_profile_);
     demod_profile_.code_index = radar_cfg_.code_index;
     demod_profile_.preamble_repetitions = radar_cfg_.sync_repetitions;
     demod_profile_.sfd_mode = mod_cfg.sfd_mode;
@@ -200,14 +199,14 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
     }
 
     if (cfg.sic_enable) {
-        mod::HrpModConfig sic_mod;
+        openuwb::hrp::tx::HrpModConfig sic_mod;
         sic_mod.code_index = cfg.sic_code_index;
         sic_mod.sync_repetitions = 1;
         sic_mod.sfd_mode = cfg.sic_sfd_mode.empty() ? "4z2" : cfg.sic_sfd_mode.c_str();
         sic_mod.peak_amplitude = 0.8f;
         std::vector<std::complex<float>> sic_prefix(32 * 1016);
         size_t sic_prefix_n = 0;
-        if (!mod::modulate_prefix_waveform(
+        if (!openuwb::hrp::tx::modulate_prefix_waveform(
                 sic_mod, mod_scratch, sic_prefix.data(), sic_prefix.size(), sic_prefix_n) ||
             sic_prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
             throw std::runtime_error("failed to synthesize SIC template for RadarBurstProcessor");
@@ -228,7 +227,7 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticEchoConfig& cfg,
         sic_templates_.preamble_len = sic_preamble_tmpl_.size();
 
         sic_sfd_storage_ = cfg.sic_sfd_mode.empty() ? "4z2" : cfg.sic_sfd_mode;
-        live::apply_realtime_sic_fast_defaults(sic_cfg_);
+        openuwb::runtime::rx::apply_realtime_sic_fast_defaults(sic_cfg_);
         sic_cfg_.comm_code = cfg.sic_code_index;
         sic_cfg_.sync_reps = sic_reps;
         sic_cfg_.sfd_mode = sic_sfd_storage_.c_str();
@@ -279,10 +278,10 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
     const auto t0 = std::chrono::steady_clock::now();
     size_t work_n = 0;
     if (rs_65_32_) {
-        work_n = core::resample_sc16_window(
+        work_n = openuwb::dsp::resample_sc16_window(
             *rs_65_32_, rx_sc16, n_native, static_cast<float>(sc16_scale_), work_);
     } else {
-        work_n = core::resample_sc16_window(
+        work_n = openuwb::dsp::resample_sc16_window(
             *rs_65_48_, rx_sc16, n_native, static_cast<float>(sc16_scale_), work_);
     }
 
@@ -326,7 +325,7 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
         resampler_group_delay_work + cal_work;
     const int64_t tx_origin_work = std::llround(tx_work_d);
 
-    const demod::DemodResult d_res = demod::core::demodulate_one(
+    const openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::core::demodulate_one(
         work_.data(), work_n, demod_profile_, meta.schedule_index,
         tx_origin_work, 0, demod_tmpl_, demod_scratch_);
 
@@ -380,16 +379,16 @@ bool RadarBurstProcessor::process(const RadarBurstMeta& meta,
             rec.repetition_count = static_cast<uint16_t>(d_res.cir.valid_repetitions);
             out.raw_taps = d_res.cir.cir_raw_taps;
             out.norm_taps = d_res.cir.cir_norm_taps;
-        } else if (d_res.status == demod::DemodStatus::SfdFailed) {
+        } else if (d_res.status == openuwb::hrp::rx::DemodStatus::SfdFailed) {
             rec.status = cir::CirStatus::SfdFailed;
-        } else if (d_res.status == demod::DemodStatus::TimingFailed) {
+        } else if (d_res.status == openuwb::hrp::rx::DemodStatus::TimingFailed) {
             rec.status = cir::CirStatus::TimingFailed;
         } else {
             rec.status = cir::CirStatus::CirFailed;
         }
     } else if (cir_origin_ == MonostaticCirOrigin::FirstPath &&
                (!d_res.timing.ok || d_res.timing.preamble_start_sample < 0)) {
-        rec.status = (d_res.status == demod::DemodStatus::SfdFailed)
+        rec.status = (d_res.status == openuwb::hrp::rx::DemodStatus::SfdFailed)
             ? cir::CirStatus::SfdFailed
             : cir::CirStatus::TimingFailed;
     } else {
@@ -502,7 +501,7 @@ void RadarBurstPool::request_stop()
 
 MonostaticRadarEngine::MonostaticRadarEngine(
     const MonostaticEchoConfig& cfg,
-    echo::IRadioBurstBackend& backend,
+    radio::IRadioBurstBackend& backend,
     ICirSink* sink)
     : cfg_(cfg), backend_(backend), sink_(sink)
 {
@@ -547,7 +546,7 @@ bool MonostaticRadarEngine::run(
     if (!load_txt_taps(taps_path, rx_taps, error))
         return false;
 
-    const double decim = static_cast<double>(radar_meta::native_decim(cfg_.native_rate_hz));
+    const double decim = static_cast<double>(sensing::native_decim(cfg_.native_rate_hz));
     const double group_delay_work =
         rx_taps.empty() ? 0.0 : (0.5 * static_cast<double>(rx_taps.size() - 1)) / decim;
 
@@ -654,7 +653,7 @@ bool MonostaticRadarEngine::run(
                 } else {
                     cir_fail_count.fetch_add(1, std::memory_order_relaxed);
                 }
-                if (out->demod_status == demod::DemodStatus::Success) {
+                if (out->demod_status == openuwb::hrp::rx::DemodStatus::Success) {
                     demod_ok_count.fetch_add(1, std::memory_order_relaxed);
                     if (out->demod_fcs_pass)
                         demod_fcs_ok_count.fetch_add(1, std::memory_order_relaxed);
@@ -711,9 +710,9 @@ bool MonostaticRadarEngine::run(
         return false;
     }
 
-    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> tx_frags{};
-    std::array<echo::BurstFragment, support::kBurstMaxFragmentsPerBurst> rx_frags{};
-    std::vector<echo::TxBurstFragment> patched_multi_frags(
+    std::array<radio::BurstFragment, support::kBurstMaxFragmentsPerBurst> tx_frags{};
+    std::array<radio::BurstFragment, support::kBurstMaxFragmentsPerBurst> rx_frags{};
+    std::vector<radio::TxBurstFragment> patched_multi_frags(
         support::kBurstMaxFragmentsPerBurst);
     const int16_t* tx_raw = reinterpret_cast<const int16_t*>(tx_waveform.data());
 
@@ -762,9 +761,9 @@ bool MonostaticRadarEngine::run(
             const uint64_t cnt = std::min<uint64_t>(max_frag, rx_total - off);
             unsigned flags = 0;
             if (i == 0)
-                flags |= echo::kFlagTimeSpec | echo::kFlagStartOfBurst;
+                flags |= radio::kFlagTimeSpec | radio::kFlagStartOfBurst;
             if (i + 1 == n_rx_frags)
-                flags |= echo::kFlagEndOfBurst;
+                flags |= radio::kFlagEndOfBurst;
             rx_frags[i].tx_data = nullptr;
             rx_frags[i].rx_data = rx_raw + 2 * off;
             rx_frags[i].offset = off;
@@ -778,9 +777,9 @@ bool MonostaticRadarEngine::run(
             const uint64_t cnt = std::min<uint64_t>(max_frag, tx_total - off);
             unsigned flags = 0;
             if (i == 0)
-                flags |= echo::kFlagTimeSpec | echo::kFlagStartOfBurst;
+                flags |= radio::kFlagTimeSpec | radio::kFlagStartOfBurst;
             if (i + 1 == n_tx_frags)
-                flags |= echo::kFlagEndOfBurst;
+                flags |= radio::kFlagEndOfBurst;
             tx_frags[i].tx_data = tx_raw + 2 * off;
             tx_frags[i].rx_data = nullptr;
             tx_frags[i].offset = off;
@@ -789,14 +788,14 @@ bool MonostaticRadarEngine::run(
             tx_frags[i].device_ticks = (i == 0) ? slot.t_tx_whole : 0;
         }
 
-        echo::RxCommand rx_cmd;
+        radio::RxCommand rx_cmd;
         rx_cmd.schedule_index = slot.index;
         rx_cmd.rx_ticks = slot.t_rx_whole;
         rx_cmd.total_samples = rx_total;
         rx_cmd.fragments = rx_frags.data();
         rx_cmd.fragment_count = n_rx_frags;
 
-        echo::TxCommand tx_cmd;
+        radio::TxCommand tx_cmd;
         tx_cmd.schedule_index = slot.index;
         tx_cmd.tx_ticks = slot.t_tx_whole;
         tx_cmd.total_samples = tx_total;
@@ -859,33 +858,33 @@ bool MonostaticRadarEngine::run(
         ++stats_out.bursts_attempted;
         std::string io_err;
         const auto rx_st = backend_.issue_rx(rx_cmd, io_err);
-        if (rx_st != echo::BurstStatus::Ok) {
+        if (rx_st != radio::BurstStatus::Ok) {
             ++stats_out.echo_fail;
-            if (rx_st == echo::BurstStatus::LateCommand)
+            if (rx_st == radio::BurstStatus::LateCommand)
                 ++stats_out.late_commands;
             if (have_slot)
                 pool.release_free(pool_idx);
-            if (rx_st == echo::BurstStatus::StopDuringIo)
+            if (rx_st == radio::BurstStatus::StopDuringIo)
                 break;
             ++seq;
             continue;
         }
 
         const auto tx_st = backend_.issue_tx(tx_cmd, io_err);
-        if (tx_st != echo::BurstStatus::Ok) {
+        if (tx_st != radio::BurstStatus::Ok) {
             backend_.abort_rx();
             ++stats_out.echo_fail;
-            if (tx_st == echo::BurstStatus::LateCommand)
+            if (tx_st == radio::BurstStatus::LateCommand)
                 ++stats_out.late_commands;
             if (have_slot)
                 pool.release_free(pool_idx);
-            if (tx_st == echo::BurstStatus::StopDuringIo)
+            if (tx_st == radio::BurstStatus::StopDuringIo)
                 break;
             ++seq;
             continue;
         }
 
-        echo::BurstResult bres;
+        radio::BurstResult bres;
         if (!backend_.collect_result(slot.index, cfg_.collect_wait_ms, bres)) {
             backend_.abort_rx();
             ++stats_out.echo_fail;
@@ -895,8 +894,8 @@ bool MonostaticRadarEngine::run(
             continue;
         }
 
-        if (bres.status == echo::BurstStatus::Ok ||
-            bres.status == echo::BurstStatus::PartialHandled) {
+        if (bres.status == radio::BurstStatus::Ok ||
+            bres.status == radio::BurstStatus::PartialHandled) {
             ++stats_out.echo_ok;
             meta.rx_time_ticks = bres.rx_time_ticks;
             if (have_slot) {
@@ -906,11 +905,11 @@ bool MonostaticRadarEngine::run(
             }
         } else {
             ++stats_out.echo_fail;
-            if (bres.status == echo::BurstStatus::LateCommand)
+            if (bres.status == radio::BurstStatus::LateCommand)
                 ++stats_out.late_commands;
             if (have_slot)
                 pool.release_free(pool_idx);
-            if (bres.status == echo::BurstStatus::StopDuringIo)
+            if (bres.status == radio::BurstStatus::StopDuringIo)
                 break;
         }
         ++seq;

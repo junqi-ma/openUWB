@@ -42,7 +42,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
 namespace bench {
 
 inline const char* terminal_state_name(WindowTerminalState s)
@@ -244,5 +244,6 @@ inline std::string meta_bool(bool v)
 }
 
 } // namespace bench
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

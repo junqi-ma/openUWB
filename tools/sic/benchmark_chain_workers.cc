@@ -61,37 +61,37 @@ struct Record {
 
 // Success-path decomposition using exactly the production radar primitives.
 // Warmup compares the complete result and raw/norm taps against radar_cir_one.
-radar::RadarCirResult detailed_radar(const cf* data,size_t n,int64_t predicted,
-        const radar::RadarCirConfig& cfg,radar::RadarCirCoreScratch& scratch,
+sensing::RadarCirResult detailed_radar(const cf* data,size_t n,int64_t predicted,
+        const sensing::RadarCirConfig& cfg,sensing::RadarCirCoreScratch& scratch,
         std::array<double,3>& times) {
-    radar::RadarCirResult out;out.predicted_sfd_start=predicted;
-    radar::RadarSfdResult sfd;auto t0=Clock::now();
-    if(!radar::search_sfd(data,n,predicted,cfg.sfd_search_margin,cfg.sfd_threshold,sfd,scratch.sfd))
+    sensing::RadarCirResult out;out.predicted_sfd_start=predicted;
+    sensing::RadarSfdResult sfd;auto t0=Clock::now();
+    if(!sensing::search_sfd(data,n,predicted,cfg.sfd_search_margin,cfg.sfd_threshold,sfd,scratch.sfd))
         throw std::runtime_error("detailed radar SFD failure");
-    auto t1=Clock::now();radar::RadarTimingResult timing;
-    if(!radar::refine_sync_origin(data,n,sfd.sfd_start_sample,cfg.sync_repetitions,1016,
+    auto t1=Clock::now();sensing::RadarTimingResult timing;
+    if(!sensing::refine_sync_origin(data,n,sfd.sfd_start_sample,cfg.sync_repetitions,1016,
             cfg.sync_refine_margin,cfg.sync_refine_threshold,scratch.sync_template.data(),
             scratch.sync_template.size(),timing)) throw std::runtime_error("detailed timing failure");
-    auto t2=Clock::now();radar::RadarCirEstimate cir;
-    const int64_t origin=radar::nominal_preamble_start(predicted,cfg.sync_repetitions,1016);
-    if(!radar::estimate_radar_cir(data,n,origin,1016,cfg.cir_pre,cfg.cir_post,cfg.cir_skip_initial,
+    auto t2=Clock::now();sensing::RadarCirEstimate cir;
+    const int64_t origin=sensing::nominal_preamble_start(predicted,cfg.sync_repetitions,1016);
+    if(!sensing::estimate_radar_cir(data,n,origin,1016,cfg.cir_pre,cfg.cir_post,cfg.cir_skip_initial,
             cfg.cir_repetitions,cfg.sync_repetitions,cir,scratch.cir)) throw std::runtime_error("detailed CIR failure");
     auto t3=Clock::now();times={elapsed(t0,t1),elapsed(t1,t2),elapsed(t2,t3)};
-    out.status=radar::RadarCirStatus::Ok;out.sfd_start_sample=sfd.sfd_start_sample;
+    out.status=sensing::RadarCirStatus::Ok;out.sfd_start_sample=sfd.sfd_start_sample;
     out.sfd_metric=sfd.metric;out.preamble_start_sample=timing.preamble_start_sample;out.sync_metric=timing.metric;
     out.cir_origin_sample=origin;out.tap_count=cir.tap_count;out.peak_tap=cir.peak_tap;
     out.peak_abs=cir.peak_abs;out.raw_l2_norm=cir.raw_l2_norm;out.valid_repetitions=cir.valid_repetitions;
     return out;
 }
 struct Worker {
-    core::RationalResampler65_48Core resampler;
+    openuwb::dsp::RationalResampler65_48Core resampler;
     sic::SicUnifiedConfig cfg;
     sic::SicUnifiedTemplates tmpl;
     sic::SicUnifiedScratch sic_scratch;
-    radar::RadarCirConfig radar_cfg;
-    radar::RadarCirCoreScratch radar_scratch;
+    sensing::RadarCirConfig radar_cfg;
+    sensing::RadarCirCoreScratch radar_scratch;
     openuwb::hrp::rx::HrpDemodConfig profile=openuwb::hrp::rx::HrpDemodConfig::Default();
-    demod::core::DemodScratch demod_scratch;
+    openuwb::hrp::rx::core::DemodScratch demod_scratch;
     std::vector<cf> target_sync,interferer_sync,preamble,work,out,ihat;
     size_t expected;
     std::string task;
@@ -123,7 +123,7 @@ struct Worker {
             if(!sic::prepare_sic_unified(cfg,tmpl,sic_scratch,&error)) throw std::runtime_error(error);
             radar_cfg.sync_repetitions=target_reps;
             radar_cfg.cir_repetitions=target_reps-radar_cfg.cir_skip_initial;
-            if(!radar::prepare_radar_cir_core(radar_cfg,target_sync.data(),1016,16,100,radar_scratch))
+            if(!sensing::prepare_radar_cir_core(radar_cfg,target_sync.data(),1016,16,100,radar_scratch))
                 throw std::runtime_error("radar preparation failed");
         }
         profile.code_index=9;profile.timing_coarse_stride=1;
@@ -156,20 +156,20 @@ struct Worker {
         }
         auto t2=Clock::now();
         const cf* data=task=="clean_comm"?work.data():(result.committed?out.data():work.data());
-        radar::RadarCirResult radar_result;
+        sensing::RadarCirResult radar_result;
         std::array<double,3> sense_times{};
         if(task=="sensing_detail") radar_result=detailed_radar(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,sense_times);
-        else if(task!="comm" && task!="clean_comm") radar::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,radar_result);
+        else if(task!="comm" && task!="clean_comm") sensing::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,radar_result);
         auto t3=Clock::now();
-        demod::DemodResult decoded;
-        if(task=="all"||task=="comm"||task=="clean_comm") decoded=demod::core::demodulate_one(data,expected,profile,0,542,0,target_sync,demod_scratch);
+        openuwb::hrp::rx::DemodResult decoded;
+        if(task=="all"||task=="comm"||task=="clean_comm") decoded=openuwb::hrp::rx::core::demodulate_one(data,expected,profile,0,542,0,target_sync,demod_scratch);
         auto t4=Clock::now();
         r.start=elapsed(Clock::time_point{},t0);r.end=elapsed(Clock::time_point{},t4);
         r.resample=elapsed(t0,t1);r.sic=elapsed(t1,t2);r.sensing=elapsed(t2,t3);
         r.comm=(task=="all"||task=="comm"||task=="clean_comm")?elapsed(t3,t4):0;
         if(task=="comm"||task=="clean_comm") r.sensing=0;
         r.total=elapsed(t0,t4);
-        r.committed=task=="clean_comm"?true:result.committed;r.radar=radar_result.status==radar::RadarCirStatus::Ok;
+        r.committed=task=="clean_comm"?true:result.committed;r.radar=radar_result.status==sensing::RadarCirStatus::Ok;
         r.fcs=decoded.payload.fcs_pass;r.exact=decoded.payload.bytes==psdu;
         r.cfo_est_hz=decoded.cfo.cfo_hz;r.detected_start=double(decoded.sfd.sfd_start_sample);
         const auto& t=result.timings;
@@ -196,8 +196,8 @@ struct Worker {
         r.soft_fallbacks=decoded.stage_softchip_fallbacks;r.payload_fallbacks=decoded.stage_fused_fallbacks;r.phr_fallbacks=decoded.stage_phr_fused_fallbacks;
         if(task=="sensing_detail" && check_reference) {
             const auto raw=radar_scratch.cir.raw_taps,norm=radar_scratch.cir.norm_taps;
-            radar::RadarCirResult ref;
-            if(!radar::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,ref) ||
+            sensing::RadarCirResult ref;
+            if(!sensing::radar_cir_one(data,expected,542+radar_cfg.sync_repetitions*1016,radar_cfg,radar_scratch,ref) ||
                 ref.status!=radar_result.status || ref.sfd_start_sample!=radar_result.sfd_start_sample ||
                 ref.preamble_start_sample!=radar_result.preamble_start_sample || ref.peak_tap!=radar_result.peak_tap ||
                 ref.peak_abs!=radar_result.peak_abs || ref.valid_repetitions!=radar_result.valid_repetitions ||

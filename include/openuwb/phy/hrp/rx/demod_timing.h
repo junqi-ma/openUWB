@@ -2,7 +2,7 @@
 #pragma once
 #include <openuwb/phy/hrp/rx/demod_sync.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 1 — seeded timing (R1).
 // Uses the detector-supplied absolute seed_start (or, if -1, scans the whole
@@ -19,4 +19,4 @@ bool stage_timing(const std::complex<float>* rx,
                   TimingResult& out,
                   DemodScratch& scratch);
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

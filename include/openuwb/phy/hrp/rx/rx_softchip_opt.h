@@ -52,7 +52,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace rxopt {
 
 // Compute the legacy SYNC phase statistic without generating SYNC soft chips.
@@ -238,5 +238,5 @@ inline void rescale_prefix(std::vector<float>& chips,
 }
 
 } // namespace rxopt
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

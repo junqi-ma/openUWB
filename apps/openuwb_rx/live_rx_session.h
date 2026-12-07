@@ -13,11 +13,11 @@
 #include "rx_cli.h"
 
 namespace openuwb {
-namespace live {
+namespace app {
 
 int run_live_rx(const LiveRxConfig& cfg);
 
-} // namespace live
+} // namespace app
 } // namespace openuwb
 
 #endif /* GR_UWB_LIVE_RX_SESSION_H */

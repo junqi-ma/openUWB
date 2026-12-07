@@ -201,6 +201,11 @@ struct HrpDemodConfig {
     bool rx_bpm_terminated_viterbi = false; // force CL-3 final state 0
     bool rx_bpm_ddpll = false;            // symbol-level DD-PLL phase track
     bool rx_phr_phase_refine = false;     // PHR 21-symbol pilot refine
+    // PHR pilot refinements are only trusted when the winning pilot products
+    // are collinear.  These are explicit config fields (no environment probe in
+    // the baseband layer); the app-level ablation harness may override them.
+    double bpm_refine_prod_gate = 0.997;
+    double bpm_refine_phase_gate = 0.90;
     bool rx_fused_sfo_track = false;      // fractional CIR bank SFO tracking
     bool rx_cir_tap_denoise = false;      // adaptive noise-floor shrinkage for fused taps
     // Admission tolerance for the integer chip grid, in ppm of the sample
@@ -210,7 +215,7 @@ struct HrpDemodConfig {
     // is refused and the fractional/legacy path is used instead.
     //
     // The default is the physical ceiling, 1 sample of drift = 6.468 ppm
-    // (demod::core::kIntegerGridCeilingPpm).  It is deliberately NOT tighter:
+    // (openuwb::hrp::rx::core::kIntegerGridCeilingPpm).  It is deliberately NOT tighter:
     // the 256-peak period estimator quantises samples_per_chip in ~2 ppm steps
     // (measured stdev 1.5-2.2 ppm), so a tight gate rejects packets whose true
     // clock is fine and pushes them onto the scalar fractional soft-chip
@@ -221,7 +226,7 @@ struct HrpDemodConfig {
     double fused_gate_ppm = 6.468;
     // NOTE: the diagnostic-only segmented soft-chip FIR replay
     // (rx_diagnose_fir_segments) is NOT part of this public production
-    // profile any more; it moved to demod::core::DemodScratch and is driven
+    // profile any more; it moved to openuwb::hrp::rx::core::DemodScratch and is driven
     // only by the experiment wrappers (include/openuwb/phy/hrp/rx/demodulator.h).
     // First seeded SYNC refine half-width.  0 keeps the legacy
     // max(256, timing_coarse_stride) radius.  A nonzero value is used only

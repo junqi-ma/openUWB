@@ -104,8 +104,8 @@ std::vector<Snapshot> capture(const fs::path& input_case)
     openuwb::hrp::rx::HrpDemodConfig profile;
     profile.code_index = 10; profile.timing_search_margin = 256;
     profile.timing_coarse_stride = 1;
-    demod::core::DemodScratch decode_scratch; decode_scratch.reserve(n);
-    mod::HrpModConfig tx;
+    openuwb::hrp::rx::core::DemodScratch decode_scratch; decode_scratch.reserve(n);
+    openuwb::hrp::tx::HrpModConfig tx;
     tx.code_index = 10; tx.sync_repetitions = 64; tx.sfd_mode = "4z2";
     tx.peak_amplitude = .8f;
     sic::FullPacketScratch full; full.reserve(n);
@@ -126,7 +126,7 @@ std::vector<Snapshot> capture(const fs::path& input_case)
         if (!sic::estimate_model(iq.data(), n, cfg.observed_end_sample, templates,
                                  cfg, estimator, model) || !model.valid)
             throw std::runtime_error("source model failed: " + windows[index].string());
-        const auto decoded = demod::core::demodulate_one(
+        const auto decoded = openuwb::hrp::rx::core::demodulate_one(
             iq.data(), n, profile, index, model.origin, 0, sync, decode_scratch);
         if (!decoded.payload.fcs_pass)
             throw std::runtime_error("source FCS failed: " + windows[index].string());

@@ -32,9 +32,13 @@
 #include <vector>
 
 using openuwb::dsp::CfoBlockState;
-using openuwb::dsp::Sc16QuantAccum;
-using openuwb::dsp::SparseRealKernel;
-using openuwb::dsp::TxPulseEvent;
+using openuwb::hrp::tx::Sc16QuantAccum;
+using openuwb::hrp::tx::SparseRealKernel;
+using openuwb::hrp::tx::TxPulseEvent;
+using openuwb::hrp::tx::accumulate_real_polyphase_tile;
+using openuwb::hrp::tx::event_qr;
+using openuwb::hrp::tx::quantize_real_sc16;
+
 
 namespace {
 
@@ -88,7 +92,7 @@ void reference_real_tile(float* ref,
     for (const auto& e : events) {
         int64_t q = 0;
         uint32_t r = 0;
-        openuwb::dsp::event_qr(e.sample_offset, L, M, q, r);
+        openuwb::hrp::tx::event_qr(e.sample_offset, L, M, q, r);
         const float* row =
             table.data() + static_cast<size_t>(r) * padded + 8;
         const float sign = e.sign > 0 ? 1.0f : -1.0f;
@@ -117,10 +121,10 @@ void compare_real_kernel(size_t stride, uint32_t L, uint32_t M, uint32_t seed)
     k.interp = L;
     k.decim = M;
 
-    openuwb::dsp::accumulate_real_polyphase_tile(simd.data(), tile_len, 0, k,
+    openuwb::hrp::tx::accumulate_real_polyphase_tile(simd.data(), tile_len, 0, k,
                                                  events.data(), events.size(),
                                                  true);
-    openuwb::dsp::accumulate_real_polyphase_tile(scalar.data(), tile_len, 0, k,
+    openuwb::hrp::tx::accumulate_real_polyphase_tile(scalar.data(), tile_len, 0, k,
                                                  events.data(), events.size(),
                                                  false);
     reference_real_tile(ref.data(), table, M, stride, padded, L, events);
@@ -151,10 +155,10 @@ void compare_complex_zero(uint32_t tap_count, uint32_t seed)
     std::vector<std::complex<float>> scalar(n, { 0.0f, 0.0f });
     std::vector<std::complex<float>> ref(n, { 0.0f, 0.0f });
 
-    openuwb::dsp::accumulate_complex_zero_cfo(simd.data(), 0, events.data(),
+    openuwb::hrp::tx::accumulate_complex_zero_cfo(simd.data(), 0, events.data(),
                                               events.size(), taps.data(),
                                               tap_count, false);
-    openuwb::dsp::accumulate_complex_zero_cfo(scalar.data(), 0, events.data(),
+    openuwb::hrp::tx::accumulate_complex_zero_cfo(scalar.data(), 0, events.data(),
                                               events.size(), taps.data(),
                                               tap_count, true);
     BOOST_CHECK_EQUAL_COLLECTIONS(simd.begin(), simd.end(), scalar.begin(),
@@ -196,10 +200,10 @@ void compare_complex_cfo(uint32_t tap_count, uint32_t seed)
 
     std::vector<std::complex<float>> simd(n, { 0.0f, 0.0f });
     std::vector<std::complex<float>> scalar(n, { 0.0f, 0.0f });
-    openuwb::dsp::accumulate_complex_cfo(simd.data(), 0, events.data(),
+    openuwb::hrp::tx::accumulate_complex_cfo(simd.data(), 0, events.data(),
                                          events.size(), taps.data(), tap_count,
                                          rot.data(), omega, br, bi, false);
-    openuwb::dsp::accumulate_complex_cfo(scalar.data(), 0, events.data(),
+    openuwb::hrp::tx::accumulate_complex_cfo(scalar.data(), 0, events.data(),
                                          events.size(), taps.data(), tap_count,
                                          rot.data(), omega, br, bi, true);
 
@@ -222,7 +226,7 @@ BOOST_AUTO_TEST_CASE(event_qr_exact)
         for (uint32_t n : { 0u, 1u, 65u, 1023u, 65535u, 999999u }) {
             int64_t q = 0;
             uint32_t r = 0;
-            openuwb::dsp::event_qr(n, L, 65, q, r);
+            openuwb::hrp::tx::event_qr(n, L, 65, q, r);
             const uint64_t x = uint64_t(n) * L;
             BOOST_CHECK_EQUAL(q, static_cast<int64_t>(x / 65));
             BOOST_CHECK_EQUAL(r, static_cast<uint32_t>(x % 65));
@@ -231,7 +235,7 @@ BOOST_AUTO_TEST_CASE(event_qr_exact)
     // Generic decimation uses the division path.
     int64_t q = 0;
     uint32_t r = 0;
-    openuwb::dsp::event_qr(12345, 48, 67, q, r);
+    openuwb::hrp::tx::event_qr(12345, 48, 67, q, r);
     BOOST_CHECK_EQUAL(q, static_cast<int64_t>(uint64_t(12345) * 48 / 67));
     BOOST_CHECK_EQUAL(r, static_cast<uint32_t>(uint64_t(12345) * 48 % 67));
 }
@@ -323,8 +327,8 @@ BOOST_AUTO_TEST_CASE(quantize_real_bit_identical_and_saturation)
     std::vector<int16_t> a(2 * n, 0x7f7f);
     std::vector<int16_t> b(2 * n, 0x7f7f);
     Sc16QuantAccum qa, qb;
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 1.0f, a.data(), qa, true);
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 1.0f, b.data(), qb, false);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 1.0f, a.data(), qa, true);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 1.0f, b.data(), qb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(a.begin(), a.end(), b.begin(), b.end());
     BOOST_CHECK_EQUAL(qa.saturated, qb.saturated);
     BOOST_CHECK_EQUAL(qa.non_finite, qb.non_finite);
@@ -342,8 +346,8 @@ BOOST_AUTO_TEST_CASE(quantize_real_bit_identical_and_saturation)
         src[i] = static_cast<float>((static_cast<int>(i) % 97) - 48) * 100.0f;
     Sc16QuantAccum qc, qd;
     std::vector<int16_t> c(2 * n), e(2 * n);
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 3.0f, c.data(), qc, true);
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 3.0f, e.data(), qd, false);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 3.0f, c.data(), qc, true);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 3.0f, e.data(), qd, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(c.begin(), c.end(), e.begin(), e.end());
     BOOST_CHECK_EQUAL(qc.saturated, qd.saturated);
     BOOST_CHECK(!qc.non_finite);
@@ -370,9 +374,9 @@ BOOST_AUTO_TEST_CASE(quantize_cfo_bit_identical_and_saturation)
 
     std::vector<int16_t> a(2 * n), b(2 * n);
     Sc16QuantAccum qa, qb;
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
                                     20000.0f, a.data(), qa, true);
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
                                     20000.0f, b.data(), qb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(a.begin(), a.end(), b.begin(), b.end());
     BOOST_CHECK_EQUAL(qa.saturated, qb.saturated);
@@ -385,9 +389,9 @@ BOOST_AUTO_TEST_CASE(quantize_cfo_bit_identical_and_saturation)
         src[i] = 100.0f;
     Sc16QuantAccum qc, qd;
     std::vector<int16_t> c(2 * n), e(2 * n);
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
                                     1000.0f, c.data(), qc, true);
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(),
                                     1000.0f, e.data(), qd, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(c.begin(), c.end(), e.begin(), e.end());
     BOOST_CHECK_EQUAL(qc.saturated, qd.saturated);
@@ -411,8 +415,8 @@ BOOST_AUTO_TEST_CASE(quantize_all_finite_extreme_simd_fast_path)
 
     std::vector<int16_t> ra(2 * n), rb(2 * n);
     Sc16QuantAccum qa, qb;
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 1.0f, ra.data(), qa, true);
-    openuwb::dsp::quantize_real_sc16(src.data(), n, 1.0f, rb.data(), qb, false);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 1.0f, ra.data(), qa, true);
+    openuwb::hrp::tx::quantize_real_sc16(src.data(), n, 1.0f, rb.data(), qb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(ra.begin(), ra.end(), rb.begin(), rb.end());
     BOOST_CHECK(!qa.non_finite);
     BOOST_CHECK(!qb.non_finite);
@@ -429,17 +433,17 @@ BOOST_AUTO_TEST_CASE(quantize_all_finite_extreme_simd_fast_path)
     openuwb::dsp::build_rotation_table_split(0, n, 0.017, cr.data(), ci.data());
     std::vector<int16_t> ca(2 * n), cb(2 * n), na(2 * n), nb(2 * n);
     Sc16QuantAccum qca, qcb, qna, qnb;
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(), 1.0f,
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(), 1.0f,
                                     ca.data(), qca, true);
-    openuwb::dsp::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(), 1.0f,
+    openuwb::hrp::tx::quantize_cfo_sc16(src.data(), n, cr.data(), ci.data(), 1.0f,
                                     cb.data(), qcb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(ca.begin(), ca.end(), cb.begin(), cb.end());
     BOOST_CHECK(!qca.non_finite);
     BOOST_CHECK_EQUAL(qca.saturated, qcb.saturated);
 
-    openuwb::dsp::quantize_cfo_nco_sc16(src.data(), n, 0, 0.017, 1.0f,
+    openuwb::hrp::tx::quantize_cfo_nco_sc16(src.data(), n, 0, 0.017, 1.0f,
                                         na.data(), qna, true);
-    openuwb::dsp::quantize_cfo_nco_sc16(src.data(), n, 0, 0.017, 1.0f,
+    openuwb::hrp::tx::quantize_cfo_nco_sc16(src.data(), n, 0, 0.017, 1.0f,
                                         nb.data(), qnb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(na.begin(), na.end(), nb.begin(), nb.end());
     BOOST_CHECK(!qna.non_finite);
@@ -459,9 +463,9 @@ BOOST_AUTO_TEST_CASE(quantize_cfo_nco_multiblock_bit_identical_and_accurate)
 
     std::vector<int16_t> a(2 * n), b(2 * n);
     Sc16QuantAccum qa, qb;
-    openuwb::dsp::quantize_cfo_nco_sc16(src.data(), n, start, omega, 16000.0f,
+    openuwb::hrp::tx::quantize_cfo_nco_sc16(src.data(), n, start, omega, 16000.0f,
                                         a.data(), qa, true);
-    openuwb::dsp::quantize_cfo_nco_sc16(src.data(), n, start, omega, 16000.0f,
+    openuwb::hrp::tx::quantize_cfo_nco_sc16(src.data(), n, start, omega, 16000.0f,
                                         b.data(), qb, false);
     BOOST_CHECK_EQUAL_COLLECTIONS(a.begin(), a.end(), b.begin(), b.end());
     BOOST_CHECK_EQUAL(qa.saturated, qb.saturated);

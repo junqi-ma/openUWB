@@ -60,7 +60,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
     cfg.burst.rate_hz = support::kNativeRate737p28MHz;
     cfg.burst.timed_mode = true;
     cfg.burst.max_fragment_size = 32768;
-    cfg.burst.channels.push_back(uhd::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
+    cfg.burst.channels.push_back(radio::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
     cfg.scheduler.pri_num = 3686400; // 5 ms @ 737.28 MS/s
     cfg.scheduler.pri_den = 1;
     cfg.scheduler.pre_guard_ticks = 0;
@@ -87,7 +87,7 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_fake_backend_timed_and_partial)
     BOOST_REQUIRE_EQUAL(recs.size(), 4u);
     for (size_t i = 0; i < recs.size(); ++i) {
         BOOST_CHECK_EQUAL(recs[i].schedule_index, i);
-        BOOST_CHECK(recs[i].status == echo::BurstStatus::PartialHandled);
+        BOOST_CHECK(recs[i].status == radio::BurstStatus::PartialHandled);
         BOOST_CHECK_GT(recs[i].reissues, 0u);
         if (i > 0) {
             BOOST_CHECK_EQUAL(recs[i].tx_ticks - recs[i - 1].tx_ticks, 3686400);
@@ -109,7 +109,7 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     cfg.waveform.psdu = {0xDE, 0xAD, 0xBE, 0xEF};
     cfg.burst.rate_hz = support::kNativeRate737p28MHz;
     cfg.burst.timed_mode = true;
-    cfg.burst.channels.push_back(uhd::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
+    cfg.burst.channels.push_back(radio::UhdTxChannelConfig{0, "TX/RX0", 40.0, 6489.6e6});
     cfg.scheduler.pri_num = 368640; // 0.5 ms
     cfg.scheduler.pri_den = 1;
     cfg.scheduler.pre_guard_ticks = 0;

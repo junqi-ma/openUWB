@@ -19,7 +19,7 @@
 #endif
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
 
 // ---------------------------------------------------------------------------
 // Conversion kernels
@@ -150,5 +150,6 @@ void Sc16WindowRingPool::release_reading_slot(Sc16WindowSlot* slot)
     read_idx_.fetch_add(1, std::memory_order_release);
 }
 
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

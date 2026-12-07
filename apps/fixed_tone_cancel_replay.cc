@@ -32,8 +32,9 @@
 #include <string>
 #include <vector>
 
-using namespace openuwb::pipeline;
-namespace core = openuwb::core;
+using namespace openuwb::runtime::rx;
+using namespace openuwb::radio;
+namespace core = openuwb::dsp;
 
 namespace {
 
@@ -119,7 +120,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    core::FixedToneCancelConfig cfg;
+    openuwb::dsp::FixedToneCancelConfig cfg;
     cfg.enable = true;
     cfg.sample_rate = rate;
     cfg.tone_frequency_hz = freq;

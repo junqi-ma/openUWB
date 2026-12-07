@@ -14,7 +14,7 @@ using std::isnan;
 
 using namespace openuwb;
 using namespace openuwb::sic;
-namespace simd = openuwb::core::simd;
+namespace simd = openuwb::support::simd;
 using cf = std::complex<float>;
 
 constexpr size_t kSps = 1016;
@@ -22,8 +22,8 @@ constexpr size_t kTrainLen = 8 * kSps;
 constexpr double kFs = 998.4e6;
 
 struct TestPacket {
-    mod::HrpModConfig profile;
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     std::vector<cf> wave;
     std::vector<cf> train;
     std::vector<cf> sync;
@@ -36,12 +36,12 @@ struct TestPacket {
         profile.sfd_mode = "4z2";
         profile.peak_amplitude = 0.8f;
 
-        psdu = mod::make_random_psdu(psdu_len - 2, static_cast<uint32_t>(1000 + code), true);
-        const size_t cap = mod::packet_samples_998p4(64, 8, psdu.size(), false, &profile.pulse) + 512;
+        psdu = openuwb::hrp::tx::make_random_psdu(psdu_len - 2, static_cast<uint32_t>(1000 + code), true);
+        const size_t cap = openuwb::hrp::tx::packet_samples_998p4(64, 8, psdu.size(), false, &profile.pulse) + 512;
         mod_scratch.reserve(127, cap);
         wave.resize(cap);
         size_t plen = 0;
-        mod::modulate_one(psdu.data(), psdu.size(), profile,
+        openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile,
                           mod_scratch, wave.data(), cap, plen);
         wave.resize(plen);
         train.assign(wave.begin(), wave.begin() + kTrainLen);

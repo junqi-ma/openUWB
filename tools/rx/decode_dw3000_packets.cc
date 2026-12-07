@@ -36,7 +36,7 @@ try {
     }
     const auto taps = load<float>(argv[4]);
     const auto tmpl = load<std::complex<float>>(argv[3]);
-    core::RationalResampler65_48Core rs(taps);
+    openuwb::dsp::RationalResampler65_48Core rs(taps);
     rs.set_fixed_phase_schedule(true);
     std::ifstream iq(argv[1], std::ios::binary), starts(argv[2]);
     if (!iq || !starts) throw std::runtime_error("Cannot open IQ or starts file");
@@ -86,7 +86,7 @@ try {
         throw std::runtime_error("Invalid window or preamble size");
     std::vector<std::complex<int16_t>> x(n);
     std::vector<std::complex<float>> y(rs.expected_output_length(n));
-    demod::core::DemodScratch scratch;
+    openuwb::hrp::rx::core::DemodScratch scratch;
     int64_t seed;
     size_t id = 0;
     while (starts >> seed) {
@@ -103,18 +103,18 @@ try {
                       << ",\"input_error\":\"incomplete_window\"}" << std::endl;
             continue;
         }
-        const size_t made = core::resample_sc16_window(rs, x.data(), n, 1.f / 32768, y);
+        const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), n, 1.f / 32768, y);
         const int64_t work_seed = std::llround(pre * 65.0 / 48.0);
         if (sfd_probe) {
             // Inject a timing hypothesis to measure SFD false alarms explicitly.
-            demod::TimingResult timing;
+            openuwb::hrp::rx::TimingResult timing;
             const double delay = 0.5 * (static_cast<double>(taps.size()) - 1);
             timing.preamble_start_sample = std::llround((65.0 * pre + delay) / 48.0);
             timing.peak_samples.push_back(
                 timing.preamble_start_sample + openuwb::hrp::kHrpSamplesPerSymbol - 1);
             timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
-            demod::SfdResult sfd;
-            demod::core::stage_sfd(y.data(), made, p, timing,
+            openuwb::hrp::rx::SfdResult sfd;
+            openuwb::hrp::rx::core::stage_sfd(y.data(), made, p, timing,
                                   openuwb::hrp::GetSfdSequence(p.sfd_mode), tmpl, sfd, scratch);
             std::cout << "{\"id\":" << id++ << ",\"seed\":" << seed
                       << ",\"sfd_ok\":" << sfd.ok
@@ -122,7 +122,7 @@ try {
                       << ",\"sfd_metric\":" << sfd.metric << "}\n";
             continue;
         }
-        const auto r = demod::core::demodulate_one(
+        const auto r = openuwb::hrp::rx::core::demodulate_one(
             y.data(), made, p, id, work_seed, 0, tmpl, scratch);
         std::cout << std::setprecision(12)
                   << "{\"id\":" << id++ << ",\"seed\":" << seed

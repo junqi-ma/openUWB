@@ -35,12 +35,12 @@ namespace {
 using openuwb::hrp::GetPreambleCode;
 using openuwb::hrp::kHrpIpatovLength;
 using openuwb::hrp::kHrpSamplesPerSymbol;
-using openuwb::radar::CirStatus;
-using openuwb::radar::estimate_radar_cir;
-using openuwb::radar::estimate_radar_cir_repetition;
-using openuwb::radar::prepare_radar_cir_code;
-using openuwb::radar::RadarCirEstimate;
-using openuwb::radar::RadarCirScratch;
+using openuwb::sensing::CirStatus;
+using openuwb::sensing::estimate_radar_cir;
+using openuwb::sensing::estimate_radar_cir_repetition;
+using openuwb::sensing::prepare_radar_cir_code;
+using openuwb::sensing::RadarCirEstimate;
+using openuwb::sensing::RadarCirScratch;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "../../../testdata"

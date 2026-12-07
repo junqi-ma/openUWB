@@ -18,7 +18,7 @@
 #include <limits>
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
 
 namespace {
 
@@ -58,8 +58,8 @@ struct FixedToneCancelSc16Source::Pending {
 
 struct FixedToneCancelSc16Source::Impl {
     std::unique_ptr<ISc16StreamSource> inner;
-    core::FixedToneCancelConfig cfg;
-    core::FixedToneCancelCore core;
+    openuwb::dsp::FixedToneCancelConfig cfg;
+    openuwb::dsp::FixedToneCancelCore core;
     size_t block_samples = 0;
     size_t queue_blocks = 0;
     std::vector<std::unique_ptr<Pending>> blocks;
@@ -133,7 +133,7 @@ struct FixedToneCancelSc16Source::Impl {
 // Construction / lifetime
 // ---------------------------------------------------------------------------
 FixedToneCancelSc16Source::FixedToneCancelSc16Source(std::unique_ptr<ISc16StreamSource> inner,
-                                                     const core::FixedToneCancelConfig& cfg,
+                                                     const openuwb::dsp::FixedToneCancelConfig& cfg,
                                                      size_t raw_block_samples,
                                                      size_t raw_queue_blocks)
     : impl_(std::make_unique<Impl>())
@@ -455,7 +455,7 @@ bool FixedToneCancelSc16Source::fatal_error(std::string* msg) const
     return true;
 }
 
-const core::FixedToneCancelCore& FixedToneCancelSc16Source::tone_core() const
+const openuwb::dsp::FixedToneCancelCore& FixedToneCancelSc16Source::tone_core() const
 {
     return impl_->core;
 }
@@ -835,7 +835,7 @@ size_t FixedToneCancelSc16Source::produce(std::complex<int16_t>* dest,
                     std::memory_order_relaxed);
                 d.training_pending = false;
                 d.training_started = false;
-                if (status == core::FixedToneTrainingStatus::Ok) {
+                if (status == openuwb::dsp::FixedToneTrainingStatus::Ok) {
                     d.model_updates.fetch_add(1, std::memory_order_relaxed);
                 } else {
                     d.core.invalidate_model();
@@ -938,5 +938,6 @@ size_t FixedToneCancelSc16Source::produce(std::complex<int16_t>* dest,
     return produced;
 }
 
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

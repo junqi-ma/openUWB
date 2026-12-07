@@ -517,7 +517,7 @@ bool parse_openuwb_radar_args(int argc,
     const double tail_samps = tail_guard_us * 1e-6 * rate_hz;
     const size_t sfd_syms = openuwb::hrp::GetSfdSequence(rc.sfd_mode).size();
     const size_t psdu_with_fcs = std::max<size_t>(out.tx_waveform.psdu.size(), 16) + 2;
-    const size_t frame_work_samps = mod::packet_samples_998p4(
+    const size_t frame_work_samps = openuwb::hrp::tx::packet_samples_998p4(
         sync_reps, sfd_syms > 0 ? sfd_syms : 8, psdu_with_fcs);
     const double frame_native_samps =
         static_cast<double>(frame_work_samps) * (rate_hz / support::kWorkRate998p4MHz);
@@ -539,8 +539,8 @@ bool parse_openuwb_radar_args(int argc,
     out.jam_plan.delay_us = jam_delay_us;
     out.jam_plan.delay_random_us = jam_delay_random_us;
     out.jam_plan.delay_mode = (jam_delay_random_us > 0.0)
-        ? echo::JamDelayMode::Uniform
-        : echo::JamDelayMode::Fixed;
+        ? radio::JamDelayMode::Uniform
+        : radio::JamDelayMode::Fixed;
     out.jam_plan.dwell_pulses = static_cast<size_t>(jam_dwell);
     out.jam_plan.sense_preamble_reps = static_cast<uint16_t>(sync_reps);
     out.jam_plan.jam_preamble_reps = static_cast<uint16_t>(sync_reps);
@@ -566,9 +566,9 @@ bool parse_openuwb_radar_args(int argc,
         }
     }
     if (jam_enable) {
-        out.uhd_cfg.tx_channels.push_back(uhd::UhdTxChannelConfig{
+        out.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
             static_cast<size_t>(tx_ch), tx_ant, gain_tx, freq_hz});
-        out.uhd_cfg.tx_channels.push_back(uhd::UhdTxChannelConfig{
+        out.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
             static_cast<size_t>(jam_ch), tx_ant, gain_tx, freq_hz});
     }
 

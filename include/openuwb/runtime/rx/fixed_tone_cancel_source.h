@@ -46,7 +46,10 @@
 #include <vector>
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
+
+using openuwb::radio::ISc16StreamSource;
+using openuwb::radio::StreamReadMeta;
 
 // Configuration that was actually applied (the echoed sample rate is the one
 // the core resolved, not necessarily the requested default).
@@ -120,9 +123,9 @@ struct FixedToneCancelStats {
 class UWB_API FixedToneCancelSc16Source : public ISc16StreamSource {
 public:
     FixedToneCancelSc16Source(std::unique_ptr<ISc16StreamSource> inner,
-                              const core::FixedToneCancelConfig& cfg,
-                              size_t raw_block_samples = core::kFixedToneDefaultRawBlockSamples,
-                              size_t raw_queue_blocks = core::kFixedToneDefaultRawQueueBlocks);
+                              const openuwb::dsp::FixedToneCancelConfig& cfg,
+                              size_t raw_block_samples = openuwb::dsp::kFixedToneDefaultRawBlockSamples,
+                              size_t raw_queue_blocks = openuwb::dsp::kFixedToneDefaultRawQueueBlocks);
     ~FixedToneCancelSc16Source() override;
 
     // open() only allocates and prepares: the wrapped source is opened but its
@@ -159,7 +162,7 @@ public:
     bool fatal_error(std::string* msg) const override;
 
     const FixedToneCancelStats& stats() const;
-    const core::FixedToneCancelCore& tone_core() const;
+    const openuwb::dsp::FixedToneCancelCore& tone_core() const;
     FixedToneCancelAppliedConfig applied_config() const;
 
 private:
@@ -181,5 +184,6 @@ private:
     void notify_waiters();
 };
 
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

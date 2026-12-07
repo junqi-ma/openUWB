@@ -69,7 +69,7 @@ std::vector<float> load_text_taps(const std::string& path)
 }
 
 std::vector<std::complex<float>> run_resampler(
-    core::RationalResampler65_48Core& rs,
+    openuwb::dsp::RationalResampler65_48Core& rs,
     const std::complex<float>* in,
     size_t n)
 {
@@ -91,12 +91,12 @@ std::vector<uint8_t> wire_psdu(const std::vector<uint8_t>& payload)
 {
     std::vector<uint8_t> wire = payload;
     if (!wire.empty()) {
-        const uint16_t crc = codec::crc16_802154(wire.data(), wire.size());
+        const uint16_t crc = hrp::codec::crc16_802154(wire.data(), wire.size());
         wire.push_back(static_cast<uint8_t>(crc & 0xFFu));
         wire.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
     } else {
         // 0-byte payload still carries the 2-byte FCS.
-        const uint16_t crc = codec::crc16_802154(nullptr, 0);
+        const uint16_t crc = hrp::codec::crc16_802154(nullptr, 0);
         wire.push_back(static_cast<uint8_t>(crc & 0xFFu));
         wire.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
     }
@@ -110,7 +110,7 @@ struct LoopbackResult {
 };
 
 LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
-                            const mod::HrpModConfig& cfg,
+                            const openuwb::hrp::tx::HrpModConfig& cfg,
                             const std::vector<uint8_t>& payload,
                             const std::vector<float>& rx_taps)
 {
@@ -128,18 +128,18 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
     std::vector<std::complex<float>> in(t0 + native.size() + 2048);
     std::copy(native.begin(), native.end(), in.begin() + t0);
 
-    core::RationalResampler65_48Core rs(rx_taps);
+    openuwb::dsp::RationalResampler65_48Core rs(rx_taps);
     auto work = run_resampler(rs, in.data(), in.size());
 
     // Ideal work-rate preamble template.
     const auto wire = wire_psdu(payload);
-    mod::HrpModScratch scratch;
-    const size_t packet = mod::packet_samples_998p4(
+    openuwb::hrp::tx::HrpModScratch scratch;
+    const size_t packet = openuwb::hrp::tx::packet_samples_998p4(
         cfg.sync_repetitions, 8, wire.size(), cfg.insert_sts, &cfg.pulse);
     scratch.reserve(wire.size(), packet);
     std::vector<std::complex<float>> ideal(packet);
     size_t ideal_n = 0;
-    if (!mod::modulate_one(wire.data(), wire.size(), cfg, scratch,
+    if (!openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg, scratch,
                            ideal.data(), ideal.size(), ideal_n)) {
         return res;
     }
@@ -169,14 +169,14 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
     prof.cfo_min_fit_repetitions =
         std::max<size_t>(4, std::min<size_t>(32, cfg.sync_repetitions / 2));
 
-    demod::core::DemodScratch dscratch;
+    openuwb::hrp::rx::core::DemodScratch dscratch;
     dscratch.reserve(work.size());
     const int64_t predicted = static_cast<int64_t>(
         std::llround(static_cast<double>(t0) * 65.0 / 48.0 + 28.0));
-    const auto dres = demod::core::demodulate_one(
+    const auto dres = openuwb::hrp::rx::core::demodulate_one(
         work.data(), work.size(), prof, 1, predicted, 0, tmpl, dscratch);
 
-    res.ok = dres.status == demod::DemodStatus::Success;
+    res.ok = dres.status == openuwb::hrp::rx::DemodStatus::Success;
     res.fcs = dres.payload.fcs_pass;
     res.bytes = dres.payload.bytes.size();
     if (res.ok && res.fcs) {
@@ -232,14 +232,14 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
                         spec.mod_cfg.sfd_mode = sfd;
                         spec.mod_cfg.insert_sts = false;
                         if (pulse == 0)
-                            spec.mod_cfg.pulse.shape = mod::PulseShape::Legacy;
+                            spec.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Legacy;
                         else
-                            spec.mod_cfg.pulse.shape = mod::PulseShape::Gaussian;
+                            spec.mod_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::Gaussian;
                         spec.psdu.resize(len);
                         for (size_t i = 0; i < len; ++i)
                             spec.psdu[i] = static_cast<uint8_t>(0x40 + i + code);
                         spec.append_fcs = true;
-                        spec.gain_mode = dsp::TxGainMode::FixedNominal;
+                        spec.gain_mode = hrp::tx::TxGainMode::FixedNominal;
                         spec.amplitude_scale = 1.0f;
 
                         std::vector<std::complex<int16_t>> sc16;

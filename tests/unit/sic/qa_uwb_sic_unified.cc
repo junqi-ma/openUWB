@@ -33,8 +33,8 @@ constexpr size_t kReps = 8;
 constexpr size_t kTrainLen = kReps * kSps;
 
 struct TestPacket {
-    mod::HrpModConfig profile;
-    mod::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::HrpModConfig profile;
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
     std::vector<cf> wave;
     std::vector<cf> train;
     std::vector<cf> sync;
@@ -47,12 +47,12 @@ struct TestPacket {
         profile.sfd_mode = "4z2";
         profile.peak_amplitude = 0.8f;
 
-        psdu = mod::make_random_psdu(psdu_len - 2, static_cast<uint32_t>(1000 + code), true);
-        const size_t cap = mod::packet_samples_998p4(sync_reps, 8, psdu.size(), false, &profile.pulse) + 512;
+        psdu = openuwb::hrp::tx::make_random_psdu(psdu_len - 2, static_cast<uint32_t>(1000 + code), true);
+        const size_t cap = openuwb::hrp::tx::packet_samples_998p4(sync_reps, 8, psdu.size(), false, &profile.pulse) + 512;
         mod_scratch.reserve(127, cap);
         wave.resize(cap);
         size_t plen = 0;
-        BOOST_REQUIRE(mod::modulate_one(psdu.data(), psdu.size(), profile,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(psdu.data(), psdu.size(), profile,
                                         mod_scratch, wave.data(), cap, plen));
         wave.resize(plen);
         train.assign(wave.begin(), wave.begin() + kTrainLen);
@@ -568,7 +568,7 @@ BOOST_AUTO_TEST_CASE(test_config_change_invalidates_and_regenerates)
     BOOST_CHECK(scratch.preamble_cache_valid);
 
     const uint64_t hash10 = scratch.config_hash;
-    std::vector<mod::PulseEvent> events10 = scratch.cached_preamble_events;
+    std::vector<openuwb::hrp::tx::PulseEvent> events10 = scratch.cached_preamble_events;
     BOOST_CHECK(!events10.empty());
 
     // Changing comm_code without re-preparing must cause cache_matches to return false
@@ -635,7 +635,7 @@ BOOST_AUTO_TEST_CASE(test_fullpacket_modulation_does_not_corrupt_cached_events)
     BOOST_REQUIRE(prepare_sic_unified(cfg, t, scratch));
     BOOST_CHECK(scratch.preamble_cache_valid);
 
-    const std::vector<mod::PulseEvent> golden_events = scratch.cached_preamble_events;
+    const std::vector<openuwb::hrp::tx::PulseEvent> golden_events = scratch.cached_preamble_events;
     const size_t golden_samples = scratch.cached_preamble_samples;
     BOOST_REQUIRE(!golden_events.empty());
 

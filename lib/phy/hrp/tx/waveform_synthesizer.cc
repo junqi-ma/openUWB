@@ -42,7 +42,7 @@ bool run_resampler(Resampler& rs,
 /// Stable FNV-1a token for the SYNC+SFD+STS prefix configuration.  Shared by
 /// build_frame() and build_frame_split() so a prefix synthesised by one path
 /// is a cache hit for the other.
-uint64_t prefix_generation_hash(const mod::HrpModConfig& mod_cfg,
+uint64_t prefix_generation_hash(const openuwb::hrp::tx::HrpModConfig& mod_cfg,
                                 size_t n_sfd,
                                 uint64_t pulse_generation)
 {
@@ -64,11 +64,11 @@ uint64_t prefix_generation_hash(const mod::HrpModConfig& mod_cfg,
 /// Fill the shared sparse synthesizer params from a frame spec.  Both build
 /// paths must agree bit-for-bit, so keep the mapping in one place.
 void fill_sparse_frame_params(const TxFrameSpec& spec,
-                              const mod::HrpModScratch& scratch,
+                              const openuwb::hrp::tx::HrpModScratch& scratch,
                               size_t pulse_len,
                               size_t n_sfd,
                               size_t prefix_event_count,
-                              dsp::TxSparseSynthFrameParams& params)
+                              hrp::tx::TxSparseSynthFrameParams& params)
 {
     params.pulse_taps = scratch.pulse_data();
     params.pulse_len = pulse_len;
@@ -112,12 +112,12 @@ bool WaveformSynthesizer::prepare(std::string& error)
     rs_48_65_.reset();
     rs_32_65_.reset();
     if (cg400) {
-        rs_32_65_ = std::make_unique<core::RationalResampler32_65Core>(taps);
+        rs_32_65_ = std::make_unique<openuwb::dsp::RationalResampler32_65Core>(taps);
     } else {
-        rs_48_65_ = std::make_unique<core::RationalResampler48_65Core>(taps);
+        rs_48_65_ = std::make_unique<openuwb::dsp::RationalResampler48_65Core>(taps);
     }
 
-    const size_t max_work = mod::kMaxHrpTxSamples;
+    const size_t max_work = openuwb::hrp::tx::kMaxHrpTxSamples;
     const size_t L_geom = cg400 ? 32 : 48;
     size_t max_native = cfg_.max_native_samples_hint;
     if (max_native == 0) {
@@ -126,10 +126,10 @@ bool WaveformSynthesizer::prepare(std::string& error)
         size_t work = 0;
         size_t n_sfd = 8;
         const int8_t* sfd = nullptr;
-        if (mod::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd, n_sfd)) {
+        if (openuwb::hrp::tx::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd, n_sfd)) {
             const size_t wire =
                 cfg_.psdu.size() + (cfg_.append_fcs ? 2 : 0);
-            work = mod::packet_samples_998p4(
+            work = openuwb::hrp::tx::packet_samples_998p4(
                 cfg_.mod_cfg.sync_repetitions, n_sfd, wire,
                 cfg_.mod_cfg.insert_sts, &cfg_.mod_cfg.pulse);
         }
@@ -144,20 +144,21 @@ bool WaveformSynthesizer::prepare(std::string& error)
         max_work,
         std::max<size_t>(512 * 1024,
                          (max_native * 65) / (cg400 ? 32 : 48) + 4096));
-    mod_scratch_.reserve(mod::kMaxHrpTxSamples > 0 ? 129 : 129, reserve_work);
+    mod_scratch_.reserve(openuwb::hrp::tx::kMaxHrpTxSamples > 0 ? 129 : 129, reserve_work);
     work_cf32_.reserve(reserve_work);
     native_cf32_.reserve(reserve_work);
     psdu_buf_.reserve(130);
     frame_psdu_buf_.reserve(130);
 
     if (cfg_.enable_sparse_synth) {
-        dsp::TxSparseSynthConfig sparse_cfg;
+        hrp::tx::TxSparseSynthConfig sparse_cfg;
         sparse_cfg.interp = cg400 ? 32u : 48u;
         sparse_cfg.decim = 65;
         sparse_cfg.native_rate_hz = cfg_.native_rate_hz;
         sparse_cfg.resampler_taps = taps;
         sparse_cfg.max_pulse_taps = 512;
-        sparse_synth_ = std::make_unique<dsp::TxSparseSynth>();
+        sparse_cfg.enable_stage_profile = cfg_.enable_sparse_profile;
+        sparse_synth_ = std::make_unique<hrp::tx::TxSparseSynth>();
         std::string sparse_error;
         if (!sparse_synth_->prepare(sparse_cfg, max_native_samples_hint_,
                                     sparse_error)) {
@@ -190,7 +191,7 @@ bool WaveformSynthesizer::build_once(const uint8_t* psdu,
         psdu_buf_.assign(psdu, psdu + psdu_len);
         if (cfg_.append_fcs) {
             const uint16_t crc =
-                codec::crc16_802154(psdu_buf_.data(), psdu_buf_.size());
+                hrp::codec::crc16_802154(psdu_buf_.data(), psdu_buf_.size());
             psdu_buf_.push_back(static_cast<uint8_t>(crc & 0xFFu));
             psdu_buf_.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
         }
@@ -198,10 +199,10 @@ bool WaveformSynthesizer::build_once(const uint8_t* psdu,
 
     size_t n_sfd = 8;
     const int8_t* sfd_ptr = nullptr;
-    if (!mod::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd_ptr, n_sfd))
+    if (!openuwb::hrp::tx::detail::sfd_lookup(cfg_.mod_cfg.sfd_mode, sfd_ptr, n_sfd))
         return fail("unsupported SFD mode");
 
-    const size_t needed_work = mod::packet_samples_998p4(
+    const size_t needed_work = openuwb::hrp::tx::packet_samples_998p4(
         cfg_.mod_cfg.sync_repetitions, n_sfd, psdu_buf_.size(),
         cfg_.mod_cfg.insert_sts, &cfg_.mod_cfg.pulse);
     if (needed_work == 0)
@@ -209,12 +210,12 @@ bool WaveformSynthesizer::build_once(const uint8_t* psdu,
 
     work_cf32_.resize(needed_work);
     size_t work_n = 0;
-    if (!mod::modulate_one(
+    if (!openuwb::hrp::tx::modulate_one(
             psdu_buf_.empty() ? nullptr : psdu_buf_.data(),
             psdu_buf_.size(),
             cfg_.mod_cfg, mod_scratch_,
             work_cf32_.data(), work_cf32_.size(), work_n)) {
-        return fail("mod::modulate_one failed");
+        return fail("openuwb::hrp::tx::modulate_one failed");
     }
 
     const bool rs_ok = rs_32_65_
@@ -250,12 +251,12 @@ bool WaveformSynthesizer::build_default(std::vector<std::complex<int16_t>>& out_
         out_sc16, stats, error);
 }
 
-bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
+bool WaveformSynthesizer::build_legacy(const openuwb::hrp::tx::HrpModConfig& mod_cfg,
                                      const uint8_t* psdu,
                                      size_t psdu_len,
                                      bool append_fcs,
                                      float sc16_scale,
-                                     dsp::TxGainMode gain_mode,
+                                     hrp::tx::TxGainMode gain_mode,
                                      float amplitude_scale,
                                      double digital_cfo_hz,
                                      float nominal_peak,
@@ -280,7 +281,7 @@ bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
         psdu_buf_.assign(psdu, psdu + psdu_len);
         if (append_fcs) {
             const uint16_t crc =
-                codec::crc16_802154(psdu_buf_.data(), psdu_buf_.size());
+                hrp::codec::crc16_802154(psdu_buf_.data(), psdu_buf_.size());
             psdu_buf_.push_back(static_cast<uint8_t>(crc & 0xFFu));
             psdu_buf_.push_back(static_cast<uint8_t>((crc >> 8) & 0xFFu));
         }
@@ -288,10 +289,10 @@ bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
 
     size_t n_sfd = 8;
     const int8_t* sfd_ptr = nullptr;
-    if (!mod::detail::sfd_lookup(mod_cfg.sfd_mode, sfd_ptr, n_sfd))
+    if (!openuwb::hrp::tx::detail::sfd_lookup(mod_cfg.sfd_mode, sfd_ptr, n_sfd))
         return fail("unsupported SFD mode");
 
-    const size_t needed_work = mod::packet_samples_998p4(
+    const size_t needed_work = openuwb::hrp::tx::packet_samples_998p4(
         mod_cfg.sync_repetitions, n_sfd, psdu_buf_.size(),
         mod_cfg.insert_sts, &mod_cfg.pulse);
     if (needed_work == 0)
@@ -299,12 +300,12 @@ bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
 
     work_cf32_.resize(needed_work);
     size_t work_n = 0;
-    if (!mod::modulate_one(
+    if (!openuwb::hrp::tx::modulate_one(
             psdu_buf_.empty() ? nullptr : psdu_buf_.data(),
             psdu_buf_.size(),
             mod_cfg, mod_scratch_,
             work_cf32_.data(), work_cf32_.size(), work_n)) {
-        return fail("mod::modulate_one failed");
+        return fail("openuwb::hrp::tx::modulate_one failed");
     }
 
     const bool rs_ok = rs_32_65_
@@ -314,14 +315,14 @@ bool WaveformSynthesizer::build_legacy(const mod::HrpModConfig& mod_cfg,
         return fail("TX resampling produced zero samples");
 
     float scale = sc16_scale;
-    if (gain_mode == dsp::TxGainMode::AutoPeak) {
+    if (gain_mode == hrp::tx::TxGainMode::AutoPeak) {
         float peak = 0.0f;
         for (const auto& z : native_cf32_)
             peak = std::max(peak, std::abs(z));
         if (!(peak > 0.0f))
             return fail("TX waveform peak is zero");
         scale = 32767.0f * 0.99f * amplitude_scale / peak;
-    } else if (gain_mode == dsp::TxGainMode::FixedNominal) {
+    } else if (gain_mode == hrp::tx::TxGainMode::FixedNominal) {
         const float denom = (nominal_peak > 0.0f)
             ? nominal_peak
             : mod_cfg.peak_amplitude;
@@ -391,7 +392,7 @@ bool WaveformSynthesizer::build_frame(const TxFrameSpec& spec,
     if (sparse_synth_) {
         const auto t_ev = BuildClock::now();
         const size_t pulse_len = [&]() {
-            if (!mod::ensure_pulse(spec.mod_cfg, mod_scratch_))
+            if (!openuwb::hrp::tx::ensure_pulse(spec.mod_cfg, mod_scratch_))
                 return size_t(0);
             return mod_scratch_.pulse_len();
         }();
@@ -400,7 +401,7 @@ bool WaveformSynthesizer::build_frame(const TxFrameSpec& spec,
             if (!spec.psdu.empty()) {
                 frame_psdu_buf_.assign(spec.psdu.begin(), spec.psdu.end());
                 if (spec.append_fcs) {
-                    const uint16_t crc = codec::crc16_802154(
+                    const uint16_t crc = hrp::codec::crc16_802154(
                         frame_psdu_buf_.data(), frame_psdu_buf_.size());
                     frame_psdu_buf_.push_back(
                         static_cast<uint8_t>(crc & 0xFFu));
@@ -411,15 +412,15 @@ bool WaveformSynthesizer::build_frame(const TxFrameSpec& spec,
 
             size_t n_sfd = 8;
             const int8_t* sfd_ptr = nullptr;
-            if (mod::detail::sfd_lookup(spec.mod_cfg.sfd_mode, sfd_ptr, n_sfd)) {
-                const size_t packet_samples = mod::packet_samples_998p4(
+            if (openuwb::hrp::tx::detail::sfd_lookup(spec.mod_cfg.sfd_mode, sfd_ptr, n_sfd)) {
+                const size_t packet_samples = openuwb::hrp::tx::packet_samples_998p4(
                     spec.mod_cfg.sync_repetitions, n_sfd,
                     frame_psdu_buf_.size(), spec.mod_cfg.insert_sts,
                     &spec.mod_cfg.pulse);
                 if (packet_samples > 0) {
-                    mod::PulseList pl;
+                    openuwb::hrp::tx::PulseList pl;
                     size_t prefix_events = 0;
-                    if (mod::generate_pulse_events(
+                    if (openuwb::hrp::tx::generate_pulse_events(
                             frame_psdu_buf_.empty()
                                 ? nullptr
                                 : frame_psdu_buf_.data(),
@@ -432,11 +433,11 @@ bool WaveformSynthesizer::build_frame(const TxFrameSpec& spec,
                                     BuildClock::now() - t_ev)
                                     .count();
                         }
-                        dsp::TxSparseSynthFrameParams params;
+                        hrp::tx::TxSparseSynthFrameParams params;
                         fill_sparse_frame_params(spec, mod_scratch_, pulse_len,
                                                  n_sfd, prefix_events, params);
 
-                        dsp::TxSparseSynthStats synth_stats;
+                        hrp::tx::TxSparseSynthStats synth_stats;
                         std::string synth_error;
                         if (sparse_synth_->synthesize_sc16(
                                 pl.events, pl.count, pl.packet_samples,
@@ -511,7 +512,7 @@ bool WaveformSynthesizer::build_frame_split(const TxFrameSpec& spec,
         if (stats)
             t_ev = BuildClock::now();
         const size_t pulse_len = [&]() {
-            if (!mod::ensure_pulse(spec.mod_cfg, mod_scratch_))
+            if (!openuwb::hrp::tx::ensure_pulse(spec.mod_cfg, mod_scratch_))
                 return size_t(0);
             return mod_scratch_.pulse_len();
         }();
@@ -520,7 +521,7 @@ bool WaveformSynthesizer::build_frame_split(const TxFrameSpec& spec,
             if (!spec.psdu.empty()) {
                 frame_psdu_buf_.assign(spec.psdu.begin(), spec.psdu.end());
                 if (spec.append_fcs) {
-                    const uint16_t crc = codec::crc16_802154(
+                    const uint16_t crc = hrp::codec::crc16_802154(
                         frame_psdu_buf_.data(), frame_psdu_buf_.size());
                     frame_psdu_buf_.push_back(
                         static_cast<uint8_t>(crc & 0xFFu));
@@ -531,14 +532,14 @@ bool WaveformSynthesizer::build_frame_split(const TxFrameSpec& spec,
 
             size_t n_sfd = 8;
             const int8_t* sfd_ptr = nullptr;
-            if (mod::detail::sfd_lookup(spec.mod_cfg.sfd_mode, sfd_ptr, n_sfd)) {
-                const size_t packet_samples = mod::packet_samples_998p4(
+            if (openuwb::hrp::tx::detail::sfd_lookup(spec.mod_cfg.sfd_mode, sfd_ptr, n_sfd)) {
+                const size_t packet_samples = openuwb::hrp::tx::packet_samples_998p4(
                     spec.mod_cfg.sync_repetitions, n_sfd,
                     frame_psdu_buf_.size(), spec.mod_cfg.insert_sts,
                     &spec.mod_cfg.pulse);
                 if (packet_samples > 0) {
-                    mod::SplitPulseList split;
-                    if (mod::generate_split_pulse_events(
+                    openuwb::hrp::tx::SplitPulseList split;
+                    if (openuwb::hrp::tx::generate_split_pulse_events(
                             frame_psdu_buf_.empty()
                                 ? nullptr
                                 : frame_psdu_buf_.data(),
@@ -551,15 +552,15 @@ bool WaveformSynthesizer::build_frame_split(const TxFrameSpec& spec,
                                     BuildClock::now() - t_ev)
                                     .count();
                         }
-                        dsp::TxSparseSynthFrameParams params;
+                        hrp::tx::TxSparseSynthFrameParams params;
                         fill_sparse_frame_params(spec, mod_scratch_, pulse_len,
                                                  n_sfd, split.prefix_count,
                                                  params);
                         params.events_trusted = true;
 
-                        dsp::TxSparseSynthSplitOutput synth_out;
+                        hrp::tx::TxSparseSynthSplitOutput synth_out;
                         synth_out.tail_sc16 = &out.tail_sc16;
-                        dsp::TxSparseSynthStats synth_stats;
+                        hrp::tx::TxSparseSynthStats synth_stats;
                         std::string synth_error;
                         if (sparse_synth_->synthesize_split_sc16(
                                 split.prefix_events, split.prefix_count,

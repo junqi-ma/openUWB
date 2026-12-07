@@ -123,8 +123,8 @@ try {
     p.rx_fused_payload_cmf = true;
     p.rx_fused_phr_cmf = true;
 
-    demod::core::DemodScratch scratch;
-    const auto res = demod::core::demodulate_one(
+    openuwb::hrp::rx::core::DemodScratch scratch;
+    const auto res = openuwb::hrp::rx::core::demodulate_one(
         rx.data(), rx.size(), p, 0, predicted, 0, tmpl, scratch);
 
     const bool phr_ok = res.phr.ok && scratch.fused_phr.decisions_valid &&
@@ -145,19 +145,19 @@ try {
             static_cast<int64_t>(p.cir_pre_samples) - 1;
         const int64_t payload_start =
             res.ns_sfd.sfd_end_chip + 1 +
-            static_cast<int64_t>(demod::rxfusion::kPhrSymbols) *
-                static_cast<int64_t>(demod::rxfusion::kPhrChipsPerSymbol);
+            static_cast<int64_t>(openuwb::hrp::rx::rxfusion::kPhrSymbols) *
+                static_cast<int64_t>(openuwb::hrp::rx::rxfusion::kPhrChipsPerSymbol);
         const int8_t pol = (res.ns_sfd.polarity < 0) ? -1 : 1;
         // payload PN (scrambler offset 1344) reuses the fused cache.
-        metrics_ok = demod::core::prepare_fused_payload_pn(
+        metrics_ok = openuwb::hrp::rx::core::prepare_fused_payload_pn(
             scratch, p.code_index, symbols);
         if (metrics_ok) {
-            demod::rxfusion::Metrics metrics;
-            demod::rxfusion::Scratch kernel;
+            openuwb::hrp::rx::rxfusion::Metrics metrics;
+            openuwb::hrp::rx::rxfusion::Scratch kernel;
             const double cfo_w = 2.0 * M_PI * res.cfo.cfo_hz / p.sample_rate;
-            metrics_ok = demod::rxfusion::correlate_payload_fused_cfo(
+            metrics_ok = openuwb::hrp::rx::rxfusion::correlate_payload_fused_cfo(
                 rx.data(), rx.size(), res.cir.cir_filter_taps.data(), tap_count,
-                chip_start, demod::rxfusion::kSamplesPerChip, payload_start,
+                chip_start, openuwb::hrp::rx::rxfusion::kSamplesPerChip, payload_start,
                 scratch.fused.pn.data(), symbols, pol, scratch.softchip.rot,
                 cfo_w, metrics, kernel, nullptr, /*write_complex=*/true);
             if (metrics_ok) {
@@ -185,13 +185,13 @@ try {
                     bits[2 * s + 1] = scratch.fused_phr.g1[s];
                 }
                 std::vector<int8_t> g0, g1;
-                demod::rxfusion::decide_bpm(metrics, g0, g1);
+                openuwb::hrp::rx::rxfusion::decide_bpm(metrics, g0, g1);
                 for (size_t s = 0; s < symbols; ++s) {
                     bits[2 * (s + 21)] = g0[s];
                     bits[2 * (s + 21) + 1] = g1[s];
                 }
                 std::vector<int8_t> decoded;
-                demod::core::detail::vitdec_cl3(bits.data(), 21 + symbols,
+                openuwb::hrp::rx::core::detail::vitdec_cl3(bits.data(), 21 + symbols,
                                                 decoded);
                 if (decoded.size() == 21 + symbols) {
                     tail_checked = 2;

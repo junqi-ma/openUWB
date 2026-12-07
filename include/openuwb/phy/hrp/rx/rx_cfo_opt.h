@@ -72,7 +72,7 @@
 #endif
 
 namespace openuwb {
-namespace demod {
+namespace hrp { namespace rx {
 namespace rxopt {
 
 // Samples per absolute-phase anchor block (same as the legacy rotation).
@@ -221,5 +221,5 @@ inline std::pair<size_t, size_t> compute_sfd_search_range(
 }
 
 } // namespace rxopt
-} // namespace demod
+} } // namespace hrp::rx
 } // namespace openuwb

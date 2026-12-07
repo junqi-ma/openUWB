@@ -20,7 +20,7 @@
 #include <cstdint>
 
 namespace openuwb {
-namespace pipeline {
+namespace runtime { namespace rx {
 namespace bench {
 
 // Derive the SIC search geometry from the window layout:
@@ -60,5 +60,6 @@ inline void derive_sic_geometry(PipelineConfig& cfg, long long sic_roi_margin)
 }
 
 } // namespace bench
-} // namespace pipeline
+} // namespace rx
+} // namespace runtime
 } // namespace openuwb

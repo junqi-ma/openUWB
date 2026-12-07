@@ -60,7 +60,7 @@ struct BistaticRxConfig {
     double fixed_tone_cancel_training_s = 0.0005;
 
     // PHY / Radar / Lock parameters
-    radar::RadarCirConfig radar_cfg;
+    sensing::RadarCirConfig radar_cfg;
     double nominal_period_s = 0.005;
     bool decode_payload = true;
     bool lock_require_fcs = true;
@@ -117,7 +117,7 @@ public:
 
     bool run(BistaticRxStats& stats_out,
              std::string& error,
-             std::unique_ptr<pipeline::ISc16StreamSource> custom_source = nullptr);
+             std::unique_ptr<radio::ISc16StreamSource> custom_source = nullptr);
 
     void request_stop();
     bool stop_requested() const;

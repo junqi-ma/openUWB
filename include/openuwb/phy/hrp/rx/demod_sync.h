@@ -8,7 +8,7 @@
 
 #include <cstring>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // R1 implementations: Stage 1 (timing), Stage 2 (CFO), Stage 3 (SFD refine).
 // Coordinates are 0-based positions within the input window. The complete
@@ -47,16 +47,16 @@ inline float window_power_8acc(const std::complex<float>* x, size_t count)
 
 namespace detail {
 
-using openuwb::core::LinearFit;
-using openuwb::core::normalized_correlation_power;
-using openuwb::core::sample_power_sum;
-using openuwb::core::conjugate_dot_scalar;
+using openuwb::support::LinearFit;
+using openuwb::dsp::normalized_correlation_power;
+using openuwb::dsp::sample_power_sum;
+using openuwb::dsp::conjugate_dot_scalar;
 
 inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input,
                                                 const std::complex<float>* taps,
                                                 size_t count)
 {
-    return openuwb::core::conjugate_dot(input, taps, count);
+    return openuwb::dsp::conjugate_dot(input, taps, count);
 }
 
 inline const rxopt::SparseCirTemplate* prepare_sparse_sync_template(
@@ -409,4 +409,4 @@ bool fold_anchor_fit(const std::complex<float>* rx,
 
 } // namespace detail
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

@@ -5,7 +5,7 @@
 #include <openuwb/phy/hrp/rx/demod_grid.h>
 #include <openuwb/phy/hrp/rx/rx_softchip_opt.h>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // ---------------------------------------------------------------------------
 // Stage 4 — CIR estimation + soft-chip generation (R2).
 // Mirrors MATLAB estimateCir + estimateCirAndSoftChips:
@@ -73,4 +73,4 @@ bool stage_cir_softchips(const std::complex<float>* rx,
                          size_t begin_chip = 0);
 
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

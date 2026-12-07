@@ -19,7 +19,7 @@
 // Signal model
 // ---------------------------------------------------------------------------
 // The SYNC waveform is rebuilt from the code-9 Ipatov sequence and the
-// production TX pulse (`mod::make_pulse_taps(PulseSpec{})`, i.e. kPulse48),
+// production TX pulse (`openuwb::hrp::tx::make_pulse_taps(PulseSpec{})`, i.e. kPulse48),
 // exactly as `add_sync_symbol` places it:
 //
 //     template[k] = sum_c code[c] * p[k - 8c]          (1016 samples)
@@ -77,9 +77,8 @@
 
 namespace {
 
-namespace core = openuwb::demod::core;
-namespace rxopt = openuwb::demod::rxopt;
-namespace mod = openuwb::mod;
+namespace core = openuwb::hrp::rx::core;
+namespace rxopt = openuwb::hrp::rx::rxopt;
 
 using cf = std::complex<float>;
 
@@ -102,7 +101,7 @@ constexpr size_t kRefitPreamble = 232; // Stage 3: [24, 256) after the transient
 std::vector<float> make_sync_waveform(size_t code_index = 9)
 {
     const int8_t* code = openuwb::hrp::GetPreambleCode(code_index);
-    const std::vector<float> pulse = mod::make_pulse_taps(mod::PulseSpec{});
+    const std::vector<float> pulse = openuwb::hrp::tx::make_pulse_taps(openuwb::hrp::tx::PulseSpec{});
     BOOST_REQUIRE_EQUAL(pulse.size(), size_t(48));
 
     std::vector<float> wf(openuwb::hrp::kHrpSamplesPerSymbol, 0.0f);

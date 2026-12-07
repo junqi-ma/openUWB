@@ -36,7 +36,7 @@
 
 namespace {
 
-using namespace openuwb::demod;
+using namespace openuwb::hrp::rx;
 
 // Load a CF32 (interleaved float I/Q) file into gr_complex.
 bool load_cf32(const std::string& path, std::vector<gr_complex>& out)

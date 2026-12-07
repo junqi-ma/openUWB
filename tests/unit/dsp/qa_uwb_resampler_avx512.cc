@@ -66,8 +66,8 @@
 #include <string>
 #include <vector>
 
-using openuwb::core::RationalResampler32_65Core;
-using openuwb::core::RationalResampler65_48Core;
+using openuwb::dsp::RationalResampler32_65Core;
+using openuwb::dsp::RationalResampler65_48Core;
 using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
@@ -180,14 +180,14 @@ bool avx512_ready(const char* what)
     BOOST_TEST_MESSAGE("SKIP " << what << ": no AVX-512 backend in this build"
                                << " (UWB_SIMD=" << UWB_SIMD_NAME
                                << ", required ISA="
-                               << openuwb::core::simd::required_isa() << ")");
+                               << openuwb::support::simd::required_isa() << ")");
     return false;
 #else
-    if (!openuwb::core::simd::runtime_supported()) {
+    if (!openuwb::support::simd::runtime_supported()) {
         BOOST_TEST_MESSAGE("SKIP " << what
                                    << ": this CPU/OS cannot execute the "
                                       "compiled backend (required ISA="
-                                   << openuwb::core::simd::required_isa()
+                                   << openuwb::support::simd::required_isa()
                                    << ")");
         return false;
     }
@@ -755,16 +755,16 @@ BOOST_AUTO_TEST_CASE(test_avx512_backend_report)
                                    << " level=" << UWB_SIMD_LEVEL
                                    << " requested=" << UWB_SIMD_REQUESTED
                                    << " required_isa="
-                                   << openuwb::core::simd::required_isa()
+                                   << openuwb::support::simd::required_isa()
                                    << " backend="
-                                   << openuwb::core::simd::backend_name()
+                                   << openuwb::support::simd::backend_name()
                                    << " runtime_supported="
-                                   << openuwb::core::simd::runtime_supported());
+                                   << openuwb::support::simd::runtime_supported());
     if (!avx512_ready("backend report"))
         return;
-    BOOST_CHECK_EQUAL(std::string(openuwb::core::simd::backend_name()),
+    BOOST_CHECK_EQUAL(std::string(openuwb::support::simd::backend_name()),
                       "avx512");
-    BOOST_CHECK(openuwb::core::simd::runtime_supported());
+    BOOST_CHECK(openuwb::support::simd::runtime_supported());
 }
 
 /**

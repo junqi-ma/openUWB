@@ -45,12 +45,12 @@
 #include <vector>
 
 namespace defaults = openuwb::defaults;
-using openuwb::core::UwbDetectorStateMachineSc16;
-using openuwb::core::UwbPreambleVerifierSc16;
-using openuwb::pipeline::PipelineConfig;
-using openuwb::pipeline::StreamReadMeta;
-using openuwb::pipeline::StreamSourceType;
-using openuwb::pipeline::UhdDeviceSc16Source;
+using openuwb::hrp::rx::UwbDetectorStateMachineSc16;
+using openuwb::hrp::rx::UwbPreambleVerifierSc16;
+using openuwb::runtime::rx::PipelineConfig;
+using openuwb::radio::StreamReadMeta;
+using openuwb::runtime::rx::StreamSourceType;
+using openuwb::radio::UhdDeviceSc16Source;
 
 namespace {
 

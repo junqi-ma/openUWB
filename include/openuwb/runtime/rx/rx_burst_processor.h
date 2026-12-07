@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace openuwb::live {
+namespace openuwb::runtime::rx {
 
 inline void apply_realtime_demod_fast_defaults(openuwb::hrp::rx::HrpDemodConfig& prof)
 {
@@ -71,17 +71,17 @@ inline bool verify_packet_crc(const std::vector<uint8_t>& b) {
     return crc == uint16_t(b[b.size()-2] | uint16_t(b.back()) << 8);
 }
 
-inline bool should_retry_full_cir(const demod::DemodResult& decoded,
+inline bool should_retry_full_cir(const openuwb::hrp::rx::DemodResult& decoded,
     const openuwb::hrp::rx::HrpDemodConfig& profile, bool auto_cir) {
     return !profile.rx_stop_after_sfd && !profile.rx_stop_after_cir &&
         auto_cir &&
         decoded.timing.ok && decoded.sfd.ok &&
-        (decoded.status != demod::DemodStatus::Success ||
+        (decoded.status != openuwb::hrp::rx::DemodStatus::Success ||
          !decoded.payload.fcs_pass || !verify_packet_crc(decoded.payload.bytes));
 }
 
 struct PacketProcessingResult {
-    demod::DemodResult decoded;
+    openuwb::hrp::rx::DemodResult decoded;
     bool retried = false;
     // SIC stage telemetry.  `sic_end == resample_end` and `sic_executed ==
     // false` when `--sic off`, so callers can keep the pre-SIC cost split.
@@ -124,14 +124,14 @@ public:
     size_t last_work_len() const noexcept { return last_work_len_; }
 
 private:
-    core::RationalResampler65_48Core rs_;
+    openuwb::dsp::RationalResampler65_48Core rs_;
     const std::vector<std::complex<float>>& template_;
     // Resampled work window.  It is ALSO the SIC in-place output buffer when
     // SIC is enabled: on an L0/failure transaction it stays byte-identical, so
     // it is always the buffer handed to demodulate_one (fail-open contract).
     std::vector<std::complex<float>> work_;
     size_t last_work_len_ = 0;
-    demod::core::DemodScratch scratch_;
+    openuwb::hrp::rx::core::DemodScratch scratch_;
     PacketSicOptions sic_;
     sic::SicUnifiedScratch sic_scratch_;
     bool sic_prepared_ = false;
@@ -140,7 +140,7 @@ private:
 // Pure conversion of a completed packet to a lock observation. Publishing it
 // remains the worker's responsibility; application remains the RX owner's.
 inline openuwb::hrp::rx::LockObservation make_lock_observation(
-    const PacketRequest& request, const demod::DemodResult& decoded,
+    const PacketRequest& request, const openuwb::hrp::rx::DemodResult& decoded,
     double work_rate, double native_rate, double group_delay)
 {
     openuwb::hrp::rx::LockObservation obs;
@@ -320,4 +320,4 @@ private:
     bool stopping_ = false;
     std::string error_;
 };
-} // namespace openuwb::live
+} // namespace openuwb::runtime::rx

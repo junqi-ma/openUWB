@@ -38,12 +38,12 @@ using openuwb::hrp::GetPreambleCode;
 using openuwb::hrp::GetSfdSequence;
 using openuwb::hrp::kHrpIpatovLength;
 using openuwb::hrp::kHrpSamplesPerSymbol;
-using openuwb::radar::prepare_radar_cir_core;
-using openuwb::radar::radar_cir_one;
-using openuwb::radar::RadarCirConfig;
-using openuwb::radar::RadarCirCoreScratch;
-using openuwb::radar::RadarCirResult;
-using openuwb::radar::RadarCirStatus;
+using openuwb::sensing::prepare_radar_cir_core;
+using openuwb::sensing::radar_cir_one;
+using openuwb::sensing::RadarCirConfig;
+using openuwb::sensing::RadarCirCoreScratch;
+using openuwb::sensing::RadarCirResult;
+using openuwb::sensing::RadarCirStatus;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "../../../testdata"

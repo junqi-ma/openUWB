@@ -26,7 +26,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846264338327950288;
@@ -43,7 +43,7 @@ size_t next_pow2_size(size_t v)
 }
 
 // In-place, allocation-free radix-2 forward FFT (e^{-j2πkn/N} convention).
-// Mirrors openuwb::core::fft_radix2 but reports failure instead of throwing and
+// Mirrors openuwb::dsp::fft_radix2 but reports failure instead of throwing and
 // never allocates.  Returns false when `a` is null or `n` is not a power of two.
 bool fft_radix2_inplace(std::complex<double>* a, size_t n)
 {
@@ -494,4 +494,4 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
     return out.ok;
 }
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

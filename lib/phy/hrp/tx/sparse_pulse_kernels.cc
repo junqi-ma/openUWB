@@ -34,7 +34,7 @@
 #endif
 
 namespace openuwb {
-namespace dsp {
+namespace hrp { namespace tx {
 
 namespace {
 
@@ -144,7 +144,7 @@ void quantize_cfo_nco_scalar(const float* src,
 
     size_t k = 0;
     while (k < n) {
-        const size_t blk = std::min(kCfoBlock, n - k);
+        const size_t blk = std::min(openuwb::dsp::kCfoBlock, n - k);
         const double ph =
             omega * static_cast<double>(start_index + static_cast<int64_t>(k));
         double r[8], im[8];
@@ -478,7 +478,7 @@ void quantize_cfo_nco_avx2(const float* src,
 
     size_t k = 0;
     while (k + 16 <= n) {
-        const size_t blk = std::min(kCfoBlock, n - k);
+        const size_t blk = std::min(openuwb::dsp::kCfoBlock, n - k);
         if (blk < 16)
             break;
         const double ph =
@@ -748,7 +748,7 @@ void accumulate_cfo_20_avx2(cf* dst,
     const __m256 hs3 = _mm256_mul_ps(_mm256_permute_ps(h3, 0xB1), sign_mask);
     const __m256 hs4 = _mm256_mul_ps(_mm256_permute_ps(h4, 0xB1), sign_mask);
 
-    CfoBlockState phase;
+    openuwb::dsp::CfoBlockState phase;
     phase.step_r = block_step_r;
     phase.step_i = block_step_i;
 
@@ -836,7 +836,7 @@ void accumulate_cfo_generic_avx2(cf* dst,
     const float* t_flt = reinterpret_cast<const float*>(taps);
     const __m256 sign_mask =
         _mm256_setr_ps(-1.f, 1.f, -1.f, 1.f, -1.f, 1.f, -1.f, 1.f);
-    CfoBlockState phase;
+    openuwb::dsp::CfoBlockState phase;
     phase.step_r = block_step_r;
     phase.step_i = block_step_i;
 
@@ -919,7 +919,7 @@ void accumulate_cfo_scalar(cf* dst,
                            double block_step_r,
                            double block_step_i) noexcept
 {
-    CfoBlockState phase;
+    openuwb::dsp::CfoBlockState phase;
     phase.step_r = block_step_r;
     phase.step_i = block_step_i;
     for (size_t e = 0; e < count; ++e) {
@@ -1104,5 +1104,5 @@ void quantize_cfo_nco_sc16(const float* src,
     quantize_cfo_nco_scalar(src, n, start_index, omega, scale, out_iq, qa);
 }
 
-} // namespace dsp
+} } // namespace hrp::tx
 } // namespace openuwb

@@ -18,11 +18,11 @@
 #include <string>
 #include <vector>
 
-using openuwb::core::correlate_cis;
-using openuwb::core::estimate_tone;
-using openuwb::core::RationalResampler65_48Core;
-using openuwb::core::subtract_tone;
-using openuwb::core::subtract_tone_sc16;
+using openuwb::dsp::correlate_cis;
+using openuwb::dsp::estimate_tone;
+using openuwb::dsp::RationalResampler65_48Core;
+using openuwb::dsp::subtract_tone;
+using openuwb::dsp::subtract_tone_sc16;
 
 namespace {
 

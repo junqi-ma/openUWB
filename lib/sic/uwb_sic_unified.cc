@@ -233,9 +233,9 @@ DiscreteCirConfig SicUnifiedConfig::to_discrete_cir_config() const
     return c;
 }
 
-mod::HrpModConfig SicUnifiedConfig::to_hrp_mod_config() const
+openuwb::hrp::tx::HrpModConfig SicUnifiedConfig::to_hrp_mod_config() const
 {
-    mod::HrpModConfig c;
+    openuwb::hrp::tx::HrpModConfig c;
     c.code_index = comm_code;
     c.sync_repetitions = sync_reps;
     c.sfd_mode = sfd_mode;
@@ -438,13 +438,13 @@ bool prepare_sic_unified(
     scratch.cached_sync_vec.assign(templates.sync, templates.sync + templates.sync_len);
 
     // 2. Materialized prefix complex waveform (SYNC + SFD)
-    mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
     if (scratch.cached_preamble_waveform.capacity() < scratch.capacity_packet_samples) {
         scratch.cached_preamble_waveform.reserve(scratch.capacity_packet_samples);
     }
     scratch.cached_preamble_waveform.resize(scratch.capacity_packet_samples);
     size_t n_prefix = 0;
-    if (mod::modulate_prefix_waveform(modcfg, scratch.modulator,
+    if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                       scratch.cached_preamble_waveform.data(),
                                       scratch.cached_preamble_waveform.size(),
                                       n_prefix) && n_prefix > 0) {
@@ -454,13 +454,13 @@ bool prepare_sic_unified(
     }
 
     // 3. Dedicated cached preamble pulse events for sparse pulse reconstruction
-    mod::HrpModConfig imp_cfg = modcfg;
+    openuwb::hrp::tx::HrpModConfig imp_cfg = modcfg;
     imp_cfg.peak_amplitude = 1.f;
-    imp_cfg.pulse.shape = mod::PulseShape::External;
+    imp_cfg.pulse.shape = openuwb::hrp::tx::PulseShape::External;
     imp_cfg.external_taps = {1.f, 0.f};
     imp_cfg.pulse.external_n_taps = 2;
 
-    const mod::HrpModConfig& prof = (cfg.backend == SicEstimatorBackend::Ipatov &&
+    const openuwb::hrp::tx::HrpModConfig& prof = (cfg.backend == SicEstimatorBackend::Ipatov &&
                                      scratch.discrete.impulse_profile.code_index != 0)
         ? scratch.discrete.impulse_profile
         : imp_cfg;
@@ -468,8 +468,8 @@ bool prepare_sic_unified(
         ? scratch.discrete.modulator
         : scratch.modulator;
 
-    mod::PulseList pulses;
-    if (mod::modulate_prefix_pulse_list(prof, mod_scratch,
+    openuwb::hrp::tx::PulseList pulses;
+    if (openuwb::hrp::tx::modulate_prefix_pulse_list(prof, mod_scratch,
                                         scratch.capacity_packet_samples, pulses) && pulses.count > 0) {
         scratch.cached_preamble_events.assign(pulses.events, pulses.events + pulses.count);
         scratch.cached_preamble_samples = pulses.packet_samples;
@@ -491,7 +491,7 @@ bool prepare_sic_unified(
         scratch.cached_preamble_unit_waveform.assign(
             scratch.cached_preamble_samples, std::complex<float>(0.f, 0.f));
         bool ok = true;
-        for (const mod::PulseEvent& e : scratch.cached_preamble_events) {
+        for (const openuwb::hrp::tx::PulseEvent& e : scratch.cached_preamble_events) {
             if (e.sample_offset >= scratch.cached_preamble_samples) {
                 ok = false;
                 break;
@@ -666,7 +666,7 @@ bool reconstruct_and_subtract_unified(
             return true;
         } else {
             // FullPacket with PathFractional
-            mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
             FullPacketResult f = fullpacket_cancel(
                 y, n, scratch.work_phr_bits, scratch.work_wire_psdu,
                 true, modcfg, model, templates.sync, templates.sync_len,
@@ -717,7 +717,7 @@ bool reconstruct_and_subtract_unified(
         if (level == SicCancellationLevel::L1_Preamble) {
             // Check if sparse pulse reconstruction is enabled for Ipatov backend
             if (dm.impulse_template && scratch.discrete.sparse_pulse_reconstruct) {
-                mod::PulseList pulses;
+                openuwb::hrp::tx::PulseList pulses;
                 const bool cache_hit =
                     scratch.preamble_cache_valid && !scratch.cached_preamble_events.empty();
                 if (cache_hit) {
@@ -725,11 +725,11 @@ bool reconstruct_and_subtract_unified(
                     pulses.count = scratch.cached_preamble_events.size();
                     pulses.packet_samples = scratch.cached_preamble_samples;
                 } else {
-                    const bool tx_ok = mod::modulate_prefix_pulse_list(
+                    const bool tx_ok = openuwb::hrp::tx::modulate_prefix_pulse_list(
                         scratch.discrete.impulse_profile, scratch.discrete.modulator,
                         scratch.discrete.waveform.size(), pulses);
                     if (!tx_ok || pulses.count == 0) {
-                        pulses = mod::PulseList{};
+                        pulses = openuwb::hrp::tx::PulseList{};
                     }
                 }
                 if (pulses.count > 0) {
@@ -809,7 +809,7 @@ bool reconstruct_and_subtract_unified(
             // FullPacket with DiscreteCir / Ipatov.  Sparse experiments still
             // validate the remodulated pulse list themselves; the cached
             // prefix events stay untouched.
-            mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
             dres = fullpacket_cancel_discrete_ex(
                 y, n, scratch.work_phr_bits, scratch.work_wire_psdu,
                 true, modcfg, dm, templates.sync, templates.sync_len,
@@ -1603,7 +1603,7 @@ bool sic_process_unified(
         const size_t demod_len = preamble_only ? static_cast<size_t>(obs) : n;
 
         const auto t_rx = Clock::now();
-        demod::DemodResult decoded = demod::core::demodulate_one(
+        openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
             y, demod_len, demod_prof, 0, predicted_start, 0, sync_vec, scratch.demod);
         result.timings.comm_rx_us = us(t_rx);
         result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1615,8 +1615,8 @@ bool sic_process_unified(
             result.timings.rx_payload_us = static_cast<double>(decoded.stage_payload_us);
         }
 
-        result.comm_detected = (decoded.status != demod::DemodStatus::TimingFailed &&
-                                decoded.status != demod::DemodStatus::InvalidInput);
+        result.comm_detected = (decoded.status != openuwb::hrp::rx::DemodStatus::TimingFailed &&
+                                decoded.status != openuwb::hrp::rx::DemodStatus::InvalidInput);
         const bool sfd_ok = decoded.sfd.ok && result.comm_detected;
         const int64_t q_det = decoded.timing.preamble_start_sample;
         const size_t sfd_syms = (scratch.cached_sfd_len > 0) ? scratch.cached_sfd_len : 8;
@@ -1631,7 +1631,7 @@ bool sic_process_unified(
              static_cast<int64_t>(demod_len));
 
         if (preamble_only) {
-            if (!((decoded.status == demod::DemodStatus::Success && decoded.sfd.ok) ||
+            if (!((decoded.status == openuwb::hrp::rx::DemodStatus::Success && decoded.sfd.ok) ||
                   clipped_sfd_l1_ok)) {
                 return fail_closed_before_recon("sfd_detect_failed");
             }
@@ -1652,7 +1652,7 @@ bool sic_process_unified(
             }
             scratch.work_phr_bits = decoded.phr.phr_bits;
 
-            const bool demod_success = (decoded.status == demod::DemodStatus::Success &&
+            const bool demod_success = (decoded.status == openuwb::hrp::rx::DemodStatus::Success &&
                                         decoded.payload.fcs_pass &&
                                         decoded.phr.phr_bits.size() == 19);
             if (demod_success) {
@@ -1718,9 +1718,9 @@ bool sic_process_unified(
                     s_known_ptr = scratch.cached_preamble_waveform.data();
                     s_known_len = scratch.cached_preamble_waveform.size();
                 } else {
-                    mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
                     size_t n_prefix = 0;
-                    if (mod::modulate_prefix_waveform(modcfg, scratch.modulator,
+                    if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                       scratch.work_waveform.data(),
                                                       scratch.work_waveform.size(),
                                                       n_prefix) && n_prefix > 0) {
@@ -1772,17 +1772,17 @@ bool sic_process_unified(
         if (cfg.policy == SicPolicy::PreambleOnly) {
             demod_prof.rx_stop_after_sfd = true;
             const auto t_rx = Clock::now();
-            demod::DemodResult decoded = demod::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
             result.timings.rx_cfo_us = static_cast<double>(decoded.stage_cfo_us);
             result.timings.rx_sfd_us = static_cast<double>(decoded.stage_sfd_us);
 
-            result.comm_detected = (decoded.status != demod::DemodStatus::TimingFailed &&
-                                    decoded.status != demod::DemodStatus::InvalidInput);
+            result.comm_detected = (decoded.status != openuwb::hrp::rx::DemodStatus::TimingFailed &&
+                                    decoded.status != openuwb::hrp::rx::DemodStatus::InvalidInput);
 
-            const bool sfd_ok = (decoded.status == demod::DemodStatus::Success && decoded.sfd.ok);
+            const bool sfd_ok = (decoded.status == openuwb::hrp::rx::DemodStatus::Success && decoded.sfd.ok);
             if (sfd_ok) {
                 target_level = SicCancellationLevel::L1_Preamble;
                 target_fields = SicKnownFields::PreambleSfd;
@@ -1791,9 +1791,9 @@ bool sic_process_unified(
                     s_known_ptr = scratch.cached_preamble_waveform.data();
                     s_known_len = scratch.cached_preamble_waveform.size();
                 } else {
-                    mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                    openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
                     size_t n_prefix = 0;
-                    if (mod::modulate_prefix_waveform(modcfg, scratch.modulator,
+                    if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                       scratch.work_waveform.data(),
                                                       scratch.work_waveform.size(),
                                                       n_prefix) && n_prefix > 0) {
@@ -1807,7 +1807,7 @@ bool sic_process_unified(
         } else {
             demod_prof.rx_stop_after_sfd = false;
             const auto t_rx = Clock::now();
-            demod::DemodResult decoded = demod::core::demodulate_one(
+            openuwb::hrp::rx::DemodResult decoded = openuwb::hrp::rx::core::demodulate_one(
                 y, n, demod_prof, 0, channel.q, 0, sync_vec, scratch.demod);
             result.timings.comm_rx_us = us(t_rx);
             result.timings.rx_timing_us = static_cast<double>(decoded.stage_timing_us);
@@ -1817,8 +1817,8 @@ bool sic_process_unified(
             result.timings.rx_phr_us = static_cast<double>(decoded.stage_phr_us);
             result.timings.rx_payload_us = static_cast<double>(decoded.stage_payload_us);
 
-            result.comm_detected = (decoded.status != demod::DemodStatus::TimingFailed &&
-                                    decoded.status != demod::DemodStatus::InvalidInput);
+            result.comm_detected = (decoded.status != openuwb::hrp::rx::DemodStatus::TimingFailed &&
+                                    decoded.status != openuwb::hrp::rx::DemodStatus::InvalidInput);
             result.comm_phr_pass = (decoded.phr.psdu_length > 0 && !decoded.phr.secded_uncorrectable);
             result.comm_fcs_pass = decoded.payload.fcs_pass;
             result.phr_secded_corrected = decoded.phr.secded_corrected;
@@ -1833,7 +1833,7 @@ bool sic_process_unified(
             }
             scratch.work_phr_bits = decoded.phr.phr_bits;
 
-            const bool demod_success = (decoded.status == demod::DemodStatus::Success &&
+            const bool demod_success = (decoded.status == openuwb::hrp::rx::DemodStatus::Success &&
                                         decoded.payload.fcs_pass &&
                                         decoded.phr.phr_bits.size() == 19);
 
@@ -1857,9 +1857,9 @@ bool sic_process_unified(
                         s_known_ptr = scratch.cached_preamble_waveform.data();
                         s_known_len = scratch.cached_preamble_waveform.size();
                     } else {
-                        mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+                        openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
                         size_t n_prefix = 0;
-                        if (mod::modulate_prefix_waveform(modcfg, scratch.modulator,
+                        if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                                           scratch.work_waveform.data(),
                                                           scratch.work_waveform.size(),
                                                           n_prefix) && n_prefix > 0) {
@@ -1903,9 +1903,9 @@ bool sic_process_unified(
             s_known_ptr = scratch.cached_preamble_waveform.data();
             s_known_len = scratch.cached_preamble_waveform.size();
         } else {
-            mod::HrpModConfig modcfg = cfg.to_hrp_mod_config();
+            openuwb::hrp::tx::HrpModConfig modcfg = cfg.to_hrp_mod_config();
             size_t n_prefix = 0;
-            if (mod::modulate_prefix_waveform(modcfg, scratch.modulator,
+            if (openuwb::hrp::tx::modulate_prefix_waveform(modcfg, scratch.modulator,
                                               scratch.work_waveform.data(),
                                               scratch.work_waveform.size(),
                                               n_prefix) && n_prefix > 0) {

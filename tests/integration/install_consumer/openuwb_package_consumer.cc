@@ -25,22 +25,22 @@ main()
                 caps.schema_version.c_str(),
                 caps.profile_version.c_str(),
                 caps.phy_matrix.size(),
-                openuwb::core::simd::backend_name());
+                openuwb::support::simd::backend_name());
 
     // Touch one type from each linked layer so the archives are really used:
     // twr_core (capability whitelist, header-only), runtime (pipeline config)
     // and phy_hrp (take the demodulation entry point's address, which forces a
     // real reference into libopenuwb_phy_hrp.a).
     openuwb::twr::TwrConfig twr;
-    openuwb::pipeline::PipelineConfig pipeline;
-    auto* demod_entry = &openuwb::demod::core::demodulate_one;
+    openuwb::runtime::rx::PipelineConfig pipeline;
+    auto* demod_entry = &openuwb::hrp::rx::core::demodulate_one;
     (void)twr;
     (void)pipeline;
     (void)demod_entry;
 
     const bool ok = caps.schema_version == "twr-config/2"
                     && !caps.phy_matrix.empty()
-                    && std::strlen(openuwb::core::simd::backend_name()) > 0;
+                    && std::strlen(openuwb::support::simd::backend_name()) > 0;
     std::printf("  result: %s\n", ok ? "ALL OK" : "FAILED");
     return ok ? 0 : 1;
 }

@@ -21,7 +21,7 @@
 #include <string>
 
 namespace openuwb {
-namespace pipeline {
+namespace radio {
 
 struct UhdDeviceSourceConfig {
     double native_rate = 998.4e6;
@@ -60,5 +60,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace pipeline
+} // namespace radio
 } // namespace openuwb

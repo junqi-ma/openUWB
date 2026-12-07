@@ -45,7 +45,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 // Default validated configuration (X410 / 737.28 MS/s, 6256.64 - 6489.6 MHz).
 inline constexpr double kFixedToneDefaultSampleRate = 737.28e6;
@@ -222,5 +222,5 @@ private:
     int64_t crossfade_epoch_ = 0;
 };
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

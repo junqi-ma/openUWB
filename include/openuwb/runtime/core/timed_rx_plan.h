@@ -52,7 +52,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace core {
+namespace runtime {
 
 // ---------------------------------------------------------------------------
 // Terminal states
@@ -295,5 +295,5 @@ std::vector<PhysicalRxInterval> merge_physical_rx_intervals(
     int64_t range_start,
     int64_t range_end);
 
-} // namespace core
+} // namespace runtime
 } // namespace openuwb

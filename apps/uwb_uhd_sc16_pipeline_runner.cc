@@ -39,7 +39,8 @@ using std::isnan;
 #include <utility>
 #include <vector>
 
-using namespace openuwb::pipeline;
+using namespace openuwb::runtime::rx;
+using namespace openuwb::radio;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "testdata"

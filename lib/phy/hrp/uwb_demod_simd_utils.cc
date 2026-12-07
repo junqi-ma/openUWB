@@ -19,7 +19,7 @@
 #include <limits>
 #include <vector>
 
-namespace openuwb::demod::rxopt {
+namespace openuwb::hrp::rx::rxopt {
 
 void build_real_sync_template(const std::vector<std::complex<float>>& template_wf,
                               RealSyncTemplate& out)
@@ -92,7 +92,7 @@ build_sfd_template(const std::vector<std::complex<float>>& template_wf,
                 std::complex<float>(static_cast<float>(s) * template_wf[k].real(),
                                     static_cast<float>(s) * template_wf[k].imag());
     }
-    openuwb::core::uwb_l2_normalize(out);
+    openuwb::dsp::uwb_l2_normalize(out);
 }
 
 namespace {
@@ -355,7 +355,7 @@ void vector_accumulate_complex(std::complex<float>* dst,
     if (count == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         openuwb::dsp::avx512::accumulate_cf32(dst, src, count);
         return;
     }
@@ -413,7 +413,7 @@ void vector_sub_complex(std::complex<float>* dst,
     if (count == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         openuwb::dsp::avx512::sub_cf32(dst, src, count);
         return;
     }
@@ -436,7 +436,7 @@ void vector_sub3_complex(std::complex<float>* dst,
     if (count == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         openuwb::dsp::avx512::sub3_cf32(dst, a, b, count);
         return;
     }
@@ -462,7 +462,7 @@ void vector_sub3_energy_complex(std::complex<float>* dst,
     if (count == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         openuwb::dsp::avx512::sub3_energy_cf32(dst, a, b, count, &e_a,
                                                       &e_dst);
         return;
@@ -556,7 +556,7 @@ void vector_scale_complex(std::complex<float>* dst,
     if (count == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         openuwb::dsp::avx512::scale_cf32(dst, scale, count);
         return;
     }
@@ -581,7 +581,7 @@ void fold_sfd_window(const std::complex<float>* rx_base,
     if (!rx_base || !sfd_seq || !out || sym == 0 || sfd_len == 0 || fold_len == 0)
         return;
 #if UWB_SIMD_HAVE_AVX512
-    if (use_avx512(openuwb::core::simd::KernelGroup::Sync)) {
+    if (use_avx512(openuwb::support::simd::KernelGroup::Sync)) {
         // Batched: the whole symbol loop runs inside the wide translation
         // unit, so the fold pays one call instead of one per symbol.
         openuwb::dsp::avx512::fold_periodic_weighted_window(rx_base, sym, sfd_seq,
@@ -823,7 +823,7 @@ MatchedFilterPeak scan_normalized_sync(const SyncMatchedFilter& filter,
             [&](size_t local_lag, std::complex<float> corr, bool) {
                 const size_t lag = base + local_lag;
                 const float metric =
-                    openuwb::core::normalized_correlation_power(
+                    openuwb::dsp::normalized_correlation_power(
                         corr, power, template_energy);
                 if (metrics)
                     metrics[lag] = metric;
@@ -887,4 +887,4 @@ void correlate_cir_sparse(const std::complex<float>* corr,
     correlate_cir_sparse(corr, tmpl, tap_count, values.data());
 }
 
-} // namespace openuwb::demod::rxopt
+} // namespace openuwb::hrp::rx::rxopt

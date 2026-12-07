@@ -69,9 +69,9 @@
 #include <vector>
 
 namespace openuwb {
-namespace uhd {
+namespace radio {
 
-class UWB_API UhdBurstBackend : public echo::IRadioBurstBackend
+class UWB_API UhdBurstBackend : public radio::IRadioBurstBackend
 {
 public:
     // Config is validated once here (invalid_argument on violation) and
@@ -85,18 +85,18 @@ public:
     // --- IRadioBurstBackend (see uwb_echo_burst_backend.h) ------------------
 
     bool prepare(std::string& error) override;
-    echo::BurstStatus issue_rx(const echo::RxCommand& cmd,
+    radio::BurstStatus issue_rx(const radio::RxCommand& cmd,
                                std::string& error) override;
-    echo::BurstStatus issue_tx(const echo::TxCommand& cmd,
+    radio::BurstStatus issue_tx(const radio::TxCommand& cmd,
                                std::string& error) override;
     bool collect_result(uint64_t schedule_index,
                         uint64_t wait_ms,
-                        echo::BurstResult& out) override;
+                        radio::BurstResult& out) override;
     void abort_rx() override;
     void request_stop() override;
     bool stop_requested() const override;
     int64_t device_time_ticks() const override;
-    echo::BurstStatus tune(double freq_hz, std::string& error) override;
+    radio::BurstStatus tune(double freq_hz, std::string& error) override;
 
     // --- Multi-TX (X410 dual-TX M2; planning §5.1/§5.2/§5.5/§5.6) -----------
     //
@@ -109,13 +109,13 @@ public:
     // are left untouched.  The caller (EchoTimer) serializes this at a
     // burst boundary — never concurrent with issue_*/collect_result, and
     // the radio worker keeps the single-threaded send contract.
-    echo::BurstStatus tune_tx_channel(size_t logical_channel,
+    radio::BurstStatus tune_tx_channel(size_t logical_channel,
                                       double hz,
                                       double& actual_hz,
                                       std::string& error) override;
 
     // Cumulative TX async counters (§5.6 snapshot; thread-safe).
-    echo::TxAsyncCounts tx_async_counts() const override;
+    radio::TxAsyncCounts tx_async_counts() const override;
 
     // Last frequency read back from the device by tune()/prepare().
     double center_freq_hz() const;
@@ -195,7 +195,7 @@ inline void assign_tx_channels(UhdBurstBackendConfig& cfg,
     }
 }
 
-} // namespace uhd
+} // namespace radio
 } // namespace openuwb
 
 #endif /* INCLUDED_OPENUWB_RADIO_UHD_BURST_BACKEND_H */

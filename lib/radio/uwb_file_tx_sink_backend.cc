@@ -52,7 +52,7 @@ bool FileTxSinkBackend::prepare(std::string& error)
     first_tx_ticks_ = -1;
     bursts_written_ = 0;
     total_samples_written_ = 0;
-    async_counts_ = echo::TxAsyncCounts{};
+    async_counts_ = radio::TxAsyncCounts{};
     return true;
 }
 
@@ -74,7 +74,7 @@ bool FileTxSinkBackend::write_zeros(uint64_t count, std::string& error)
     return true;
 }
 
-echo::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
+radio::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
                                                 TxSendResult& out)
 {
     out = TxSendResult{};
@@ -84,17 +84,17 @@ echo::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
 
     std::lock_guard<std::mutex> lk(mutex_);
     if (!prepared_ || !file_.is_open()) {
-        out.status = echo::BurstStatus::BackendError;
+        out.status = radio::BurstStatus::BackendError;
         out.error = "file tx sink not prepared";
         return out.status;
     }
     if (stop_requested_.load(std::memory_order_acquire)) {
-        out.status = echo::BurstStatus::StopDuringIo;
+        out.status = radio::BurstStatus::StopDuringIo;
         out.error = "stop requested";
         return out.status;
     }
     if (req.fragment_count == 0 || req.channel_count == 0) {
-        out.status = echo::BurstStatus::BrokenChain;
+        out.status = radio::BurstStatus::BrokenChain;
         out.error = "empty fragments or zero channels";
         return out.status;
     }
@@ -105,14 +105,14 @@ echo::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
 
     if (req.timed) {
         if (req.tx_ticks < cursor_ticks_) {
-            out.status = echo::BurstStatus::LateCommand;
+            out.status = radio::BurstStatus::LateCommand;
             out.error = "tx_ticks behind file stream cursor";
             ++async_counts_.time_error;
             return out.status;
         }
         const uint64_t gap = static_cast<uint64_t>(req.tx_ticks - cursor_ticks_);
         if (gap > 0 && !write_zeros(gap, out.error)) {
-            out.status = echo::BurstStatus::BackendError;
+            out.status = radio::BurstStatus::BackendError;
             return out.status;
         }
     }
@@ -129,14 +129,14 @@ echo::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
             ch0 = req.multi_fragments[i].tx_data[0];
         }
         if (!ch0 || count == 0) {
-            out.status = echo::BurstStatus::BrokenChain;
+            out.status = radio::BurstStatus::BrokenChain;
             out.error = "invalid fragment data";
             return out.status;
         }
         file_.write(reinterpret_cast<const char*>(ch0),
                     static_cast<std::streamsize>(count * 2 * sizeof(int16_t)));
         if (!file_) {
-            out.status = echo::BurstStatus::BackendError;
+            out.status = radio::BurstStatus::BackendError;
             out.error = "write failed on TX sink file";
             return out.status;
         }
@@ -150,21 +150,21 @@ echo::BurstStatus FileTxSinkBackend::send_burst(const TxSendRequest& req,
     out.samples_sent = sent;
     out.wire_samples_requested = req.total_samples * req.channel_count;
     out.wire_samples_sent = sent * req.channel_count;
-    out.status = echo::BurstStatus::Ok;
+    out.status = radio::BurstStatus::Ok;
     return out.status;
 }
 
 bool FileTxSinkBackend::wait_burst_ack(uint64_t /*schedule_index*/,
                                        uint64_t /*wait_ms*/,
-                                       echo::BurstStatus& out_status,
+                                       radio::BurstStatus& out_status,
                                        std::string& error)
 {
     error.clear();
-    out_status = echo::BurstStatus::Ok;
+    out_status = radio::BurstStatus::Ok;
     return true;
 }
 
-echo::BurstStatus FileTxSinkBackend::tune_channel(size_t logical_channel,
+radio::BurstStatus FileTxSinkBackend::tune_channel(size_t logical_channel,
                                                   double hz,
                                                   double& actual_hz,
                                                   std::string& error)
@@ -172,11 +172,11 @@ echo::BurstStatus FileTxSinkBackend::tune_channel(size_t logical_channel,
     std::lock_guard<std::mutex> lk(mutex_);
     if (logical_channel != 0) {
         error = "file sink only tracks channel 0";
-        return echo::BurstStatus::BackendError;
+        return radio::BurstStatus::BackendError;
     }
     actual_freq_hz_ = hz;
     actual_hz = hz;
-    return echo::BurstStatus::Ok;
+    return radio::BurstStatus::Ok;
 }
 
 int64_t FileTxSinkBackend::device_time_ticks() const
@@ -185,7 +185,7 @@ int64_t FileTxSinkBackend::device_time_ticks() const
     return cursor_ticks_;
 }
 
-echo::TxAsyncCounts FileTxSinkBackend::tx_async_counts() const
+radio::TxAsyncCounts FileTxSinkBackend::tx_async_counts() const
 {
     std::lock_guard<std::mutex> lk(mutex_);
     return async_counts_;

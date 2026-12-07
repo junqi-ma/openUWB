@@ -53,7 +53,7 @@
  * exactly one layer appends the FCS, and it is the HRP modulation layer.
  * `encode()` returns the MAC payload only (14 / 24 / 29 B).  The single FCS
  * producer is `UwbHrpPacketSource` constructed with `append_fcs = true`,
- * which calls `mod::append_ieee_fcs()` on the PSDU it is given, producing
+ * which calls `openuwb::hrp::tx::append_ieee_fcs()` on the PSDU it is given, producing
  * 16 / 26 / 31 B.  Consequently `decode()` is strict about its input length:
  * a buffer that still carries the two FCS bytes is REJECTED
  * (`FrameError::LengthMismatch`) rather than silently reinterpreted, so a
@@ -761,7 +761,7 @@ inline const char* fcs_owner_to_string(FcsOwner o)
 // "how long is the PHR on the air" -- those differ and conflating them is how
 // a frame-duration budget gets understated.  The 13 information bits are
 // exactly the standard 2-octet PHY header: 2 data-rate + 7 PSDU-length + 1
-// ranging + 1 reserved + 2 preamble-duration index.  mod::encode_phr19()
+// ranging + 1 reserved + 2 preamble-duration index.  openuwb::hrp::tx::encode_phr19()
 // fills those 13 bits and SEC-DED(13,13)-codes them to 19 bits, which the
 // modulator spreads over 21 PHR symbols (19 coded bits + 2 trailing bits).
 // qa_uwb_twr_frame.cc asserts the 19 against the modulator's own constant.

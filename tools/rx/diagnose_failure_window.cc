@@ -35,7 +35,7 @@ int main(int argc,char**argv) try {
     // Reproduce the same epoch's 0.5 ms training and saturating SC16 subtraction.
     // Exported examples are away from update crossfades; hard-switch tables
     // are identical there. Handle any 20 ms boundary explicitly.
-    core::FixedToneCancelCore tone;core::FixedToneCancelConfig cfg;cfg.enable=true;
+    openuwb::dsp::FixedToneCancelCore tone;openuwb::dsp::FixedToneCancelConfig cfg;cfg.enable=true;
     cfg.crossfade_samples=0;std::string error;
     if(!tone.prepare(cfg,&error)) throw std::runtime_error(error);
     size_t done=0;
@@ -43,20 +43,20 @@ int main(int argc,char**argv) try {
         int64_t epoch=(ws+done)/tone.period_length_samples()*tone.period_length_samples();
         auto training=read(source,epoch,tone.training_length_samples());
         tone.begin_training(epoch);tone.add_training_samples(reinterpret_cast<int16_t*>(training.data()),training.size());
-        if(tone.finish_training()!=core::FixedToneTrainingStatus::Ok) throw std::runtime_error("tone");
+        if(tone.finish_training()!=openuwb::dsp::FixedToneTrainingStatus::Ok) throw std::runtime_error("tone");
         size_t n=std::min<size_t>(count-done,epoch+tone.period_length_samples()-ws-done);
         tone.cancel_in_place(reinterpret_cast<int16_t*>(x.data()+done),n,ws+done);done+=n;
     }
     auto taps=load<float>(res+"/resampler_65_48/taps_realtime_eq16.txt");
     auto tmpl=load<std::complex<float>>(res+"/reference_preamble_code10_998p4.cf32");
-    core::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
+    openuwb::dsp::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
-    const size_t made = core::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
+    const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
     openuwb::hrp::rx::HrpDemodConfig p;p.code_index=10;p.preamble_repetitions=256;p.cir_repetitions=246;
     p.sfd_mode="4z2";p.cir_soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
     p.rx_fast_sfd=true;p.rx_fast_cfo_rotation=true;p.rx_seed_refine_tail=true;
     p.rx_softchip_on_demand=true;p.rx_fused_payload_cmf=true;p.rx_fused_phr_cmf=true;
-    p.fused_gate_ppm=demod::core::kIntegerGridCeilingPpm;
+    p.fused_gate_ppm=openuwb::hrp::rx::core::kIntegerGridCeilingPpm;
     p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.locked_roi_samples=256;
     p.locked_allow_backtrack=false;p.timing_search_margin=0;p.timing_max_backtrack_symbols=0;
     if(mode=="acquire") {p.sync_strategy=openuwb::hrp::rx::SyncStrategy::Acquire;p.timing_search_margin=131072;p.timing_max_backtrack_symbols=128;}
@@ -69,8 +69,8 @@ int main(int argc,char**argv) try {
     if(mode=="dense") std::cerr << "dense: current SFD narrow scan is already dense\n";
     if(mode=="nominal") window_diag::nominal_period=true;
     const int64_t rel=std::llround((seed-ws)*65.0/48);
-    demod::core::DemodScratch scratch;
-    auto r=demod::core::demodulate_one(y.data(),made,p,0,rel,0,tmpl,scratch);
+    openuwb::hrp::rx::core::DemodScratch scratch;
+    auto r=openuwb::hrp::rx::core::demodulate_one(y.data(),made,p,0,rel,0,tmpl,scratch);
     std::ofstream local(out+".local.csv");local<<"call,want,radius,position,metric,threshold\n";
     for(auto &a:window_diag::locals) local<<a.call<<','<<a.want<<','<<a.radius<<','<<a.pos<<','<<a.metric<<','<<a.threshold<<'\n';
     std::ofstream sfd(out+".sfd.csv");sfd<<"call,expected,center,position,metric,threshold\n";
@@ -83,9 +83,9 @@ int main(int argc,char**argv) try {
     auto probe=p;probe.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;
     probe.locked_inner_symbols=0;probe.locked_roi_samples=8;
     probe.radar_verification_threshold=0;probe.timing_track_radius=8;
-    demod::TimingResult timing;demod::core::DemodScratch ps;
+    openuwb::hrp::rx::TimingResult timing;openuwb::hrp::rx::core::DemodScratch ps;
     const int64_t probe_seed=rel+std::llround((taps.size()-1)*0.5/48.0);
-    demod::core::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
+    openuwb::hrp::rx::core::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
     std::ofstream grid(out+".grid.csv");grid<<"symbol,position,metric,corr_re,corr_im\n";
     for(size_t k=0;k<timing.peak_samples.size();++k)
         grid<<k<<','<<timing.peak_samples[k]<<','<<timing.peak_metrics[k]<<','

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 // Half-open [lo, hi) window-relative sample interval.
 struct SampleRange {
     size_t lo = 0;
@@ -114,4 +114,4 @@ struct PacketExecutionPlan {
 };
 PacketExecutionPlan plan_packet_execution(
     const openuwb::hrp::rx::HrpDemodConfig& profile, const TimingResult& timing);
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

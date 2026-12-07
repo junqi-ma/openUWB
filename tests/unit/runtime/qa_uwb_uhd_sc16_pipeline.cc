@@ -29,7 +29,8 @@
 #include <thread>
 #include <vector>
 
-using namespace openuwb::pipeline;
+using namespace openuwb::runtime::rx;
+using namespace openuwb::radio;
 
 BOOST_AUTO_TEST_SUITE(qa_uwb_uhd_sc16_pipeline)
 
@@ -506,7 +507,7 @@ std::vector<float> load_taps_data(const std::string& rel)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_resampler_process_sc16_precision)
 {
-    using openuwb::core::RationalResampler65_48Core;
+    using openuwb::dsp::RationalResampler65_48Core;
 
     const std::vector<std::string> tap_files = {
         "resampler_65_48/taps_realtime_minorder.txt",
@@ -649,7 +650,7 @@ BOOST_AUTO_TEST_CASE(test_resampler_process_sc16_precision)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_resampler_process_sc16_chunking_and_streaming)
 {
-    using openuwb::core::RationalResampler65_48Core;
+    using openuwb::dsp::RationalResampler65_48Core;
 
     const std::vector<std::string> tap_files = {
         "resampler_65_48/taps_realtime_minorder.txt",

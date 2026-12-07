@@ -19,7 +19,7 @@
 #endif
 
 namespace openuwb {
-namespace core {
+namespace dsp {
 
 template <uint32_t Interp, uint32_t Decim>
 RationalResamplerLmCore<Interp, Decim>::RationalResamplerLmCore(const float* taps, size_t T)
@@ -38,7 +38,7 @@ RationalResamplerLmCore<Interp, Decim>::RationalResamplerLmCore(const float* tap
     // Refuse loudly on a machine that cannot execute the compiled backend
     // (explicit AVX2/AVX512 builds carry a target-CPU requirement).  The
     // check lives in a baseline-ISA TU; see uwb_simd.h.
-    simd::require_simd_backend();
+    openuwb::support::simd::require_simd_backend();
 
     if (taps == nullptr || T == 0) {
         throw std::invalid_argument(
@@ -3045,5 +3045,5 @@ size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16_internal(gr_complex* o
 }
 
 
-} // namespace core
+} // namespace dsp
 } // namespace openuwb

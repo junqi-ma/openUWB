@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace openuwb::demod::rxopt {
+namespace openuwb::hrp::rx::rxopt {
 
 struct BpmDecision {
     int8_t position;
@@ -45,4 +45,4 @@ inline float bpm_polarity_llr(const float* metrics)
     return positive - negative;
 }
 
-} // namespace openuwb::demod::rxopt
+} // namespace openuwb::hrp::rx::rxopt

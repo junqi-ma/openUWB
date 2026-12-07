@@ -53,7 +53,7 @@
 #include <vector>
 
 namespace openuwb {
-namespace echo {
+namespace radio {
 
 class FakeBurstBackend : public IRadioBurstBackend
 {
@@ -810,7 +810,7 @@ private:
     size_t d_unmatched_kept = 0; // bounded unmatched queue depth model
 };
 
-} // namespace echo
+} // namespace radio
 } // namespace openuwb
 
 #endif /* INCLUDED_OPENUWB_RADIO_FAKE_BURST_BACKEND_H */

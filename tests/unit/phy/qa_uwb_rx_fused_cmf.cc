@@ -19,7 +19,7 @@
 namespace {
 
 using namespace openuwb;
-using namespace openuwb::demod;
+using namespace openuwb::hrp::rx;
 using cf = std::complex<float>;
 using cd = std::complex<double>;
 
@@ -129,11 +129,11 @@ BOOST_AUTO_TEST_CASE(fused_cmf_decision_matches_bprf_demod)
 
     for (size_t code : { 9u, 10u, 11u, 12u }) {
         std::vector<int8_t> spread;
-        BOOST_REQUIRE(demod::core::detail::bprf_spreading(
+        BOOST_REQUIRE(openuwb::hrp::rx::core::detail::bprf_spreading(
             spread, code, 1344, rxfusion::kChipsPerBurst * symbols));
         for (int8_t pol : { int8_t(1), int8_t(-1) }) {
             std::vector<int8_t> g0_ref, g1_ref;
-            BOOST_REQUIRE(demod::core::detail::bprf_demod(
+            BOOST_REQUIRE(openuwb::hrp::rx::core::detail::bprf_demod(
                 soft, start, code, symbols, 8, 64, 1344, pol, g0_ref, g1_ref));
 
             rxfusion::Metrics metrics;
@@ -270,7 +270,7 @@ namespace {
 struct Packet {
     std::vector<uint8_t> wire;
     std::vector<cf> iq, sync;
-    mod::HrpModConfig cfg;
+    openuwb::hrp::tx::HrpModConfig cfg;
     static constexpr size_t seed = 2048;
 
     Packet(size_t bytes, size_t code)
@@ -278,18 +278,18 @@ struct Packet {
         wire.resize(bytes - 2);
         for (size_t j = 0; j < wire.size(); ++j)
             wire[j] = uint8_t(19 * j + code);
-        mod::append_ieee_fcs(wire);
+        openuwb::hrp::tx::append_ieee_fcs(wire);
         cfg.code_index = code;
         cfg.sync_repetitions = 64;
         cfg.sfd_mode = "4z2";
         cfg.peak_amplitude = .8f;
-        const size_t count = mod::packet_samples_998p4(
+        const size_t count = openuwb::hrp::tx::packet_samples_998p4(
             64, 8, wire.size(), false, &cfg.pulse);
-        mod::HrpModScratch scratch;
+        openuwb::hrp::tx::HrpModScratch scratch;
         scratch.reserve(127, count);
         std::vector<cf> wave(count);
         size_t written = 0;
-        BOOST_REQUIRE(mod::modulate_one(wire.data(), wire.size(), cfg,
+        BOOST_REQUIRE(openuwb::hrp::tx::modulate_one(wire.data(), wire.size(), cfg,
                                        scratch, wave.data(), wave.size(), written));
         BOOST_REQUIRE_EQUAL(written, count);
         sync.assign(wave.begin(), wave.begin() + 1016);
@@ -313,12 +313,12 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_rake_and_bypass)
         profile.cir_soft_chip_mode = mode;
         profile.cir_rake_top_k =
             (mode == openuwb::hrp::rx::CirSoftChipMode::Rake) ? 4 : 0;
-        demod::core::DemodScratch scratch;
+        openuwb::hrp::rx::core::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
-        const auto r = demod::core::demodulate_one(
+        const auto r = openuwb::hrp::rx::core::demodulate_one(
             packet.iq.data(), packet.iq.size(), profile, 61, Packet::seed, 0,
             packet.sync, scratch);
-        BOOST_REQUIRE_EQUAL(int(r.status), int(demod::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(r.payload.fcs_pass);
         // The fused kernel only supports the full integer-grid CMF; RAKE and
         // bypass route directly to the primary full-stream path without a
@@ -341,8 +341,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_pipeline_decodes_same_psdu)
                                   Packet::seed, packet.sync);
         const auto b = fast.run(packet.iq.data(), packet.iq.size(), 32,
                                 Packet::seed, packet.sync);
-        BOOST_REQUIRE_EQUAL(int(a.status), int(demod::DemodStatus::Success));
-        BOOST_REQUIRE_EQUAL(int(b.status), int(demod::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(a.payload.fcs_pass);
         BOOST_CHECK(b.payload.fcs_pass);
         BOOST_CHECK(a.payload.bytes == b.payload.bytes);
@@ -389,7 +389,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_corrupt_payload_falls_back_without_commit)
     BOOST_CHECK_EQUAL(b.stage_softchip_fallbacks, 0u);
     // A corrupted packet must never be reported as a successful commit.
     BOOST_CHECK(!b.payload.fcs_pass);
-    BOOST_CHECK(b.status != demod::DemodStatus::Success);
+    BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
     BOOST_CHECK_EQUAL(b.ns_sfd.sfd_start_chip, a.ns_sfd.sfd_start_chip);
 }
 
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_option_implies_prefix_path)
     openuwb::hrp::rx::BurstDemodulator fast(packet.iq.size(), 10, options);
     const auto r = fast.run(packet.iq.data(), packet.iq.size(), 51,
                             Packet::seed, packet.sync);
-    BOOST_REQUIRE_EQUAL(int(r.status), int(demod::DemodStatus::Success));
+    BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(r.payload.fcs_pass);
     BOOST_CHECK(r.payload.bytes == packet.wire);
     BOOST_CHECK_EQUAL(r.stage_fused_attempts, 1u);
@@ -481,38 +481,38 @@ BOOST_AUTO_TEST_CASE(r2_fir_diag_iq_boundary_and_short_by_one)
     // R2: test diagnose_softchip_fir_segments right boundary and out-of-bounds isolation.
     std::vector<cf> rx(64, cf(1.0f, 0.0f));
     std::vector<cf> taps(38, cf(1.0f, 0.0f));
-    demod::NsSfdResult ns_sfd;
+    openuwb::hrp::rx::NsSfdResult ns_sfd;
     ns_sfd.ok = true;
     ns_sfd.sfd_start_chip = 0;
     ns_sfd.sfd_end_chip = 0;
-    demod::PhrResult phr;
+    openuwb::hrp::rx::PhrResult phr;
     phr.ok = true;
     std::vector<cf> work;
-    demod::core::detail::SoftFirSegments seg;
+    openuwb::hrp::rx::core::detail::SoftFirSegments seg;
 
     // Case 1: total_chips=1, tap_count=38, chip_start=37, spc=2.
     // For chip 0: p = 37, fwd = 37, win = 0.
     // win + tap_count = 38.
     // When n = 38 (exact boundary):
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx.data(), 38, taps.data(), 38, 37, 1, 2.0, ns_sfd, phr, 0, work, seg));
     BOOST_CHECK_EQUAL(work[0], cf(38.0f, 0.0f));
 
     // Changing rx[38] (which is outside n=38) must not change the result with n=38.
     rx[38] = cf(999.0f, 999.0f);
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx.data(), 38, taps.data(), 38, 37, 1, 2.0, ns_sfd, phr, 0, work, seg));
     BOOST_CHECK_EQUAL(work[0], cf(38.0f, 0.0f));
 
     // When n = 37 (short by 1 sample):
     // win + tap_count = 38 > 37, falls back safely to scalar_dot which only sums 37 taps (0..36).
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx.data(), 37, taps.data(), 38, 37, 1, 2.0, ns_sfd, phr, 0, work, seg));
     BOOST_CHECK_EQUAL(work[0], cf(37.0f, 0.0f));
 
     // Changing rx[37] (outside n=37) must not change the result with n=37.
     rx[37] = cf(777.0f, 777.0f);
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx.data(), 37, taps.data(), 38, 37, 1, 2.0, ns_sfd, phr, 0, work, seg));
     BOOST_CHECK_EQUAL(work[0], cf(37.0f, 0.0f));
 
@@ -520,14 +520,14 @@ BOOST_AUTO_TEST_CASE(r2_fir_diag_iq_boundary_and_short_by_one)
     // 38 taps, chip_start=37, spc=2, total_chips=10, n=40. Physical allocation 56.
     std::vector<cf> rx_buf(56, cf(1.0f, 0.0f));
     std::vector<cf> work1, work2;
-    demod::core::detail::SoftFirSegments seg1, seg2;
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    openuwb::hrp::rx::core::detail::SoftFirSegments seg1, seg2;
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx_buf.data(), 40, taps.data(), 38, 37, 10, 2.0, ns_sfd, phr, 0, work1, seg1));
 
     // Modify samples beyond n=40:
     for (size_t i = 40; i < 56; ++i)
         rx_buf[i] = cf(100.0f, -50.0f);
-    BOOST_REQUIRE(demod::core::detail::diagnose_softchip_fir_segments(
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::diagnose_softchip_fir_segments(
         rx_buf.data(), 40, taps.data(), 38, 37, 10, 2.0, ns_sfd, phr, 0, work2, seg2));
 
     BOOST_REQUIRE_EQUAL(work1.size(), work2.size());
@@ -558,12 +558,12 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_decision_matches_bprf_demod_soft)
     size_t checked = 0;
     for (size_t code : { 9u, 10u, 11u, 12u }) {
         std::vector<int8_t> spread;
-        BOOST_REQUIRE(demod::core::detail::bprf_spreading(
+        BOOST_REQUIRE(openuwb::hrp::rx::core::detail::bprf_spreading(
             spread, code, 1344, rxfusion::kChipsPerBurst * symbols));
         for (int8_t pol : { int8_t(1), int8_t(-1) }) {
             std::vector<int8_t> g0_ref, g1_ref;
             std::vector<float> llr0_ref, llr1_ref;
-            BOOST_REQUIRE(demod::core::detail::bprf_demod_soft(
+            BOOST_REQUIRE(openuwb::hrp::rx::core::detail::bprf_demod_soft(
                 soft, start, code, symbols, 8, 64, 1344, pol, g0_ref, g1_ref,
                 llr0_ref, llr1_ref));
 
@@ -672,12 +672,12 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         profile.rx_softchip_on_demand = true;
         profile.rx_fused_payload_cmf = true;
         profile.rx_fused_phr_cmf = true;
-        demod::core::DemodScratch scratch;
+        openuwb::hrp::rx::core::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
-        const auto r = demod::core::demodulate_one(
+        const auto r = openuwb::hrp::rx::core::demodulate_one(
             packet.iq.data(), packet.iq.size(), profile, 71, Packet::seed, 0,
             packet.sync, scratch);
-        BOOST_REQUIRE_EQUAL(int(r.status), int(demod::DemodStatus::Success));
+        BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_REQUIRE(r.payload.fcs_pass);
         BOOST_CHECK(r.payload.bytes == packet.wire);
         BOOST_CHECK_EQUAL(r.stage_fused_attempts, 1u);
@@ -693,9 +693,9 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         BOOST_REQUIRE_EQUAL(scratch.fused_phr.llr0.size(), size_t(21));
         std::vector<int8_t> g0, g1;
         rxfusion::decide_bpm(scratch.fused.metrics, g0, g1);
-        demod::PayloadResult hard;
+        openuwb::hrp::rx::PayloadResult hard;
         const size_t psdu_bits = static_cast<size_t>(r.phr.psdu_length) * 8;
-        BOOST_REQUIRE(demod::core::detail::decode_payload_hard(
+        BOOST_REQUIRE(openuwb::hrp::rx::core::detail::decode_payload_hard(
             scratch.fused_phr.g0, scratch.fused_phr.g1, g0, g1, psdu_bits,
             hard));
         BOOST_CHECK(hard.fcs_pass);
@@ -709,8 +709,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         std::vector<int8_t> sg0, sg1;
         std::vector<float> llr0, llr1;
         rxfusion::decide_bpm_soft(scratch.fused.metrics, sg0, sg1, llr0, llr1);
-        demod::PayloadResult soft;
-        BOOST_REQUIRE(demod::core::detail::decode_payload_soft(
+        openuwb::hrp::rx::PayloadResult soft;
+        BOOST_REQUIRE(openuwb::hrp::rx::core::detail::decode_payload_soft(
             scratch.fused_phr.llr0, scratch.fused_phr.llr1, llr0, llr1,
             psdu_bits, soft));
         BOOST_CHECK(soft.fcs_pass);
@@ -729,10 +729,10 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_llr_rescues_hard_viterbi_failure)
     Packet packet(127, 9);
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
-    BOOST_REQUIRE(mod::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
-    mod::HrpModScratch mod_scratch;
-    mod::detail::HrpCodedGeometry geom;
-    BOOST_REQUIRE(mod::detail::encode_hrp_packet(
+    BOOST_REQUIRE(openuwb::hrp::tx::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::detail::HrpCodedGeometry geom;
+    BOOST_REQUIRE(openuwb::hrp::tx::detail::encode_hrp_packet(
         packet.wire.data(), packet.wire.size(), packet.cfg, mod_scratch, sfd,
         n_sfd, geom));
 
@@ -769,10 +769,10 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_llr_rescues_hard_viterbi_failure)
             const std::vector<float> l0d(llr0.begin() + 21, llr0.end());
             const std::vector<float> l1d(llr1.begin() + 21, llr1.end());
 
-            demod::PayloadResult hard, soft;
-            const bool hd = demod::core::detail::decode_payload_hard(
+            openuwb::hrp::rx::PayloadResult hard, soft;
+            const bool hd = openuwb::hrp::rx::core::detail::decode_payload_hard(
                 h0p, h1p, h0d, h1d, psdu_bits, hard);
-            const bool sd = demod::core::detail::decode_payload_soft(
+            const bool sd = openuwb::hrp::rx::core::detail::decode_payload_soft(
                 l0p, l1p, l0d, l1d, psdu_bits, soft);
             const bool hpass = hd && hard.fcs_pass;
             const bool spass = sd && soft.fcs_pass;
@@ -828,9 +828,9 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
             profile.rx_softchip_on_demand = true;
             profile.rx_fused_payload_cmf = true;
             profile.rx_fused_phr_cmf = true;
-            demod::core::DemodScratch scratch;
+            openuwb::hrp::rx::core::DemodScratch scratch;
             scratch.reserve(noisy.size());
-            const auto r = demod::core::demodulate_one(
+            const auto r = openuwb::hrp::rx::core::demodulate_one(
                 noisy.data(), noisy.size(), profile, 81, Packet::seed, 0,
                 packet.sync, scratch);
             BOOST_TEST_MESSAGE("probe sigma=" << sigma << " trial=" << trial
@@ -856,8 +856,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
 
             std::vector<int8_t> g0, g1;
             rxfusion::decide_bpm(scratch.fused.metrics, g0, g1);
-            demod::PayloadResult hard;
-            const bool hd = demod::core::detail::decode_payload_hard(
+            openuwb::hrp::rx::PayloadResult hard;
+            const bool hd = openuwb::hrp::rx::core::detail::decode_payload_hard(
                 scratch.fused_phr.g0, scratch.fused_phr.g1, g0, g1,
                 psdu_bits, hard);
             if (hd && hard.fcs_pass) {
@@ -896,10 +896,10 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
     Packet packet(127, 9);
     const int8_t* sfd = nullptr;
     size_t n_sfd = 0;
-    BOOST_REQUIRE(mod::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
-    mod::HrpModScratch mod_scratch;
-    mod::detail::HrpCodedGeometry geom;
-    BOOST_REQUIRE(mod::detail::encode_hrp_packet(
+    BOOST_REQUIRE(openuwb::hrp::tx::detail::sfd_lookup(packet.cfg.sfd_mode, sfd, n_sfd));
+    openuwb::hrp::tx::HrpModScratch mod_scratch;
+    openuwb::hrp::tx::detail::HrpCodedGeometry geom;
+    BOOST_REQUIRE(openuwb::hrp::tx::detail::encode_hrp_packet(
         packet.wire.data(), packet.wire.size(), packet.cfg, mod_scratch, sfd,
         n_sfd, geom));
 
@@ -935,17 +935,17 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
     std::copy(mod0.begin(), mod0.end(), j0.begin() + 21);
     std::copy(mod1.begin(), mod1.end(), j1.begin() + 21);
     std::vector<int8_t> sp_dec;
-    demod::core::detail::vitdec_cl3_soft(j0.data(), j1.data(), total, sp_dec);
+    openuwb::hrp::rx::core::detail::vitdec_cl3_soft(j0.data(), j1.data(), total, sp_dec);
     std::vector<int8_t> sp_cw(sp_dec.begin() + 19,
                               sp_dec.begin() + (total - 2));
-    demod::PayloadResult sp_pay;
+    openuwb::hrp::rx::PayloadResult sp_pay;
     const bool sp_rs_ok =
-        demod::core::detail::finish_rs_crc_payload(sp_cw, psdu_bits, sp_pay);
+        openuwb::hrp::rx::core::detail::finish_rs_crc_payload(sp_cw, psdu_bits, sp_pay);
     BOOST_CHECK(!(sp_rs_ok && sp_pay.fcs_pass));
 
     // decode_payload_soft() must rescue the exact wire bytes via Step 2.
-    demod::PayloadResult rescued;
-    BOOST_REQUIRE(demod::core::detail::decode_payload_soft(
+    openuwb::hrp::rx::PayloadResult rescued;
+    BOOST_REQUIRE(openuwb::hrp::rx::core::detail::decode_payload_soft(
         llr0p, llr1p, mod0, mod1, psdu_bits, rescued));
     BOOST_CHECK(rescued.fcs_pass);
     BOOST_CHECK(rescued.bytes == packet.wire);
@@ -960,8 +960,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
         for (float& x : nl1p) x = nd(rng);
         for (float& x : nl0) x = nd(rng);
         for (float& x : nl1) x = nd(rng);
-        demod::PayloadResult nres;
-        if (demod::core::detail::decode_payload_soft(
+        openuwb::hrp::rx::PayloadResult nres;
+        if (openuwb::hrp::rx::core::detail::decode_payload_soft(
                 nl0p, nl1p, nl0, nl1, psdu_bits, nres) &&
             nres.fcs_pass) {
             ++false_crc;
@@ -1054,7 +1054,7 @@ bool compare_fused_cfo(const FusedCfoInput& in,
     }
 
     std::vector<cf> derotated(in.rx.size());
-    openuwb::demod::rxopt::derotate_range_scalar(
+    openuwb::hrp::rx::rxopt::derotate_range_scalar(
         derotated.data(), rx_ptr, in.rx.size(), 0, in.rx.size(), w);
 
     rxfusion::Metrics reference;

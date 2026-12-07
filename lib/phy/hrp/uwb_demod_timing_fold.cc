@@ -20,7 +20,7 @@
 #include <limits>
 #include <vector>
 
-namespace openuwb::demod::core {
+namespace openuwb::hrp::rx::core {
 namespace detail {
 
 FoldPhaseProbe probe_fold_phase(const std::complex<float>* rx,
@@ -507,4 +507,4 @@ bool fold_anchor_fit(const std::complex<float>* rx,
 
 } // namespace detail
 
-} // namespace openuwb::demod::core
+} // namespace openuwb::hrp::rx::core

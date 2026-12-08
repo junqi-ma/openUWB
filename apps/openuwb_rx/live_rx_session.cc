@@ -15,11 +15,12 @@
 
 #include "console_reporter.h"
 #include "../bpm_ablation_env.h"
+#include "../common/cli_parse.h"
 
-#include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
@@ -28,10 +29,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <csignal>
-#include <cstdlib>
-#include <cstring>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -43,10 +40,7 @@
 using namespace openuwb;
 
 namespace openuwb {
-namespace app {
-
-static volatile std::sig_atomic_t interrupted = 0;
-static void on_signal(int) { interrupted = 1; }
+namespace apps {
 
 namespace {
 
@@ -64,19 +58,6 @@ sic::SicEstimatorBackend sic_backend_from_cli(const std::string& s)
     return sic::SicEstimatorBackend::Ipatov; // "ipatov"
 }
 
-std::string taps_file_for(const std::string& taps)
-{
-    if (taps == "quality")    return "taps_quality_minorder.txt";
-    if (taps == "eq32")       return "taps_quality_eq32.txt";
-    if (taps == "realtime")   return "taps_realtime_minorder.txt";
-    if (taps == "eq16")       return "taps_realtime_eq16.txt";
-    if (taps == "ch250_eq16") return "taps_ch250_eq16.txt";
-    if (taps == "ch250_eq24") return "taps_ch250_eq24.txt";
-    if (taps == "ch250_eq32") return "taps_ch250_eq32.txt";
-    if (taps == "ch250_eq48") return "taps_ch250_eq48.txt";
-    throw std::runtime_error("--taps " + taps + " is not a known tap set");
-}
-
 template <class T>
 std::vector<T> load(const std::string& path)
 {
@@ -91,45 +72,32 @@ std::vector<T> load(const std::string& path)
 
 int run_live_rx(const LiveRxConfig& o)
 {
-    std::signal(SIGINT, on_signal);
-    std::signal(SIGTERM, on_signal);
+    runtime::SignalStopGuard signal_guard;
 
-    const std::string res_root = resolve_res_dir(o);
-    const auto taps = load<float>(
-        res_root + "/resampler_65_48/" + taps_file_for(o.taps));
-    const auto tmpl = load<std::complex<float>>(
-        res_root + "/reference_preamble_code10_998p4.cf32");
+    const std::string taps_path = runtime::resolve_rx_resampler_taps(
+        fs, o.taps, o.res_dir, /*allow_fallback=*/false);
+    if (taps_path.empty())
+        throw std::runtime_error(
+            "--taps " + o.taps + " not found under --res-dir '" + o.res_dir +
+            "' (expected resampler_65_48/taps_*.txt; set UWB_RESOURCE_DIR or "
+            "pass --res-dir)");
+    const auto taps = load<float>(taps_path);
+    const std::string tmpl_path = runtime::resolve_resource_file(
+        {"reference_preamble_code10_998p4.cf32"}, o.res_dir);
+    if (tmpl_path.empty())
+        throw std::runtime_error(
+            "reference_preamble_code10_998p4.cf32 not found under --res-dir '" +
+            o.res_dir + "' (set UWB_RESOURCE_DIR or pass --res-dir)");
+    const auto tmpl = load<std::complex<float>>(tmpl_path);
 
     // ---- PHY-derived target window geometry ------------------------------
-    openuwb::hrp::rx::DemodConfig geom;
-    geom.frame.code_index = 10;
-    geom.frame.sync_repetitions = 256;
-    geom.frame.sfd_mode = "4z2";
-    geom.frame.max_psdu_bytes = 127;
-    const size_t work_span = openuwb::hrp::tx::packet_samples_998p4(
-        geom.frame.sync_repetitions, 8, geom.frame.max_psdu_bytes);
-    const size_t native_span =
-        size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
     const size_t pre_guard = pre;
     const size_t post_guard = o.post_guard;
-    if (pre_guard + native_span + post_guard > window)
-        throw std::runtime_error("target window geometry exceeds the job buffer");
-    const size_t locked_roi_native =
-        size_t(std::llround(double(o.locked_roi) * 48.0 / 65.0));
-    const size_t resampler_delay_native = size_t(
-        std::llround(0.5 * double(taps.size() - 1) * 48.0 / 65.0));
-    const size_t locked_pre_guard_min =
-        locked_roi_native + resampler_delay_native + 1024;
-    if (o.locked_pre_guard < locked_pre_guard_min)
-        throw std::runtime_error(
-            "--locked-pre-guard must be >= " +
-            std::to_string(locked_pre_guard_min) +
-            " (locked ROI " + std::to_string(locked_roi_native) +
-            " + resampler group delay " + std::to_string(resampler_delay_native) +
-            " + 1024 margin native samples)");
-    if (o.locked_pre_guard + native_span + post_guard > window)
-        throw std::runtime_error(
-            "locked target window geometry exceeds the job buffer");
+    const runtime::rx::LiveRxGeometry geo =
+        runtime::rx::validate_live_rx_geometry(
+            pre_guard, o.locked_pre_guard, post_guard, window,
+            o.locked_roi, taps.size());
+    const size_t locked_roi_native = geo.locked_roi_native;
 
     // ---- demodulation profiles ------------------------------------------
     openuwb::hrp::rx::DemodConfig acq =
@@ -267,7 +235,7 @@ int run_live_rx(const LiveRxConfig& o)
         cfg.acquisition.xcorr_config.par_thr = o.acq_xcorr_par;
     }
     cfg.duration_s = o.seconds;
-    cfg.interrupted = &interrupted;
+    cfg.stop_token = signal_guard.token();
     cfg.report_interference_events = true;
     cfg.catch_worker_exceptions = true;
 
@@ -317,7 +285,8 @@ int run_live_rx(const LiveRxConfig& o)
             colon + 1 >= o.cir_udp.size())
             throw std::runtime_error("--cir-udp must be host:port");
         const std::string host = o.cir_udp.substr(0, colon);
-        const unsigned long port = std::stoul(o.cir_udp.substr(colon + 1));
+        const std::string port_text = o.cir_udp.substr(colon + 1);
+        const size_t port = cli_require_size("--cir-udp port", port_text.c_str());
         if (port == 0 || port > 65535)
             throw std::runtime_error("--cir-udp port out of range");
         cir_udp_sink = std::make_unique<runtime::rx::Ucr5UdpCirSink>(
@@ -390,5 +359,5 @@ int run_live_rx(const LiveRxConfig& o)
     return engine.failed() ? 2 : 0;
 }
 
-} // namespace app
+} // namespace apps
 } // namespace openuwb

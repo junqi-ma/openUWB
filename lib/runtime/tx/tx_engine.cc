@@ -7,6 +7,11 @@
 
 #include <openuwb/runtime/tx/tx_engine.h>
 
+#include <openuwb/radio/file_tx_burst_sink.h>
+#include <openuwb/radio/fake_tx_burst_sink.h>
+#ifdef UWB_HAVE_UHD
+#include <openuwb/radio/uhd_tx_burst_sink.h>
+#endif
 #include <openuwb/runtime/core/resource_locator.h>
 
 #include <algorithm>
@@ -111,10 +116,30 @@ bool load_waveform_file(const std::string& path,
     return runtime::load_binary_vector(path, out, error);
 }
 
+/// Finalizes an owned FileTxBurstSink exactly once on every run() exit path.
+struct FileSinkFinalizer {
+    radio::FileTxBurstSink* sink = nullptr;
+
+    FileSinkFinalizer() = default;
+    explicit FileSinkFinalizer(radio::FileTxBurstSink* s) : sink(s) {}
+    ~FileSinkFinalizer()
+    {
+        if (sink != nullptr)
+            sink->finalize();
+    }
+    FileSinkFinalizer(const FileSinkFinalizer&) = delete;
+    FileSinkFinalizer& operator=(const FileSinkFinalizer&) = delete;
+};
+
 } // namespace
 
 TxEngine::TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstSink& backend)
-    : cfg_(cfg), backend_(backend)
+    : cfg_(cfg), backend_(&backend)
+{
+}
+
+TxEngine::TxEngine(const TxEngineConfig& cfg)
+    : cfg_(cfg)
 {
 }
 
@@ -123,13 +148,59 @@ void TxEngine::request_stop()
     stop_requested_.store(true, std::memory_order_release);
     if (cfg_.frame_source)
         cfg_.frame_source->request_stop();
-    backend_.request_stop();
+    if (backend_ != nullptr)
+        backend_->request_stop();
 }
 
 bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 {
     stats_out = TxEngineStats{};
     error.clear();
+
+    // Construct the backend from the flattened config unless one was injected.
+    std::unique_ptr<radio::ITxBurstSink> backend_owner;
+    radio::FileTxBurstSink* file_sink = nullptr;
+    if (backend_ == nullptr) {
+        switch (cfg_.backend_kind) {
+        case TxBackendKind::FileSink: {
+            if (cfg_.sink_file.empty()) {
+                error = "TxBackendKind::FileSink requires a non-empty sink_file";
+                return false;
+            }
+            radio::FileTxBurstSink::Config fcfg;
+            fcfg.output_sc16_path = cfg_.sink_file;
+            fcfg.rate_hz = cfg_.burst.rate_hz;
+            fcfg.center_freq_hz = cfg_.burst.channels.empty()
+                ? 6489.6e6
+                : cfg_.burst.channels[0].center_freq_hz;
+            auto sink = std::make_unique<radio::FileTxBurstSink>(fcfg);
+            file_sink = sink.get();
+            backend_owner = std::move(sink);
+            break;
+        }
+        case TxBackendKind::Fake: {
+            radio::FakeTxBurstSink::Config fcfg;
+            fcfg.device_time_start = 0;
+            fcfg.device_time_auto_advance = (cfg_.fake_auto_advance_ticks > 0)
+                ? cfg_.fake_auto_advance_ticks
+                : cfg_.scheduler.pri_num;
+            fcfg.channel_count = cfg_.burst.channels.size();
+            backend_owner = std::make_unique<radio::FakeTxBurstSink>(fcfg);
+            break;
+        }
+        case TxBackendKind::Uhd:
+        default:
+#ifdef UWB_HAVE_UHD
+            backend_owner = std::make_unique<radio::UhdTxBurstSink>(cfg_.burst);
+            break;
+#else
+            error = "UHD support is disabled in this build (TxBackendKind::Uhd)";
+            return false;
+#endif
+        }
+    }
+    radio::ITxBurstSink* backend = backend_ ? backend_ : backend_owner.get();
+    FileSinkFinalizer file_finalizer(file_sink);
 
     const bool realtime =
         cfg_.frame_source && !cfg_.frame_source->is_static();
@@ -187,13 +258,13 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         support::BurstSchedulePrepared sched_prep;
         if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
             return false;
-        if (!backend_.prepare(error))
+        if (!backend->prepare(error))
             return false;
 
         const int64_t arm_ticks =
             std::max<int64_t>(sched_prep.pre_guard_ticks + 1,
                               std::llround(cfg_.arm_delay_s * cfg_.burst.rate_hz));
-        const int64_t now0 = backend_.device_time_ticks();
+        const int64_t now0 = backend->device_time_ticks();
 
         support::BurstScheduleGrid grid(sched_prep);
         if (!grid.arm(now0 + arm_ticks, 0)) {
@@ -220,8 +291,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         const auto t_start = SteadyClock::now();
         uint64_t seq = 0;
 
-        while (!stop_requested_.load(std::memory_order_acquire) &&
-               !backend_.stop_requested()) {
+        while (!stop_requested() &&
+               !backend->stop_requested()) {
             if (cfg_.max_pulses > 0 && seq >= cfg_.max_pulses)
                 break;
             if (cfg_.duration_s > 0.0) {
@@ -253,7 +324,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             support::ScheduledBurstSlot slot;
             int64_t tx_ticks = 0;
             if (cfg_.burst.timed_mode) {
-                const int64_t now = backend_.device_time_ticks();
+                const int64_t now = backend->device_time_ticks();
                 const auto st = grid.next_schedule(now, slot);
                 if (st == support::BurstScheduleStatus::SkipLimitExceeded ||
                     st == support::BurstScheduleStatus::GridOverflow ||
@@ -322,7 +393,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 
             openuwb::radio::TxSendResult res;
             ++stats_out.pulses_attempted;
-            const auto bst = backend_.send_burst(req, res);
+            const auto bst = backend->send_burst(req, res);
             if (bst == radio::BurstStatus::Ok ||
                 bst == radio::BurstStatus::PartialHandled) {
                 ++stats_out.pulses_sent;
@@ -339,7 +410,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 
         stats_out.elapsed_s = std::chrono::duration<double>(
             SteadyClock::now() - t_start).count();
-        stats_out.tx_async = backend_.tx_async_counts();
+        stats_out.tx_async = backend->tx_async_counts();
         return true;
     }
 
@@ -381,7 +452,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     support::BurstSchedulePrepared sched_prep;
     if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
         return false;
-    if (!backend_.prepare(error))
+    if (!backend->prepare(error))
         return false;
 
     const double rate_hz = cfg_.burst.rate_hz;
@@ -429,8 +500,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         local.synth.psdu.reserve(127);
         local.synth.mod_cfg.sfd_mode = "ieee";
         uint64_t seq = 0;
-        while (!stop_requested_.load(std::memory_order_acquire) &&
-               !backend_.stop_requested() && !abort.load()) {
+        while (!stop_requested() &&
+               !backend->stop_requested() && !abort.load()) {
             if (cfg_.max_pulses > 0 && seq >= cfg_.max_pulses)
                 break;
             if (cfg_.duration_s > 0.0 && elapsed_s() >= cfg_.duration_s)
@@ -440,12 +511,12 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             {
                 std::unique_lock<std::mutex> lk(m);
                 while (slots[idx].state != TxSlot::State::Free) {
-                    if (stop_requested_.load() || backend_.stop_requested() ||
+                    if (stop_requested() || backend->stop_requested() ||
                         abort.load())
                         break;
                     cv_space.wait_for(lk, std::chrono::milliseconds(10));
                 }
-                if (stop_requested_.load() || backend_.stop_requested() ||
+                if (stop_requested() || backend->stop_requested() ||
                     abort.load())
                     break;
                 slots[idx].state = TxSlot::State::Filling;
@@ -608,20 +679,20 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 
     // Optional low-jitter device-time extrapolation.  Disabled by default for
     // Fake/File backends, whose device time only moves on send_burst.
-    int64_t anchor_ticks = backend_.device_time_ticks();
+    int64_t anchor_ticks = backend->device_time_ticks();
     SteadyClock::time_point anchor_time = SteadyClock::now();
     const int64_t resync_ticks =
         safe_switch_period_ticks(cfg_.resync_period_s, rate_hz);
 
     auto now_estimate = [&]() -> int64_t {
         if (!cfg_.estimate_device_time)
-            return backend_.device_time_ticks();
+            return backend->device_time_ticks();
         const auto t = SteadyClock::now();
         const int64_t elapsed_ticks = static_cast<int64_t>(
             std::llround(std::chrono::duration<double>(t - anchor_time).count() *
                          rate_hz));
         if (resync_ticks > 0 && elapsed_ticks >= resync_ticks) {
-            anchor_ticks = backend_.device_time_ticks();
+            anchor_ticks = backend->device_time_ticks();
             anchor_time = t;
             return anchor_ticks;
         }
@@ -727,8 +798,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     };
 
     while (!finish) {
-        if (stop_requested_.load(std::memory_order_acquire) ||
-            backend_.stop_requested())
+        if (stop_requested() ||
+            backend->stop_requested())
             break;
 
         const size_t idx = static_cast<size_t>(seq % depth);
@@ -738,8 +809,8 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
         {
             std::unique_lock<std::mutex> lk(m);
             while (true) {
-                if (stop_requested_.load(std::memory_order_acquire) ||
-                    backend_.stop_requested() || abort.load()) {
+                if (stop_requested() ||
+                    backend->stop_requested() || abort.load()) {
                     finish = true;
                     break;
                 }
@@ -800,7 +871,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             std::fabs(slot.spec.center_freq_hz_override - current_freq) > 1.0) {
             double actual = current_freq;
             std::string terr;
-            const auto tst = backend_.tune_channel(
+            const auto tst = backend->tune_channel(
                 0, slot.spec.center_freq_hz_override, actual, terr);
             if (tst != radio::BurstStatus::Ok) {
                 std::unique_lock<std::mutex> lk(m);
@@ -814,7 +885,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
             ++stats_out.tunes;
             grid_valid = false;
             have_last_tx = false;
-            anchor_ticks = backend_.device_time_ticks();
+            anchor_ticks = backend->device_time_ticks();
             anchor_time = SteadyClock::now();
         }
 
@@ -893,7 +964,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
 
         openuwb::radio::TxSendResult res;
         ++stats_out.pulses_attempted;
-        const auto bst = backend_.send_burst(req, res);
+        const auto bst = backend->send_burst(req, res);
 
         {
             std::unique_lock<std::mutex> lk(m);
@@ -964,7 +1035,7 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     }
 
     stats_out.elapsed_s = elapsed_s();
-    stats_out.tx_async = backend_.tx_async_counts();
+    stats_out.tx_async = backend->tx_async_counts();
     return error.empty();
 }
 

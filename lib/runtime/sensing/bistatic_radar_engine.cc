@@ -61,7 +61,8 @@ void BistaticRadarEngine::request_stop()
 
 bool BistaticRadarEngine::stop_requested() const
 {
-    return stop_requested_.load(std::memory_order_acquire);
+    return stop_requested_.load(std::memory_order_acquire) ||
+           cfg_.stop_token.stop_requested();
 }
 
 bool BistaticRadarEngine::run(
@@ -466,6 +467,7 @@ bool BistaticRadarEngine::run(
     ecfg.clamp_seed_window_to_valid_begin = true;
     ecfg.eof_flush_partial = true;
     ecfg.min_preamble_native = min_preamble_native;
+    ecfg.stop_token = cfg_.stop_token;
 
     ecfg.packet_callback =
         [&](const openuwb::runtime::rx::PacketRequest& job,

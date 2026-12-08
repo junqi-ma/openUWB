@@ -8,6 +8,8 @@
 #include "radar_cli.h"
 #include "radar_session.h"
 
+#include "../common/app_exit.h"
+
 #include <iostream>
 #include <string>
 
@@ -24,5 +26,7 @@ int main(int argc, char** argv)
         openuwb::apps::print_openuwb_radar_usage(argv[0]);
         return 0;
     }
-    return openuwb::apps::run_openuwb_radar(opts);
+    return openuwb::apps::run_app_main("radar", [&] {
+        return openuwb::apps::run_openuwb_radar(opts);
+    });
 }

@@ -18,6 +18,7 @@
 
 #include <openuwb/support/api.h>
 #include <openuwb/radio/tx_burst_sink.h>
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/support/domain_config.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
@@ -31,6 +32,13 @@
 
 namespace openuwb {
 namespace runtime { namespace tx {
+
+/// Backend selected by TxEngine when it owns the sink (no injected backend).
+enum class TxBackendKind : uint8_t {
+    Uhd = 0,
+    FileSink = 1,
+    Fake = 2,
+};
 
 struct TxEngineConfig {
     support::TxConfig domain_cfg;
@@ -67,6 +75,16 @@ struct TxEngineConfig {
     /// Disable for backends (Fake/File) whose device time only advances on
     /// send_burst, where wall-clock extrapolation would diverge.
     bool estimate_device_time = false;
+
+    /// Unified stop contract: checked alongside TxEngine::request_stop().
+    runtime::StopToken stop_token{};
+    /// Backend constructed by TxEngine when no sink is injected.
+    TxBackendKind backend_kind = TxBackendKind::Uhd;
+    /// Output .sc16 path for TxBackendKind::FileSink (must be non-empty).
+    std::string sink_file;
+    /// Fake backend device-time auto advance in ticks; <= 0 selects
+    /// scheduler.pri_num.
+    int64_t fake_auto_advance_ticks = 0;
 };
 
 struct TxEngineStats {
@@ -102,17 +120,21 @@ struct TxEngineStats {
 class UWB_API TxEngine {
 public:
     TxEngine(const TxEngineConfig& cfg, openuwb::radio::ITxBurstSink& backend);
+    /// Own the backend: run() constructs it from cfg_.backend_kind and
+    /// fail-closes when the requested backend is unavailable in this build.
+    explicit TxEngine(const TxEngineConfig& cfg);
 
     bool run(TxEngineStats& stats_out, std::string& error);
     void request_stop();
     bool stop_requested() const noexcept
     {
-        return stop_requested_.load(std::memory_order_acquire);
+        return stop_requested_.load(std::memory_order_acquire) ||
+               cfg_.stop_token.stop_requested();
     }
 
 private:
     TxEngineConfig cfg_;
-    openuwb::radio::ITxBurstSink& backend_;
+    openuwb::radio::ITxBurstSink* backend_ = nullptr;
     std::atomic<bool> stop_requested_{ false };
 };
 

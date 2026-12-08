@@ -17,6 +17,7 @@
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/radio/trx_echo_backend.h>
 #include <openuwb/radio/uhd_config.h>
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/sensing/radar_cir_core.h>
@@ -76,6 +77,13 @@ enum class MonostaticCirOrigin : uint8_t {
     FirstPath = 1,
 };
 
+/// Flattened backend selection: the engine owns the backend when constructed
+/// without an injected reference (fail-closed on no-UHD for `Uhd`).
+enum class RadarBackendKind : uint8_t {
+    Uhd = 0,
+    Fake = 1,
+};
+
 struct MonostaticRadarConfig {
     double native_rate_hz = support::kNativeRate737p28MHz; // 737.28e6 or 491.52e6
     double center_freq_hz = 6489.6e6;
@@ -102,6 +110,15 @@ struct MonostaticRadarConfig {
     size_t sic_code_index = 10;
     size_t sic_sync_reps = 64;
     std::string sic_sfd_mode = "4z2";
+
+    // Unified stop contract (SIGINT/SIGTERM guard or caller-owned atomic).
+    runtime::StopToken stop_token{};
+    // Flattened backend selection (used only by the no-backend constructor).
+    RadarBackendKind backend_kind = RadarBackendKind::Uhd;
+    radio::UhdBurstBackendConfig uhd_cfg{};
+    // Fake backend device clock advance per burst; <= 0 selects
+    // scheduler.pri_num.
+    int64_t fake_auto_advance_ticks = 0;
 };
 
 struct MonostaticRadarStats {
@@ -166,6 +183,10 @@ public:
                           radio::ITrxEchoBackend& backend,
                           ICirSink* sink);
 
+    /// No-backend constructor: `run()` constructs the backend from
+    /// `cfg.backend_kind` (fail-closed when UHD is unavailable).
+    MonostaticRadarEngine(const MonostaticRadarConfig& cfg, ICirSink* sink);
+
     void set_boundary_hook(BurstBoundaryHook hook)
     {
         boundary_hook_ = std::move(hook);
@@ -183,12 +204,13 @@ public:
     void request_stop();
     bool stop_requested() const noexcept
     {
-        return stop_requested_.load(std::memory_order_acquire);
+        return stop_requested_.load(std::memory_order_acquire) ||
+               cfg_.stop_token.stop_requested();
     }
 
 private:
     MonostaticRadarConfig cfg_;
-    radio::ITrxEchoBackend& backend_;
+    radio::ITrxEchoBackend* backend_ = nullptr;
     ICirSink* sink_ = nullptr;
     BurstBoundaryHook boundary_hook_;
     BurstOutputCallback output_cb_;

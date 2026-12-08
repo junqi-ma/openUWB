@@ -7,6 +7,8 @@
 
 #include "tx_cli.h"
 
+#include "../common/cli_parse.h"
+
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
@@ -27,65 +29,15 @@ namespace {
 using openuwb::support::parse_hex_bytes;
 using openuwb::support::split_csv;
 
-// The support parsers take a string_view; the argv call sites pass a char*
-// that may be null, so the null guard stays here.
-bool parse_double(const char* s, double& out)
-{
-    return s != nullptr && openuwb::support::parse_double(s, out);
-}
-
-bool parse_u64(const char* s, uint64_t& out)
-{
-    return s != nullptr && openuwb::support::parse_u64(s, out);
-}
-
-bool parse_size_list(const std::string& s,
-                     std::vector<size_t>& out,
-                     std::string& error,
-                     size_t lo,
-                     size_t hi)
-{
-    out.clear();
-    for (const auto& tok : split_csv(s)) {
-        char* end = nullptr;
-        const unsigned long long v = std::strtoull(tok.c_str(), &end, 10);
-        if (!end || *end != '\0' || v < lo || v > hi) {
-            error = "invalid list element: " + tok;
-            return false;
-        }
-        out.push_back(static_cast<size_t>(v));
-    }
-    return !out.empty();
-}
-
 bool parse_u8_list(const std::string& s,
                    std::vector<uint8_t>& out,
                    std::string& error)
 {
     std::vector<size_t> tmp;
-    if (!parse_size_list(s, tmp, error, 0, 1))
+    if (!cli_parse_size_list(s, tmp, error, 0, 1))
         return false;
     out.assign(tmp.begin(), tmp.end());
     return true;
-}
-
-bool parse_double_list(const std::string& s,
-                       std::vector<double>& out,
-                       std::string& error,
-                       bool require_positive)
-{
-    out.clear();
-    for (const auto& tok : split_csv(s)) {
-        char* end = nullptr;
-        const double v = std::strtod(tok.c_str(), &end);
-        if (!end || *end != '\0' || !std::isfinite(v) ||
-            (require_positive && !(v > 0.0))) {
-            error = "invalid list element: " + tok;
-            return false;
-        }
-        out.push_back(v);
-    }
-    return !out.empty();
 }
 
 bool parse_float_list(const std::string& s,
@@ -93,7 +45,7 @@ bool parse_float_list(const std::string& s,
                       std::string& error)
 {
     std::vector<double> tmp;
-    if (!parse_double_list(s, tmp, error, true))
+    if (!cli_parse_double_list(s, tmp, error, true))
         return false;
     out.assign(tmp.begin(), tmp.end());
     return true;
@@ -177,9 +129,8 @@ bool parse_endpoint(const char* s,
     } else {
         bind = "0.0.0.0";
     }
-    char* end = nullptr;
-    const unsigned long v = std::strtoul(port_text.c_str(), &end, 10);
-    if (!end || *end != '\0' || v == 0 || v > 65535) {
+    uint64_t v = 0;
+    if (!cli_parse_u64(port_text.c_str(), v) || v == 0 || v > 65535) {
         error = "invalid UDP port: " + port_text;
         return false;
     }
@@ -320,19 +271,19 @@ bool parse_openuwb_tx_args(int argc,
             else return false;
         } else if (a == "--rate") {
             const char* v = need_val(i, "--rate");
-            if (!v || !parse_double(v, rate_hz)) {
+            if (!v || !cli_parse_double(v, rate_hz)) {
                 error = "invalid --rate";
                 return false;
             }
         } else if (a == "--freq") {
             const char* v = need_val(i, "--freq");
-            if (!v || !parse_double(v, freq_hz)) {
+            if (!v || !cli_parse_double(v, freq_hz)) {
                 error = "invalid --freq";
                 return false;
             }
         } else if (a == "--channel") {
             const char* v = need_val(i, "--channel");
-            if (!v || !parse_u64(v, channel)) {
+            if (!v || !cli_parse_u64(v, channel)) {
                 error = "invalid --channel";
                 return false;
             }
@@ -341,7 +292,7 @@ bool parse_openuwb_tx_args(int argc,
             else return false;
         } else if (a == "--gain") {
             const char* v = need_val(i, "--gain");
-            if (!v || !parse_double(v, gain_db)) {
+            if (!v || !cli_parse_double(v, gain_db)) {
                 error = "invalid --gain";
                 return false;
             }
@@ -353,14 +304,14 @@ bool parse_openuwb_tx_args(int argc,
             else return false;
         } else if (a == "--code") {
             const char* v = need_val(i, "--code");
-            if (!v || !parse_u64(v, code_index) ||
+            if (!v || !cli_parse_u64(v, code_index) ||
                 !hrp::is_valid_hrp_code_index(code_index)) {
                 error = "invalid --code (must be 9..12)";
                 return false;
             }
         } else if (a == "--sync-reps") {
             const char* v = need_val(i, "--sync-reps");
-            if (!v || !parse_u64(v, sync_reps) ||
+            if (!v || !cli_parse_u64(v, sync_reps) ||
                 !hrp::sync_reps_supported(sync_reps)) {
                 error = "invalid --sync-reps";
                 return false;
@@ -378,7 +329,7 @@ bool parse_openuwb_tx_args(int argc,
             else return false;
         } else if (a == "--psdu-bytes") {
             const char* v = need_val(i, "--psdu-bytes");
-            if (!v || !parse_u64(v, psdu_bytes) || psdu_bytes > 125) {
+            if (!v || !cli_parse_u64(v, psdu_bytes) || psdu_bytes > 125) {
                 error = "invalid --psdu-bytes (must be 0..125)";
                 return false;
             }
@@ -394,33 +345,33 @@ bool parse_openuwb_tx_args(int argc,
         } else if (a == "--sc16-scale") {
             const char* v = need_val(i, "--sc16-scale");
             double d = 0.0;
-            if (!v || !parse_double(v, d) || d < 0.0) {
+            if (!v || !cli_parse_double(v, d) || d < 0.0) {
                 error = "invalid --sc16-scale";
                 return false;
             }
             out.pipeline.waveform.sc16_scale = static_cast<float>(d);
         } else if (a == "--pri-ms") {
             const char* v = need_val(i, "--pri-ms");
-            if (!v || !parse_double(v, pri_ms) || pri_ms <= 0.0) {
+            if (!v || !cli_parse_double(v, pri_ms) || pri_ms <= 0.0) {
                 error = "invalid --pri-ms";
                 return false;
             }
         } else if (a == "--pulses") {
             const char* v = need_val(i, "--pulses");
-            if (!v || !parse_u64(v, out.pipeline.max_pulses)) {
+            if (!v || !cli_parse_u64(v, out.pipeline.max_pulses)) {
                 error = "invalid --pulses";
                 return false;
             }
         } else if (a == "--duration-s") {
             const char* v = need_val(i, "--duration-s");
-            if (!v || !parse_double(v, out.pipeline.duration_s) ||
+            if (!v || !cli_parse_double(v, out.pipeline.duration_s) ||
                 out.pipeline.duration_s < 0.0) {
                 error = "invalid --duration-s";
                 return false;
             }
         } else if (a == "--arm-delay-s") {
             const char* v = need_val(i, "--arm-delay-s");
-            if (!v || !parse_double(v, out.pipeline.arm_delay_s) ||
+            if (!v || !cli_parse_double(v, out.pipeline.arm_delay_s) ||
                 out.pipeline.arm_delay_s < 0.0) {
                 error = "invalid --arm-delay-s";
                 return false;
@@ -448,21 +399,21 @@ bool parse_openuwb_tx_args(int argc,
             gain_mode_set = true;
         } else if (a == "--amplitude-scale") {
             const char* v = need_val(i, "--amplitude-scale");
-            if (!v || !parse_double(v, amplitude_scale) ||
+            if (!v || !cli_parse_double(v, amplitude_scale) ||
                 !(amplitude_scale > 0.0)) {
                 error = "invalid --amplitude-scale";
                 return false;
             }
         } else if (a == "--cfo-hz") {
             const char* v = need_val(i, "--cfo-hz");
-            if (!v || !parse_double(v, digital_cfo_hz)) {
+            if (!v || !cli_parse_double(v, digital_cfo_hz)) {
                 error = "invalid --cfo-hz";
                 return false;
             }
         } else if (a == "--synth-workers") {
             const char* v = need_val(i, "--synth-workers");
             uint64_t n = 0;
-            if (!v || !parse_u64(v, n) || n < 1 || n > 8) {
+            if (!v || !cli_parse_u64(v, n) || n < 1 || n > 8) {
                 error = "invalid --synth-workers (1..8)";
                 return false;
             }
@@ -470,7 +421,7 @@ bool parse_openuwb_tx_args(int argc,
         } else if (a == "--slot-depth") {
             const char* v = need_val(i, "--slot-depth");
             uint64_t n = 0;
-            if (!v || !parse_u64(v, n) || n < 2 || n > 32) {
+            if (!v || !cli_parse_u64(v, n) || n < 2 || n > 32) {
                 error = "invalid --slot-depth (2..32)";
                 return false;
             }
@@ -479,7 +430,7 @@ bool parse_openuwb_tx_args(int argc,
             out.pipeline.enable_sparse_synth = false;
         } else if (a == "--code-seq") {
             const char* v = need_val(i, "--code-seq");
-            if (!v || !parse_size_list(v, code_seq, error, 9, 12) ||
+            if (!v || !cli_parse_size_list(v, code_seq, error, 9, 12) ||
                 !hrp::is_valid_hrp_code_index(code_seq.front())) {
                 if (error.empty())
                     error = "invalid --code-seq";
@@ -487,7 +438,7 @@ bool parse_openuwb_tx_args(int argc,
             }
         } else if (a == "--sync-seq") {
             const char* v = need_val(i, "--sync-seq");
-            if (!v || !parse_size_list(v, sync_seq, error, 1, 2048)) {
+            if (!v || !cli_parse_size_list(v, sync_seq, error, 1, 2048)) {
                 error = error.empty() ? "invalid --sync-seq" : error;
                 return false;
             }
@@ -507,7 +458,7 @@ bool parse_openuwb_tx_args(int argc,
                 return false;
         } else if (a == "--psdu-bytes-seq") {
             const char* v = need_val(i, "--psdu-bytes-seq");
-            if (!v || !parse_size_list(v, psdu_bytes_seq, error, 0, 125))
+            if (!v || !cli_parse_size_list(v, psdu_bytes_seq, error, 0, 125))
                 return false;
         } else if (a == "--scale-seq") {
             const char* v = need_val(i, "--scale-seq");
@@ -515,11 +466,11 @@ bool parse_openuwb_tx_args(int argc,
                 return false;
         } else if (a == "--pri-ms-seq") {
             const char* v = need_val(i, "--pri-ms-seq");
-            if (!v || !parse_double_list(v, pri_ms_seq, error, true))
+            if (!v || !cli_parse_double_list(v, pri_ms_seq, error, true))
                 return false;
         } else if (a == "--cfo-hz-seq") {
             const char* v = need_val(i, "--cfo-hz-seq");
-            if (!v || !parse_double_list(v, cfo_hz_seq, error, false))
+            if (!v || !cli_parse_double_list(v, cfo_hz_seq, error, false))
                 return false;
         } else if (a == "--data-file") {
             if (const char* v = need_val(i, "--data-file")) data_file = v;

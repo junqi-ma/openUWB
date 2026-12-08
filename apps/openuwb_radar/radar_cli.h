@@ -6,7 +6,6 @@
  */
 #pragma once
 
-#include <openuwb/radio/uhd_config.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/sensing/radar_control.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -20,7 +19,6 @@ namespace apps {
 struct OpenUwbRadarOptions {
     std::string mode = "monostatic"; // monostatic | bistatic
     openuwb::hrp::tx::SynthConfig tx_waveform;
-    radio::UhdBurstBackendConfig uhd_cfg;
     runtime::sensing::MonostaticRadarConfig echo_cfg;
     runtime::sensing::FreqPlanConfig freq_plan;
     runtime::sensing::JamPlanConfig jam_plan;

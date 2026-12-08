@@ -114,10 +114,6 @@ add_executable(openuwb_tx
 )
 target_link_libraries(openuwb_tx uwb_tx_cli Threads::Threads)
 uwb_simd_apply(openuwb_tx)
-target_compile_definitions(openuwb_tx PRIVATE
-    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
-    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 endif()
 
 if(UWB_ENABLE_RADAR_APPS)
@@ -128,10 +124,6 @@ add_executable(openuwb_radar
 )
 target_link_libraries(openuwb_radar openuwb_runtime_sensing Threads::Threads)
 uwb_simd_apply(openuwb_radar)
-target_compile_definitions(openuwb_radar PRIVATE
-    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
-    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 endif()
 
 if(UWB_ENABLE_RX_APPS)
@@ -167,10 +159,6 @@ add_executable(openuwb_rx
 )
 target_link_libraries(openuwb_rx openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_rx)
-target_compile_definitions(openuwb_rx PRIVATE
-    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
-    "UWB_INSTALL_RESOURCE_DIR=\"${CMAKE_INSTALL_PREFIX}/${UWB_DATA_DIR}\"")
 # The console contract of the installed receiver stays next to the binary it
 # pins; the script itself lives in tools/rx/ (unchanged in Phase 1).
 if(Python3_Interpreter_FOUND)

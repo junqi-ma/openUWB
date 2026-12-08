@@ -57,8 +57,18 @@ OPENUWB_INC_RE = re.compile(
 UHD_INC_RE = re.compile(r'#\s*include\s+[<"]uhd/[^>"]+[>"]')
 LEGACY_INC_RE = re.compile(r'#\s*include\s+[<"](?:gnuradio/uwb|pmt)/[^>"]+[>"]')
 STALE_GUARD_RE = re.compile(
-    r"#\s*ifndef\s+INCLUDED_|INCLUDED_GNURADIO_UWB_|#\s*ifndef\s+OPENUWB_"
+    r"#\s*ifndef\s+INCLUDED_|INCLUDED_GNURADIO_UWB_|#\s*ifndef\s+OPENUWB_|#\s*ifndef\s+GR_UWB_"
 )
+
+# [APP-BOUNDARY]/[APP-SIGNAL]: the three main application shells must not reach
+# into the radio layer, branch on UWB_HAVE_UHD, or install raw signal handlers.
+# Backend construction and no-UHD fail-closed logic belong to the runtime.
+MAIN_APP_DIRS = ("apps/openuwb_rx", "apps/openuwb_tx", "apps/openuwb_radar")
+APP_RADIO_INC_RE = re.compile(r'#\s*include\s*[<"]openuwb/radio/')
+APP_UHD_MACRO_RE = re.compile(
+    r"#\s*(?:if|ifdef|ifndef|elif)\b[^\n]*\bUWB_HAVE_UHD\b"
+)
+APP_SIGNAL_RE = re.compile(r"\bstd::signal\s*\(")
 
 # Retired support header: the native complex sample type is std::complex<float>
 # everywhere; the compatibility spelling was deleted (2026-12-08).
@@ -461,6 +471,29 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[INTERNAL] {rel}:{lineno}: private SIC/sensing internal header "
                     f"included outside its domain: {line.strip()}"
+                )
+
+    # 4j. [APP-BOUNDARY]/[APP-SIGNAL] main apps stay radio-free and async-signal-safe.
+    for rel, path in iter_cpp_files(root, MAIN_APP_DIRS):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if APP_RADIO_INC_RE.search(line):
+                errors.append(
+                    f"[APP-BOUNDARY] {rel}:{lineno}: main app must not include "
+                    f"openuwb/radio headers: {line.strip()}"
+                )
+            if APP_UHD_MACRO_RE.search(line):
+                errors.append(
+                    f"[APP-BOUNDARY] {rel}:{lineno}: main app must not branch on "
+                    f"UWB_HAVE_UHD: {line.strip()}"
+                )
+        for lineno, code_line in enumerate(
+            strip_comments_and_strings(text).splitlines(), 1
+        ):
+            if APP_SIGNAL_RE.search(code_line):
+                errors.append(
+                    f"[APP-SIGNAL] {rel}:{lineno}: use runtime::SignalStopGuard, "
+                    f"not a raw std::signal handler: {code_line.strip()}"
                 )
 
     # 5. CMake link boundary checks

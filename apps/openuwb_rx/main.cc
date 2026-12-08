@@ -9,24 +9,21 @@
 #include "rx_cli.h"
 #include "live_rx_session.h"
 
-#include <openuwb/support/log.h>
-
-#include <exception>
+#include "../common/app_exit.h"
 
 int main(int argc, char** argv)
-try {
-    openuwb::app::LiveRxCli cli =
-        openuwb::app::parse_live_rx_cli(argc, argv);
-    if (cli.help) {
-        openuwb::app::print_live_help();
-        return 0;
-    }
-    openuwb::app::validate_live_rx_config(cli.config);
-    return openuwb::app::run_live_rx(cli.config);
-} catch (const std::exception& e) {
-    // Top-level diagnostics go to the shared logger (stderr).  The console
-    // script only matches substrings and the exit status, and the prefix is
-    // deliberately kept so existing operator habits survive.
-    UWB_LOG_ERR("live", "ERROR " << e.what());
-    return 2;
+{
+    // The shared shell keeps the historical top-level diagnostics: the console
+    // script only matches substrings and the exit status, and the "ERROR "
+    // prefix is deliberately preserved so existing operator habits survive.
+    return openuwb::apps::run_app_main("live", [&] {
+        openuwb::apps::LiveRxCli cli =
+            openuwb::apps::parse_live_rx_cli(argc, argv);
+        if (cli.help) {
+            openuwb::apps::print_live_help();
+            return 0;
+        }
+        openuwb::apps::validate_live_rx_config(cli.config);
+        return openuwb::apps::run_live_rx(cli.config);
+    });
 }

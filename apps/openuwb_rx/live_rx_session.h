@@ -7,17 +7,14 @@
  * One live-receive session: source -> acquisition -> bounded job pool ->
  * demod -> console reporter.  Returns the process exit status.
  */
-#ifndef GR_UWB_LIVE_RX_SESSION_H
-#define GR_UWB_LIVE_RX_SESSION_H
+#pragma once
 
 #include "rx_cli.h"
 
 namespace openuwb {
-namespace app {
+namespace apps {
 
 int run_live_rx(const LiveRxConfig& cfg);
 
-} // namespace app
+} // namespace apps
 } // namespace openuwb
-
-#endif /* GR_UWB_LIVE_RX_SESSION_H */

@@ -7,6 +7,8 @@
 
 #include "radar_cli.h"
 
+#include "../common/cli_parse.h"
+
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
@@ -24,18 +26,6 @@ namespace {
 constexpr double kSpeedOfLight = 299792458.0;
 
 using openuwb::support::parse_hex_bytes;
-
-// The support parsers take a string_view; the argv call sites pass a char*
-// that may be null, so the null guard stays here.
-bool parse_double(const char* s, double& out)
-{
-    return s != nullptr && openuwb::support::parse_double(s, out);
-}
-
-bool parse_u64(const char* s, uint64_t& out)
-{
-    return s != nullptr && openuwb::support::parse_u64(s, out);
-}
 
 } // namespace
 
@@ -162,25 +152,25 @@ bool parse_openuwb_radar_args(int argc,
             else return false;
         } else if (a == "--native-rate" || a == "--rate") {
             const char* v = need_val(i, "--native-rate");
-            if (!v || !parse_double(v, rate_hz)) {
+            if (!v || !cli_parse_double(v, rate_hz)) {
                 error = "invalid --native-rate";
                 return false;
             }
         } else if (a == "--freq") {
             const char* v = need_val(i, "--freq");
-            if (!v || !parse_double(v, freq_hz)) {
+            if (!v || !cli_parse_double(v, freq_hz)) {
                 error = "invalid --freq";
                 return false;
             }
         } else if (a == "--tx-channel") {
             const char* v = need_val(i, "--tx-channel");
-            if (!v || !parse_u64(v, tx_ch)) {
+            if (!v || !cli_parse_u64(v, tx_ch)) {
                 error = "invalid --tx-channel";
                 return false;
             }
         } else if (a == "--rx-channel") {
             const char* v = need_val(i, "--rx-channel");
-            if (!v || !parse_u64(v, rx_ch)) {
+            if (!v || !cli_parse_u64(v, rx_ch)) {
                 error = "invalid --rx-channel";
                 return false;
             }
@@ -192,13 +182,13 @@ bool parse_openuwb_radar_args(int argc,
             else return false;
         } else if (a == "--gain-tx") {
             const char* v = need_val(i, "--gain-tx");
-            if (!v || !parse_double(v, gain_tx)) {
+            if (!v || !cli_parse_double(v, gain_tx)) {
                 error = "invalid --gain-tx";
                 return false;
             }
         } else if (a == "--gain-rx") {
             const char* v = need_val(i, "--gain-rx");
-            if (!v || !parse_double(v, gain_rx)) {
+            if (!v || !cli_parse_double(v, gain_rx)) {
                 error = "invalid --gain-rx";
                 return false;
             }
@@ -210,14 +200,14 @@ bool parse_openuwb_radar_args(int argc,
             else return false;
         } else if (a == "--code") {
             const char* v = need_val(i, "--code");
-            if (!v || !parse_u64(v, code_idx) ||
+            if (!v || !cli_parse_u64(v, code_idx) ||
                 !hrp::is_valid_hrp_code_index(code_idx)) {
                 error = "invalid --code";
                 return false;
             }
         } else if (a == "--sync-reps") {
             const char* v = need_val(i, "--sync-reps");
-            if (!v || !parse_u64(v, sync_reps) ||
+            if (!v || !cli_parse_u64(v, sync_reps) ||
                 !hrp::sync_reps_supported(sync_reps)) {
                 error = "invalid --sync-reps";
                 return false;
@@ -230,49 +220,49 @@ bool parse_openuwb_radar_args(int argc,
             else return false;
         } else if (a == "--pri-ms") {
             const char* v = need_val(i, "--pri-ms");
-            if (!v || !parse_double(v, pri_ms) || pri_ms <= 0.0) {
+            if (!v || !cli_parse_double(v, pri_ms) || pri_ms <= 0.0) {
                 error = "invalid --pri-ms";
                 return false;
             }
         } else if (a == "--pre-guard-us") {
             const char* v = need_val(i, "--pre-guard-us");
-            if (!v || !parse_double(v, pre_guard_us) || pre_guard_us < 0.0) {
+            if (!v || !cli_parse_double(v, pre_guard_us) || pre_guard_us < 0.0) {
                 error = "invalid --pre-guard-us";
                 return false;
             }
         } else if (a == "--range-m") {
             const char* v = need_val(i, "--range-m");
-            if (!v || !parse_double(v, range_m) || range_m < 0.0) {
+            if (!v || !cli_parse_double(v, range_m) || range_m < 0.0) {
                 error = "invalid --range-m";
                 return false;
             }
         } else if (a == "--tail-guard-us") {
             const char* v = need_val(i, "--tail-guard-us");
-            if (!v || !parse_double(v, tail_guard_us) || tail_guard_us < 0.0) {
+            if (!v || !cli_parse_double(v, tail_guard_us) || tail_guard_us < 0.0) {
                 error = "invalid --tail-guard-us";
                 return false;
             }
         } else if (a == "--cal-delay-native") {
             const char* v = need_val(i, "--cal-delay-native");
-            if (!v || !parse_double(v, cal_delay_native)) {
+            if (!v || !cli_parse_double(v, cal_delay_native)) {
                 error = "invalid --cal-delay-native";
                 return false;
             }
         } else if (a == "--cir-pre") {
             const char* v = need_val(i, "--cir-pre");
-            if (!v || !parse_u64(v, cir_pre)) {
+            if (!v || !cli_parse_u64(v, cir_pre)) {
                 error = "invalid --cir-pre";
                 return false;
             }
         } else if (a == "--cir-post") {
             const char* v = need_val(i, "--cir-post");
-            if (!v || !parse_u64(v, cir_post)) {
+            if (!v || !cli_parse_u64(v, cir_post)) {
                 error = "invalid --cir-post";
                 return false;
             }
         } else if (a == "--cir-skip") {
             const char* v = need_val(i, "--cir-skip");
-            if (!v || !parse_u64(v, cir_skip)) {
+            if (!v || !cli_parse_u64(v, cir_skip)) {
                 error = "invalid --cir-skip";
                 return false;
             }
@@ -290,7 +280,7 @@ bool parse_openuwb_radar_args(int argc,
             require_sfd = true;
         } else if (a == "--workers") {
             const char* v = need_val(i, "--workers");
-            if (!v || !parse_u64(v, workers) || workers == 0) {
+            if (!v || !cli_parse_u64(v, workers) || workers == 0) {
                 error = "invalid --workers";
                 return false;
             }
@@ -300,7 +290,7 @@ bool parse_openuwb_radar_args(int argc,
         } else if (a == "--udp-port") {
             uint64_t p = 0;
             const char* v = need_val(i, "--udp-port");
-            if (!v || !parse_u64(v, p) || p == 0 || p > 65535) {
+            if (!v || !cli_parse_u64(v, p) || p == 0 || p > 65535) {
                 error = "invalid --udp-port";
                 return false;
             }
@@ -313,13 +303,13 @@ bool parse_openuwb_radar_args(int argc,
             else return false;
         } else if (a == "--pulses") {
             const char* v = need_val(i, "--pulses");
-            if (!v || !parse_u64(v, out.echo_cfg.max_pulses)) {
+            if (!v || !cli_parse_u64(v, out.echo_cfg.max_pulses)) {
                 error = "invalid --pulses";
                 return false;
             }
         } else if (a == "--duration-s") {
             const char* v = need_val(i, "--duration-s");
-            if (!v || !parse_double(v, out.echo_cfg.duration_s) ||
+            if (!v || !cli_parse_double(v, out.echo_cfg.duration_s) ||
                 out.echo_cfg.duration_s < 0.0) {
                 error = "invalid --duration-s";
                 return false;
@@ -337,42 +327,42 @@ bool parse_openuwb_radar_args(int argc,
             }
         } else if (a == "--freq-start") {
             const char* v = need_val(i, "--freq-start");
-            if (!v || !parse_double(v, freq_start)) { error = "invalid --freq-start"; return false; }
+            if (!v || !cli_parse_double(v, freq_start)) { error = "invalid --freq-start"; return false; }
         } else if (a == "--freq-stop") {
             const char* v = need_val(i, "--freq-stop");
-            if (!v || !parse_double(v, freq_stop)) { error = "invalid --freq-stop"; return false; }
+            if (!v || !cli_parse_double(v, freq_stop)) { error = "invalid --freq-stop"; return false; }
         } else if (a == "--freq-step") {
             const char* v = need_val(i, "--freq-step");
-            if (!v || !parse_double(v, freq_step)) { error = "invalid --freq-step"; return false; }
+            if (!v || !cli_parse_double(v, freq_step)) { error = "invalid --freq-step"; return false; }
         } else if (a == "--freq-dwell") {
             const char* v = need_val(i, "--freq-dwell");
-            if (!v || !parse_u64(v, freq_dwell) || freq_dwell == 0) { error = "invalid --freq-dwell"; return false; }
+            if (!v || !cli_parse_u64(v, freq_dwell) || freq_dwell == 0) { error = "invalid --freq-dwell"; return false; }
         } else if (a == "--jam-enable") {
             jam_enable = true;
         } else if (a == "--jam-channel") {
             const char* v = need_val(i, "--jam-channel");
-            if (!v || !parse_u64(v, jam_ch)) { error = "invalid --jam-channel"; return false; }
+            if (!v || !cli_parse_u64(v, jam_ch)) { error = "invalid --jam-channel"; return false; }
         } else if (a == "--jam-code") {
             const char* v = need_val(i, "--jam-code");
-            if (!v || !parse_u64(v, jam_code) || !hrp::is_valid_hrp_code_index(jam_code)) { error = "invalid --jam-code"; return false; }
+            if (!v || !cli_parse_u64(v, jam_code) || !hrp::is_valid_hrp_code_index(jam_code)) { error = "invalid --jam-code"; return false; }
         } else if (a == "--jam-scale") {
             const char* v = need_val(i, "--jam-scale");
-            if (!v || !parse_double(v, jam_scale) || jam_scale < 0.0) { error = "invalid --jam-scale"; return false; }
+            if (!v || !cli_parse_double(v, jam_scale) || jam_scale < 0.0) { error = "invalid --jam-scale"; return false; }
         } else if (a == "--jam-delay-us") {
             const char* v = need_val(i, "--jam-delay-us");
-            if (!v || !parse_double(v, jam_delay_us)) { error = "invalid --jam-delay-us"; return false; }
+            if (!v || !cli_parse_double(v, jam_delay_us)) { error = "invalid --jam-delay-us"; return false; }
         } else if (a == "--jam-delay-random-us") {
             const char* v = need_val(i, "--jam-delay-random-us");
-            if (!v || !parse_double(v, jam_delay_random_us) || jam_delay_random_us < 0.0) { error = "invalid --jam-delay-random-us"; return false; }
+            if (!v || !cli_parse_double(v, jam_delay_random_us) || jam_delay_random_us < 0.0) { error = "invalid --jam-delay-random-us"; return false; }
         } else if (a == "--jam-freq-offsets") {
             if (const char* v = need_val(i, "--jam-freq-offsets")) jam_offsets_csv = v;
             else return false;
         } else if (a == "--jam-dwell") {
             const char* v = need_val(i, "--jam-dwell");
-            if (!v || !parse_u64(v, jam_dwell) || jam_dwell == 0) { error = "invalid --jam-dwell"; return false; }
+            if (!v || !cli_parse_u64(v, jam_dwell) || jam_dwell == 0) { error = "invalid --jam-dwell"; return false; }
         } else if (a == "--peak-target-tap") {
             const char* v = need_val(i, "--peak-target-tap");
-            if (!v || !parse_double(v, peak_target_tap) || peak_target_tap < 0.0) { error = "invalid --peak-target-tap"; return false; }
+            if (!v || !cli_parse_double(v, peak_target_tap) || peak_target_tap < 0.0) { error = "invalid --peak-target-tap"; return false; }
         } else if (a == "--decode-payload") {
             const char* v = need_val(i, "--decode-payload");
             if (!v) return false;
@@ -389,12 +379,12 @@ bool parse_openuwb_radar_args(int argc,
             else { error = "--sic must be on or off"; return false; }
         } else if (a == "--sic-code") {
             const char* v = need_val(i, "--sic-code");
-            if (!v || !parse_u64(v, sic_code) || !hrp::is_valid_hrp_code_index(sic_code)) {
+            if (!v || !cli_parse_u64(v, sic_code) || !hrp::is_valid_hrp_code_index(sic_code)) {
                 error = "invalid --sic-code"; return false;
             }
         } else if (a == "--sic-reps") {
             const char* v = need_val(i, "--sic-reps");
-            if (!v || !parse_u64(v, sic_reps) || !hrp::sync_reps_supported(sic_reps)) {
+            if (!v || !cli_parse_u64(v, sic_reps) || !hrp::sync_reps_supported(sic_reps)) {
                 error = "invalid --sic-reps"; return false;
             }
         } else if (a == "--sic-sfd") {
@@ -443,17 +433,17 @@ bool parse_openuwb_radar_args(int argc,
         }
     }
 
-    out.uhd_cfg.device_args = device_args;
-    out.uhd_cfg.sample_rate_hz = rate_hz;
-    out.uhd_cfg.center_freq_hz = freq_hz;
-    out.uhd_cfg.tx_channel = static_cast<size_t>(tx_ch);
-    out.uhd_cfg.rx_channel = static_cast<size_t>(rx_ch);
-    out.uhd_cfg.tx_antenna = tx_ant;
-    out.uhd_cfg.rx_antenna = rx_ant;
-    out.uhd_cfg.tx_gain_db = gain_tx;
-    out.uhd_cfg.rx_gain_db = gain_rx;
-    out.uhd_cfg.clock_source = clock_src;
-    out.uhd_cfg.time_source = time_src;
+    out.echo_cfg.uhd_cfg.device_args = device_args;
+    out.echo_cfg.uhd_cfg.sample_rate_hz = rate_hz;
+    out.echo_cfg.uhd_cfg.center_freq_hz = freq_hz;
+    out.echo_cfg.uhd_cfg.tx_channel = static_cast<size_t>(tx_ch);
+    out.echo_cfg.uhd_cfg.rx_channel = static_cast<size_t>(rx_ch);
+    out.echo_cfg.uhd_cfg.tx_antenna = tx_ant;
+    out.echo_cfg.uhd_cfg.rx_antenna = rx_ant;
+    out.echo_cfg.uhd_cfg.tx_gain_db = gain_tx;
+    out.echo_cfg.uhd_cfg.rx_gain_db = gain_rx;
+    out.echo_cfg.uhd_cfg.clock_source = clock_src;
+    out.echo_cfg.uhd_cfg.time_source = time_src;
 
     out.echo_cfg.native_rate_hz = rate_hz;
     out.echo_cfg.center_freq_hz = freq_hz;
@@ -518,28 +508,18 @@ bool parse_openuwb_radar_args(int argc,
     out.jam_code = static_cast<size_t>(jam_code);
     out.jam_scale = static_cast<float>(jam_scale);
     if (!jam_offsets_csv.empty()) {
-        size_t pos = 0;
-        while (pos < jam_offsets_csv.size()) {
-            const size_t comma = jam_offsets_csv.find(',', pos);
-            const std::string tok = jam_offsets_csv.substr(
-                pos, comma == std::string::npos ? std::string::npos : comma - pos);
-            double off_hz = 0.0;
-            if (!tok.empty()) {
-                if (!parse_double(tok.c_str(), off_hz)) {
-                    error = "invalid number in --jam-freq-offsets";
-                    return false;
-                }
-                out.jam_plan.freq_offsets_hz.push_back(off_hz);
-            }
-            if (comma == std::string::npos)
-                break;
-            pos = comma + 1;
+        if (!cli_parse_double_list(jam_offsets_csv,
+                                   out.jam_plan.freq_offsets_hz,
+                                   error,
+                                   /*require_positive=*/false)) {
+            error = "invalid number in --jam-freq-offsets";
+            return false;
         }
     }
     if (jam_enable) {
-        out.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
+        out.echo_cfg.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
             static_cast<size_t>(tx_ch), tx_ant, gain_tx, freq_hz});
-        out.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
+        out.echo_cfg.uhd_cfg.tx_channels.push_back(radio::UhdTxChannelConfig{
             static_cast<size_t>(jam_ch), tx_ant, gain_tx, freq_hz});
     }
 

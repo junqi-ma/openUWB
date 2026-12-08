@@ -32,6 +32,7 @@
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/radio/rx_stream_source.h>
 #include <openuwb/radio/uhd_rx_stream_source.h>
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/rx/scan_gate.h>
@@ -78,6 +79,28 @@ UWB_API const char* rx_status_name(openuwb::hrp::rx::DemodStatus s);
 UWB_API std::string format_request_tag(const openuwb::runtime::rx::PacketRequest& req,
                                        bool include_residual = false,
                                        int64_t residual = 0);
+
+/// Native-grid window geometry derived from the 998.4 -> 737.28 MS/s ratio
+/// (48/65).  The live receiver uses it to validate the acquire / locked job
+/// buffers against the PHY packet span and the resampler group delay.
+struct LiveRxGeometry {
+    size_t native_span = 0;             // packet window in native samples (includes 1024 margin)
+    size_t locked_roi_native = 0;
+    size_t resampler_delay_native = 0;
+    size_t locked_pre_guard_min = 0;
+};
+
+/// Validate the acquire / locked target window geometry against the job
+/// buffer.  Throws std::runtime_error when either window exceeds the buffer
+/// or the locked pre-guard cannot cover the locked ROI plus the resampler
+/// group delay and the 1024-sample margin.
+UWB_API LiveRxGeometry validate_live_rx_geometry(
+    size_t pre_guard,
+    size_t locked_pre_guard,
+    size_t post_guard,
+    size_t window_capacity,
+    size_t locked_roi,
+    size_t resampler_taps);
 
 /// Receiver event sink.  The engine never writes to stdout itself; the app
 /// (ConsoleReporter) and the radar engines implement this interface.
@@ -183,6 +206,9 @@ struct ContinuousRxConfig {
     double duration_s = 0.0;
     uint64_t max_windows = 0;
     const volatile std::sig_atomic_t* interrupted = nullptr;
+    /// Unified stop contract.  Either the legacy raw flag above or this token
+    /// may request a stop.
+    runtime::StopToken stop_token{};
     double predicted_work_group_delay = 0.0;
     bool assign_job_id_on_admit = false;
     bool explicit_slot_cursor = false;

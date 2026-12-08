@@ -8,6 +8,7 @@
 add_library(openuwb_runtime_core ${UWB_LIBRARY_TYPE}
     core/timed_rx_plan.cc
     core/resource_locator.cc
+    core/stop_token.cc
     core/worker_affinity.cc)
 target_link_libraries(openuwb_runtime_core PUBLIC
     openuwb_radio openuwb_support)
@@ -53,6 +54,7 @@ if(UWB_ENABLE_RADAR)
     add_library(openuwb_runtime_sensing ${UWB_LIBRARY_TYPE}
         sensing/bistatic_radar_engine.cc
         sensing/monostatic_radar_engine.cc
+        sensing/monostatic_radar_session.cc
         sensing/radar_control.cc)
     target_link_libraries(openuwb_runtime_sensing PUBLIC
         openuwb_runtime_rx openuwb_sensing)

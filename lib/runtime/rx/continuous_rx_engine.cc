@@ -13,6 +13,7 @@
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/phy/hrp/rx/acq/delay_autocorr_acquirer.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
+#include <openuwb/phy/hrp/tx/pulse.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/lock_feedback_queue.h>
@@ -75,6 +76,43 @@ std::string format_request_tag(const PacketRequest& req, bool include_residual,
             << " offset=" << (req.seed - req.window_start);
     }
     return tag.str();
+}
+
+LiveRxGeometry validate_live_rx_geometry(
+    size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
+    size_t window_capacity, size_t locked_roi, size_t resampler_taps)
+{
+    // Packet window on the native grid: 998.4 -> 737.28 MS/s is 48/65.
+    const size_t work_span =
+        openuwb::hrp::tx::packet_samples_998p4(256, 8, 127);
+    const size_t native_span =
+        size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
+    if (pre_guard + native_span + post_guard > window_capacity)
+        throw std::runtime_error(
+            "target window geometry exceeds the job buffer");
+
+    const size_t locked_roi_native =
+        size_t(std::llround(double(locked_roi) * 48.0 / 65.0));
+    const size_t resampler_delay_native =
+        resampler_taps == 0
+            ? 0
+            : size_t(std::llround(0.5 * double(resampler_taps - 1) * 48.0 /
+                                  65.0));
+    const size_t locked_pre_guard_min =
+        locked_roi_native + resampler_delay_native + 1024;
+    if (locked_pre_guard < locked_pre_guard_min)
+        throw std::runtime_error(
+            "locked_pre_guard must be >= " +
+            std::to_string(locked_pre_guard_min) +
+            " (locked ROI " + std::to_string(locked_roi_native) +
+            " + resampler group delay " + std::to_string(resampler_delay_native) +
+            " + 1024 margin native samples)");
+    if (locked_pre_guard + native_span + post_guard > window_capacity)
+        throw std::runtime_error(
+            "locked target window geometry exceeds the job buffer");
+
+    return LiveRxGeometry{native_span, locked_roi_native,
+                          resampler_delay_native, locked_pre_guard_min};
 }
 
 namespace {
@@ -864,7 +902,8 @@ void ContinuousRxEngine::request_stop()
 
 bool ContinuousRxEngine::stop_requested() const
 {
-    return stop_requested_.load(std::memory_order_acquire);
+    return stop_requested_.load(std::memory_order_acquire) ||
+           cfg_.stop_token.stop_requested();
 }
 
 namespace {
@@ -874,7 +913,9 @@ bool interrupted(const ContinuousRxConfig& cfg,
 {
     if (stop.load(std::memory_order_acquire))
         return true;
-    return cfg.interrupted && *cfg.interrupted;
+    if (cfg.interrupted && *cfg.interrupted)
+        return true;
+    return cfg.stop_token.stop_requested();
 }
 
 } // namespace

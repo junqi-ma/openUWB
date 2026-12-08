@@ -8,21 +8,17 @@
  */
 #include "rx_cli.h"
 
+#include "../common/cli_parse.h"
+
 #include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <filesystem>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <openuwb/runtime/rx/scan_gate.h>
-#include <openuwb/support/parse.h>
 
 namespace openuwb {
-namespace app {
+namespace apps {
 
 namespace {
 
@@ -46,59 +42,7 @@ bool sic_ipatov_reps(size_t reps)
     return reps == 64 || reps == 128 || reps == 256;
 }
 
-size_t parse_strict_size(const std::string& key, const std::string& text)
-{
-    uint64_t value = 0;
-    if (!openuwb::support::parse_u64(text, value) ||
-        value > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
-        throw std::runtime_error("invalid integer for " + key + ": " + text);
-    }
-    return static_cast<size_t>(value);
-}
-
 } // namespace
-
-// Runtime resource root for the resampler taps + preamble template.
-// Resolution order (first existing directory wins):
-//   1. --res-dir <dir>
-//   2. $UWB_RESOURCE_DIR
-//   3. $UWB_TESTDATA_DIR
-//   4. the installed resource dir (UWB_INSTALL_RESOURCE_DIR, compiled in)
-//   5. the build-tree data fallback (UWB_SOURCE_DATA_DIR, compiled in)
-//   6. the build-tree testdata fallback (UWB_TESTDATA_DIR, compiled in)
-// An installed binary therefore never depends on a source checkout, an old
-// build tree, RPATH or PYTHONPATH; the source-tree path is only a build-tree
-// convenience and never refers to another worktree.
-std::string resolve_res_dir(const LiveRxConfig& o)
-{
-    namespace fs = std::filesystem;
-    const char* env_res = std::getenv("UWB_RESOURCE_DIR");
-    const char* env_td  = std::getenv("UWB_TESTDATA_DIR");
-    std::vector<std::string> candidates;
-    if (!o.res_dir.empty()) candidates.push_back(o.res_dir);
-    if (env_res && *env_res) candidates.push_back(env_res);
-    if (env_td && *env_td) candidates.push_back(env_td);
-#ifdef UWB_INSTALL_RESOURCE_DIR
-    candidates.push_back(UWB_INSTALL_RESOURCE_DIR);
-#endif
-#ifdef UWB_SOURCE_DATA_DIR
-    candidates.push_back(UWB_SOURCE_DATA_DIR);
-#endif
-#ifdef UWB_TESTDATA_DIR
-    candidates.push_back(UWB_TESTDATA_DIR);
-#endif
-    for (const auto& c : candidates) {
-        std::error_code ec;
-        if (fs::is_directory(c, ec))
-            return c;
-    }
-    throw std::runtime_error(
-        "resource directory not found; pass --res-dir <dir> or set "
-        "UWB_RESOURCE_DIR (looked in: " +
-        [&]{ std::string all; for (const auto& c : candidates) { all += c; all += "; "; } return all; }() +
-        ")");
-}
-
 
 LiveRxCli parse_live_rx_cli(int argc, char** argv)
 {
@@ -112,13 +56,13 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--channel") o.channel=value();
         else if (key=="--antenna") o.antenna=value();
         else if (key=="--subdev") o.subdev=value();
-        else if (key=="--freq") o.freq=std::stod(value());
-        else if (key=="--gain") o.gain=std::stod(value());
-        else if (key=="--seconds") o.seconds=std::stod(value());
-        else if (key=="--workers") o.workers=std::stoul(value());
-        else if (key=="--queue") o.capacity=std::stoul(value());
-        else if (key=="--raw-blocks") o.raw_blocks=std::stoul(value());
-        else if (key=="--summary") o.summary=std::stoul(value());
+        else if (key=="--freq") o.freq=cli_require_double(key, value().c_str());
+        else if (key=="--gain") o.gain=cli_require_double(key, value().c_str());
+        else if (key=="--seconds") o.seconds=cli_require_double(key, value().c_str());
+        else if (key=="--workers") o.workers=cli_require_size(key, value().c_str());
+        else if (key=="--queue") o.capacity=cli_require_size(key, value().c_str());
+        else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
+        else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();
         else if (key=="--taps") o.taps=value();
         else if (key=="--print") o.print=value();
@@ -126,56 +70,56 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--mode") o.mode=value();
         else if (key=="--sync") o.sync=value();
         else if (key=="--par-only") o.par_only=value();
-        else if (key=="--period-ms") o.period_ms=std::stod(value());
-        else if (key=="--post-guard") o.post_guard=std::stoul(value());
-        else if (key=="--locked-pre-guard") o.locked_pre_guard=std::stoul(value());
-        else if (key=="--locked-roi") o.locked_roi=std::stoul(value());
+        else if (key=="--period-ms") o.period_ms=cli_require_double(key, value().c_str());
+        else if (key=="--post-guard") o.post_guard=cli_require_size(key, value().c_str());
+        else if (key=="--locked-pre-guard") o.locked_pre_guard=cli_require_size(key, value().c_str());
+        else if (key=="--locked-roi") o.locked_roi=cli_require_size(key, value().c_str());
         else if (key=="--locked-timing") o.locked_timing=value();
         else if (key=="--lock-fcs") o.lock_fcs=value();
         else if (key=="--stop-after-sfd") o.stop_after_sfd=value();
         else if (key=="--stop-after-cir") o.stop_after_cir=value();
         else if (key=="--timing-sparse") o.timing_sparse=value();
         else if (key=="--timing-shaped") o.timing_shaped=value();
-        else if (key=="--lock-observations") o.lock_observations=std::stoul(value());
-        else if (key=="--holdover") o.holdover=std::stoul(value());
-        else if (key=="--reacquire") o.reacquire=std::stoul(value());
-        else if (key=="--lock-residual-limit") o.lock_residual_limit=std::stod(value());
+        else if (key=="--lock-observations") o.lock_observations=cli_require_size(key, value().c_str());
+        else if (key=="--holdover") o.holdover=cli_require_size(key, value().c_str());
+        else if (key=="--reacquire") o.reacquire=cli_require_size(key, value().c_str());
+        else if (key=="--lock-residual-limit") o.lock_residual_limit=cli_require_double(key, value().c_str());
         else if (key=="--interference") o.interference=(value()!="off");
         else if (key=="--tone") o.tone=(value()!="off");
-        else if (key=="--tone-period-ms") o.tone_period_ms=std::stod(value());
-        else if (key=="--tone-training-ms") o.tone_training_ms=std::stod(value());
+        else if (key=="--tone-period-ms") o.tone_period_ms=cli_require_double(key, value().c_str());
+        else if (key=="--tone-training-ms") o.tone_training_ms=cli_require_double(key, value().c_str());
         else if (key=="--fused") o.fused=(value()!="off");
         else if (key=="--sfo-from-cfo") o.sfo_from_cfo=(value()!="off");
-        else if (key=="--fused-gate-ppm") o.fused_gate_ppm=std::stod(value());
+        else if (key=="--fused-gate-ppm") o.fused_gate_ppm=cli_require_double(key, value().c_str());
         else if (key=="--ondemand") o.ondemand=value();
         else if (key=="--cfo-refit") o.cfo_refit=value();
-        else if (key=="--cfo-refit-skip-rad") o.cfo_refit_skip_rad=std::stod(value());
-        else if (key=="--cfo-refit-min-peaks") o.cfo_refit_min_peaks=std::stoul(value());
-        else if (key=="--acq-span") o.acq_span=std::stoul(value());
-        else if (key=="--acq-step") o.acq_step=std::stoul(value());
-        else if (key=="--acq-persist") o.acq_persist=std::stoul(value());
-        else if (key=="--acq-low") o.acq_low=std::stod(value());
-        else if (key=="--acq-peak") o.acq_peak=std::stod(value());
+        else if (key=="--cfo-refit-skip-rad") o.cfo_refit_skip_rad=cli_require_double(key, value().c_str());
+        else if (key=="--cfo-refit-min-peaks") o.cfo_refit_min_peaks=cli_require_size(key, value().c_str());
+        else if (key=="--acq-span") o.acq_span=cli_require_size(key, value().c_str());
+        else if (key=="--acq-step") o.acq_step=cli_require_size(key, value().c_str());
+        else if (key=="--acq-persist") o.acq_persist=cli_require_size(key, value().c_str());
+        else if (key=="--acq-low") o.acq_low=cli_require_double(key, value().c_str());
+        else if (key=="--acq-peak") o.acq_peak=cli_require_double(key, value().c_str());
         else if (key=="--acq-mode") o.acq_mode=value();
-        else if (key=="--acq-xcorr-k-coh") o.acq_xcorr_k_coh=parse_strict_size(key,value());
-        else if (key=="--acq-xcorr-g-fast") o.acq_xcorr_g_fast=parse_strict_size(key,value());
-        else if (key=="--acq-xcorr-g-full") o.acq_xcorr_g_full=parse_strict_size(key,value());
-        else if (key=="--acq-xcorr-hop") o.acq_xcorr_hop=parse_strict_size(key,value());
-        else if (key=="--acq-xcorr-par-fast") o.acq_xcorr_par_fast=std::stod(value());
-        else if (key=="--acq-xcorr-par") o.acq_xcorr_par=std::stod(value());
+        else if (key=="--acq-xcorr-k-coh") o.acq_xcorr_k_coh=cli_require_size(key, value().c_str());
+        else if (key=="--acq-xcorr-g-fast") o.acq_xcorr_g_fast=cli_require_size(key, value().c_str());
+        else if (key=="--acq-xcorr-g-full") o.acq_xcorr_g_full=cli_require_size(key, value().c_str());
+        else if (key=="--acq-xcorr-hop") o.acq_xcorr_hop=cli_require_size(key, value().c_str());
+        else if (key=="--acq-xcorr-par-fast") o.acq_xcorr_par_fast=cli_require_double(key, value().c_str());
+        else if (key=="--acq-xcorr-par") o.acq_xcorr_par=cli_require_double(key, value().c_str());
         else if (key=="--autocorr-when-locked") o.autocorr_when_locked=value();
         else if (key=="--tone-when-locked") o.tone_when_locked=value();
-        else if (key=="--autocorr-resume-lookback") o.autocorr_resume_lookback=std::stoll(value());
-        else if (key=="--timed-lead-us") o.timed_lead_us=std::stod(value());
-        else if (key=="--timed-lookahead") o.timed_lookahead=std::stoul(value());
-        else if (key=="--timed-alignment") o.timed_alignment=std::stoul(value());
-        else if (key=="--timed-t0-ms") o.timed_t0_ms=std::stod(value());
+        else if (key=="--autocorr-resume-lookback") o.autocorr_resume_lookback=cli_require_i64(key, value().c_str());
+        else if (key=="--timed-lead-us") o.timed_lead_us=cli_require_double(key, value().c_str());
+        else if (key=="--timed-lookahead") o.timed_lookahead=cli_require_size(key, value().c_str());
+        else if (key=="--timed-alignment") o.timed_alignment=cli_require_size(key, value().c_str());
+        else if (key=="--timed-t0-ms") o.timed_t0_ms=cli_require_double(key, value().c_str());
         else if (key=="--res-dir") o.res_dir=value();
         else if (key=="--cir-udp") o.cir_udp=value();
         else if (key=="--sic") o.sic=value();
         else if (key=="--sic-backend") o.sic_backend=value();
-        else if (key=="--sic-code") o.sic_code=parse_strict_size(key,value());
-        else if (key=="--sic-reps") o.sic_reps=parse_strict_size(key,value());
+        else if (key=="--sic-code") o.sic_code=cli_require_size(key, value().c_str());
+        else if (key=="--sic-reps") o.sic_reps=cli_require_size(key, value().c_str());
         else if (key=="--sic-sfd") o.sic_sfd=value();
         else throw std::runtime_error("unknown option "+key);
     }
@@ -349,5 +293,5 @@ void validate_live_rx_config(LiveRxConfig& o)
                                  "UHD command path is not validated on hardware yet");
 }
 
-} // namespace app
+} // namespace apps
 } // namespace openuwb

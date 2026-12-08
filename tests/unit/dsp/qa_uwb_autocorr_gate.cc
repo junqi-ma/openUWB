@@ -25,7 +25,7 @@ namespace {
 
 using openuwb::runtime::rx::ScanGate;
 using openuwb::runtime::rx::ScanWhenLockedMode;
-using openuwb::app::parse_scan_when_locked;
+using openuwb::apps::parse_scan_when_locked;
 using openuwb::runtime::rx::resolve_scan_suspend;
 
 ScanGate make_gate(bool enabled)

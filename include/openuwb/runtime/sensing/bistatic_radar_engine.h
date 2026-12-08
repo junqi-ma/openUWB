@@ -17,6 +17,7 @@
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/radio/uhd_config.h>
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
@@ -83,6 +84,9 @@ struct BistaticRadarConfig {
     size_t rx_block_samples = 65536;
     uint64_t max_pulses = 0;   // 0 = unlimited
     double duration_s = 0.0;   // <= 0 = unlimited
+
+    // Unified stop contract (SIGINT/SIGTERM guard or caller-owned atomic).
+    runtime::StopToken stop_token{};
 };
 
 struct BistaticRadarStats {

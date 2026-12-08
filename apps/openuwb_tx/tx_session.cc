@@ -7,32 +7,19 @@
 
 #include "tx_session.h"
 
-#include <openuwb/radio/fake_tx_burst_sink.h>
-#include <openuwb/radio/file_tx_burst_sink.h>
-#ifdef UWB_HAVE_UHD
-#include <openuwb/radio/uhd_tx_burst_sink.h>
-#endif
+#include "../common/app_exit.h"
 
-#include <atomic>
-#include <chrono>
-#include <csignal>
+#include <openuwb/runtime/core/stop_token.h>
+#include <openuwb/support/parse.h>
+
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
-#include <memory>
-#include <thread>
 
 namespace openuwb {
 namespace apps {
 
 namespace {
-
-volatile std::sig_atomic_t g_tx_signal_stop = 0;
-
-void on_tx_signal(int)
-{
-    g_tx_signal_stop = 1;
-}
 
 int print_dry_run_json(const OpenUwbTxOptions& opts)
 {
@@ -49,12 +36,14 @@ int print_dry_run_json(const OpenUwbTxOptions& opts)
               << "  \"app\": \"openuwb_tx\",\n"
               << "  \"dry_run\": true,\n"
               << "  \"backend\": \"" << backend_name << "\",\n"
-              << "  \"source\": \"" << opts.source_kind << "\",\n"
+              << "  \"source\": \""
+              << openuwb::support::json_escape(opts.source_kind) << "\",\n"
               << "  \"rate_hz\": " << b.rate_hz << ",\n"
               << "  \"timed_mode\": " << (b.timed_mode ? "true" : "false") << ",\n"
               << "  \"code_index\": " << wf.mod_cfg.code_index << ",\n"
               << "  \"sync_repetitions\": " << wf.mod_cfg.sync_repetitions << ",\n"
-              << "  \"sfd_mode\": \"" << wf.mod_cfg.sfd_mode << "\",\n"
+              << "  \"sfd_mode\": \""
+              << openuwb::support::json_escape(wf.mod_cfg.sfd_mode) << "\",\n"
               << "  \"psdu_bytes\": " << wf.psdu.size() << ",\n"
               << "  \"pri_ticks\": " << opts.pipeline.scheduler.pri_num << ",\n"
               << "  \"max_pulses\": " << opts.pipeline.max_pulses << ",\n"
@@ -69,10 +58,12 @@ int print_dry_run_json(const OpenUwbTxOptions& opts)
               << (opts.schedule_enabled ? "true" : "false") << ",\n"
               << "  \"control_stream_enabled\": "
               << (opts.control_stream_enabled ? "true" : "false") << ",\n"
-              << "  \"data_input\": \"" << opts.data_input << "\",\n"
-              << "  \"gain_mode_default\": \"" << gain_name << "\"\n"
+              << "  \"data_input\": \""
+              << openuwb::support::json_escape(opts.data_input) << "\",\n"
+              << "  \"gain_mode_default\": \""
+              << openuwb::support::json_escape(gain_name) << "\"\n"
               << "}\n";
-    return 0;
+    return static_cast<int>(AppExitCode::Ok);
 }
 
 } // namespace
@@ -83,64 +74,24 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
         return print_dry_run_json(opts);
     }
 
-    std::unique_ptr<openuwb::radio::ITxBurstSink> backend_owner;
-    openuwb::radio::FileTxBurstSink* file_sink = nullptr;
+    openuwb::runtime::SignalStopGuard guard;
+    openuwb::runtime::tx::TxEngineConfig cfg = opts.pipeline;
+    cfg.backend_kind = !opts.sink_file.empty()
+        ? openuwb::runtime::tx::TxBackendKind::FileSink
+        : (opts.use_fake_backend ? openuwb::runtime::tx::TxBackendKind::Fake
+                                 : openuwb::runtime::tx::TxBackendKind::Uhd);
+    cfg.sink_file = opts.sink_file;
+    cfg.stop_token = guard.token();
 
-    if (!opts.sink_file.empty()) {
-        openuwb::radio::FileTxBurstSink::Config fcfg;
-        fcfg.output_sc16_path = opts.sink_file;
-        fcfg.rate_hz = opts.pipeline.burst.rate_hz;
-        fcfg.center_freq_hz = opts.pipeline.burst.channels[0].center_freq_hz;
-        auto fsink = std::make_unique<openuwb::radio::FileTxBurstSink>(fcfg);
-        file_sink = fsink.get();
-        backend_owner = std::move(fsink);
-    } else if (opts.use_fake_backend) {
-        openuwb::radio::FakeTxBurstSink::Config fcfg;
-        fcfg.device_time_start = 0;
-        fcfg.device_time_auto_advance = opts.pipeline.scheduler.pri_num;
-        fcfg.channel_count = opts.pipeline.burst.channels.size();
-        backend_owner = std::make_unique<openuwb::radio::FakeTxBurstSink>(fcfg);
-    } else {
-#ifdef UWB_HAVE_UHD
-        backend_owner = std::make_unique<openuwb::radio::UhdTxBurstSink>(opts.pipeline.burst);
-#else
-        std::cerr << "openuwb_tx: UHD support is disabled in this build; "
-                  << "use --sink-file, --fake-backend, or --dry-run.\n";
-        return 2;
-#endif
-    }
-
-    openuwb::runtime::tx::TxEngine pipeline(opts.pipeline, *backend_owner);
-    g_tx_signal_stop = 0;
-    std::signal(SIGINT, on_tx_signal);
-    std::signal(SIGTERM, on_tx_signal);
-
-    std::atomic<bool> watcher_done{ false };
-    std::thread signal_watcher([&]() {
-        while (!watcher_done.load(std::memory_order_acquire)) {
-            if (g_tx_signal_stop != 0) {
-                pipeline.request_stop();
-                break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
-    });
+    openuwb::runtime::tx::TxEngine pipeline(cfg);
 
     openuwb::runtime::tx::TxEngineStats stats;
     std::string err;
     const bool ok = pipeline.run(stats, err);
-    watcher_done.store(true, std::memory_order_release);
-    if (signal_watcher.joinable()) {
-        signal_watcher.join();
-    }
-
-    if (file_sink) {
-        file_sink->finalize();
-    }
 
     if (!ok) {
         std::cerr << "openuwb_tx failed: " << err << "\n";
-        return 3;
+        return static_cast<int>(AppExitCode::RuntimeError);
     }
 
     std::cout << std::fixed << std::setprecision(3)
@@ -180,7 +131,9 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
                   << " prefix_refresh_us_total=" << p.prefix_refresh_us
                   << "\n";
     }
-    return (stats.pulses_failed == 0) ? 0 : 4;
+    return (stats.pulses_failed == 0)
+        ? static_cast<int>(AppExitCode::Ok)
+        : static_cast<int>(AppExitCode::PartialFailure);
 }
 
 } // namespace apps

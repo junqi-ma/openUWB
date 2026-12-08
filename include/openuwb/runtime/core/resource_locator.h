@@ -43,10 +43,18 @@ UWB_API std::string resolve_tx_resampler_taps(
     double native_rate_hz, const std::string& explicit_dir = std::string());
 
 /// RX resampler taps for the 65/48 (or 65/32) kernel.  `profile` names the
-/// taps file (default "eq16"), falling back to the historical quality files.
+/// taps set (default "eq16"); the complete operator-facing mapping is
+/// `quality`, `eq32`, `realtime`, `eq16` and `ch250_eq16/24/32/48`.
+///
+/// `allow_fallback == true` keeps the historical behaviour for unknown
+/// profiles: try `taps_<profile>.txt`, then `taps_quality_minorder.txt` /
+/// `taps_quality.txt`.  `allow_fallback == false` is fail-closed: an unknown
+/// profile resolves to an empty string instead of silently using a different
+/// tap set.
 UWB_API std::string resolve_rx_resampler_taps(
     double native_rate_hz, const std::string& profile = "eq16",
-    const std::string& explicit_dir = std::string());
+    const std::string& explicit_dir = std::string(),
+    bool allow_fallback = true);
 
 /// Read a whole binary file into a typed vector.  Rejects empty files and
 /// sizes that are not a multiple of sizeof(T).

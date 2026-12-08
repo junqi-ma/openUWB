@@ -147,6 +147,9 @@ set(UWB_QA_LINK_OVERRIDES
     # runtime/: monostatic echo pipeline also links runtime_tx for TxWaveformBuilder
     qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime_sensing
     qa_uwb_radar_control.cc=openuwb_runtime_sensing
+    # runtime/: the unified call-contract QA exercises TX owned backends and
+    # the radar session assembly (needs both runtime_tx and runtime_sensing).
+    qa_uwb_runtime_contract.cc=openuwb_runtime_sensing+openuwb_runtime_tx
 )
 
 # Map a QA source path to its minimal library set.
@@ -220,6 +223,7 @@ function(uwb_qa_in_scope qa_source out_var)
         endif()
         if(_name STREQUAL "qa_uwb_tx_pipeline.cc" OR
            _name STREQUAL "qa_uwb_monostatic_echo_pipeline.cc" OR
+           _name STREQUAL "qa_uwb_runtime_contract.cc" OR
            _name STREQUAL "qa_uwb_radar_control.cc")
             set(_in_scope FALSE)
         endif()
@@ -249,6 +253,10 @@ function(uwb_qa_in_scope qa_source out_var)
         # qa_uwb_tx_pipeline.cc lives under radio/ but links the TX runtime,
         # which the radar-only preset does not build.
         if(_name STREQUAL "qa_uwb_tx_pipeline.cc")
+            set(_in_scope FALSE)
+        endif()
+        # The unified contract QA also needs runtime_tx.
+        if(_name STREQUAL "qa_uwb_runtime_contract.cc")
             set(_in_scope FALSE)
         endif()
     elseif(UWB_DEV_SCOPE STREQUAL "twr")
@@ -379,6 +387,7 @@ set(UWB_UNIT_QA_SOURCES
     ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_monostatic_echo_pipeline.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_radar_control.cc
+    ${UWB_UNIT_DIR}/runtime/qa_uwb_runtime_contract.cc
     # Support cleanup (2026-12-08): hash / checked-math / parse pure helpers.
     # Appended last so the historical test order above is untouched.
     ${UWB_UNIT_DIR}/support/qa_uwb_support_utils.cc
@@ -824,6 +833,7 @@ foreach(_t IN ITEMS
     uwb_qa_uwb_target_lock_core.cc
     uwb_qa_uwb_timed_rx_plan.cc
     uwb_qa_uwb_autocorr_gate.cc
+    uwb_qa_uwb_runtime_contract.cc
     uwb_qa_uwb_rational_resampler_core.cc
     uwb_qa_uwb_resampler_transposed.cc
     uwb_qa_uwb_timing_refactor.cc

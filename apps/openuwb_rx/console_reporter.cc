@@ -7,7 +7,7 @@
 #include "console_reporter.h"
 
 namespace openuwb {
-namespace app {
+namespace apps {
 
 void print_live_help()
 {
@@ -98,5 +98,5 @@ void print_live_help()
 
 }
 
-} // namespace app
+} // namespace apps
 } // namespace openuwb

@@ -25,8 +25,8 @@
 
 #include <openuwb/support/defaults.h>
 #include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
-#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
-#include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/radio/uhd_rx_stream_source.h>
+#include <openuwb/runtime/core/resource_locator.h>
 
 #include <volk/volk.h>
 
@@ -47,9 +47,7 @@
 namespace defaults = openuwb::defaults;
 using openuwb::hrp::rx::UwbDetectorStateMachineSc16;
 using openuwb::hrp::rx::UwbPreambleVerifierSc16;
-using openuwb::runtime::rx::ScheduledRxConfig;
 using openuwb::radio::StreamReadMeta;
-using openuwb::runtime::rx::StreamSourceType;
 using openuwb::radio::UhdRxStreamSource;
 
 namespace {
@@ -65,7 +63,7 @@ struct Options {
     std::string uhd_antenna;
     double uhd_freq = 6489.6e6;
     double uhd_gain = 60.0;
-    std::string template_file = "testdata/reference_preamble_code10_737p28.cf32";
+    std::string template_file;
     float energy_threshold = defaults::kDetectorSc16EnergyThreshold;
     float fine_threshold = defaults::kDetectorSc16FineThreshold;
     size_t pre_trigger = 7373;
@@ -95,7 +93,8 @@ void print_help(const char* prog)
         << "  --gain <db>                 RX gain (default 60)\n"
         << "\nAnalysis:\n"
         << "  --template <path>           CF32 SYNC template @ native rate\n"
-        << "                              (default testdata/reference_preamble_code10_737p28.cf32)\n"
+        << "                              (default: auto-resolved\n"
+        << "                              reference_preamble_code10_737p28.cf32)\n"
         << "  --energy-threshold <f>      Energy gate threshold, 16x mean |x|^2\n"
         << "                              (default 4e-3)\n"
         << "  --fine-threshold <f>        Full-rate normalized metric (default 0.1)\n"
@@ -278,6 +277,15 @@ int main(int argc, char* argv[])
     }
 
     std::vector<std::complex<float>> tmpl;
+    if (opt.detect && opt.template_file.empty()) {
+        opt.template_file = openuwb::runtime::resolve_resource_file(
+            {"reference_preamble_code10_737p28.cf32"});
+        if (opt.template_file.empty()) {
+            std::cerr << "Error: cannot locate reference_preamble_code10_737p28.cf32; "
+                         "pass --template <path> or set UWB_RESOURCE_DIR\n";
+            return 1;
+        }
+    }
     if (opt.detect && !read_complex_file(opt.template_file, tmpl)) {
         return 1;
     }
@@ -287,10 +295,8 @@ int main(int argc, char* argv[])
     const size_t settle_samples =
         static_cast<size_t>(std::llround(std::max(0.0, opt.settle_ms) * 1e-3 * opt.native_rate));
 
-    ScheduledRxConfig cfg;
-    cfg.source_type = StreamSourceType::UhdDevice;
+    openuwb::radio::UhdDeviceSourceConfig cfg;
     cfg.native_rate = opt.native_rate;
-    cfg.work_rate = opt.native_rate;
     cfg.uhd_args = opt.uhd_args;
     cfg.uhd_subdev = opt.uhd_subdev;
     cfg.uhd_channel = opt.uhd_channel;

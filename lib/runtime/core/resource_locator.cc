@@ -91,13 +91,38 @@ std::string resolve_tx_resampler_taps(double native_rate_hz,
 
 std::string resolve_rx_resampler_taps(double native_rate_hz,
                                       const std::string& profile,
-                                      const std::string& explicit_dir)
+                                      const std::string& explicit_dir,
+                                      bool allow_fallback)
 {
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz,
         support::kUhdReadbackRateRelTol);
     const std::string dir = cg400 ? "resampler_65_32" : "resampler_65_48";
     const std::string prof = profile.empty() ? "eq16" : profile;
+
+    // Complete operator-facing profile -> file mapping.  Spelling out the
+    // legacy names is load-bearing: the old code built
+    // "taps_" + profile + ".txt", so `eq16` missed
+    // `taps_realtime_eq16.txt` and silently fell back to the quality taps.
+    std::string fname;
+    if (prof == "quality")
+        fname = "taps_quality_minorder.txt";
+    else if (prof == "eq32")
+        fname = "taps_quality_eq32.txt";
+    else if (prof == "realtime")
+        fname = "taps_realtime_minorder.txt";
+    else if (prof == "eq16")
+        fname = "taps_realtime_eq16.txt";
+    else if (prof == "ch250_eq16" || prof == "ch250_eq24" ||
+             prof == "ch250_eq32" || prof == "ch250_eq48")
+        fname = "taps_" + prof + ".txt";
+
+    if (!fname.empty())
+        return resolve_resource_file({ dir + "/" + fname }, explicit_dir);
+
+    if (!allow_fallback)
+        return {};
+
     return resolve_resource_file(
         { dir + "/taps_" + prof + ".txt",
           dir + "/taps_quality_minorder.txt",

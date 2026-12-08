@@ -4,16 +4,14 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Live receiver configuration: the complete CLI surface of uwb_dw3000_live,
- * plus the runtime resource-root resolution.
+ * Live receiver configuration: the complete CLI surface of uwb_dw3000_live.
  *
  * EXTENSION POINT (file-based configuration): a future loader must fill this
  * same LiveRxConfig and call validate_live_rx_config(cfg) -- never a second,
  * weaker validator -- so every fail-closed check still runs before any source
  * is opened.
  */
-#ifndef GR_UWB_LIVE_RX_CONFIG_H
-#define GR_UWB_LIVE_RX_CONFIG_H
+#pragma once
 
 #include <chrono>
 #include <cstddef>
@@ -28,7 +26,7 @@
 #include <openuwb/support/timing.h>
 
 namespace openuwb {
-namespace app {
+namespace apps {
 
 // Parse exactly "scan", "suspend" or "auto"; anything else is a configuration
 // error (fail-closed, no silent default).
@@ -202,7 +200,7 @@ struct LiveRxConfig {
     double timed_lead_us = 300.0;
     double timed_t0_ms = 0.0;
     size_t timed_lookahead = 4, timed_alignment = 4;
-    std::string res_dir;   // --res-dir: runtime resource root (see resolve_res_dir)
+    std::string res_dir;   // --res-dir: runtime resource root (taps + preamble template)
     std::string cir_udp;   // --cir-udp host:port (optional complex CIR UCR5 export; empty = off)
     // Optional SIC stage (default off: zero allocation, zero extra hot-path
     // work and unchanged stdout).  The PHY parameters describe the INTERFERER
@@ -229,10 +227,5 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv);
 /// All fail-closed validation, including "timed needs --replay".
 void validate_live_rx_config(LiveRxConfig& cfg);
 
-/// Runtime resource root (taps + preamble template); throws when not found.
-std::string resolve_res_dir(const LiveRxConfig& cfg);
-
-} // namespace app
+} // namespace apps
 } // namespace openuwb
-
-#endif /* GR_UWB_LIVE_RX_CONFIG_H */

@@ -12,8 +12,7 @@
  * are a downstream contract pinned by tools/rx/qa_live_dw3000_console.py:
  * do not add prefixes, timestamps or blank lines here.
  */
-#ifndef GR_UWB_CONSOLE_REPORTER_H
-#define GR_UWB_CONSOLE_REPORTER_H
+#pragma once
 
 #include "rx_cli.h"
 
@@ -37,7 +36,7 @@
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 
 namespace openuwb {
-namespace app {
+namespace apps {
 
 inline const char* sic_level_name(int level) {
     switch (level) {
@@ -351,7 +350,5 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
 /// The --help text.  The only direct stdout literal in the receiver.
 void print_live_help();
 
-} // namespace app
+} // namespace apps
 } // namespace openuwb
-
-#endif /* GR_UWB_CONSOLE_REPORTER_H */

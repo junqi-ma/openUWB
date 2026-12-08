@@ -8,6 +8,10 @@
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/radio/fake_trx_echo_backend.h>
+#if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
+#include <openuwb/radio/uhd_trx_echo_backend.h>
+#endif
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/resample_window.h>
@@ -517,7 +521,7 @@ MonostaticRadarEngine::MonostaticRadarEngine(
     const MonostaticRadarConfig& cfg,
     radio::ITrxEchoBackend& backend,
     ICirSink* sink)
-    : cfg_(cfg), backend_(backend), sink_(sink)
+    : cfg_(cfg), backend_(&backend), sink_(sink)
 {
     // Keep the RX window aligned to the radio's samples-per-cycle group so
     // UHD never leaves an unconsumed tail that shifts the next burst's CIR
@@ -526,10 +530,20 @@ MonostaticRadarEngine::MonostaticRadarEngine(
         align_rx_window_samples(cfg_.rx_window_samples);
 }
 
+MonostaticRadarEngine::MonostaticRadarEngine(
+    const MonostaticRadarConfig& cfg,
+    ICirSink* sink)
+    : cfg_(cfg), backend_(nullptr), sink_(sink)
+{
+    cfg_.rx_window_samples =
+        align_rx_window_samples(cfg_.rx_window_samples);
+}
+
 void MonostaticRadarEngine::request_stop()
 {
     stop_requested_.store(true, std::memory_order_release);
-    backend_.request_stop();
+    if (backend_ != nullptr)
+        backend_->request_stop();
 }
 
 bool MonostaticRadarEngine::run(
@@ -548,6 +562,32 @@ bool MonostaticRadarEngine::run(
         error = "native_rate_hz must be 737.28 MS/s or 491.52 MS/s";
         return false;
     }
+
+    // When constructed without an injected backend, own one selected from
+    // cfg_.backend_kind; UHD builds fail closed when the backend is absent.
+    std::unique_ptr<radio::ITrxEchoBackend> owned_backend;
+    if (backend_ == nullptr) {
+        if (cfg_.backend_kind == RadarBackendKind::Fake) {
+            radio::FakeTrxEchoBackend::Config fcfg;
+            fcfg.device_time_start = 0;
+            fcfg.device_time_auto_advance =
+                (cfg_.fake_auto_advance_ticks > 0)
+                    ? cfg_.fake_auto_advance_ticks
+                    : cfg_.scheduler.pri_num;
+            owned_backend =
+                std::make_unique<radio::FakeTrxEchoBackend>(fcfg);
+        } else {
+#if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
+            owned_backend =
+                std::make_unique<radio::UhdTrxEchoBackend>(cfg_.uhd_cfg);
+#else
+            error = "UHD support is disabled in this build "
+                    "(use the fake backend or a replay file)";
+            return false;
+#endif
+        }
+    }
+    radio::ITrxEchoBackend& backend = backend_ ? *backend_ : *owned_backend;
 
     const std::string taps_path = cfg_.rx_taps_path.empty()
         ? resolve_rx_taps_path(cfg_.native_rate_hz, cfg_.resource_dir)
@@ -568,7 +608,7 @@ bool MonostaticRadarEngine::run(
     if (!support::prepare_burst_schedule(cfg_.scheduler, sched_prep, &error))
         return false;
 
-    if (!backend_.prepare(error))
+    if (!backend.prepare(error))
         return false;
 
     const int n_workers = std::max(1, cfg_.dsp_workers);
@@ -700,7 +740,7 @@ bool MonostaticRadarEngine::run(
     const int64_t arm_ticks =
         std::max<int64_t>(sched_prep.pre_guard_ticks + 1,
                           std::llround(cfg_.arm_delay_s * cfg_.native_rate_hz));
-    const int64_t now0 = backend_.device_time_ticks();
+    const int64_t now0 = backend.device_time_ticks();
     support::BurstScheduleGrid grid(sched_prep);
     if (!grid.arm(now0 + arm_ticks, 0)) {
         pool.request_stop();
@@ -736,8 +776,7 @@ bool MonostaticRadarEngine::run(
     uint64_t next_admit_seq = 0;
     double last_center_freq_hz = cfg_.center_freq_hz;
 
-    while (!stop_requested_.load(std::memory_order_acquire) &&
-           !backend_.stop_requested()) {
+    while (!stop_requested() && !backend.stop_requested()) {
         if (cfg_.max_pulses > 0 && seq >= cfg_.max_pulses)
             break;
         if (cfg_.duration_s > 0.0) {
@@ -747,7 +786,7 @@ bool MonostaticRadarEngine::run(
                 break;
         }
 
-        const int64_t now = backend_.device_time_ticks();
+        const int64_t now = backend.device_time_ticks();
         support::ScheduledBurstSlot slot;
         const auto st = grid.next_schedule(now, slot);
         if (st == support::BurstScheduleStatus::SkipLimitExceeded ||
@@ -826,12 +865,12 @@ bool MonostaticRadarEngine::run(
         meta.sense_preamble_reps = static_cast<uint16_t>(cfg_.radar_cfg.sync_repetitions);
 
         if (boundary_hook_) {
-            if (!boundary_hook_(slot.index, backend_, meta, tx_cmd, error)) {
+            if (!boundary_hook_(slot.index, backend, meta, tx_cmd, error)) {
                 if (have_slot)
                     pool.release_free(pool_idx);
                 break;
             }
-            const int64_t now_after = backend_.device_time_ticks();
+            const int64_t now_after = backend.device_time_ticks();
             if (std::abs(meta.center_freq_hz - last_center_freq_hz) > 0.5 ||
                 now_after >= slot.t_rx_whole) {
                 if (!grid.arm(now_after + arm_ticks, slot.index)) {
@@ -871,7 +910,7 @@ bool MonostaticRadarEngine::run(
 
         ++stats_out.bursts_attempted;
         std::string io_err;
-        const auto rx_st = backend_.issue_rx(rx_cmd, io_err);
+        const auto rx_st = backend.issue_rx(rx_cmd, io_err);
         if (rx_st != radio::BurstStatus::Ok) {
             ++stats_out.echo_fail;
             if (rx_st == radio::BurstStatus::LateCommand)
@@ -884,9 +923,9 @@ bool MonostaticRadarEngine::run(
             continue;
         }
 
-        const auto tx_st = backend_.issue_tx(tx_cmd, io_err);
+        const auto tx_st = backend.issue_tx(tx_cmd, io_err);
         if (tx_st != radio::BurstStatus::Ok) {
-            backend_.abort_rx();
+            backend.abort_rx();
             ++stats_out.echo_fail;
             if (tx_st == radio::BurstStatus::LateCommand)
                 ++stats_out.late_commands;
@@ -899,8 +938,8 @@ bool MonostaticRadarEngine::run(
         }
 
         radio::BurstResult bres;
-        if (!backend_.collect_result(slot.index, cfg_.collect_wait_ms, bres)) {
-            backend_.abort_rx();
+        if (!backend.collect_result(slot.index, cfg_.collect_wait_ms, bres)) {
+            backend.abort_rx();
             ++stats_out.echo_fail;
             if (have_slot)
                 pool.release_free(pool_idx);
@@ -944,7 +983,7 @@ bool MonostaticRadarEngine::run(
     stats_out.sic_committed = sic_committed_count.load(std::memory_order_relaxed);
     stats_out.elapsed_s = std::chrono::duration<double>(
         std::chrono::steady_clock::now() - t_start).count();
-    stats_out.tx_async = backend_.tx_async_counts();
+    stats_out.tx_async = backend.tx_async_counts();
     return error.empty();
 }
 

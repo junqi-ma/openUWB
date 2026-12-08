@@ -59,7 +59,8 @@ for l in libopenuwb_support.a libopenuwb_dsp.a libopenuwb_phy_hrp.a \
     fi
 done
 for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
-         openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/rx/scheduled_rx_engine.h \
+         openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/core/stop_token.h \
+         openuwb/runtime/rx/scheduled_rx_engine.h \
          openuwb/runtime/rx/replay_rx_stream_source.h openuwb/runtime/rx/window_ring_pool.h \
          openuwb/runtime/tx/tx_engine.h openuwb/runtime/sensing/monostatic_radar_engine.h \
          openuwb/runtime/sensing/bistatic_radar_engine.h openuwb/runtime/sensing/radar_control.h \
@@ -97,13 +98,24 @@ fi
 # <openuwb/...> includes.
 mkdir -p "$WORK/primary"
 cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
+#include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/tx/tx_engine.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 
 int main()
 {
     openuwb::runtime::tx::TxEngineConfig cfg;
-    return cfg.domain_cfg.common.kind == openuwb::support::ConfigKind::Tx ? 0 : 1;
+    if (cfg.domain_cfg.common.kind != openuwb::support::ConfigKind::Tx)
+        return 1;
+    openuwb::runtime::StopToken token;
+    if (token.stop_requested())
+        return 1;
+    {
+        openuwb::runtime::SignalStopGuard guard;
+        if (guard.triggered())
+            return 1;
+    }
+    return 0;
 }
 EOF
 cat > "$WORK/primary/CMakeLists.txt" <<EOF

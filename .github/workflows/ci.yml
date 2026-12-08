@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CCACHE_DIR: ${{ runner.temp }}/ccache
+  CCACHE_DIR: /tmp/ccache
   CCACHE_COMPRESS: "true"
   CCACHE_MAXSIZE: "500M"
   CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
@@ -26,7 +26,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
+          path: /tmp/ccache
           key: ccache-no-uhd-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ccache-no-uhd-${{ runner.os }}-
@@ -57,7 +57,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
+          path: /tmp/ccache
           key: ccache-scalar-debug-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ccache-scalar-debug-${{ runner.os }}-
@@ -84,7 +84,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
+          path: /tmp/ccache
           key: ccache-oot-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ccache-oot-${{ runner.os }}-

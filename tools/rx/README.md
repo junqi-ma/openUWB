@@ -3,7 +3,7 @@
 更新：2026-11-17，主分支 `feature/sic-research`，低 SNR 优化合入 `63c057f`。
 低 SNR 完整帧与 ABBA 实验见 [复现工具](low_snr_eval/README.md)。
 完整构建、安装资源与接口边界见
-[原生 UHD/C++ 构建使用说明](../../docs/原生UHD与C++构建使用说明.md)。
+[原生 UHD/C++ 构建使用说明](../../docs/guides/原生UHD与C++构建使用说明.md)。
 
 ## 直接使用当前原生 C++ live
 

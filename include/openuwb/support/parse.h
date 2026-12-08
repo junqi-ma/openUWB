@@ -38,7 +38,7 @@ constexpr std::string_view kAsciiSpace = " \t\n\v\f\r";
 /// trailing garbage, an out-of-range exponent and any non-finite result
 /// (NaN / +/-Inf are never valid CLI numbers).  Leading whitespace is still
 /// accepted by strtod, matching the historical helpers.
-inline bool parse_double(std::string_view text, double& out) noexcept
+inline bool parse_double(std::string_view text, double& out)
 {
     if (text.empty())
         return false;
@@ -57,7 +57,7 @@ inline bool parse_double(std::string_view text, double& out) noexcept
 /// Strict whole-string decimal unsigned parse.  Rejects an empty string, an
 /// explicit '-' sign (strtoull would wrap it), trailing characters and
 /// ERANGE overflow.
-inline bool parse_u64(std::string_view text, uint64_t& out) noexcept
+inline bool parse_u64(std::string_view text, uint64_t& out)
 {
     if (text.empty())
         return false;
@@ -78,7 +78,7 @@ inline bool parse_u64(std::string_view text, uint64_t& out) noexcept
 
 /// Strict whole-string decimal signed parse.  Rejects an empty string,
 /// trailing characters and ERANGE overflow.
-inline bool parse_i64(std::string_view text, int64_t& out) noexcept
+inline bool parse_i64(std::string_view text, int64_t& out)
 {
     if (text.empty())
         return false;
@@ -134,8 +134,8 @@ inline int hex_nibble(char c) noexcept
 } // namespace detail
 
 /// Parse an even-length hex byte string.  ' ', ':' and '-' separators are
-/// ignored (the historical --psdu-hex contract); any other non-hex character
-/// or an odd digit count fails with a message in `error`.
+/// ignored; any other non-hex character or an odd digit count fails with a
+/// message in `error`.
 inline bool parse_hex_bytes(std::string_view hex, std::vector<uint8_t>& out,
                             std::string& error)
 {
@@ -147,7 +147,7 @@ inline bool parse_hex_bytes(std::string_view hex, std::vector<uint8_t>& out,
         clean.push_back(c);
     }
     if (clean.size() % 2 != 0) {
-        error = "--psdu-hex must have an even number of hex digits";
+        error = "hex string must have an even number of hex digits";
         return false;
     }
     out.clear();
@@ -155,7 +155,7 @@ inline bool parse_hex_bytes(std::string_view hex, std::vector<uint8_t>& out,
         const int hi = detail::hex_nibble(clean[i]);
         const int lo = detail::hex_nibble(clean[i + 1]);
         if (hi < 0 || lo < 0) {
-            error = "invalid hex byte in --psdu-hex: " + clean.substr(i, 2);
+            error = "invalid hex byte: " + clean.substr(i, 2);
             return false;
         }
         out.push_back(static_cast<uint8_t>((hi << 4) | lo));

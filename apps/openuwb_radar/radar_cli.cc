@@ -437,8 +437,10 @@ bool parse_openuwb_radar_args(int argc,
         return false;
     }
     if (!psdu_hex.empty()) {
-        if (!parse_hex_bytes(psdu_hex, out.tx_waveform.psdu, error))
+        if (!parse_hex_bytes(psdu_hex, out.tx_waveform.psdu, error)) {
+            error = "--psdu-hex: " + error;
             return false;
+        }
     }
 
     out.uhd_cfg.device_args = device_args;

@@ -9,14 +9,17 @@
 #include "rx_cli.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <openuwb/runtime/rx/scan_gate.h>
+#include <openuwb/support/parse.h>
 
 namespace openuwb {
 namespace app {
@@ -45,15 +48,11 @@ bool sic_ipatov_reps(size_t reps)
 
 size_t parse_strict_size(const std::string& key, const std::string& text)
 {
-    size_t used = 0;
-    unsigned long value = 0;
-    try {
-        value = std::stoul(text, &used, 10);
-    } catch (const std::exception&) {
+    uint64_t value = 0;
+    if (!openuwb::support::parse_u64(text, value) ||
+        value > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
         throw std::runtime_error("invalid integer for " + key + ": " + text);
     }
-    if (used != text.size())
-        throw std::runtime_error("invalid integer for " + key + ": " + text);
     return static_cast<size_t>(value);
 }
 

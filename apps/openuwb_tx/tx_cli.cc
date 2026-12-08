@@ -582,8 +582,10 @@ bool parse_openuwb_tx_args(int argc,
     wf.append_fcs = append_fcs;
 
     if (!psdu_hex.empty()) {
-        if (!parse_hex_bytes(psdu_hex, wf.psdu, error))
+        if (!parse_hex_bytes(psdu_hex, wf.psdu, error)) {
+            error = "--psdu-hex: " + error;
             return false;
+        }
     } else if (psdu_bytes_set || out.pipeline.waveform_file.empty()) {
         wf.psdu = openuwb::hrp::tx::make_random_psdu(psdu_bytes, 20261205u, false);
     }

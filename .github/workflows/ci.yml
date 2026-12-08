@@ -6,21 +6,43 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_DIR: ${{ runner.temp }}/ccache
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: "500M"
+  CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: "true"
+
 jobs:
   build-no-uhd:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-no-uhd-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-no-uhd-${{ runner.os }}-
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache
+            libvolk2-dev libboost-test-dev python3 ccache lld
       - name: Configure (no-uhd + warnings)
-        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_ENABLE_WARNINGS=ON
+        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_ENABLE_WARNINGS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
-        run: env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+        run: |
+          ccache -z
+          env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+          ccache -s
       - name: Test (non-heavy)
         run: env -u LD_LIBRARY_PATH ctest --preset no-uhd -LE "heavy|legacy_diag" --output-on-failure -j"$(nproc)"
       - name: Install & run install_consumer
@@ -32,16 +54,26 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-scalar-debug-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-scalar-debug-${{ runner.os }}-
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache
+            libvolk2-dev libboost-test-dev python3 ccache lld
       - name: Configure (scalar-debug)
-        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF
+        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
       - name: Build
-        run: env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
+        run: |
+          ccache -z
+          env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
+          ccache -s
       - name: Test
         run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "core|rx_sic|twr|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
 
@@ -49,23 +81,32 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-oot-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-oot-${{ runner.os }}-
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache
+            libvolk2-dev libboost-test-dev python3 ccache lld
       - name: Configure out-of-tree
         run: |
           env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build selected targets
         run: |
+          ccache -z
           env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot --target \
             openuwb_tx openuwb_rx \
             uwb_qa_uwb_demod_core_timing_cfo_sfd.cc \
             uwb_qa_uwb_rational_resampler_core.cc \
             uwb_qa_uwb_tx_rx_loopback.cc -j"$(nproc)"
+          ccache -s
       - name: Test out-of-tree
         run: |
           env -u LD_LIBRARY_PATH ctest --test-dir /tmp/openuwb-oot \

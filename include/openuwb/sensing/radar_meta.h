@@ -7,9 +7,7 @@
  * Pure C++ radar/PDU metadata constants.
  *
  * Lives in openuwb_sensing because these are radar-business metadata (JSONL
- * key names, native capture spans), not general base-layer vocabulary.  The
- * header stays PMT-free so core code can use the key names and spans without
- * pulling in GNU Radio.
+ * key names, native capture spans), not general base-layer vocabulary.
  */
 
 #pragma once

@@ -31,6 +31,23 @@ namespace sensing {
 
 namespace {
 
+bool cir_add_overflow(size_t a, size_t b)
+{
+    return b > std::numeric_limits<size_t>::max() - a;
+}
+
+void cir_fail(RadarCirEstimate& out, CirStatus status)
+{
+    out = RadarCirEstimate{};
+    out.status = status;
+}
+
+bool cir_fail_status(RadarCirEstimate& out, CirStatus status)
+{
+    cir_fail(out, status);
+    return false;
+}
+
 // Shared tail: build the views/buffers from the prepared scratch, invoke the
 // prefix-safe HRP CIR kernel, and translate its output.  No allocation.
 bool run_sync_cir_request(const std::complex<float>* rx,
@@ -58,7 +75,7 @@ bool run_sync_cir_request(const std::complex<float>* rx,
     const bool ok =
         openuwb::cir::estimate_sync_cir_buffers(rx, n, req, cview, bufs, sout);
     if (!ok || sout.status != openuwb::cir::CirStatus::Ok) {
-        return detail::cir_fail_status(
+        return cir_fail_status(
             out,
             (sout.status == openuwb::cir::CirStatus::CirFailed)
                 ? CirStatus::CirFailed
@@ -93,7 +110,7 @@ bool prepare_radar_cir_code(const int8_t* hrp_code,
     if (openuwb::hrp::kHrpSpreadingFactor > 0 &&
         code_len > std::numeric_limits<size_t>::max() / openuwb::hrp::kHrpSpreadingFactor)
         return false;
-    if (detail::cir_add_overflow(max_pre, max_post))
+    if (cir_add_overflow(max_pre, max_post))
         return false;
 
     const std::vector<int8_t> spread =
@@ -166,7 +183,7 @@ bool estimate_radar_cir(const std::complex<float>* rx,
                         RadarCirEstimate& out,
                         RadarCirScratch& scratch)
 {
-    detail::cir_fail(out, CirStatus::InvalidInput);
+    cir_fail(out, CirStatus::InvalidInput);
 
     if (!rx || n == 0 || preamble_start < 0 || samples_per_symbol == 0 ||
         scratch.sampled_code.empty() || !(scratch.code_energy > 0.f) ||
@@ -174,7 +191,7 @@ bool estimate_radar_cir(const std::complex<float>* rx,
         scratch.active_code_indices.empty() ||
         scratch.active_code_indices.size() != scratch.active_code_values.size())
         return false;
-    if (detail::cir_add_overflow(pre, post))
+    if (cir_add_overflow(pre, post))
         return false;
 
     const size_t tap_count = pre + post;
@@ -220,14 +237,14 @@ bool estimate_radar_cir_repetition(
     RadarCirEstimate& out,
     RadarCirScratch& scratch)
 {
-    detail::cir_fail(out, CirStatus::InvalidInput);
+    cir_fail(out, CirStatus::InvalidInput);
     if (!rx || n == 0 || preamble_start < 0 || samples_per_symbol == 0 ||
         repetition_index >= preamble_repetitions ||
         scratch.sampled_code.empty() || !(scratch.code_energy > 0.f) ||
         !std::isfinite(scratch.code_energy) ||
         scratch.active_code_indices.empty() ||
         scratch.active_code_indices.size() != scratch.active_code_values.size() ||
-        detail::cir_add_overflow(pre, post))
+        cir_add_overflow(pre, post))
         return false;
 
     const size_t tap_count = pre + post;

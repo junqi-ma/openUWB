@@ -27,6 +27,81 @@
 namespace openuwb {
 namespace sensing {
 
+namespace {
+
+bool radar_sfd_mode_known(const char* sfd_mode)
+{
+    if (!sfd_mode || sfd_mode[0] == '\0')
+        return false;
+    return std::strcmp(sfd_mode, "4z2") == 0 ||
+           std::strcmp(sfd_mode, "4z1") == 0 ||
+           std::strcmp(sfd_mode, "4z3") == 0 ||
+           std::strcmp(sfd_mode, "4z4") == 0 ||
+           std::strcmp(sfd_mode, "decawave") == 0 ||
+           std::strcmp(sfd_mode, "ieee") == 0;
+}
+
+void reset_radar_cir_core_scratch(RadarCirCoreScratch& scratch)
+{
+    scratch.sfd = RadarSfdScratch{};
+    scratch.cir = RadarCirScratch{};
+    scratch.sync_template.clear();
+    scratch.prepared = PreparedRadarProfile{};
+}
+
+bool finite_positive(float x)
+{
+    return std::isfinite(x) && (x > 0.0f);
+}
+
+bool copy_sfd_mode(const char* src, char* dst, size_t dst_len)
+{
+    if (!src || !dst || dst_len == 0)
+        return false;
+    size_t n = 0;
+    while (src[n] != '\0') {
+        if (n + 1 >= dst_len)
+            return false;
+        ++n;
+    }
+    for (size_t i = 0; i < n; ++i)
+        dst[i] = src[i];
+    dst[n] = '\0';
+    return true;
+}
+
+bool profile_matches(const PreparedRadarProfile& p,
+                     const RadarCirConfig& cfg)
+{
+    if (!p.ready || !cfg.sfd_mode)
+        return false;
+    if (p.code_index != cfg.code_index)
+        return false;
+    if (p.sync_repetitions != cfg.sync_repetitions)
+        return false;
+    if (p.samples_per_symbol != cfg.samples_per_symbol)
+        return false;
+    if (std::strcmp(p.sfd_mode, cfg.sfd_mode) != 0)
+        return false;
+    if (p.tx_profile_id != cfg.tx_profile_id)
+        return false;
+    if (cfg.cir_pre > p.max_pre || cfg.cir_post > p.max_post)
+        return false;
+    return true;
+}
+
+void zero_cir_taps(RadarCirScratch& cir)
+{
+    if (!cir.raw_taps.empty())
+        std::fill(cir.raw_taps.begin(), cir.raw_taps.end(),
+                  std::complex<float>(0.f, 0.f));
+    if (!cir.norm_taps.empty())
+        std::fill(cir.norm_taps.begin(), cir.norm_taps.end(),
+                  std::complex<float>(0.f, 0.f));
+}
+
+} // namespace
+
 bool prepare_radar_cir_core(const RadarCirConfig& cfg,
                             const std::complex<float>* sync_pulse_shaped,
                             size_t sync_len,
@@ -34,9 +109,9 @@ bool prepare_radar_cir_core(const RadarCirConfig& cfg,
                             size_t max_post,
                             RadarCirCoreScratch& scratch)
 {
-    detail::reset_radar_cir_core_scratch(scratch);
+    reset_radar_cir_core_scratch(scratch);
 
-    if (!detail::radar_sfd_mode_known(cfg.sfd_mode) ||
+    if (!radar_sfd_mode_known(cfg.sfd_mode) ||
         cfg.sync_repetitions == 0 || cfg.samples_per_symbol == 0 ||
         cfg.code_index < 9 || cfg.code_index > 12 || !sync_pulse_shaped ||
         sync_len == 0) {
@@ -62,7 +137,7 @@ bool prepare_radar_cir_core(const RadarCirConfig& cfg,
 
     if (!prepare_sfd_template(sfd_seq.data(), sfd_seq.size(),
                               sync_pulse_shaped, sync_len, scratch.sfd)) {
-        detail::reset_radar_cir_core_scratch(scratch);
+        reset_radar_cir_core_scratch(scratch);
         return false;
     }
 
@@ -73,29 +148,29 @@ bool prepare_radar_cir_core(const RadarCirConfig& cfg,
         const float re = scratch.sync_template[i].real();
         const float im = scratch.sync_template[i].imag();
         if (!std::isfinite(re) || !std::isfinite(im)) {
-            detail::reset_radar_cir_core_scratch(scratch);
+            reset_radar_cir_core_scratch(scratch);
             return false;
         }
         energy += static_cast<double>(re) * static_cast<double>(re) +
                   static_cast<double>(im) * static_cast<double>(im);
     }
     if (!(energy > 0.0) || !std::isfinite(energy)) {
-        detail::reset_radar_cir_core_scratch(scratch);
+        reset_radar_cir_core_scratch(scratch);
         return false;
     }
     openuwb::dsp::uwb_l2_normalize(scratch.sync_template);
 
     if (!prepare_radar_cir_code(hrp_code, openuwb::hrp::kHrpIpatovLength, max_pre,
                                 max_post, scratch.cir)) {
-        detail::reset_radar_cir_core_scratch(scratch);
+        reset_radar_cir_core_scratch(scratch);
         return false;
     }
 
     scratch.prepared.ready = true;
     scratch.prepared.code_index = cfg.code_index;
-    if (!detail::copy_sfd_mode(cfg.sfd_mode, scratch.prepared.sfd_mode,
+    if (!copy_sfd_mode(cfg.sfd_mode, scratch.prepared.sfd_mode,
                                sizeof(scratch.prepared.sfd_mode))) {
-        detail::reset_radar_cir_core_scratch(scratch);
+        reset_radar_cir_core_scratch(scratch);
         return false;
     }
     scratch.prepared.n_sfd_symbols = sfd_seq.size();
@@ -117,10 +192,10 @@ bool radar_cir_one(const std::complex<float>* rx,
     out = RadarCirResult{};
     out.predicted_sfd_start = predicted_sfd_start;
 
-    const bool identity_ok = detail::profile_matches(scratch.prepared, cfg);
+    const bool identity_ok = profile_matches(scratch.prepared, cfg);
     const bool thr_ok = cfg.use_predicted_timing ||
-                        (detail::finite_positive(cfg.sfd_threshold) &&
-                         detail::finite_positive(cfg.sync_refine_threshold));
+                        (finite_positive(cfg.sfd_threshold) &&
+                         finite_positive(cfg.sync_refine_threshold));
     const bool taps_ok =
         cfg.cir_post <= std::numeric_limits<size_t>::max() - cfg.cir_pre &&
         (cfg.cir_pre + cfg.cir_post) > 0;
@@ -138,7 +213,7 @@ bool radar_cir_one(const std::complex<float>* rx,
     if (!rx || n == 0 || predicted_sfd_start < 0 || !identity_ok || !thr_ok ||
         !scratch_ok || !taps_ok || !margin_ok) {
         out.status = RadarCirStatus::InvalidInput;
-        detail::zero_cir_taps(scratch.cir);
+        zero_cir_taps(scratch.cir);
         return false;
     }
 
@@ -162,7 +237,7 @@ bool radar_cir_one(const std::complex<float>* rx,
                 out.status = RadarCirStatus::InvalidInput;
             else
                 out.status = RadarCirStatus::SfdFailed;
-            detail::zero_cir_taps(scratch.cir);
+            zero_cir_taps(scratch.cir);
             return false;
         }
         out.sfd_start_sample = sfd.sfd_start_sample;
@@ -178,7 +253,7 @@ bool radar_cir_one(const std::complex<float>* rx,
             out.status = (timing.status == TimingStatus::InvalidInput)
                              ? RadarCirStatus::InvalidInput
                              : RadarCirStatus::TimingFailed;
-            detail::zero_cir_taps(scratch.cir);
+            zero_cir_taps(scratch.cir);
             return false;
         }
         out.preamble_start_sample = timing.preamble_start_sample;
@@ -193,7 +268,7 @@ bool radar_cir_one(const std::complex<float>* rx,
     out.cir_origin_sample = cir_origin;
     if (cir_origin < 0) {
         out.status = RadarCirStatus::CirFailed;
-        detail::zero_cir_taps(scratch.cir);
+        zero_cir_taps(scratch.cir);
         return false;
     }
 
@@ -201,7 +276,7 @@ bool radar_cir_one(const std::complex<float>* rx,
     // remains. Estimator also uses min(cir_repetitions, reps-skip).
     if (cfg.cir_skip_initial >= sync_reps || cfg.cir_repetitions == 0) {
         out.status = RadarCirStatus::CirFailed;
-        detail::zero_cir_taps(scratch.cir);
+        zero_cir_taps(scratch.cir);
         return false;
     }
 
@@ -210,7 +285,7 @@ bool radar_cir_one(const std::complex<float>* rx,
                             cfg.cir_skip_initial, cfg.cir_repetitions,
                             sync_reps, cir, scratch.cir)) {
         out.status = RadarCirStatus::CirFailed;
-        detail::zero_cir_taps(scratch.cir);
+        zero_cir_taps(scratch.cir);
         return false;
     }
 
@@ -219,7 +294,7 @@ bool radar_cir_one(const std::complex<float>* rx,
         scratch.cir.raw_taps.size() < tap_count ||
         scratch.cir.norm_taps.size() < tap_count || tap_count == 0) {
         out.status = RadarCirStatus::CirFailed;
-        detail::zero_cir_taps(scratch.cir);
+        zero_cir_taps(scratch.cir);
         return false;
     }
 

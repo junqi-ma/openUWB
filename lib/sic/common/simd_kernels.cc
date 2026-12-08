@@ -221,41 +221,7 @@ void compute_roi_energies_impl(const std::complex<float>* y,
 // ---------------------------------------------------------------------------
 bool scan_prefix_finite(const std::complex<float>* y, size_t n_cplx) noexcept
 {
-    if (!y || n_cplx == 0)
-        return true;
-    const float* data = reinterpret_cast<const float*>(y);
-    const size_t count = 2 * n_cplx;
-    size_t i = 0;
-#if UWB_SIMD_HAVE_AVX2
-    const __m256i exp_mask = _mm256_set1_epi32(0x7F800000);
-    __m256i or_acc = _mm256_setzero_si256();
-    const size_t limit32 = (count >= 32) ? (count - 31) : 0;
-    for (; i < limit32; i += 32) {
-        const __m256i v0 = _mm256_castps_si256(_mm256_loadu_ps(data + i));
-        const __m256i v1 = _mm256_castps_si256(_mm256_loadu_ps(data + i + 8));
-        const __m256i v2 = _mm256_castps_si256(_mm256_loadu_ps(data + i + 16));
-        const __m256i v3 = _mm256_castps_si256(_mm256_loadu_ps(data + i + 24));
-        const __m256i m0 = _mm256_cmpeq_epi32(_mm256_and_si256(v0, exp_mask), exp_mask);
-        const __m256i m1 = _mm256_cmpeq_epi32(_mm256_and_si256(v1, exp_mask), exp_mask);
-        const __m256i m2 = _mm256_cmpeq_epi32(_mm256_and_si256(v2, exp_mask), exp_mask);
-        const __m256i m3 = _mm256_cmpeq_epi32(_mm256_and_si256(v3, exp_mask), exp_mask);
-        or_acc = _mm256_or_si256(
-            or_acc, _mm256_or_si256(_mm256_or_si256(m0, m1), _mm256_or_si256(m2, m3)));
-    }
-    const size_t limit8 = (count >= 8) ? (count - 7) : 0;
-    for (; i < limit8; i += 8) {
-        const __m256i v = _mm256_castps_si256(_mm256_loadu_ps(data + i));
-        or_acc = _mm256_or_si256(
-            or_acc, _mm256_cmpeq_epi32(_mm256_and_si256(v, exp_mask), exp_mask));
-    }
-    if (!_mm256_testz_si256(or_acc, or_acc))
-        return false;
-#endif
-    for (; i < count; ++i) {
-        if (!std::isfinite(data[i]))
-            return false;
-    }
-    return true;
+    return scan_finite_cf(y, n_cplx);
 }
 
 // ---------------------------------------------------------------------------

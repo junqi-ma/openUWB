@@ -70,27 +70,6 @@ struct RadarCirScratch {
     }
 };
 
-namespace detail {
-
-inline bool cir_add_overflow(size_t a, size_t b)
-{
-    return b > std::numeric_limits<size_t>::max() - a;
-}
-
-inline void cir_fail(RadarCirEstimate& out, CirStatus status)
-{
-    out = RadarCirEstimate{};
-    out.status = status;
-}
-
-inline bool cir_fail_status(RadarCirEstimate& out, CirStatus status)
-{
-    cir_fail(out, status);
-    return false;
-}
-
-} // namespace detail
-
 // May allocate. Builds 1016 sampled_code + code_energy; sizes avg/raw/norm for max_pre+max_post.
 UWB_API bool prepare_radar_cir_code(const int8_t* hrp_code,
                                     size_t code_len,

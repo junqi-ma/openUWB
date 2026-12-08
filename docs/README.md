@@ -60,6 +60,7 @@
   - [Runtime Sensing 与 TX 重构执行方案（2026-12-07）](dev-plans/OpenCode执行方案_Runtime_Sensing与TX重构_2026-12-07.md)
   - [Radio 层重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Radio层重构_2026-12-08.md)
   - [SIC 与 Sensing 重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_SIC与Sensing重构_2026-12-08.md)
+  - [Support 整理与上层工具下沉执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Support整理与上层工具下沉_2026-12-08.md)
 - **2026-11 全仓库迁移与解调链路重构方案**
   - [openUWB 全仓库架构重构执行方案（2026-11-20）](dev-plans/OpenCode执行方案_openUWB全仓库架构重构_2026-11-20.md) · [Phase 2/3/4 Prompt](dev-plans/openuwb_refactor/phase2_prompt.md)
   - [原生接收与解调重构执行方案](dev-plans/原生接收与解调重构执行方案.md)

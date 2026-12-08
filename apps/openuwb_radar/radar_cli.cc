@@ -10,7 +10,7 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
-#include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/support/parse.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -23,49 +23,18 @@ namespace {
 
 constexpr double kSpeedOfLight = 299792458.0;
 
+using openuwb::support::parse_hex_bytes;
+
+// The support parsers take a string_view; the argv call sites pass a char*
+// that may be null, so the null guard stays here.
 bool parse_double(const char* s, double& out)
 {
-    if (!s || !*s)
-        return false;
-    char* end = nullptr;
-    out = std::strtod(s, &end);
-    return end && *end == '\0' && std::isfinite(out);
+    return s != nullptr && openuwb::support::parse_double(s, out);
 }
 
 bool parse_u64(const char* s, uint64_t& out)
 {
-    if (!s || !*s)
-        return false;
-    char* end = nullptr;
-    out = std::strtoull(s, &end, 10);
-    return end && *end == '\0';
-}
-
-bool parse_hex_bytes(const std::string& hex,
-                     std::vector<uint8_t>& out,
-                     std::string& error)
-{
-    std::string clean;
-    for (char c : hex) {
-        if (c == ' ' || c == ':' || c == '-')
-            continue;
-        clean.push_back(c);
-    }
-    if (clean.size() % 2 != 0) {
-        error = "--psdu-hex must have even length";
-        return false;
-    }
-    out.clear();
-    for (size_t i = 0; i < clean.size(); i += 2) {
-        char* end = nullptr;
-        const unsigned long v = std::strtoul(clean.substr(i, 2).c_str(), &end, 16);
-        if (!end || *end != '\0' || v > 255) {
-            error = "invalid hex in --psdu-hex";
-            return false;
-        }
-        out.push_back(static_cast<uint8_t>(v));
-    }
-    return true;
+    return s != nullptr && openuwb::support::parse_u64(s, out);
 }
 
 } // namespace

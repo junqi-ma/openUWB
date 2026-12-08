@@ -13,16 +13,19 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/support/gr_complex.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_sfd_core.h>
 
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+// Local spelling for the native complex sample type.
+using gr_complex = std::complex<float>;
 
 namespace {
 

@@ -17,7 +17,6 @@
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/defaults.h>
-#include <openuwb/support/gr_complex.h>
 
 #include <algorithm>
 #include <complex>
@@ -104,7 +103,7 @@ private:
     // Tap store only: the actual correlations run through the native
     // detector-core kernels (bit-identical to the historical path).  Kept
     // as a plain vector so this header needs no <gnuradio/filter/*> header.
-    std::vector<gr_complex> fir_taps_;
+    std::vector<std::complex<float>> fir_taps_;
     size_t template_len_ = 0;
     size_t sym_ds_ = 0;
     float template_energy_ = 0.0f;

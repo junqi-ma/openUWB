@@ -3,13 +3,15 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/support/gr_complex.h>
-
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <fstream>
 #include <string>
 #include <vector>
+
+// Local spelling for the native complex sample type.
+using gr_complex = std::complex<float>;
 
 namespace openuwb::hrp_mod_test {
 

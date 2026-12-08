@@ -56,7 +56,15 @@ OPENUWB_INC_RE = re.compile(
 )
 UHD_INC_RE = re.compile(r'#\s*include\s+[<"]uhd/[^>"]+[>"]')
 LEGACY_INC_RE = re.compile(r'#\s*include\s+[<"](?:gnuradio/uwb|pmt)/[^>"]+[>"]')
-STALE_GUARD_RE = re.compile(r"#\s*ifndef\s+INCLUDED_|INCLUDED_GNURADIO_UWB_")
+STALE_GUARD_RE = re.compile(
+    r"#\s*ifndef\s+INCLUDED_|INCLUDED_GNURADIO_UWB_|#\s*ifndef\s+OPENUWB_"
+)
+
+# Retired support header: the native complex sample type is std::complex<float>
+# everywhere; the compatibility spelling was deleted (2026-12-08).
+RETIRED_SUPPORT_INC_RE = re.compile(
+    r'#\s*include\s+[<"]openuwb/support/gr_complex\.h[>"]'
+)
 
 # Phase 4: historical flat/experimental namespaces are forbidden.
 LEGACY_NS_RE = re.compile(
@@ -316,6 +324,11 @@ def check_repo(root: Path) -> list[str]:
                     f"[LEGACY] {rel}:{lineno}: forbidden GNU Radio / PMT include: "
                     f"{line.strip()}"
                 )
+            if RETIRED_SUPPORT_INC_RE.search(line):
+                errors.append(
+                    f"[RETIRED] {rel}:{lineno}: retired support header "
+                    f"(use <complex> and std::complex<float>): {line.strip()}"
+                )
 
     # 4. No legacy #ifndef INCLUDED_* or INCLUDED_GNURADIO_UWB_ guards under include/openuwb/
     for rel, path in iter_cpp_files(root, ("include/openuwb",)):
@@ -504,8 +517,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"OK: domain DAG, twr_core/UHD/CMake isolation, legacy-compat removal, "
         f"namespace normalisation, Layer-1A purity, private detail headers, "
-        f"SIC/sensing SIMD ISA + internal-header gates and radio header guards "
-        f"verified ({root})."
+        f"SIC/sensing SIMD ISA + internal-header gates, retired support headers "
+        f"and radio header guards verified ({root})."
     )
     return 0
 

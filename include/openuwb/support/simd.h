@@ -14,7 +14,7 @@
  *     on the current machine.
  *
  * The check is implemented in its own baseline-ISA translation unit
- * (uwb_simd_runtime.cc) so it cannot itself execute an AVX-512 instruction.
+ * (simd_runtime.cc) so it cannot itself execute an AVX-512 instruction.
  * A non-SCALAR build has a target-CPU requirement: it is not a portable
  * single binary.  Callers that must survive an unsupported machine can test
  * simd_runtime_supported() first; the resampler constructor uses

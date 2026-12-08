@@ -41,7 +41,7 @@ void UwbPreambleVerifierSc16::configure(
 
     // Same FIR tap construction as the historical UwbDetectorSc16
     // publish_packet path so QA coordinates stay bit-identical.
-    std::vector<gr_complex> taps;
+    std::vector<std::complex<float>> taps;
     taps.reserve(tmpl.size());
     for (auto it = tmpl.rbegin(); it != tmpl.rend(); ++it)
         taps.push_back(std::conj(*it));

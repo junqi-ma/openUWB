@@ -10,7 +10,7 @@
  *
  * Only the kernels that MEASURED a gain and stayed bit-identical to AVX2 are
  * here.  The measured losers stay on AVX2 and are documented in
- * uwb_kernel_backend.cc:
+ * kernel_backend.cc:
  *
  *   in : real-template 8-lag dot, element-wise complex add/sub/sub3/scale,
  *        batched SFD fold, sparse ternary 16/32-lag dot, even-sample pack

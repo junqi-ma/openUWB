@@ -89,13 +89,13 @@ bool search_sfd(const std::complex<float>* rx,
     int64_t max_start = 0;
     int64_t lo_unclip = 0;
     int64_t hi_unclip = 0;
-    const bool coords_ok = radar_i64_from_size(n, n64) &&
-                           radar_i64_from_size(sfd_len, sfd_len64) &&
-                           radar_i64_sub(n64, sfd_len64, max_start) &&
-                           radar_i64_sub(predicted_start, margin_samples,
-                                         lo_unclip) &&
-                           radar_i64_add(predicted_start, margin_samples,
-                                         hi_unclip);
+    const bool coords_ok =
+        support::checked_i64_from_size(n, n64) &&
+        support::checked_i64_from_size(sfd_len, sfd_len64) &&
+        support::checked_i64_sub(n64, sfd_len64, max_start) &&
+        support::checked_i64_sub(predicted_start, margin_samples,
+                                 lo_unclip) &&
+        support::checked_i64_add(predicted_start, margin_samples, hi_unclip);
     if (!coords_ok) {
         out.status = SfdStatus::InvalidInput;
         return false;

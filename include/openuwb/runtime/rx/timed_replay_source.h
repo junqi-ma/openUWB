@@ -11,8 +11,7 @@
  * timestamped fake source used to exercise the plan/assembly and error paths
  * without claiming a timed UHD board run.
  */
-#ifndef OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H
-#define OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H
+#pragma once
 
 #include <openuwb/runtime/core/timed_rx_plan.h>
 #include <openuwb/radio/rx_stream_source.h>
@@ -185,5 +184,3 @@ private:
 
 } } // namespace runtime::rx
 } // namespace openuwb
-
-#endif /* OPENUWB_RUNTIME_RX_TIMED_REPLAY_SOURCE_H */

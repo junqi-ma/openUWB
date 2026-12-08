@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Single source of production default geometry and sample-rate values used by
- * block factory defaults.  GRC YAML defaults must match these literals
- * (see qa_uwb_defaults / defaults_sources checks).
+ * the block and runtime engine factory defaults.  The host and native rates
+ * are taken from <openuwb/support/sample_rate.h> so every layer agrees on the
+ * exact 998.4 / 737.28 / 491.52 MS/s literals.
  *
  * Host rate 998.4e6 is post-RFNoC: 737.28e6 * 65/48 (UC200/X410) or
  * 491.52e6 * 65/32 (CG400 image).  Native defaults exist for both
@@ -15,6 +16,8 @@
 
 #pragma once
 
+#include <openuwb/support/sample_rate.h>
+
 #include <cstddef>
 
 namespace openuwb {
@@ -22,15 +25,15 @@ namespace defaults {
 
 // Host-side CF32 / SC16 stream rate used by production detector metadata and
 // scheduled-extractor defaults.
-inline constexpr double kSampleRateHz = 998400000.0;
+inline constexpr double kSampleRateHz = support::kWorkRate998p4MHz;
 
-// UwbDetector / UwbDetectorSc16 production capture geometry.
+// Detector production capture geometry.
 inline constexpr size_t kDetectorPreTrigger = 2032;
 inline constexpr size_t kDetectorCapture = 200000;
 // Normalized mean |x|^2 vs full-scale.  Live X410 @6489.6 MHz / 60 dB has a
 // CW floor around 1.2e-3, so 1e-3 never closes the acquire gate.
 inline constexpr float kDetectorEnergyThreshold = 0.02f;
-// UwbDetectorSc16 energy gate.  The gate compares 16 x mean |x|^2 (16 of every
+// Sc16 detector energy gate.  The gate compares 16 x mean |x|^2 (16 of every
 // 100 samples summed per block, averaged over the 32-block window), not the
 // mean power itself.  Tuned on the 2026-11-15 DW3000 capture at 737.28 MS/s:
 // noise gate metric ~3e-3, packet ~7e-3..1.2e-2; 3e-3..5e-3 gives 4/4 packets.
@@ -44,14 +47,14 @@ inline constexpr size_t kDetectorCoarseMargin = 16;
 // the first few SYNCs, so refine the start backwards on the known symbol grid
 // with a lower per-symbol threshold; stop at the first missing grid point.
 inline constexpr float kDetectorFineThreshold = 0.5f;
-// UwbDetectorSc16 default fine gate.  At 737.28 MS/s, single-SYNC DW3000 peaks
+// Sc16 detector default fine gate.  At 737.28 MS/s, single-SYNC DW3000 peaks
 // measured 0.23-0.24 while noise-only maxima stayed near 0.02 over 20 ms.
 inline constexpr float kDetectorSc16FineThreshold = 0.1f;
 inline constexpr float kDetectorBacktrackThreshold = 0.2f;
 inline constexpr size_t kDetectorBacktrackRadius = 8;
 inline constexpr size_t kDetectorMaxBacktrackSymbols = 3;
 
-// UwbScheduledExtractor production radar-slot geometry (QM35825).
+// Scheduled extractor production radar-slot geometry (QM35825).
 inline constexpr size_t kScheduledPreGuard = 9984;   // ~10 us @ 998.4e6
 inline constexpr size_t kScheduledCapture = 189696;  // ~190 us
 inline constexpr size_t kScheduledPostGuard = 4096; // historic 2^12 rounding, NOT llround(4.1us*998.4e6)=4093; keep value for regression
@@ -59,9 +62,9 @@ inline constexpr size_t kScheduledPoolSize = 8;
 inline constexpr double kScheduledPacketIntervalS = 0.01; // 100 radar/s
 
 // X410 native SC16 rate (no RFNoC / host 65/48).  UC200 default.
-inline constexpr double kNativeSampleRateHz = 737280000.0;
+inline constexpr double kNativeSampleRateHz = support::kNativeRate737p28MHz;
 // X410 CG400 FPGA image: radio rate is 491.52 MS/s only (65/32 → 998.4).
-inline constexpr double kCg400NativeSampleRateHz = 491520000.0;
+inline constexpr double kCg400NativeSampleRateHz = support::kNativeRate491p52MHz;
 // QM35 radar slot period used by the auto-scheduled native capture path.
 inline constexpr double kDefaultPeriodicIntervalS = 0.005; // 200 slot/s
 // Time-derived window geometry at 737.28 MS/s.  Do NOT copy the 998.4

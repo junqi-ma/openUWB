@@ -295,10 +295,10 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
     int64_t pre64 = 0;
     int64_t wlen64 = 0;
     int64_t last_ok = 0;
-    if (!sensing::radar_i64_from_size(n, n64) ||
-        !sensing::radar_i64_from_size(req.pre, pre64) ||
-        !sensing::radar_i64_from_size(wlen, wlen64) ||
-        !sensing::radar_i64_sub(n64, wlen64, last_ok)) {
+    if (!support::checked_i64_from_size(n, n64) ||
+        !support::checked_i64_from_size(req.pre, pre64) ||
+        !support::checked_i64_from_size(wlen, wlen64) ||
+        !support::checked_i64_sub(n64, wlen64, last_ok)) {
         return false;
     }
 
@@ -317,8 +317,8 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
         int64_t offset = 0;
         if (exact_integer_period) {
             int64_t k64 = 0;
-            if (!sensing::radar_i64_from_size(k, k64) ||
-                !sensing::radar_i64_mul(k64, int_period, offset))
+            if (!support::checked_i64_from_size(k, k64) ||
+                !support::checked_i64_mul(k64, int_period, offset))
                 return false;
         } else {
             const double d = static_cast<double>(k) * req.samples_per_symbol;
@@ -327,8 +327,8 @@ bool estimate_sync_cir_buffers(const std::complex<float>* rx,
             offset = static_cast<int64_t>(std::llround(d));
         }
         int64_t rs = 0;
-        if (!sensing::radar_i64_add(req.cir_axis_origin, offset, rs) ||
-            !sensing::radar_i64_sub(rs, pre64, lo_out))
+        if (!support::checked_i64_add(req.cir_axis_origin, offset, rs) ||
+            !support::checked_i64_sub(rs, pre64, lo_out))
             return false;
         return true;
     };

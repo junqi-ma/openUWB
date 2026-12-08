@@ -20,6 +20,7 @@
 #include <openuwb/dsp/sliding_energy.h> // openuwb::dsp::uwb_l2_normalize
 #include <openuwb/dsp/simd_kernels_avx512.h> // phase-2 wide kernels
 #include <openuwb/support/api.h>              // UWB_API
+#include <openuwb/support/hash.h>             // openuwb::support::fnv1a64_*
 #include <openuwb/support/kernel_backend.h>   // per-group backend policy
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/simd_config.h>      // UWB_SIMD_HAVE_AVX2
@@ -88,13 +89,15 @@ inline uint64_t real_sync_template_key(
     const std::vector<std::complex<float>>& template_wf)
 {
     static_assert(sizeof(float) == 4, "template key assumes 32-bit float");
-    uint64_t h = 14695981039346656037ULL;
+    uint64_t h = openuwb::support::kFnv1a64Offset;
     for (const std::complex<float>& v : template_wf) {
         const float parts[2] = { v.real(), v.imag() };
         uint32_t bits[2];
         std::memcpy(bits, parts, sizeof(bits));
-        h = (h ^ static_cast<uint64_t>(bits[0])) * 1099511628211ULL;
-        h = (h ^ static_cast<uint64_t>(bits[1])) * 1099511628211ULL;
+        h = (h ^ static_cast<uint64_t>(bits[0])) *
+            openuwb::support::kFnv1a64Prime;
+        h = (h ^ static_cast<uint64_t>(bits[1])) *
+            openuwb::support::kFnv1a64Prime;
     }
     return h;
 }
@@ -704,41 +707,6 @@ void vector_scale_complex(std::complex<float>* dst,
                           float scale,
                           size_t count);
 
-namespace detail {
-
-// FNV-1a (64-bit).  Multi-byte values are fed little-endian so the key is
-// reproducible across hosts and does not depend on struct padding.
-inline constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
-inline constexpr uint64_t kFnvPrime = 1099511628211ULL;
-
-inline uint64_t fnv1a_bytes(uint64_t h, const void* data, size_t count)
-{
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    for (size_t i = 0; i < count; ++i) {
-        h ^= static_cast<uint64_t>(p[i]);
-        h *= kFnvPrime;
-    }
-    return h;
-}
-
-inline uint64_t fnv1a_u32(uint64_t h, uint32_t v)
-{
-    uint8_t buf[4];
-    for (size_t i = 0; i < sizeof(buf); ++i)
-        buf[i] = static_cast<uint8_t>((v >> (8 * i)) & 0xffu);
-    return fnv1a_bytes(h, buf, sizeof(buf));
-}
-
-inline uint64_t fnv1a_u64(uint64_t h, uint64_t v)
-{
-    uint8_t buf[8];
-    for (size_t i = 0; i < sizeof(buf); ++i)
-        buf[i] = static_cast<uint8_t>((v >> (8 * i)) & 0xffu);
-    return fnv1a_bytes(h, buf, sizeof(buf));
-}
-
-} // namespace detail
-
 // ---------------------------------------------------------------------------
 // Cache key for the normalized SFD template.
 //
@@ -828,12 +796,8 @@ struct SparseCirTemplate {
 
 inline uint64_t cir_template_key(const int8_t* code, size_t code_len)
 {
-    uint64_t h = 14695981039346656037ULL;
-    for (size_t i = 0; i < code_len; ++i) {
-        h ^= static_cast<uint8_t>(code[i]);
-        h *= 1099511628211ULL;
-    }
-    return h;
+    return openuwb::support::fnv1a64_bytes(
+        openuwb::support::kFnv1a64Offset, code, code_len);
 }
 
 void build_sparse_cir_template(const int8_t* code,
@@ -1091,13 +1055,15 @@ struct ShapedSparseTemplate {
 // FNV-1a over the template words, matching the real-template key style.
 inline uint64_t shaped_template_key(const std::complex<float>* tmpl, size_t len)
 {
-    uint64_t h = 14695981039346656037ULL;
+    uint64_t h = openuwb::support::kFnv1a64Offset;
     for (size_t k = 0; k < len; ++k) {
         const float parts[2] = { tmpl[k].real(), tmpl[k].imag() };
         uint32_t bits[2];
         std::memcpy(bits, parts, sizeof(bits));
-        h = (h ^ static_cast<uint64_t>(bits[0])) * 1099511628211ULL;
-        h = (h ^ static_cast<uint64_t>(bits[1])) * 1099511628211ULL;
+        h = (h ^ static_cast<uint64_t>(bits[0])) *
+            openuwb::support::kFnv1a64Prime;
+        h = (h ^ static_cast<uint64_t>(bits[1])) *
+            openuwb::support::kFnv1a64Prime;
     }
     return h;
 }

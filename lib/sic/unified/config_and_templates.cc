@@ -26,26 +26,6 @@ namespace sic {
 using detail::hash_bytes;
 using detail::hash_u64;
 using detail::kFnvOffset;
-using detail::kFnvPrime;
-
-namespace {
-
-inline void hash_words64(uint64_t& h, const void* data, size_t n)
-{
-    const auto* p8 = static_cast<const uint8_t*>(data);
-    const size_t n64 = n / 8;
-    for (size_t i = 0; i < n64; ++i) {
-        uint64_t word = 0;
-        std::memcpy(&word, p8 + i * 8, sizeof(word));
-        h = (h ^ word) * kFnvPrime;
-    }
-    const auto* tail = p8 + n64 * 8;
-    for (size_t i = 0; i < (n & 7); ++i) {
-        h = (h ^ static_cast<uint64_t>(tail[i])) * kFnvPrime;
-    }
-}
-
-} // namespace
 
 // ---------------------------------------------------------------------------
 // SicUnifiedChannel Conversions
@@ -284,15 +264,20 @@ uint64_t compute_unified_template_hash(const SicUnifiedTemplates& tmpl)
     hash_u64(h, 0x54454d504c415431ull); // "TEMPLAT1"
     hash_u64(h, static_cast<uint64_t>(tmpl.sync_len));
     if (tmpl.sync && tmpl.sync_len > 0) {
-        hash_words64(h, tmpl.sync, tmpl.sync_len * sizeof(std::complex<float>));
+        h = support::fnv1a64_word64(
+            h, tmpl.sync, tmpl.sync_len * sizeof(std::complex<float>));
     }
     hash_u64(h, static_cast<uint64_t>(tmpl.preamble_len));
     if (tmpl.preamble && tmpl.preamble_len > 0) {
-        hash_words64(h, tmpl.preamble, tmpl.preamble_len * sizeof(std::complex<float>));
+        h = support::fnv1a64_word64(
+            h, tmpl.preamble,
+            tmpl.preamble_len * sizeof(std::complex<float>));
     }
     hash_u64(h, static_cast<uint64_t>(tmpl.impulse_sync_len));
     if (tmpl.impulse_sync && tmpl.impulse_sync_len > 0) {
-        hash_words64(h, tmpl.impulse_sync, tmpl.impulse_sync_len * sizeof(std::complex<float>));
+        h = support::fnv1a64_word64(
+            h, tmpl.impulse_sync,
+            tmpl.impulse_sync_len * sizeof(std::complex<float>));
     }
     return h;
 }

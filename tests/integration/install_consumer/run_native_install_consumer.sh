@@ -66,6 +66,8 @@ for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
          openuwb/runtime/tx/tx_frame_source.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
          openuwb/support/timing_config.h openuwb/support/domain_config.h \
+         openuwb/support/hash.h openuwb/support/checked_math.h \
+         openuwb/support/parse.h \
          openuwb/radio/radio_device_config.h \
          openuwb/dsp/rational_resampler.h; do
     if [ ! -f "$INCDIR/$h" ]; then

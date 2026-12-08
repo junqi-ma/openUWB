@@ -76,6 +76,7 @@
 #include <openuwb/twr/twr_capability_evidence.h>
 #include <openuwb/twr/twr_frame.h>
 #include <openuwb/twr/twr_phy.h>
+#include <openuwb/support/parse.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -109,39 +110,7 @@ namespace {
 // Small total helpers
 // ===========================================================================
 
-std::string json_escape(const std::string& s)
-{
-    std::string out;
-    out.reserve(s.size() + 8);
-    for (char c : s) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            if (static_cast<unsigned char>(c) < 0x20) {
-                char buf[8];
-                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                out += buf;
-            } else {
-                out += c;
-            }
-        }
-    }
-    return out;
-}
+using openuwb::support::json_escape;
 
 std::string jstr(const std::string& s) { return "\"" + json_escape(s) + "\""; }
 
@@ -278,44 +247,9 @@ void usage(std::ostream& os)
           "                           --output PATH.json\n";
 }
 
-bool parse_u64(const std::string& text, uint64_t& out)
-{
-    if (text.empty())
-        return false;
-    errno = 0;
-    char* end = nullptr;
-    const unsigned long long v = std::strtoull(text.c_str(), &end, 10);
-    if (errno != 0 || end == nullptr || *end != '\0')
-        return false;
-    out = static_cast<uint64_t>(v);
-    return true;
-}
-
-bool parse_i64(const std::string& text, int64_t& out)
-{
-    if (text.empty())
-        return false;
-    errno = 0;
-    char* end = nullptr;
-    const long long v = std::strtoll(text.c_str(), &end, 10);
-    if (errno != 0 || end == nullptr || *end != '\0')
-        return false;
-    out = static_cast<int64_t>(v);
-    return true;
-}
-
-bool parse_double(const std::string& text, double& out)
-{
-    if (text.empty())
-        return false;
-    errno = 0;
-    char* end = nullptr;
-    const double v = std::strtod(text.c_str(), &end);
-    if (errno != 0 || end == nullptr || *end != '\0')
-        return false;
-    out = v;
-    return true;
-}
+using openuwb::support::parse_double;
+using openuwb::support::parse_i64;
+using openuwb::support::parse_u64;
 
 bool parse_args(int argc, char** argv, Options& o, std::string& why)
 {

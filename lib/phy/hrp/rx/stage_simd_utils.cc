@@ -7,6 +7,7 @@
 // compile-time ISA selection are unchanged bit-for-bit.
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include <openuwb/support/hash.h>
 
 #include <algorithm>
 #include <cmath>
@@ -53,8 +54,9 @@ sfd_template_key(const std::vector<std::complex<float>>& template_wf,
                  const std::vector<int8_t>& sfd_sequence)
 {
     static_assert(sizeof(float) == 4, "SFD cache key assumes 32-bit float");
-    uint64_t h = detail::kFnvOffsetBasis;
-    h = detail::fnv1a_u64(h, static_cast<uint64_t>(template_wf.size()));
+    uint64_t h = openuwb::support::kFnv1a64Offset;
+    h = openuwb::support::fnv1a64_u64_le(
+        h, static_cast<uint64_t>(template_wf.size()));
     for (const std::complex<float>& v : template_wf) {
         uint32_t re_bits = 0;
         uint32_t im_bits = 0;
@@ -62,12 +64,14 @@ sfd_template_key(const std::vector<std::complex<float>>& template_wf,
         const float im = v.imag();
         std::memcpy(&re_bits, &re, sizeof(re_bits));
         std::memcpy(&im_bits, &im, sizeof(im_bits));
-        h = detail::fnv1a_u32(h, re_bits);
-        h = detail::fnv1a_u32(h, im_bits);
+        h = openuwb::support::fnv1a64_u32_le(h, re_bits);
+        h = openuwb::support::fnv1a64_u32_le(h, im_bits);
     }
-    h = detail::fnv1a_u64(h, static_cast<uint64_t>(sfd_sequence.size()));
+    h = openuwb::support::fnv1a64_u64_le(
+        h, static_cast<uint64_t>(sfd_sequence.size()));
     if (!sfd_sequence.empty())
-        h = detail::fnv1a_bytes(h, sfd_sequence.data(), sfd_sequence.size());
+        h = openuwb::support::fnv1a64_bytes(h, sfd_sequence.data(),
+                                            sfd_sequence.size());
     return h;
 }
 

@@ -379,6 +379,9 @@ set(UWB_UNIT_QA_SOURCES
     ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_monostatic_echo_pipeline.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_radar_control.cc
+    # Support cleanup (2026-12-08): hash / checked-math / parse pure helpers.
+    # Appended last so the historical test order above is untouched.
+    ${UWB_UNIT_DIR}/support/qa_uwb_support_utils.cc
 )
 
 set(UWB_SHARDED_QA_BINARIES

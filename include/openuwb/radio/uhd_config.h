@@ -229,7 +229,7 @@ inline bool ticks_from_time_parts(int64_t full, double frac, double rate_hz,
     const int64_t whole = static_cast<int64_t>(whole_d);
     const int64_t frac_ticks = static_cast<int64_t>(
         std::llround(frac * rate_hz));
-    return sensing::radar_i64_add(whole, frac_ticks, ticks);
+    return support::checked_i64_add(whole, frac_ticks, ticks);
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +487,7 @@ inline bool build_uhd_dry_run_plan(const UhdBurstBackendConfig& cfg,
         return fail("burst geometry needs too many fragments");
 
     int64_t rx_ticks = 0;
-    if (!sensing::radar_i64_sub(t0_ticks, grid.pre_guard_ticks, rx_ticks) ||
+    if (!support::checked_i64_sub(t0_ticks, grid.pre_guard_ticks, rx_ticks) ||
         rx_ticks < 0)
         return fail("t0_ticks must leave room for pre_guard (rx_ticks >= 0)");
 

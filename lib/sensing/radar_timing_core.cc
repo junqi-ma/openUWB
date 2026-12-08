@@ -33,10 +33,10 @@ int64_t nominal_preamble_start(int64_t sfd_start,
     int64_t sps = 0;
     int64_t span = 0;
     int64_t origin = 0;
-    if (!radar_i64_from_size(sync_repetitions, reps) ||
-        !radar_i64_from_size(samples_per_symbol, sps) ||
-        !radar_i64_mul(reps, sps, span) ||
-        !radar_i64_sub(sfd_start, span, origin))
+    if (!support::checked_i64_from_size(sync_repetitions, reps) ||
+        !support::checked_i64_from_size(samples_per_symbol, sps) ||
+        !support::checked_i64_mul(reps, sps, span) ||
+        !support::checked_i64_sub(sfd_start, span, origin))
         return -1;
     return origin;
 }
@@ -77,16 +77,17 @@ bool refine_sync_origin(const std::complex<float>* rx,
     int64_t lo_unclip = 0;
     int64_t hi_unclip = 0;
     const bool coords_ok =
-        radar_i64_from_size(n, n64) &&
-        radar_i64_from_size(samples_per_symbol, L) &&
-        radar_i64_from_size(sync_repetitions, reps) &&
-        radar_i64_from_size(samples_per_symbol, sps) &&
-        radar_i64_mul(reps, sps, span) &&
-        sfd_start >= 0 && radar_i64_sub(sfd_start, span, nominal) &&
-        radar_i64_sub(n64, L, max_start) &&
+        support::checked_i64_from_size(n, n64) &&
+        support::checked_i64_from_size(samples_per_symbol, L) &&
+        support::checked_i64_from_size(sync_repetitions, reps) &&
+        support::checked_i64_from_size(samples_per_symbol, sps) &&
+        support::checked_i64_mul(reps, sps, span) &&
+        sfd_start >= 0 &&
+        support::checked_i64_sub(sfd_start, span, nominal) &&
+        support::checked_i64_sub(n64, L, max_start) &&
         margin_samples >= 0 &&
-        radar_i64_sub(nominal, margin_samples, lo_unclip) &&
-        radar_i64_add(nominal, margin_samples, hi_unclip);
+        support::checked_i64_sub(nominal, margin_samples, lo_unclip) &&
+        support::checked_i64_add(nominal, margin_samples, hi_unclip);
 
     if (!rx || n == 0 || sfd_start < 0 || sync_repetitions == 0 ||
         samples_per_symbol == 0 || margin_samples < 0 || !tmpl_ok ||

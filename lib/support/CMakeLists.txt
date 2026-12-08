@@ -1,7 +1,7 @@
 # support: the baseline-ISA foundation (SIMD runtime probe, kernel backend).
 add_library(openuwb_support ${UWB_LIBRARY_TYPE}
-    uwb_simd_runtime.cc
-    uwb_kernel_backend.cc
+    simd_runtime.cc
+    kernel_backend.cc
 )
 target_include_directories(openuwb_support PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>

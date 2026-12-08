@@ -82,6 +82,14 @@ inline double elapsed_us_f(Clock::time_point a, Clock::time_point b)
     return std::chrono::duration<double, std::micro>(b - a).count();
 }
 
+/// Fractional microseconds elapsed since t0 (matches the SicTimings /
+/// ContinuousRxEngine elapsed_us_f contract, which always measures from a
+/// saved start point to "now").
+inline double elapsed_us_f_since(Clock::time_point t0)
+{
+    return elapsed_us_f(t0, now());
+}
+
 /// Add the nanoseconds elapsed since t0 to an atomic counter.  Relaxed is
 /// enough: the counters are telemetry, never ordering.  The fetch_add
 /// replaces the hand-rolled wait_ns_/copy/fold/probe accumulations.

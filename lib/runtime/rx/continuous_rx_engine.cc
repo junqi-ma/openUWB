@@ -113,11 +113,6 @@ hrp::rx::LockObservation build_lock_observation(
     return obs;
 }
 
-double elapsed_us(steady_clock::time_point start, steady_clock::time_point end)
-{
-    return timing::elapsed_us_f(start, end);
-}
-
 double thread_cpu_us()
 {
     return static_cast<double>(timing::thread_cpu_ns()) / 1e3;
@@ -198,7 +193,7 @@ private:
             const double cpu_start = thread_cpu_us();
             PacketCost cost;
             cost.worker = worker;
-            cost.queue_us = elapsed_us(job.ready, compute_start);
+            cost.queue_us = timing::elapsed_us_f(job.ready, compute_start);
             const bool bounded = job.target_slot && cfg_.use_locked_profile;
             const auto& profile =
                 bounded ? cfg_.locked_profile : cfg_.acquire_profile;
@@ -210,13 +205,14 @@ private:
             const auto sic_end = processed.sic_end;
             const auto demod_end = processed.demod_end;
             const auto compute_end = processed.compute_end;
-            cost.resample_us = elapsed_us(compute_start, resample_end);
-            cost.sic_us = elapsed_us(resample_end, sic_end);
-            cost.demod_us = elapsed_us(sic_end, demod_end);
+            cost.resample_us = timing::elapsed_us_f(compute_start, resample_end);
+            cost.sic_us = timing::elapsed_us_f(resample_end, sic_end);
+            cost.demod_us = timing::elapsed_us_f(sic_end, demod_end);
             cost.sic_executed = processed.sic_executed;
             cost.sic_level = int(processed.sic_level);
-            cost.retry_us = retry ? elapsed_us(demod_end, compute_end) : 0;
-            cost.compute_us = elapsed_us(compute_start, compute_end);
+            cost.retry_us =
+                retry ? timing::elapsed_us_f(demod_end, compute_end) : 0;
+            cost.compute_us = timing::elapsed_us_f(compute_start, compute_end);
             cost.cpu_us = thread_cpu_us() - cpu_start;
 
             const auto obs = build_lock_observation(
@@ -239,8 +235,8 @@ private:
             }
             tag << format_request_tag(job, true, obs.residual);
             sink_.result(job.id, job.seed, rx_status_name(r.status), &r,
-                         elapsed_us(job.ready, compute_end) / 1000, retry,
-                         &cost, tag.str());
+                         timing::elapsed_us_f(job.ready, compute_end) / 1000,
+                         retry, &cost, tag.str());
             if (cfg_.rx_cir_sink && r.cir.ok) {
                 const auto cir_rec = openuwb::hrp::rx::make_rx_cir_record(
                     r, job.id, cfg_.cir_center_freq_hz, job.window_start);
@@ -1246,10 +1242,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     wait_drain_for_lock_step();
                 }
             }
-            stats_.frontend_us += elapsed_us(frontend_start, steady_clock::now());
-            stats_.frontend_copy_us += elapsed_us(frontend_start, copy_done);
+            stats_.frontend_us +=
+                timing::elapsed_us_f(frontend_start, steady_clock::now());
+            stats_.frontend_copy_us +=
+                timing::elapsed_us_f(frontend_start, copy_done);
             stats_.frontend_scan_us +=
-                elapsed_us(copy_done, steady_clock::now());
+                timing::elapsed_us_f(copy_done, steady_clock::now());
             stats_.frontend_samples += n;
         }
 

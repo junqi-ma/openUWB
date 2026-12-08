@@ -29,6 +29,7 @@
 #pragma once
 
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
+#include <openuwb/support/parse.h>
 
 #include <cmath>
 #include <cstdint>
@@ -57,30 +58,7 @@ inline const char* terminal_state_name(WindowTerminalState s)
     return "Unknown";
 }
 
-inline std::string json_escape(const std::string& in)
-{
-    std::string out;
-    out.reserve(in.size() + 8);
-    for (char c : in) {
-        switch (c) {
-        case '"':  out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default:
-            if (static_cast<unsigned char>(c) < 0x20) {
-                char buf[8];
-                std::snprintf(buf, sizeof(buf), "\\u%04x",
-                              static_cast<unsigned>(static_cast<unsigned char>(c)));
-                out += buf;
-            } else {
-                out += c;
-            }
-        }
-    }
-    return out;
-}
+using openuwb::support::json_escape;
 
 // JSON number formatting: never emit nan/inf (invalid JSON).  Non-finite
 // values are emitted as null so the consumer can report them as unavailable

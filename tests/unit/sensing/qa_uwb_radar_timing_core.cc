@@ -13,7 +13,6 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/support/gr_complex.h>
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
@@ -32,6 +31,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+// Local spelling for the native complex sample type.
+using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -541,10 +543,10 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_arithmetic)
     const size_t huge = static_cast<size_t>(std::numeric_limits<int64_t>::max());
     BOOST_CHECK_EQUAL(nominal_preamble_start(sfd, huge, huge), int64_t(-1));
     int64_t prod = 0;
-    BOOST_CHECK(!openuwb::sensing::radar_i64_mul(
+    BOOST_CHECK(!openuwb::support::checked_i64_mul(
         std::numeric_limits<int64_t>::max(), 2, prod));
     int64_t sum = 0;
-    BOOST_CHECK(!openuwb::sensing::radar_i64_add(
+    BOOST_CHECK(!openuwb::support::checked_i64_add(
         std::numeric_limits<int64_t>::max(), 1, sum));
 }
 

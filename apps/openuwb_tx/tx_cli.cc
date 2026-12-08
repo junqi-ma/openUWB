@@ -10,6 +10,7 @@
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/support/parse.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -23,67 +24,19 @@ namespace apps {
 
 namespace {
 
-bool parse_hex_bytes(const std::string& hex,
-                     std::vector<uint8_t>& out,
-                     std::string& error)
-{
-    std::string clean;
-    clean.reserve(hex.size());
-    for (char c : hex) {
-        if (c == ' ' || c == ':' || c == '-')
-            continue;
-        clean.push_back(c);
-    }
-    if (clean.size() % 2 != 0) {
-        error = "--psdu-hex must have an even number of hex digits";
-        return false;
-    }
-    out.clear();
-    for (size_t i = 0; i < clean.size(); i += 2) {
-        const std::string byte_str = clean.substr(i, 2);
-        char* end = nullptr;
-        const unsigned long v = std::strtoul(byte_str.c_str(), &end, 16);
-        if (!end || *end != '\0' || v > 255) {
-            error = "invalid hex byte in --psdu-hex: " + byte_str;
-            return false;
-        }
-        out.push_back(static_cast<uint8_t>(v));
-    }
-    return true;
-}
+using openuwb::support::parse_hex_bytes;
+using openuwb::support::split_csv;
 
+// The support parsers take a string_view; the argv call sites pass a char*
+// that may be null, so the null guard stays here.
 bool parse_double(const char* s, double& out)
 {
-    if (!s || !*s)
-        return false;
-    char* end = nullptr;
-    out = std::strtod(s, &end);
-    return end && *end == '\0' && std::isfinite(out);
+    return s != nullptr && openuwb::support::parse_double(s, out);
 }
 
 bool parse_u64(const char* s, uint64_t& out)
 {
-    if (!s || !*s)
-        return false;
-    char* end = nullptr;
-    out = std::strtoull(s, &end, 10);
-    return end && *end == '\0';
-}
-
-std::vector<std::string> split_csv(const std::string& s)
-{
-    std::vector<std::string> out;
-    std::string cur;
-    for (char c : s) {
-        if (c == ',') {
-            out.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(c);
-        }
-    }
-    out.push_back(cur);
-    return out;
+    return s != nullptr && openuwb::support::parse_u64(s, out);
 }
 
 bool parse_size_list(const std::string& s,

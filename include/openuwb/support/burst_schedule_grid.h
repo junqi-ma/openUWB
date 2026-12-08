@@ -29,16 +29,15 @@
  * first index whose t_tx is strictly in the future with respect to the
  * backend device time (`now`).
  *
- * Checked integer arithmetic mirrors uwb_radar_checked_math.h; any
- * overflow is an explicit failure status, never undefined behaviour.
- * Fragment planning mirrors the scratch-freeze pattern of
- * uwb_radar_cir_estimator.h: all configuration is validated once in
- * prepare_burst_schedule() and frozen into BurstSchedulePrepared; the
- * per-burst hot path performs no allocation.
+ * Checked integer arithmetic comes from <openuwb/support/checked_math.h>;
+ * any overflow is an explicit failure status, never undefined behaviour.
+ * Fragment planning follows the scratch-freeze pattern of the sensing radar
+ * cores: all configuration is validated once in prepare_burst_schedule() and
+ * frozen into BurstSchedulePrepared; the per-burst hot path performs no
+ * allocation.
  */
 
-#ifndef OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H
-#define OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H
+#pragma once
 
 #include <openuwb/support/checked_math.h>
 
@@ -64,8 +63,7 @@ enum class BurstScheduleStatus : uint8_t {
 
 // One planned burst fragment (offset/count inside the burst).  Flag
 // assignment (time spec + SOB on the first fragment, EOB on the last)
-// belongs to the caller; see uwb_echo_burst_backend.h for the flag
-// contract.
+// belongs to the caller (see the burst backend flag contract).
 struct BurstFragmentSpan {
     uint64_t offset = 0;
     uint64_t count = 0;
@@ -128,7 +126,7 @@ inline bool prepare_burst_schedule(const BurstScheduleConfig& cfg,
         return fail("pre_guard_ticks must be >= 0");
     // RX windows must not overlap: pre_guard < pri (exact rational compare).
     int64_t pg_scaled = 0;
-    if (!sensing::radar_i64_mul(cfg.pre_guard_ticks, cfg.pri_den, pg_scaled))
+    if (!checked_i64_mul(cfg.pre_guard_ticks, cfg.pri_den, pg_scaled))
         return fail("pre_guard_ticks overflow");
     if (pg_scaled >= cfg.pri_num)
         return fail("pre_guard_ticks must be smaller than the PRI");
@@ -158,10 +156,10 @@ inline bool burst_slot_offset(uint64_t k,
                              int64_t& rem)
 {
     int64_t k64 = 0;
-    if (!sensing::radar_i64_from_u64(k, k64))
+    if (!checked_i64_from_u64(k, k64))
         return false;
     int64_t prod = 0;
-    if (!sensing::radar_i64_mul(k64, num, prod))
+    if (!checked_i64_mul(k64, num, prod))
         return false;
     whole = prod / den;
     rem = prod % den;
@@ -169,7 +167,7 @@ inline bool burst_slot_offset(uint64_t k,
 }
 
 // Stateful device-time tick grid (owned by the scheduler worker thread;
-// never touched from a GNU Radio handler).  `prepared` must outlive the
+// never touched from a control-plane handler).  `prepared` must outlive the
 // grid — the block stores the prepared config as a member so this holds.
 class BurstScheduleGrid
 {
@@ -188,7 +186,7 @@ public:
         if (!d_p)
             return false;
         int64_t t_rx = 0;
-        if (!sensing::radar_i64_sub(t0_ticks, d_p->pre_guard_ticks, t_rx) ||
+        if (!checked_i64_sub(t0_ticks, d_p->pre_guard_ticks, t_rx) ||
             t_rx < 0)
             return false;
         d_whole = t0_ticks;
@@ -227,8 +225,8 @@ public:
         out.t_tx_whole = d_whole;
         out.t_tx_rem_num = d_rem;
         out.t_tick_den = d_p->pri_den;
-        if (!sensing::radar_i64_sub(d_whole, d_p->pre_guard_ticks,
-                                  out.t_rx_whole))
+        if (!checked_i64_sub(d_whole, d_p->pre_guard_ticks,
+                             out.t_rx_whole))
             return BurstScheduleStatus::GridOverflow;
 
         // Consume the slot so the next call yields index+1.
@@ -248,15 +246,15 @@ private:
 
     // t += pri (exact quotient/remainder update, checked).  The remainder
     // invariant 0 <= rem < pri_den <= 2^62 means the remainder add cannot
-    // overflow; whole ticks are added through radar_i64_add.
+    // overflow; whole ticks are added through checked_i64_add.
     bool advance()
     {
         int64_t rem = d_rem + d_p->pri_rem;
         int64_t whole = d_whole;
-        if (!sensing::radar_i64_add(whole, d_p->pri_whole, whole))
+        if (!checked_i64_add(whole, d_p->pri_whole, whole))
             return false;
         if (rem >= d_p->pri_den) {
-            if (!sensing::radar_i64_add(whole, int64_t(1), whole))
+            if (!checked_i64_add(whole, int64_t(1), whole))
                 return false;
             rem -= d_p->pri_den;
         }
@@ -310,4 +308,3 @@ inline bool plan_burst_fragments(uint64_t total,
 } // namespace support
 } // namespace openuwb
 
-#endif /* OPENUWB_SUPPORT_BURST_SCHEDULE_GRID_H */

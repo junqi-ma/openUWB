@@ -1,0 +1,193 @@
+name: CI Nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_DIR: /tmp/ccache
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: "500M"
+  CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: "true"
+
+jobs:
+  build-debug-scalar:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-debug-scalar-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-debug-scalar-${{ runner.os }}-
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libboost-test-dev python3 python3-numpy ccache lld
+      - name: Configure (debug-scalar)
+        run: env -u LD_LIBRARY_PATH cmake --preset debug-scalar -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
+      - name: Build
+        run: |
+          ccache -z
+          env -u LD_LIBRARY_PATH cmake --build --preset debug-scalar -j"$(nproc)"
+          ccache -s
+      - name: Test
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/debug-scalar -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
+
+  out-of-tree-check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-oot-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-oot-${{ runner.os }}-
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libboost-test-dev python3 ccache lld
+      - name: Configure out-of-tree
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Build selected targets
+        run: |
+          ccache -z
+          env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot --target \
+            openuwb_tx openuwb_rx \
+            openuwb_test_phy \
+            openuwb_test_dsp \
+            openuwb_test_runtime -j"$(nproc)"
+          ccache -s
+      - name: Test out-of-tree
+        run: |
+          env -u LD_LIBRARY_PATH ctest --test-dir /tmp/openuwb-oot \
+            -R "^(phy\.demod_core_timing_cfo_sfd|dsp\.rational_resampler_core|runtime\.tx_rx_loopback|runtime\.tx_rx_loopback_py)$" \
+            --output-on-failure -j"$(nproc)"
+      - name: Configure out-of-tree (BUILD_TESTING=OFF, no Boost lookup)
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot-noboost -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF \
+            -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Verify no Boost in BUILD_TESTING=OFF cache
+        run: |
+          if grep -Eq "^Boost_" /tmp/openuwb-oot-noboost/CMakeCache.txt; then
+            echo "ERROR: Boost variables found in BUILD_TESTING=OFF CMakeCache.txt" >&2
+            grep -E "^Boost_" /tmp/openuwb-oot-noboost/CMakeCache.txt >&2
+            exit 1
+          fi
+      - name: Build user binaries without tests/Boost
+        run: |
+          env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot-noboost --target \
+            openuwb_rx openuwb_tx openuwb_radar openuwb_capture -j"$(nproc)"
+
+  build-clang:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld build-essential cmake ninja-build pkg-config \
+            libboost-test-dev python3 python3-numpy
+      - name: Configure (clang, ci-no-uhd, warnings-as-errors)
+        run: |
+          env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset ci-no-uhd \
+            -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset ci-no-uhd -j"$(nproc)"
+      - name: Test (unit + integration)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/ci-no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
+
+  asan:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libboost-test-dev python3 python3-numpy
+      - name: Configure (asan)
+        run: env -u LD_LIBRARY_PATH cmake --preset asan -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset asan -j"$(nproc)"
+      - name: Test (unit)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan -L "tier:unit" --output-on-failure -j"$(nproc)"
+
+  tsan-runtime:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libboost-test-dev python3
+      - name: Configure (tsan)
+        run: env -u LD_LIBRARY_PATH cmake --preset tsan -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset tsan -j"$(nproc)"
+      - name: Test (TSan-clean multithreaded runtime QA)
+        run: |
+          setarch "$(uname -m)" -R env -u LD_LIBRARY_PATH ctest --test-dir build/tsan \
+            -R "^(runtime\.live_packet_processor_sic|runtime\.runtime_contract|runtime\.radar_control|runtime\.uhd_sc16_pipeline|runtime\.monostatic_echo_pipeline|runtime\.tx_pipeline_realtime)$" \
+            --timeout 300 --output-on-failure -j"$(nproc)"
+
+  macos-scalar:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install cmake ninja boost numpy
+      - name: Configure (macos-scalar)
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B build/macos-scalar -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE="$(brew --prefix)/bin/python3" \
+            -DUWB_SIMD=SCALAR -DENABLE_UHD_BACKEND=OFF \
+            -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build build/macos-scalar -j"$(sysctl -n hw.ncpu)"
+      - name: Test
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/macos-scalar -L "tier:unit" --output-on-failure -j"$(sysctl -n hw.ncpu)"
+
+  avx512-compile-and-isolation:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config binutils \
+            libboost-test-dev python3
+      - name: Configure (release-avx512, no UHD, no experiments)
+        run: |
+          env -u LD_LIBRARY_PATH cmake --preset release-avx512 \
+            -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF \
+            -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build (compile only; runner may lack AVX-512)
+        run: env -u LD_LIBRARY_PATH cmake --build --preset release-avx512 -j"$(nproc)"
+      - name: AVX-512 zmm isolation check
+        run: python3 tools/check_avx512_isolation.py --build-dir build/release-avx512

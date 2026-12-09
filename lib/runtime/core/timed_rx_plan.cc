@@ -66,6 +66,43 @@ void TimedRxPlanCore::configure(const TimedRxPlanConfig& cfg)
     reset();
 }
 
+support::Result<void> TimedRxPlanCore::validate_config(
+    const TimedRxPlanConfig& cfg)
+{
+    using support::ErrorCode;
+    if (!std::isfinite(cfg.sample_rate) || cfg.sample_rate <= 0.0)
+        return support::Result<void>::Err(
+            ErrorCode::InvalidConfig,
+            "timed RX plan sample_rate must be positive and finite");
+    if (cfg.alignment == 0)
+        return support::Result<void>::Err(
+            ErrorCode::InvalidConfig,
+            "timed RX plan alignment must be non-zero");
+    if (cfg.max_lookahead == 0)
+        return support::Result<void>::Err(
+            ErrorCode::InvalidConfig,
+            "timed RX plan max_lookahead must be non-zero");
+    if (!std::isfinite(cfg.command_lead_s) || cfg.command_lead_s < 0.0)
+        return support::Result<void>::Err(
+            ErrorCode::InvalidConfig,
+            "timed RX plan command_lead_s must be finite and non-negative");
+    if (cfg.request_capacity == 0)
+        return support::Result<void>::Err(
+            ErrorCode::InvalidConfig,
+            "timed RX plan request_capacity must be non-zero");
+    return support::Result<void>::Ok();
+}
+
+support::Result<void> TimedRxPlanCore::try_configure(
+    const TimedRxPlanConfig& cfg)
+{
+    auto validated = validate_config(cfg);
+    if (!validated)
+        return support::Result<void>::Err(validated.error());
+    configure(cfg);
+    return support::Result<void>::Ok();
+}
+
 void TimedRxPlanCore::reset()
 {
     requests_.clear();

@@ -147,7 +147,7 @@ install(FILES
     DESTINATION include/openuwb/sic
 )
 
-# --- support (14 headers) ---
+# --- support (15 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/support/api.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/burst_schedule_grid.h
@@ -159,6 +159,7 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/support/linear_fit.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/log.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/parse.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/result.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/sample_rate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/sc16_scale.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/simd.h

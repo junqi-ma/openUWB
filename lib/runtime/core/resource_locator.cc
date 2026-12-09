@@ -58,41 +58,58 @@ std::vector<std::string> search_roots(const std::string& explicit_dir)
 
 } // namespace
 
-std::string resolve_resource_file(
+support::Result<std::string> try_resolve_resource_file(
     const std::vector<std::string>& relative_candidates,
     const std::string& explicit_dir)
 {
     // An explicit path to an existing file wins outright.
     for (const auto& rel : relative_candidates) {
         if (!rel.empty() && file_exists(rel))
-            return rel;
+            return support::Result<std::string>::Ok(rel);
     }
     for (const auto& root : search_roots(explicit_dir)) {
         for (const auto& rel : relative_candidates) {
             const std::string cand = root + "/" + rel;
             if (file_exists(cand))
-                return cand;
+                return support::Result<std::string>::Ok(cand);
         }
     }
-    return {};
+    std::string message = "resource not found";
+    if (!relative_candidates.empty())
+        message += ": " + relative_candidates.front();
+    return support::Result<std::string>::Err(
+        support::ErrorCode::ResourceNotFound, message);
 }
 
-std::string resolve_tx_resampler_taps(double native_rate_hz,
-                                      const std::string& explicit_dir)
+std::string resolve_resource_file(
+    const std::vector<std::string>& relative_candidates,
+    const std::string& explicit_dir)
+{
+    return try_resolve_resource_file(relative_candidates, explicit_dir)
+        .value_or(std::string{});
+}
+
+support::Result<std::string> try_resolve_tx_resampler_taps(
+    double native_rate_hz, const std::string& explicit_dir)
 {
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz,
         support::kUhdReadbackRateRelTol);
     const std::string fname = cg400 ? "tx_32_65.f32" : "tx_48_65.f32";
-    return resolve_resource_file(
-        { "resampler_tx/" + fname, fname },
-        explicit_dir);
+    return try_resolve_resource_file(
+        { "resampler_tx/" + fname, fname }, explicit_dir);
 }
 
-std::string resolve_rx_resampler_taps(double native_rate_hz,
-                                      const std::string& profile,
-                                      const std::string& explicit_dir,
-                                      bool allow_fallback)
+std::string resolve_tx_resampler_taps(double native_rate_hz,
+                                      const std::string& explicit_dir)
+{
+    return try_resolve_tx_resampler_taps(native_rate_hz, explicit_dir)
+        .value_or(std::string{});
+}
+
+support::Result<std::string> try_resolve_rx_resampler_taps(
+    double native_rate_hz, const std::string& profile,
+    const std::string& explicit_dir, bool allow_fallback)
 {
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz,
@@ -118,16 +135,29 @@ std::string resolve_rx_resampler_taps(double native_rate_hz,
         fname = "taps_" + prof + ".txt";
 
     if (!fname.empty())
-        return resolve_resource_file({ dir + "/" + fname }, explicit_dir);
+        return try_resolve_resource_file({ dir + "/" + fname }, explicit_dir);
 
-    if (!allow_fallback)
-        return {};
+    if (!allow_fallback) {
+        return support::Result<std::string>::Err(
+            support::ErrorCode::InvalidConfig,
+            "unknown RX resampler taps profile: " + prof);
+    }
 
-    return resolve_resource_file(
+    return try_resolve_resource_file(
         { dir + "/taps_" + prof + ".txt",
           dir + "/taps_quality_minorder.txt",
           dir + "/taps_quality.txt" },
         explicit_dir);
+}
+
+std::string resolve_rx_resampler_taps(double native_rate_hz,
+                                      const std::string& profile,
+                                      const std::string& explicit_dir,
+                                      bool allow_fallback)
+{
+    return try_resolve_rx_resampler_taps(native_rate_hz, profile,
+                                         explicit_dir, allow_fallback)
+        .value_or(std::string{});
 }
 
 } // namespace runtime

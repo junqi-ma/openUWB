@@ -94,10 +94,10 @@ int run_live_rx(const LiveRxConfig& o)
     // ---- PHY-derived target window geometry ------------------------------
     const size_t pre_guard = pre;
     const size_t post_guard = o.post_guard;
-    const runtime::rx::LiveRxGeometry geo =
-        runtime::rx::validate_live_rx_geometry(
+    const runtime::rx::LiveRxGeometry geo = unwrap_or_throw(
+        runtime::rx::try_validate_live_rx_geometry(
             pre_guard, o.locked_pre_guard, post_guard, window,
-            o.locked_roi, taps.size());
+            o.locked_roi, taps.size()));
     const size_t locked_roi_native = geo.locked_roi_native;
 
     // ---- demodulation profiles ------------------------------------------

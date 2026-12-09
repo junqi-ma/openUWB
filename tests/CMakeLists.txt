@@ -175,7 +175,8 @@ endfunction()
 add_executable(openuwb_test_support
     ${UWB_UNIT_DIR}/support/qa_uwb_log.cc
     ${UWB_UNIT_DIR}/support/qa_uwb_support_utils.cc
-    ${UWB_UNIT_DIR}/support/qa_uwb_timing.cc)
+    ${UWB_UNIT_DIR}/support/qa_uwb_timing.cc
+    ${UWB_UNIT_DIR}/support/test_result.cc)
 target_link_libraries(openuwb_test_support PRIVATE openuwb_support)
 openuwb_create_test_binary(openuwb_test_support)
 # Suites are named support_* (not log/timing): bare log/timing would
@@ -185,6 +186,8 @@ openuwb_register_suite(openuwb_test_support support_log
 openuwb_register_suite(openuwb_test_support support_utils
     TIER unit DOMAIN support)
 openuwb_register_suite(openuwb_test_support support_timing
+    TIER unit DOMAIN support)
+openuwb_register_suite(openuwb_test_support support_result
     TIER unit DOMAIN support)
 
 ########################################################################

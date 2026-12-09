@@ -26,6 +26,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/support/result.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_diagnostics.h>
@@ -96,6 +97,16 @@ struct LiveRxGeometry {
 /// or the locked pre-guard cannot cover the locked ROI plus the resampler
 /// group delay and the 1024-sample margin.
 UWB_API LiveRxGeometry validate_live_rx_geometry(
+    size_t pre_guard,
+    size_t locked_pre_guard,
+    size_t post_guard,
+    size_t window_capacity,
+    size_t locked_roi,
+    size_t resampler_taps);
+
+/// Result-returning form of `validate_live_rx_geometry` (Stage C2):
+/// InvalidArgument carries the same message the throwing form raises.
+UWB_API support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t pre_guard,
     size_t locked_pre_guard,
     size_t post_guard,

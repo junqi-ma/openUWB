@@ -45,7 +45,11 @@ bool apply_worker_affinity(int cpu_core, std::string* error)
     }
     return true;
 #else
-    (void)error;
+    // Graceful degradation off Linux (Stage C2): report the unsupported
+    // pin through `error` so callers can log and continue unpinned
+    // instead of treating the launch as fatal.
+    if (error)
+        *error = "thread affinity is not supported on this platform";
     return false;
 #endif
 }

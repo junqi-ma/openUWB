@@ -23,6 +23,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/support/result.h>
 
 #include <fstream>
 #include <string>
@@ -38,8 +39,19 @@ UWB_API std::string resolve_resource_file(
     const std::vector<std::string>& relative_candidates,
     const std::string& explicit_dir = std::string());
 
+/// Result-returning form of `resolve_resource_file`: ResourceNotFound when
+/// no candidate exists under any search root (the empty-string sentinel of
+/// the legacy form cannot distinguish "missing" from other failures).
+UWB_API support::Result<std::string> try_resolve_resource_file(
+    const std::vector<std::string>& relative_candidates,
+    const std::string& explicit_dir = std::string());
+
 /// TX resampler taps (48/65 for 737.28 MS/s, 32/65 for 491.52 MS/s).
 UWB_API std::string resolve_tx_resampler_taps(
+    double native_rate_hz, const std::string& explicit_dir = std::string());
+
+/// Result-returning form of `resolve_tx_resampler_taps`.
+UWB_API support::Result<std::string> try_resolve_tx_resampler_taps(
     double native_rate_hz, const std::string& explicit_dir = std::string());
 
 /// RX resampler taps for the 65/48 (or 65/32) kernel.  `profile` names the
@@ -52,6 +64,15 @@ UWB_API std::string resolve_tx_resampler_taps(
 /// profile resolves to an empty string instead of silently using a different
 /// tap set.
 UWB_API std::string resolve_rx_resampler_taps(
+    double native_rate_hz, const std::string& profile = "eq16",
+    const std::string& explicit_dir = std::string(),
+    bool allow_fallback = true);
+
+/// Result-returning form of `resolve_rx_resampler_taps`.  Distinguishes the
+/// two legacy empty-string causes: an unknown profile with
+/// `allow_fallback == false` is InvalidConfig; anything the fallback search
+/// still cannot find is ResourceNotFound.
+UWB_API support::Result<std::string> try_resolve_rx_resampler_taps(
     double native_rate_hz, const std::string& profile = "eq16",
     const std::string& explicit_dir = std::string(),
     bool allow_fallback = true);
@@ -83,6 +104,36 @@ bool load_binary_vector(const std::string& path, std::vector<T>& out,
         return false;
     }
     return true;
+}
+
+/// Result-returning form of `load_binary_vector`: IoError carries the same
+/// message the legacy overload writes into its `error` out-parameter.
+template <typename T>
+support::Result<std::vector<T>> try_load_binary_vector(
+    const std::string& path)
+{
+    static_assert(std::is_trivially_copyable<T>::value,
+                  "try_load_binary_vector requires a trivially copyable type");
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) {
+        return support::Result<std::vector<T>>::Err(
+            support::ErrorCode::IoError,
+            "cannot open resource file: " + path);
+    }
+    const auto bytes = f.tellg();
+    if (bytes <= 0 || static_cast<size_t>(bytes) % sizeof(T) != 0) {
+        return support::Result<std::vector<T>>::Err(
+            support::ErrorCode::IoError,
+            "invalid resource file size: " + path);
+    }
+    std::vector<T> out(static_cast<size_t>(bytes) / sizeof(T));
+    f.seekg(0);
+    if (!f.read(reinterpret_cast<char*>(out.data()), bytes)) {
+        return support::Result<std::vector<T>>::Err(
+            support::ErrorCode::IoError,
+            "failed reading resource file: " + path);
+    }
+    return support::Result<std::vector<T>>::Ok(std::move(out));
 }
 
 } // namespace runtime

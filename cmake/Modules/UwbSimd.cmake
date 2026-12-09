@@ -132,13 +132,20 @@ elseif(UWB_SIMD_REQUESTED STREQUAL "AVX512")
 elseif(UWB_SIMD_REQUESTED STREQUAL "SCALAR")
     set(UWB_SIMD_SELECTED "SCALAR")
 else() # AUTO
-    if(CMAKE_CROSSCOMPILING)
+    # Non-x86 hosts (ARM64/macOS) have no AVX2/AVX-512 backend: resolve to
+    # SCALAR deterministically instead of relying on probe failures, and
+    # never pass -mavx2/-mfma there.  This also covers cross-compiling to
+    # ARM, where the host CPU probe below would be meaningless.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)"
+       OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$"
+       OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(UWB_SIMD_SELECTED "SCALAR")
+    elseif(CMAKE_CROSSCOMPILING)
         message(FATAL_ERROR
             "UWB_SIMD=AUTO cannot probe a cross-compilation target. "
             "Pass -DUWB_SIMD=AVX2, -DUWB_SIMD=AVX512 or -DUWB_SIMD=SCALAR "
             "explicitly.")
-    endif()
-    if(UWB_CC_HAS_MAVX2 AND UWB_CC_HAS_MFMA AND UWB_BUILD_CPU_HAS_AVX2)
+    elseif(UWB_CC_HAS_MAVX2 AND UWB_CC_HAS_MFMA AND UWB_BUILD_CPU_HAS_AVX2)
         set(UWB_SIMD_SELECTED "AVX2")
         if(UWB_CC_HAS_AVX512_TARGET AND UWB_BUILD_CPU_HAS_AVX512)
             set(UWB_SIMD_SELECTED "AVX512")

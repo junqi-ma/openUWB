@@ -236,6 +236,23 @@ jobs:
             -R "^(runtime\.live_packet_processor_sic|runtime\.runtime_contract|runtime\.radar_control)$" \
             --timeout 300 --output-on-failure -j"$(nproc)"
 
+  macos-scalar:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install cmake ninja boost
+      - name: Configure (macos-scalar)
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B build/macos-scalar -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUWB_SIMD=SCALAR -DENABLE_UHD_BACKEND=OFF \
+            -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build build/macos-scalar -j"$(sysctl -n hw.ncpu)"
+      - name: Test
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/macos-scalar -L "tier:unit" --output-on-failure -j"$(sysctl -n hw.ncpu)"
+
   avx512-compile-and-isolation:
     runs-on: ubuntu-22.04
     steps:

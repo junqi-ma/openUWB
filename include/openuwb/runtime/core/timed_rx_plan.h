@@ -42,6 +42,8 @@
 
 #pragma once
 
+#include <openuwb/support/result.h>
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -174,6 +176,21 @@ public:
         const TimedRxPlanConfig& cfg = TimedRxPlanConfig());
 
     void configure(const TimedRxPlanConfig& cfg);
+
+    /// Control-plane validation of `cfg` against the sanitize() domain
+    /// (positive finite sample_rate, non-zero alignment / lookahead /
+    /// request capacity, non-negative finite command lead).  Returns
+    /// InvalidConfig instead of silently coercing; the constructor and
+    /// `configure()` keep their historical sanitize behaviour for existing
+    /// callers, so fail-closed call sites opt in through this validator
+    /// (or `try_configure`).
+    static support::Result<void> validate_config(
+        const TimedRxPlanConfig& cfg);
+
+    /// Validate-then-configure: on InvalidConfig the current configuration
+    /// is left untouched and the error is returned; on success behaves
+    /// exactly like `configure()`.
+    support::Result<void> try_configure(const TimedRxPlanConfig& cfg);
 
     const TimedRxPlanConfig& config() const { return cfg_; }
 

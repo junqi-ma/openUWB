@@ -78,7 +78,7 @@ std::string format_request_tag(const PacketRequest& req, bool include_residual,
     return tag.str();
 }
 
-LiveRxGeometry validate_live_rx_geometry(
+support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
     size_t window_capacity, size_t locked_roi, size_t resampler_taps)
 {
@@ -88,7 +88,8 @@ LiveRxGeometry validate_live_rx_geometry(
     const size_t native_span =
         size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
     if (pre_guard + native_span + post_guard > window_capacity)
-        throw std::runtime_error(
+        return support::Result<LiveRxGeometry>::Err(
+            support::ErrorCode::InvalidArgument,
             "target window geometry exceeds the job buffer");
 
     const size_t locked_roi_native =
@@ -101,18 +102,34 @@ LiveRxGeometry validate_live_rx_geometry(
     const size_t locked_pre_guard_min =
         locked_roi_native + resampler_delay_native + 1024;
     if (locked_pre_guard < locked_pre_guard_min)
-        throw std::runtime_error(
+        return support::Result<LiveRxGeometry>::Err(
+            support::ErrorCode::InvalidArgument,
             "locked_pre_guard must be >= " +
-            std::to_string(locked_pre_guard_min) +
-            " (locked ROI " + std::to_string(locked_roi_native) +
-            " + resampler group delay " + std::to_string(resampler_delay_native) +
-            " + 1024 margin native samples)");
+                std::to_string(locked_pre_guard_min) +
+                " (locked ROI " + std::to_string(locked_roi_native) +
+                " + resampler group delay " +
+                std::to_string(resampler_delay_native) +
+                " + 1024 margin native samples)");
     if (locked_pre_guard + native_span + post_guard > window_capacity)
-        throw std::runtime_error(
+        return support::Result<LiveRxGeometry>::Err(
+            support::ErrorCode::InvalidArgument,
             "locked target window geometry exceeds the job buffer");
 
-    return LiveRxGeometry{native_span, locked_roi_native,
-                          resampler_delay_native, locked_pre_guard_min};
+    return support::Result<LiveRxGeometry>::Ok(
+        LiveRxGeometry{ native_span, locked_roi_native,
+                        resampler_delay_native, locked_pre_guard_min });
+}
+
+LiveRxGeometry validate_live_rx_geometry(
+    size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
+    size_t window_capacity, size_t locked_roi, size_t resampler_taps)
+{
+    auto result = try_validate_live_rx_geometry(
+        pre_guard, locked_pre_guard, post_guard, window_capacity,
+        locked_roi, resampler_taps);
+    if (!result)
+        throw std::runtime_error(result.error().message);
+    return result.value();
 }
 
 namespace {

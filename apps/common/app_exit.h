@@ -12,8 +12,11 @@
 #pragma once
 
 #include <openuwb/support/log.h>
+#include <openuwb/support/result.h>
 
 #include <exception>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace openuwb {
@@ -45,6 +48,22 @@ int run_app_main(const char* log_tag, Fn&& fn)
         UWB_LOG_ERR(log_tag, "ERROR unknown non-standard exception");
         return static_cast<int>(AppExitCode::ConfigOrInitError);
     }
+}
+
+/// App-boundary adapter (Stage C2): convert a control-plane
+/// `support::Result` into the shell's throw-to-`run_app_main` channel,
+/// preserving the structured message (and therefore the historical
+/// `"ERROR ..."` stderr text) byte-for-byte when `context` is null.
+template <typename T>
+T unwrap_or_throw(support::Result<T>&& result, const char* context = nullptr)
+{
+    if (!result) {
+        std::string message = result.error().message;
+        if (context != nullptr && *context != '\0')
+            message = std::string(context) + ": " + message;
+        throw std::runtime_error(message);
+    }
+    return std::move(result).value();
 }
 
 } // namespace apps

@@ -46,7 +46,7 @@
 #include <openuwb/support/burst_schedule_grid.h>
 
 #include <array>
-#include <condition_variable>
+#include <openuwb/support/condition_variable.h>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -166,7 +166,7 @@ private:
 
     Config d_cfg;
     mutable std::mutex d_mutex;
-    std::condition_variable d_cv;
+    support::ConditionVariable d_cv;
 
     bool d_prepared = false;
     bool d_stop = false;

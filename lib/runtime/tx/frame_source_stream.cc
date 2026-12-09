@@ -24,6 +24,7 @@
  */
 
 #include <openuwb/runtime/tx/tx_frame_source.h>
+#include <openuwb/support/condition_variable.h>
 
 #include <openuwb/radio/uhd_config.h>
 
@@ -35,7 +36,6 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -529,7 +529,7 @@ struct PushQueueFrameSource::Impl {
     std::atomic<bool> prepared{ false };
 
     std::mutex mu;
-    std::condition_variable cv;
+    support::ConditionVariable cv;
     std::deque<uint8_t> queue;
     // One entry per successful push_bytes() call.  queue_depth counts those
     // chunks (see the header comment in this file), not raw bytes: the

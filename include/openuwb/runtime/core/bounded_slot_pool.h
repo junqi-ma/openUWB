@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include <condition_variable>
+#include <openuwb/support/condition_variable.h>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -215,8 +215,8 @@ private:
     }
 
     mutable std::mutex mutex_;
-    std::condition_variable cv_;
-    std::condition_variable state_cv_;
+    support::ConditionVariable cv_;
+    support::ConditionVariable state_cv_;
     std::vector<std::unique_ptr<SlotT>> slots_;
     std::deque<size_t> free_, pending_;
     std::vector<std::thread> threads_;

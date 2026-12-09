@@ -14,7 +14,7 @@
 #include <openuwb/phy/hrp/common/cir_record.h>
 
 #include <atomic>
-#include <condition_variable>
+#include <openuwb/support/condition_variable.h>
 #include <cstdint>
 #include <deque>
 #include <fstream>
@@ -72,7 +72,7 @@ private:
     size_t addr_len_ = 0;
 
     mutable std::mutex mutex_;
-    std::condition_variable cv_;
+    support::ConditionVariable cv_;
     std::deque<std::vector<uint8_t>> queue_;
     bool stopping_ = false;
     bool open_ = false;
@@ -122,7 +122,7 @@ private:
     uint64_t byte_offset_ = 0;
 
     mutable std::mutex mutex_;
-    std::condition_variable cv_;
+    support::ConditionVariable cv_;
     std::deque<QueuedItem> queue_;
     bool stopping_ = false;
     bool open_ = false;

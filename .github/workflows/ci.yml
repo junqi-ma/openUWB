@@ -223,17 +223,17 @@ jobs:
         run: env -u LD_LIBRARY_PATH cmake --preset tsan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: env -u LD_LIBRARY_PATH cmake --build --preset tsan -j"$(nproc)"
-      # Currently gates the 3 TSan-clean multithreaded runtime suites under
-      # setarch -R (avoids TSan ASLR mmap fatal on newer Linux kernels).
-      # Deferred until pre-existing ScheduledRxEngine/BoundedSlotPool data
-      # races and TSan timeouts are fixed in a dedicated concurrency task:
-      #   runtime.uhd_sc16_pipeline
-      #   runtime.monostatic_echo_pipeline
-      #   runtime.tx_pipeline_realtime
+      # Gates all 6 multithreaded runtime suites under setarch -R (avoids
+      # TSan ASLR mmap fatal on newer Linux kernels).  Stage C3a (2026-12-09)
+      # made the previously deferred suites TSan-clean: locked snapshot
+      # accessors in ScheduledRxEngine, bounded idle backoff in its DSP
+      # workers, and pthread-backed condition variables (libstdc++'s futex
+      # CV unlock/relock is invisible to libtsan and produced false
+      # double-lock/race reports plus timeouts).
       - name: Test (TSan-clean multithreaded runtime QA)
         run: |
           setarch "$(uname -m)" -R env -u LD_LIBRARY_PATH ctest --test-dir build/tsan \
-            -R "^(runtime\.live_packet_processor_sic|runtime\.runtime_contract|runtime\.radar_control)$" \
+            -R "^(runtime\.live_packet_processor_sic|runtime\.runtime_contract|runtime\.radar_control|runtime\.uhd_sc16_pipeline|runtime\.monostatic_echo_pipeline|runtime\.tx_pipeline_realtime)$" \
             --timeout 300 --output-on-failure -j"$(nproc)"
 
   macos-scalar:

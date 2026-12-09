@@ -13,13 +13,13 @@
 #include <openuwb/radio/uhd_tx_burst_sink.h>
 #endif
 #include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/support/condition_variable.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <limits>
@@ -479,9 +479,9 @@ bool TxEngine::run(TxEngineStats& stats_out, std::string& error)
     }
 
     std::mutex m;
-    std::condition_variable cv_space;
-    std::condition_variable cv_work;
-    std::condition_variable cv_ready;
+    support::ConditionVariable cv_space;
+    support::ConditionVariable cv_work;
+    support::ConditionVariable cv_ready;
     std::deque<size_t> work;
     bool producer_done = false;
     uint64_t produced_end = 0; // first seq NOT produced

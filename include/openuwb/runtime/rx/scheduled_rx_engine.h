@@ -11,6 +11,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/support/condition_variable.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
@@ -26,7 +27,6 @@
 #include <atomic>
 #include <chrono>
 #include <complex>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -429,9 +429,14 @@ public:
     // source error).  Read it after wait().
     bool failed() const;
     // Publish-ordered snapshot of every worker.  Every state and every
-    // affinity_* field is written before that worker becomes Ready/Failed, so
-    // reading it after wait_ready() / wait() needs no further synchronisation.
-    const std::vector<WorkerReadyInfo>& worker_ready_info() const { return worker_ready_; }
+    // affinity_* field is written before that worker becomes Ready/Failed.
+    // Returned by value under ready_mutex_ (Stage C3a): reading the shared
+    // vector/strings lock-free raced with late worker publications.
+    std::vector<WorkerReadyInfo> worker_ready_info() const
+    {
+        std::lock_guard<std::mutex> lk(ready_mutex_);
+        return worker_ready_;
+    }
     // First worker failure reason; when no worker failed this falls back to
     // source_error().  Empty == no failure at all.
     std::string init_error() const;
@@ -466,8 +471,10 @@ public:
     // worker threads; read them after wait() only, and call
     // reset_diagnostics() either before start() or after wait().
     // ------------------------------------------------------------------
-    const RxDiagnostics& rx_diagnostics() const;
-    const CommitDiagnostics& commit_diagnostics() const;
+    // Returned by value (Stage C3a): the mutable diag views are refilled
+    // under diag_mutex_, so snapshots are safe to take at any time.
+    RxDiagnostics rx_diagnostics() const;
+    CommitDiagnostics commit_diagnostics() const;
     void reset_diagnostics();
 
     // Number of per-window IQ dump files actually written by this pipeline
@@ -486,8 +493,18 @@ public:
     // wait() only.
     FixedToneCancelSc16Source* fixed_tone_source() const { return fixed_tone_source_; }
 
-    const ScheduledRxLedger& ledger() const { return ledger_; }
-    const std::vector<WindowResult>& results() const { return results_; }
+    // Lock-guarded snapshots by value (Stage C3a): handing out references
+    // to ledger_/results_ raced with concurrent producer/worker writes.
+    ScheduledRxLedger ledger() const
+    {
+        std::lock_guard<std::mutex> lk(ledger_mutex_);
+        return ledger_;
+    }
+    std::vector<WindowResult> results() const
+    {
+        std::lock_guard<std::mutex> lk(commit_mutex_);
+        return results_;
+    }
 
 private:
     void rx_producer_loop();
@@ -547,7 +564,7 @@ private:
     // publish under it and notify; wait_ready() / the RX thread wait on it.
     // Never held while running DSP work.
     mutable std::mutex ready_mutex_;
-    std::condition_variable ready_cv_;
+    support::ConditionVariable ready_cv_;
     std::vector<WorkerReadyInfo> worker_ready_;
     // Per-worker record of the resampler experiment actually applied, guarded
     // by ready_mutex_ (written by the worker before it publishes Ready, read
@@ -597,10 +614,10 @@ private:
     std::atomic<uint64_t> iq_dump_started_{ 0 };
     std::atomic<uint64_t> iq_dump_written_{ 0 };
     // Snapshots handed out by rx_diagnostics() / commit_diagnostics().  They
-    // are refilled on every call; the frozen contract only allows reading them
-    // after wait(), so no extra locking is required.
+    // are refilled on every call under diag_mutex_ and returned by value.
     mutable RxDiagnostics rx_diag_view_{};
     mutable CommitDiagnostics commit_diag_view_{};
+    mutable std::mutex diag_mutex_;
 
     std::thread rx_thread_;
     std::vector<std::thread> dsp_threads_;
@@ -609,12 +626,12 @@ private:
     std::vector<WindowResult> results_;
     ResultCallback result_cb_;
     // Guards multi-threaded ledger mutations (DSP workers run concurrently).
-    std::mutex ledger_mutex_;
+    mutable std::mutex ledger_mutex_;
     // Guards the reorder buffer, results_ and single-publisher handoff so that
     // external observers always see strictly increasing window_id order while
     // result_cb_ runs outside commit_mutex_.
-    std::mutex commit_mutex_;
-    std::condition_variable commit_cv_;
+    mutable std::mutex commit_mutex_;
+    support::ConditionVariable commit_cv_;
     std::vector<std::unique_ptr<WindowResult>> pending_results_;
     uint64_t next_commit_id_ = 0;
     size_t buffered_result_count_ = 0;

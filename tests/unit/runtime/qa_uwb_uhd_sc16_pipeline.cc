@@ -381,8 +381,9 @@ BOOST_AUTO_TEST_CASE(test_pipeline_e2e_mock)
     BOOST_CHECK_MESSAGE(pipeline.ledger().verify_invariants(&err), err);
     BOOST_CHECK_EQUAL(pipeline.results().size(), 2);
 
-    for (size_t i = 0; i < pipeline.results().size(); ++i) {
-        const auto& res = pipeline.results()[i];
+    const auto& all_results = pipeline.results();
+    for (size_t i = 0; i < all_results.size(); ++i) {
+        const auto& res = all_results[i];
         BOOST_CHECK_EQUAL(res.window_id, i);
         BOOST_CHECK_GE(res.timing.slice_us, 0.0);
         BOOST_CHECK_GE(res.timing.queue_us, 0.0);
@@ -1486,20 +1487,24 @@ BOOST_AUTO_TEST_CASE(test_pipeline_ready_barrier_slow_init)
     BOOST_CHECK(pipeline.ready_ok());
     BOOST_CHECK(!pipeline.failed());
     BOOST_CHECK(pipeline.init_error().empty());
-    BOOST_REQUIRE_EQUAL(pipeline.worker_ready_info().size(),
-                        static_cast<size_t>(kWorkers));
+    // Lock-guarded snapshot copies (Stage C3a): the accessors now return
+    // by value, so bind them before BOOST_CHECK_* (which stores operand
+    // references) and before indexing members.
+    const auto ready_info = pipeline.worker_ready_info();
+    BOOST_REQUIRE_EQUAL(ready_info.size(), static_cast<size_t>(kWorkers));
     for (int w = 0; w < kWorkers; ++w) {
-        BOOST_CHECK_EQUAL(static_cast<int>(pipeline.worker_ready_info()[w].state),
+        BOOST_CHECK_EQUAL(static_cast<int>(ready_info[static_cast<size_t>(w)].state),
                           static_cast<int>(WorkerReadyState::Ready));
-        BOOST_CHECK(pipeline.worker_ready_info()[w].error.empty());
+        BOOST_CHECK(ready_info[static_cast<size_t>(w)].error.empty());
     }
     BOOST_CHECK_EQUAL(hooks_done.load(), kWorkers);
 
     // The contractual gate: nothing may have been admitted before all workers
     // were Ready.  The RX thread is still parked inside read_samples().
-    BOOST_CHECK_EQUAL(pipeline.ledger().admitted_windows, 0u);
-    BOOST_CHECK_EQUAL(pipeline.ledger().offered_windows, 0u);
-    BOOST_CHECK_EQUAL(pipeline.ledger().completed_windows, 0u);
+    const auto ready_ledger = pipeline.ledger();
+    BOOST_CHECK_EQUAL(ready_ledger.admitted_windows, 0u);
+    BOOST_CHECK_EQUAL(ready_ledger.offered_windows, 0u);
+    BOOST_CHECK_EQUAL(ready_ledger.completed_windows, 0u);
 
     src->open_gate();
     pipeline.wait();
@@ -1519,18 +1524,19 @@ BOOST_AUTO_TEST_CASE(test_pipeline_ready_barrier_slow_init)
     BOOST_CHECK_EQUAL(ledger.offered_windows, kWindows);
     BOOST_CHECK_EQUAL(ledger.admitted_windows + ledger.dropped_admission, kWindows);
     BOOST_CHECK_EQUAL(ledger.completed_windows, ledger.admitted_windows);
-    BOOST_CHECK_EQUAL(pipeline.results().size(),
+    const auto& results_all = pipeline.results();
+    BOOST_CHECK_EQUAL(results_all.size(),
                       static_cast<size_t>(ledger.admitted_windows +
                                           ledger.dropped_admission));
 
-    for (size_t i = 0; i < pipeline.results().size(); ++i) {
-        BOOST_CHECK_EQUAL(pipeline.results()[i].window_id, i);
+    for (size_t i = 0; i < results_all.size(); ++i) {
+        BOOST_CHECK_EQUAL(results_all[i].window_id, i);
         // The first window is clipped at sample 0 by the negative pre-guard.
         const int64_t expected_start = std::max<int64_t>(
             0, static_cast<int64_t>(i) * static_cast<int64_t>(kCapacity) -
                    static_cast<int64_t>(kPre));
-        BOOST_CHECK_EQUAL(pipeline.results()[i].native_start_abs, expected_start);
-        BOOST_CHECK_EQUAL(pipeline.results()[i].native_sample_count, kCapacity);
+        BOOST_CHECK_EQUAL(results_all[i].native_start_abs, expected_start);
+        BOOST_CHECK_EQUAL(results_all[i].native_sample_count, kCapacity);
     }
 }
 
@@ -1804,7 +1810,8 @@ BOOST_AUTO_TEST_CASE(test_pipeline_normal_drain)
     BOOST_CHECK_EQUAL(rx_reset.samples_read, 0u);
     BOOST_CHECK_EQUAL(rx_reset.windows_published, 0u);
     BOOST_CHECK_EQUAL(rx_reset.slot_copy_bytes, 0u);
-    BOOST_CHECK_EQUAL(pipeline.commit_diagnostics().commit_calls, 0u);
+    const CommitDiagnostics commit_reset = pipeline.commit_diagnostics();
+    BOOST_CHECK_EQUAL(commit_reset.commit_calls, 0u);
     BOOST_CHECK_EQUAL(pipeline.results().size(), static_cast<size_t>(kWindows));
     BOOST_CHECK_EQUAL(ledger.completed_windows, kWindows);
     BOOST_CHECK_MESSAGE(ledger.verify_invariants(&err), err);
@@ -2494,8 +2501,9 @@ BOOST_AUTO_TEST_CASE(test_pipeline_callback_only_and_out_of_lock_slow_callback)
     BOOST_CHECK_LT(cdiag.reorder_us, cdiag.callback_us);
 
     std::string err;
-    BOOST_CHECK_MESSAGE(pipeline.ledger().verify_invariants(&err), err);
-    BOOST_CHECK_EQUAL(pipeline.ledger().completed_windows, kWindows);
+    const auto slow_cb_ledger = pipeline.ledger();
+    BOOST_CHECK_MESSAGE(slow_cb_ledger.verify_invariants(&err), err);
+    BOOST_CHECK_EQUAL(slow_cb_ledger.completed_windows, kWindows);
 }
 
 // ---------------------------------------------------------------------------
@@ -2539,14 +2547,15 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
         const CommitDiagnostics& cdiag = pipeline.commit_diagnostics();
         BOOST_CHECK_GT(cdiag.reorder_backpressure_waits, 0u);
         BOOST_CHECK_EQUAL(cdiag.reorder_overflow_drops, 0u);
-        BOOST_CHECK_EQUAL(pipeline.ledger().dropped_admission, 0u);
-        BOOST_CHECK_EQUAL(pipeline.ledger().completed_windows, kWindows);
+        const auto bp_ledger = pipeline.ledger();
+        BOOST_CHECK_EQUAL(bp_ledger.dropped_admission, 0u);
+        BOOST_CHECK_EQUAL(bp_ledger.completed_windows, kWindows);
         BOOST_REQUIRE_EQUAL(ids.size(), static_cast<size_t>(kWindows));
         for (size_t i = 0; i < ids.size(); ++i) {
             BOOST_CHECK_EQUAL(ids[i], i);
         }
         std::string err;
-        BOOST_CHECK_MESSAGE(pipeline.ledger().verify_invariants(&err), err);
+        BOOST_CHECK_MESSAGE(bp_ledger.verify_invariants(&err), err);
     }
 
     // Mode B: backpressure_on_reorder_limit = false -> explicit overflow drops > 0
@@ -2578,14 +2587,16 @@ BOOST_AUTO_TEST_CASE(test_pipeline_reorder_limit_backpressure_and_drop)
 
         const CommitDiagnostics& cdiag = pipeline.commit_diagnostics();
         BOOST_CHECK_GT(cdiag.reorder_overflow_drops, 0u);
-        BOOST_CHECK_EQUAL(pipeline.ledger().dropped_admission,
+        const auto drop_ledger = pipeline.ledger();
+        BOOST_CHECK_EQUAL(drop_ledger.dropped_admission,
                           cdiag.reorder_overflow_drops);
-        BOOST_REQUIRE_EQUAL(pipeline.results().size(), static_cast<size_t>(kWindows));
-        for (size_t i = 0; i < pipeline.results().size(); ++i) {
-            BOOST_CHECK_EQUAL(pipeline.results()[i].window_id, i);
+        const auto& drop_results = pipeline.results();
+        BOOST_REQUIRE_EQUAL(drop_results.size(), static_cast<size_t>(kWindows));
+        for (size_t i = 0; i < drop_results.size(); ++i) {
+            BOOST_CHECK_EQUAL(drop_results[i].window_id, i);
         }
         std::string err;
-        BOOST_CHECK_MESSAGE(pipeline.ledger().verify_invariants(&err), err);
+        BOOST_CHECK_MESSAGE(drop_ledger.verify_invariants(&err), err);
     }
 }
 

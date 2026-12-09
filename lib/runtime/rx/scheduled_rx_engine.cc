@@ -806,9 +806,9 @@ void ScheduledRxEngine::recover_orphaned_windows()
 // ---------------------------------------------------------------------------
 // Diagnostics
 // ---------------------------------------------------------------------------
-const RxDiagnostics& ScheduledRxEngine::rx_diagnostics() const
+RxDiagnostics ScheduledRxEngine::rx_diagnostics() const
 {
-    auto& v = rx_diag_view_;
+    RxDiagnostics v;
     v.enabled = cfg_.enable_rx_diagnostics;
     v.read_calls = rx_acc_.read_calls.load(std::memory_order_relaxed);
     v.samples_read = rx_acc_.samples_read.load(std::memory_order_relaxed);
@@ -832,12 +832,16 @@ const RxDiagnostics& ScheduledRxEngine::rx_diagnostics() const
         1e-3 * static_cast<double>(rx_acc_.dispatch_ns.load(std::memory_order_relaxed));
     v.ledger_wait_us =
         1e-3 * static_cast<double>(rx_acc_.ledger_wait_ns.load(std::memory_order_relaxed));
+    {
+        std::lock_guard<std::mutex> lk(diag_mutex_);
+        rx_diag_view_ = v;
+    }
     return v;
 }
 
-const CommitDiagnostics& ScheduledRxEngine::commit_diagnostics() const
+CommitDiagnostics ScheduledRxEngine::commit_diagnostics() const
 {
-    auto& v = commit_diag_view_;
+    CommitDiagnostics v;
     v.enabled = cfg_.enable_commit_diagnostics;
     v.commit_calls = commit_acc_.commit_calls.load(std::memory_order_relaxed);
     v.results_emitted = commit_acc_.results_emitted.load(std::memory_order_relaxed);
@@ -855,6 +859,10 @@ const CommitDiagnostics& ScheduledRxEngine::commit_diagnostics() const
         1e-3 * static_cast<double>(commit_acc_.reorder_ns.load(std::memory_order_relaxed));
     v.callback_us =
         1e-3 * static_cast<double>(commit_acc_.callback_ns.load(std::memory_order_relaxed));
+    {
+        std::lock_guard<std::mutex> lk(diag_mutex_);
+        commit_diag_view_ = v;
+    }
     return v;
 }
 
@@ -890,6 +898,12 @@ void ScheduledRxEngine::reset_diagnostics()
 
     zero(iq_dump_started_);
     zero(iq_dump_written_);
+
+    {
+        std::lock_guard<std::mutex> lk(diag_mutex_);
+        rx_diag_view_ = RxDiagnostics{};
+        commit_diag_view_ = CommitDiagnostics{};
+    }
 }
 
 bool ScheduledRxEngine::write_iq_dump(uint64_t window_id,
@@ -1716,6 +1730,11 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
     // single predictable test per window.
     const bool dump_enabled = (!cfg_.iq_dump_dir.empty() && cfg_.iq_dump_windows > 0);
 
+    // Idle backoff (Stage C3a): a bounded number of yields absorbs
+    // sub-microsecond publish gaps, then the worker sleeps in short
+    // slices instead of busy-spinning (which starved the producer and
+    // blew up TSan shadow churn/timeouts).  Wake latency stays ~100 us.
+    int idle_spins = 0;
     while (true) {
         Sc16WindowSlot* slot = my_pool->acquire_ready_slot();
         if (!slot) {
@@ -1733,10 +1752,16 @@ void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
                     break;
                 }
             } else {
-                std::this_thread::yield();
+                if (++idle_spins < 64) {
+                    std::this_thread::yield();
+                } else {
+                    std::this_thread::sleep_for(
+                        std::chrono::microseconds(100));
+                }
                 continue;
             }
         }
+        idle_spins = 0;
 
         auto t_start = std::chrono::steady_clock::now();
         WindowResult res;

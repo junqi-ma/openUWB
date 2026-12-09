@@ -8,6 +8,7 @@
 #include <openuwb/runtime/sensing/monostatic_radar_engine.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 #include <openuwb/runtime/core/resource_locator.h>
+#include <openuwb/support/condition_variable.h>
 #include <openuwb/radio/fake_trx_echo_backend.h>
 #if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
 #include <openuwb/radio/uhd_trx_echo_backend.h>
@@ -27,7 +28,6 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -102,7 +102,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::condition_variable cv_;
+    support::ConditionVariable cv_;
     std::vector<Slot> slots_;
     std::deque<size_t> free_;
     std::deque<size_t> ready_;
@@ -622,7 +622,7 @@ bool MonostaticRadarEngine::run(
     std::atomic<uint64_t> sic_committed_count{ 0 };
     std::atomic<int> ready_workers{ 0 };
     std::mutex init_mutex;
-    std::condition_variable init_cv;
+    support::ConditionVariable init_cv;
     std::string worker_err;
 
     std::mutex commit_mutex;
@@ -722,18 +722,22 @@ bool MonostaticRadarEngine::run(
         });
     }
 
+    std::string init_error;
     {
         std::unique_lock<std::mutex> lk(init_mutex);
         init_cv.wait(lk, [&] {
             return ready_workers.load(std::memory_order_acquire) == n_workers ||
                    !worker_err.empty();
         });
+        // Snapshot under the lock (Stage C3a): a still-initialising worker
+        // may write worker_err after this wait releases the mutex.
+        init_error = worker_err;
     }
-    if (!worker_err.empty()) {
+    if (!init_error.empty()) {
         pool.request_stop();
         for (auto& t : workers)
             t.join();
-        error = worker_err;
+        error = init_error;
         return false;
     }
 

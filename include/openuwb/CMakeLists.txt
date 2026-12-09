@@ -147,9 +147,10 @@ install(FILES
     DESTINATION include/openuwb/sic
 )
 
-# --- support (15 headers) ---
+# --- support (16 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/support/api.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/condition_variable.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/burst_schedule_grid.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/checked_math.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/defaults.h

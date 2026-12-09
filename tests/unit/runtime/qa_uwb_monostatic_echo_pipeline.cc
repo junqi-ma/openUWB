@@ -574,8 +574,9 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pipe.wait();
 
     std::string lerr;
-    BOOST_CHECK_MESSAGE(pipe.ledger().verify_invariants(&lerr), lerr);
-    BOOST_CHECK_EQUAL(pipe.ledger().completed_windows, 2u);
+    const auto mono_ledger = pipe.ledger();
+    BOOST_CHECK_MESSAGE(mono_ledger.verify_invariants(&lerr), lerr);
+    BOOST_CHECK_EQUAL(mono_ledger.completed_windows, 2u);
 
     const auto& results = pipe.results();
     BOOST_REQUIRE_EQUAL(results.size(), 2u);

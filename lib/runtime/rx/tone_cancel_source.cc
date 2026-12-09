@@ -9,6 +9,7 @@
 
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 
+#include <openuwb/support/condition_variable.h>
 #include <openuwb/support/log.h>
 #include <openuwb/support/timing.h>
 
@@ -81,7 +82,7 @@ struct FixedToneCancelSc16Source::Impl {
     std::string error_text;
 
     std::mutex wait_mutex;
-    std::condition_variable wait_cv;
+    support::ConditionVariable wait_cv;
     std::thread reader;
 
     std::atomic<uint64_t> source_read_calls{ 0 };

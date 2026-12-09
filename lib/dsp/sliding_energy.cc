@@ -21,6 +21,7 @@
  */
 
 #include <openuwb/dsp/sliding_energy.h>
+#include <openuwb/support/simd_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -342,7 +343,7 @@ Sc16DotProduct uwb_sc16_conjugate_dot_product(
 {
     Sc16DotProduct result;
     size_t k = 0;
-#if defined(__AVX2__)
+#if UWB_SIMD_HAVE_AVX2
     __m256i acc_real_lo = _mm256_setzero_si256();
     __m256i acc_real_hi = _mm256_setzero_si256();
     __m256i acc_imag_lo = _mm256_setzero_si256();

@@ -8,6 +8,7 @@
  */
 
 #include <openuwb/dsp/fixed_tone_canceller.h>
+#include <openuwb/support/simd_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,11 +16,8 @@
 #include <limits>
 #include <sstream>
 
-#if defined(__x86_64__) || defined(__i386__)
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
-#define UWB_FIXED_TONE_X86 1
-#else
-#define UWB_FIXED_TONE_X86 0
 #endif
 
 namespace openuwb {
@@ -45,8 +43,8 @@ void subtract_sat_scalar(const int16_t* src, int16_t* dst, size_t n, const int16
     }
 }
 
-#if UWB_FIXED_TONE_X86
-__attribute__((target("avx2"))) void subtract_sat_avx2(const int16_t* src,
+#if UWB_SIMD_HAVE_AVX2
+void subtract_sat_avx2(const int16_t* src,
                                                        int16_t* dst,
                                                        size_t n,
                                                        const int16_t* tone)
@@ -64,7 +62,7 @@ __attribute__((target("avx2"))) void subtract_sat_avx2(const int16_t* src,
 }
 
 // Whole-region AVX2 kernel: the entire "walk one period at a time" loop lives
-// inside a single target("avx2") function, so copy_cancel() pays ONE indirect
+// inside a single AVX2 function, so copy_cancel() pays ONE indirect
 // call per call instead of one per 288-sample period (a 2 s stream at
 // 737.28 MS/s used to make ~5.1 million indirect calls).
 //
@@ -82,7 +80,7 @@ __attribute__((target("avx2"))) void subtract_sat_avx2(const int16_t* src,
 //
 // Bit-exactness: identical saturating int16 subtract per element, identical
 // per-element tone index (period walk), only the loop nesting changed.
-__attribute__((target("avx2"))) void copy_cancel_loop_avx2(const int16_t* src,
+void copy_cancel_loop_avx2(const int16_t* src,
                                                            int16_t* dst,
                                                            size_t n,
                                                            const int16_t* lut,
@@ -191,21 +189,18 @@ SubtractSatFn scalar_kernel()
 
 SubtractSatFn avx2_kernel()
 {
-#if UWB_FIXED_TONE_X86
+#if UWB_SIMD_HAVE_AVX2
     return &subtract_sat_avx2;
 #else
     return &subtract_sat_scalar;
 #endif
 }
 
+// Compile-time dispatch (no runtime CPUID): an AVX2 build already requires
+// AVX2/FMA at process start, and a SCALAR build compiles the scalar path only.
 bool runtime_has_avx2()
 {
-#if UWB_FIXED_TONE_X86 && (defined(__GNUC__) || defined(__clang__))
-    __builtin_cpu_init();
-    return __builtin_cpu_supports("avx2") != 0;
-#else
-    return false;
-#endif
+    return UWB_SIMD_HAVE_AVX2 != 0;
 }
 
 } // namespace
@@ -695,7 +690,7 @@ FixedToneProcessCounts FixedToneCancelCore::copy_cancel(const int16_t* src,
         lut_pos = (lut_pos + cnt) % period_;
     }
     if (pos < n) {
-#if UWB_FIXED_TONE_X86
+#if UWB_SIMD_HAVE_AVX2
         if (kernel_kind == 2) {
             // One call for the whole periodic region: the period walk (and its
             // 4x-unrolled body) runs inside the AVX2 function, so there is no

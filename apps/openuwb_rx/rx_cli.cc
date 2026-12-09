@@ -11,11 +11,11 @@
 #include "../common/cli_parse.h"
 
 #include <cmath>
-#include <iostream>
 #include <stdexcept>
 #include <string>
 
 #include <openuwb/runtime/rx/scan_gate.h>
+#include <openuwb/support/log.h>
 
 namespace openuwb {
 namespace apps {
@@ -244,9 +244,10 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("--fused-gate-ppm must be in (0, 6.468] "
                                  "(1 sample of drift over the 127 B payload)");
     if (!o.fused) {
-        std::cerr << "Warning: --fused off is deprecated; --fused on is the "
+        UWB_LOG_WARN("openuwb_rx",
+                     "Warning: --fused off is deprecated; --fused on is the "
                      "supported path (internal full-stream fallback remains "
-                     "active).\n";
+                     "active).");
     }
     o.ondemand_resolved =
         (o.ondemand == "auto") ? o.fused : (o.ondemand == "on");

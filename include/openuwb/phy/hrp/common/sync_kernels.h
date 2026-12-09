@@ -38,16 +38,11 @@
 #include <limits>
 #include <vector>
 
-// The hand-written AVX2 kernels in this file are gated by the compile-time
-// backend, so UWB_SIMD=SCALAR really is a scalar build for the kernels this
-// file owns.  (UWB_SIMD=AVX512 keeps the AVX2 reference: the two must coexist
-// in one binary for the paired A/B runs.)
-#if (defined(__x86_64__) || defined(_M_X64)) && \
-    (defined(__GNUC__) || defined(__clang__)) && UWB_SIMD_HAVE_AVX2
-#define UWB_RXOPT_HAVE_AVX2 1
-#else
-#define UWB_RXOPT_HAVE_AVX2 0
-#endif
+// The hand-written AVX2 kernels in this file are gated directly by the
+// compile-time UWB_SIMD_HAVE_AVX2 switch (no runtime CPUID dispatch and no
+// per-function target attributes), so UWB_SIMD=SCALAR really is a scalar
+// build for the kernels this file owns.  (UWB_SIMD=AVX512 keeps the AVX2
+// reference: the two must coexist in one binary for the paired A/B runs.)
 
 namespace openuwb {
 namespace hrp { namespace rx {
@@ -113,15 +108,12 @@ inline void ensure_real_sync_template(
     out.key = key;
 }
 
-#if UWB_RXOPT_HAVE_AVX2
-inline bool has_avx2_fma()
-{
-    static const bool s_has =
-        __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
-    return s_has;
-}
+// Compile-time capability query (no runtime CPUID): true exactly when this
+// build carries the AVX2/FMA backend.  Callers keep their existing dispatch
+// shape; the compiler folds the branch away.
+constexpr bool has_avx2_fma() noexcept { return UWB_SIMD_HAVE_AVX2 != 0; }
 
-__attribute__((target("avx2,fma")))
+#if UWB_SIMD_HAVE_AVX2
 inline void real_template_dot_4lag_avx2(const std::complex<float>* rx,
                                         const float* taps_dup,
                                         size_t L,
@@ -183,7 +175,6 @@ inline void real_template_dot_4lag_avx2(const std::complex<float>* rx,
     out[3] = std::complex<float>(s3_re, s3_im);
 }
 
-__attribute__((target("avx2,fma")))
 inline std::complex<float> real_template_dot_single_avx2(const std::complex<float>* rx,
                                                          const float* taps_dup,
                                                          size_t L)
@@ -217,7 +208,7 @@ inline void real_template_dot_4lag(const std::complex<float>* rx,
                                    size_t L,
                                    std::complex<float> out[4])
 {
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         real_template_dot_4lag_avx2(rx, taps_dup, L, out);
         return;
@@ -249,7 +240,7 @@ inline std::complex<float> real_template_dot_single(const std::complex<float>* r
                                                     const float* taps_dup,
                                                     size_t L)
 {
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         return real_template_dot_single_avx2(rx, taps_dup, L);
     }
@@ -266,8 +257,7 @@ inline std::complex<float> real_template_dot_single(const std::complex<float>* r
     return std::complex<float>(re, im);
 }
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2,fma")))
+#if UWB_SIMD_HAVE_AVX2
 inline void sfd_real_dot_4lag_avx2(const std::complex<float>* rx,
                                    const float* taps_dup,
                                    size_t sym,
@@ -313,7 +303,7 @@ inline void sfd_real_dot_4lag(const std::complex<float>* rx,
                               float sfd_scale,
                               std::complex<float> out[4])
 {
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         sfd_real_dot_4lag_avx2(rx, taps_dup, sym, sfd_seq, sfd_len, sfd_scale, out);
         return;
@@ -369,8 +359,7 @@ inline std::complex<float> sfd_real_dot_single(const std::complex<float>* rx,
     return acc * sfd_scale;
 }
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2")))
+#if UWB_SIMD_HAVE_AVX2
 inline void vector_accumulate_complex_avx2(std::complex<float>* dst,
                                            const std::complex<float>* src,
                                            size_t count)
@@ -390,7 +379,6 @@ inline void vector_accumulate_complex_avx2(std::complex<float>* dst,
     }
 }
 
-__attribute__((target("avx2")))
 inline void vector_sub_complex_avx2(std::complex<float>* dst,
                                     const std::complex<float>* src,
                                     size_t count)
@@ -410,7 +398,6 @@ inline void vector_sub_complex_avx2(std::complex<float>* dst,
     }
 }
 
-__attribute__((target("avx2")))
 inline void vector_scale_complex_avx2(std::complex<float>* dst,
                                       float scale,
                                       size_t count)
@@ -512,8 +499,7 @@ UWB_API void vector_sub3_energy_complex(std::complex<float>* dst,
                                         double& e_a,
                                         double& e_dst);
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2")))
+#if UWB_SIMD_HAVE_AVX2
 inline void fold_sfd_window_avx2(const std::complex<float>* rx_base,
                                  size_t sym, const int8_t* sfd_seq,
                                  size_t sfd_len, size_t fold_len,
@@ -589,8 +575,7 @@ void fold_sfd_window(const std::complex<float>* rx_base,
                      size_t fold_len,
                      std::complex<float>* out);
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2")))
+#if UWB_SIMD_HAVE_AVX2
 inline void vector_accumulate_scaled_complex_avx2(std::complex<float>* dst,
                                                   const std::complex<float>* src,
                                                   float c, float s, size_t count)
@@ -637,7 +622,6 @@ inline void vector_accumulate_scaled_complex_avx2(std::complex<float>* dst,
     }
 }
 
-__attribute__((target("avx2")))
 inline void vector_mul_complex_avx2(std::complex<float>* dst,
                                     const std::complex<float>* mul,
                                     size_t count)
@@ -823,8 +807,7 @@ inline std::complex<float> sparse_ternary_dot_single(
     return acc;
 }
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2,fma")))
+#if UWB_SIMD_HAVE_AVX2
 inline void sparse_ternary_dot_8lag_avx2(const std::complex<float>* rx,
                                          const SparseCirTemplate& tmpl,
                                          std::complex<float> out[8])
@@ -854,7 +837,7 @@ inline void sparse_ternary_dot_8lag(
     const SparseCirTemplate& tmpl,
     std::complex<float> out[8])
 {
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         sparse_ternary_dot_8lag_avx2(rx, tmpl, out);
         return;
@@ -874,8 +857,7 @@ inline void sparse_ternary_dot_8lag(
     }
 }
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2,fma")))
+#if UWB_SIMD_HAVE_AVX2
 inline void sparse_ternary_dot_4lag_avx2(const std::complex<float>* rx,
                                          const SparseCirTemplate& tmpl,
                                          std::complex<float> out[4])
@@ -890,7 +872,6 @@ inline void sparse_ternary_dot_4lag_avx2(const std::complex<float>* rx,
     _mm256_storeu_ps(reinterpret_cast<float*>(out), _mm256_sub_ps(p, n));
 }
 
-__attribute__((target("avx2,fma")))
 inline void sparse_ternary_dot_16lag_avx2(const std::complex<float>* rx,
                                           const SparseCirTemplate& tmpl,
                                           std::complex<float> out[16])
@@ -930,7 +911,7 @@ inline void sparse_ternary_dot_4lag(const std::complex<float>* rx,
                                     const SparseCirTemplate& tmpl,
                                     std::complex<float> out[4])
 {
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         sparse_ternary_dot_4lag_avx2(rx, tmpl, out);
         return;
@@ -952,7 +933,7 @@ inline void sparse_ternary_dot_16lag(const std::complex<float>* rx,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         sparse_ternary_dot_16lag_avx2(rx, tmpl, out);
         return;

@@ -13,6 +13,7 @@
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/bistatic_radar_engine.h>
 #include <openuwb/runtime/sensing/monostatic_radar_session.h>
+#include <openuwb/support/log.h>
 #include <openuwb/support/parse.h>
 
 #include <algorithm>
@@ -74,7 +75,8 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         udp_sink = std::make_unique<runtime::rx::Ucr5UdpCirSink>(
             opts.udp_host, opts.udp_port);
         if (!udp_sink->open(err)) {
-            std::cerr << "openuwb_radar UDP sink error: " << err << "\n";
+            UWB_LOG_ERR("openuwb_radar",
+                        "openuwb_radar UDP sink error: " << err);
             return static_cast<int>(AppExitCode::ConfigOrInitError);
         }
         multi_sink.add_sink(udp_sink.get());
@@ -82,7 +84,8 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
     if (!opts.output_prefix.empty()) {
         file_sink = std::make_unique<runtime::rx::FileCirSink>(opts.output_prefix);
         if (!file_sink->open(err)) {
-            std::cerr << "openuwb_radar file sink error: " << err << "\n";
+            UWB_LOG_ERR("openuwb_radar",
+                        "openuwb_radar file sink error: " << err);
             return static_cast<int>(AppExitCode::ConfigOrInitError);
         }
         multi_sink.add_sink(file_sink.get());
@@ -133,7 +136,8 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
             file_sink->close();
 
         if (!ok) {
-            std::cerr << "openuwb_radar bistatic failed: " << err << "\n";
+            UWB_LOG_ERR("openuwb_radar",
+                        "openuwb_radar bistatic failed: " << err);
             return static_cast<int>(AppExitCode::RuntimeError);
         }
 
@@ -250,7 +254,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         file_sink->close();
 
     if (!ok) {
-        std::cerr << "openuwb_radar failed: " << err << "\n";
+        UWB_LOG_ERR("openuwb_radar", "openuwb_radar failed: " << err);
         return static_cast<int>(AppExitCode::RuntimeError);
     }
 

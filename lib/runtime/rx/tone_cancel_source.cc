@@ -9,12 +9,12 @@
 
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 
+#include <openuwb/support/log.h>
 #include <openuwb/support/timing.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <iostream>
 #include <limits>
 
 namespace openuwb {
@@ -162,9 +162,10 @@ bool FixedToneCancelSc16Source::open()
     std::string err;
     if (!d.core.prepare(d.cfg, &err)) {
         d.prepare_error = err;
-        std::cerr << "FixedToneCancelSc16Source: unsupported fixed-tone "
-                     "configuration: "
-                  << err << std::endl;
+        UWB_LOG_ERR("tone_cancel",
+                    "FixedToneCancelSc16Source: unsupported fixed-tone "
+                    "configuration: "
+                    << err);
         return false;
     }
     d.prepared.store(true, std::memory_order_release);
@@ -181,7 +182,8 @@ bool FixedToneCancelSc16Source::open()
         d.prepare_error = "raw ring (" + std::to_string(d.block_samples * d.queue_blocks) +
                           " samples) cannot hold the " + std::to_string(training) +
                           "-sample training window";
-        std::cerr << "FixedToneCancelSc16Source: " << d.prepare_error << std::endl;
+        UWB_LOG_ERR("tone_cancel",
+                    "FixedToneCancelSc16Source: " << d.prepare_error);
         d.prepared.store(false, std::memory_order_release);
         return false;
     }

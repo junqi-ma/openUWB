@@ -14,8 +14,8 @@ Runs x410_uwb_radar_validate.py as a subprocess and asserts:
   7. every report line matches the JSONL schema
 
 Run directly (stdlib unittest) or under pytest:
-  python3 gr-uwb/apps/x410_uwb_radar_validate_selftest.py
-  python3 -m pytest gr-uwb/apps/x410_uwb_radar_validate_selftest.py -q
+  python3 tools/radar/x410_uwb_radar_validate_selftest.py
+  python3 -m pytest tools/radar/x410_uwb_radar_validate_selftest.py -q
 """
 from __future__ import annotations
 
@@ -224,7 +224,8 @@ class Step12SelfTest(unittest.TestCase):
         self.assertIn("stage_pri_out_of_range", r.stdout)
 
     def test_rx_window_cap(self):
-        r = run_cli(["--dry-run", "--rx-window-samples", "1200000"])
+        # MAX_BURST_SAMPLES is 1 << 21 in the validator; exceed it explicitly.
+        r = run_cli(["--dry-run", "--rx-window-samples", "2200000"])
         self.assertEqual(r.returncode, 1)
         self.assertIn("rx_window_exceeds_cap", r.stdout)
 

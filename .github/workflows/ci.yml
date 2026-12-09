@@ -124,6 +124,6 @@ jobs:
       - name: Run Python unit tests
         run: |
           python3 -m unittest \
-            apps/test_cir_udp_format.py \
-            apps/test_freq_plan.py \
-            apps/test_echo_cir_jam_plan.py
+            tools/radar/test_cir_udp_format.py \
+            tools/radar/test_freq_plan.py \
+            tools/radar/test_echo_cir_jam_plan.py

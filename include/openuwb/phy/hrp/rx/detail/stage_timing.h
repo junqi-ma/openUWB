@@ -5,6 +5,7 @@
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
+#include <openuwb/support/simd_config.h>
 namespace openuwb::hrp::rx {
 class SyncMatchedFilter {
 public:
@@ -58,7 +59,7 @@ public:
                             sparse_->neg_off, sparse_->neg_count, out);
                     });
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
             lag = visit_batches<16>(
                 rx, lag_count, lag, visit,
                 [&](const auto* in, auto* out) {
@@ -425,8 +426,7 @@ FoldPhaseProbe probe_fold_phase(const std::complex<float>* rx,
                                 int64_t centre,
                                 size_t repetitions);
 
-#if UWB_RXOPT_HAVE_AVX2
-__attribute__((target("avx2")))
+#if UWB_SIMD_HAVE_AVX2
 inline void fold_accumulate_rotated_avx2(std::complex<float>* dst,
                                          const std::complex<float>* src,
                                          size_t count, float c, float s)
@@ -468,7 +468,7 @@ inline void fold_accumulate(std::complex<float>* dst,
     }
     const float c = static_cast<float>(std::cos(phase));
     const float s = static_cast<float>(std::sin(phase));
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (count >= 4 && has_avx2_fma()) {
         fold_accumulate_rotated_avx2(dst, src, count, c, s);
         return;

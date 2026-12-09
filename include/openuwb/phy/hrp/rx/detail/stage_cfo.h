@@ -67,7 +67,9 @@
 #include <utility>
 #include <vector>
 
-#if defined(__AVX2__) && defined(__FMA__)
+#include <openuwb/support/simd_config.h>
+
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
 #define UWB_RX_CFO_HAVE_AVX2 1
 #else

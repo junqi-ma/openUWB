@@ -53,5 +53,5 @@ libuhd 重编/回滚命令见
 - 不要在 `--args` 里加 `use_dpdk=0`。
 - 不要提交 `libuhd` / DPDK 的二进制。
 - 不要再用 `/tmp/uhd_eal_noret` 那套补丁（会盖掉本机重编的 DPDK 库）；
-  `gr-uwb/apps/prepare_uhd_eal_noret.py` 仅作历史保留。
+  `tools/env/prepare_uhd_eal_noret.py` 仅作历史保留。
 - 有 AVX-512 的机器不需要本机的重编步骤。

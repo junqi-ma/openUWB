@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External adapter bridging apps/x410_uwb_radar_validate.py to native openuwb_radar."""
+"""External adapter bridging tools/radar/x410_uwb_radar_validate.py to native openuwb_radar."""
 import json
 import os
 import subprocess

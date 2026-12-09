@@ -33,6 +33,7 @@
 #pragma once
 
 #include <openuwb/support/defaults.h>
+#include <openuwb/support/simd_config.h>
 #include <openuwb/dsp/matched_filter.h>
 
 #include <algorithm>
@@ -46,7 +47,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(__AVX2__)
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
 #endif
 

@@ -2,7 +2,7 @@
 """Unit tests for echo_cir_jam_plan (pure Python; numpy only).
 
 Run:
-    python3 gr-uwb/apps/test_echo_cir_jam_plan.py
+    python3 tools/radar/test_echo_cir_jam_plan.py
 """
 from __future__ import annotations
 

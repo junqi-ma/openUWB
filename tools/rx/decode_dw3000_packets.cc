@@ -4,7 +4,7 @@
 #include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
-#include "../../apps/bpm_ablation_env.h"
+#include "../../apps/common/bpm_ablation_env.h"
 #include <fstream>
 #include <iomanip>
 #include <iostream>

@@ -10,7 +10,8 @@
 
 #include "../common/app_exit.h"
 
-#include <iostream>
+#include <openuwb/support/log.h>
+
 #include <string>
 
 int main(int argc, char** argv)
@@ -18,7 +19,7 @@ int main(int argc, char** argv)
     openuwb::apps::OpenUwbTxOptions opts;
     std::string err;
     if (!openuwb::apps::parse_openuwb_tx_args(argc, argv, opts, err)) {
-        std::cerr << "openuwb_tx error: " << err << "\n";
+        UWB_LOG_ERR("openuwb_tx", "openuwb_tx error: " << err);
         openuwb::apps::print_openuwb_tx_usage(argv[0]);
         return 1;
     }

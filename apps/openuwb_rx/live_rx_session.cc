@@ -14,7 +14,7 @@
 #include "live_rx_session.h"
 
 #include "console_reporter.h"
-#include "../bpm_ablation_env.h"
+#include "../common/bpm_ablation_env.h"
 #include "../common/app_exit.h"
 #include "../common/cli_parse.h"
 

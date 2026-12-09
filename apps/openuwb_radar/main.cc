@@ -10,7 +10,8 @@
 
 #include "../common/app_exit.h"
 
-#include <iostream>
+#include <openuwb/support/log.h>
+
 #include <string>
 
 int main(int argc, char** argv)
@@ -18,7 +19,7 @@ int main(int argc, char** argv)
     openuwb::apps::OpenUwbRadarOptions opts;
     std::string err;
     if (!openuwb::apps::parse_openuwb_radar_args(argc, argv, opts, err)) {
-        std::cerr << "openuwb_radar error: " << err << "\n";
+        UWB_LOG_ERR("openuwb_radar", "openuwb_radar error: " << err);
         openuwb::apps::print_openuwb_radar_usage(argv[0]);
         return 1;
     }

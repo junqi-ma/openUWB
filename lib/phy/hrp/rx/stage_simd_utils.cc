@@ -8,6 +8,7 @@
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/support/hash.h>
+#include <openuwb/support/simd_config.h>
 
 #include <algorithm>
 #include <cmath>
@@ -99,11 +100,10 @@ build_sfd_template(const std::vector<std::complex<float>>& template_wf,
 
 namespace {
 
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
 // Local AVX2 three-operand add.  Sixteen complex samples per iteration
 // (4 x 256-bit) plus one 256-bit register and a scalar tail.  Both sources are
 // loaded before dst is stored, so dst == a or dst == b stays safe.
-__attribute__((target("avx2")))
 void vector_add3_complex_avx2(std::complex<float>* dst,
                               const std::complex<float>* a,
                               const std::complex<float>* b, size_t count)
@@ -136,7 +136,6 @@ void vector_add3_complex_avx2(std::complex<float>* dst,
         dst[i] = a[i] + b[i];
 }
 
-__attribute__((target("avx2")))
 void vector_accumulate_complex_dual_avx2(std::complex<float>* dst0,
                                          std::complex<float>* dst1,
                                          const std::complex<float>* src,
@@ -162,7 +161,6 @@ void vector_accumulate_complex_dual_avx2(std::complex<float>* dst0,
     }
 }
 
-__attribute__((target("avx2")))
 void vector_accumulate_scaled_complex_dual_avx2(std::complex<float>* dst0,
                                                 std::complex<float>* dst1,
                                                 const std::complex<float>* src,
@@ -227,7 +225,6 @@ void vector_accumulate_scaled_complex_dual_avx2(std::complex<float>* dst0,
 // Local AVX2 three-operand subtract.  Sixteen complex samples per iteration
 // (4 x 256-bit) plus one 256-bit register and a scalar tail.  Both sources are
 // loaded before dst is stored, so dst == a stays safe.
-__attribute__((target("avx2")))
 void vector_sub3_complex_avx2(std::complex<float>* dst,
                               const std::complex<float>* a,
                               const std::complex<float>* b, size_t count)
@@ -265,7 +262,6 @@ void vector_sub3_complex_avx2(std::complex<float>* dst,
 // independent __m256d accumulators per energy -- the same structure as
 // compute_roi_energies() in lib/sic/uwb_sic_unified.cc.  Squares are formed in
 // float and widened to double, matching that reference and the AVX-512 kernel.
-__attribute__((target("avx2")))
 void vector_sub3_energy_complex_avx2(std::complex<float>* dst,
                                      const std::complex<float>* a,
                                      const std::complex<float>* b,
@@ -362,7 +358,7 @@ void vector_accumulate_complex(std::complex<float>* dst,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_accumulate_complex_avx2(dst, src, count);
         return;
@@ -379,7 +375,7 @@ void vector_accumulate_complex_dual(std::complex<float>* dst0,
 {
     if (count == 0)
         return;
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_accumulate_complex_dual_avx2(dst0, dst1, src, count);
         return;
@@ -398,7 +394,7 @@ void vector_add3_complex(std::complex<float>* dst,
 {
     if (count == 0)
         return;
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_add3_complex_avx2(dst, a, b, count);
         return;
@@ -420,7 +416,7 @@ void vector_sub_complex(std::complex<float>* dst,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_sub_complex_avx2(dst, src, count);
         return;
@@ -443,7 +439,7 @@ void vector_sub3_complex(std::complex<float>* dst,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_sub3_complex_avx2(dst, a, b, count);
         return;
@@ -470,7 +466,7 @@ void vector_sub3_energy_complex(std::complex<float>* dst,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_sub3_energy_complex_avx2(dst, a, b, count, e_a, e_dst);
         return;
@@ -502,7 +498,7 @@ void vector_accumulate_scaled_complex(std::complex<float>* dst,
 {
     if (count == 0)
         return;
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_accumulate_scaled_complex_avx2(dst, src, alpha.real(),
                                               alpha.imag(), count);
@@ -521,7 +517,7 @@ void vector_accumulate_scaled_complex_dual(std::complex<float>* dst0,
 {
     if (count == 0)
         return;
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_accumulate_scaled_complex_dual_avx2(
             dst0, dst1, src, alpha.real(), alpha.imag(), count);
@@ -541,7 +537,7 @@ void vector_mul_complex(std::complex<float>* dst,
 {
     if (count == 0)
         return;
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_mul_complex_avx2(dst, mul, count);
         return;
@@ -563,7 +559,7 @@ void vector_scale_complex(std::complex<float>* dst,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         vector_scale_complex_avx2(dst, scale, count);
         return;
@@ -591,7 +587,7 @@ void fold_sfd_window(const std::complex<float>* rx_base,
         return;
     }
 #endif
-#if UWB_RXOPT_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     if (has_avx2_fma()) {
         fold_sfd_window_avx2(rx_base, sym, sfd_seq, sfd_len, fold_len, out);
         return;

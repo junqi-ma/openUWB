@@ -62,6 +62,7 @@
   - [SIC 与 Sensing 重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_SIC与Sensing重构_2026-12-08.md)
   - [Support 整理与上层工具下沉执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Support整理与上层工具下沉_2026-12-08.md)
   - [Runtime 调用契约统一与 APP 层重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Runtime调用契约统一与APP层重构_2026-12-08.md)
+  - [SIMD 门禁统一与 APP 工具及日志收敛执行方案（2026-12-09）](dev-plans/OpenCode执行方案_SIMD门禁统一与APP工具及日志收敛_2026-12-09.md)
   - [TWR 归档至独立分支与 Main 轻占位清理执行方案（2026-12-09）](dev-plans/OpenCode执行方案_TWR归档至独立分支与Main轻占位清理_2026-12-09.md)
 - **2026-11 全仓库迁移与解调链路重构方案**
   - [openUWB 全仓库架构重构执行方案（2026-11-20）](dev-plans/OpenCode执行方案_openUWB全仓库架构重构_2026-11-20.md) · [Phase 2/3/4 Prompt](dev-plans/openuwb_refactor/phase2_prompt.md)

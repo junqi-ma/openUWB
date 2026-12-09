@@ -42,7 +42,7 @@ struct CirSinkStats {
 };
 
 /// Encode one CirRecord into a 64-byte UCR5 header + block-floating SC16
-/// complex I/Q payload (compatible with apps/cir_udp_recv.py).
+/// complex I/Q payload (compatible with tools/radar/cir_udp_recv.py).
 UWB_API bool encode_ucr5_datagram(const cir::CirRecord& rec,
                                   std::vector<uint8_t>& out_buf);
 

@@ -25,7 +25,7 @@
  *   and input = &rx[base-(T-1)].  Dispatch picks AVX/SSE/generic once per call;
  *   ~154k short (38-pt) calls can dominate over the arithmetic.
  *
- * Prefer (c) when __AVX2__ && __FMA__; fallback (a).  Tail of 38 taps is
+ * Prefer (c) when UWB_SIMD_HAVE_AVX2; fallback (a).  Tail of 38 taps is
  * scalar (2 remaining after 9×4 SIMD lanes); no out-of-bounds loads.
  *
  * (c') dot_avx2_fixed38_x4 — four adjacent decimated outputs (spc_i == 2)
@@ -41,8 +41,9 @@
 #include <cstdint>
 
 #include <openuwb/dsp/matched_filter.h>
+#include <openuwb/support/simd_config.h>
 
-#if defined(__AVX2__) && defined(__FMA__)
+#if UWB_SIMD_HAVE_AVX2
 #include <immintrin.h>
 #define UWB_CIR_FIR_HAVE_AVX2 1
 #else

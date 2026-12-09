@@ -190,12 +190,14 @@ openuwb_runtime -> openuwb_phy_hrp + openuwb_sic + openuwb_sensing + openuwb_rad
 | 二进制 | 用途 |
 | --- | --- |
 | `openuwb_rx` | 实时接收与 SC16 回放主入口 |
-| `openuwb_pipeline_runner` | 固定周期的 SIC/CIR 窗口流水线 |
+| `openuwb_tx` | 原生帧发射（真机/文件 sink 与 `--dry-run`） |
+| `openuwb_radar` | 原生雷达感知（单/双基地） |
 | `openuwb_capture` | UHD SC16 直接采集与离线分析 |
 
-过渡期旧名 `uwb_dw3000_live`、`uwb_uhd_sc16_pipeline_runner`、
-`uwb_uhd_sc16_capture` 仍以构建树/安装树软链提供
-（`TODO(openuwb-compat-removal)`）。`apps/openuwb_tx/` 只是预留目录，没有目标。
+安装到 `bin/` 的仅有以上四个用户态二进制。`openuwb_pipeline_runner`
+（固定周期 SIC/CIR 窗口流水线）与 `uwb_offline_postprocess_dump` 只在
+build 目录提供，不再安装；辅助/离线工具源码在 `apps/tools/`，雷达 Python
+脚本在 `tools/radar/`，环境准备脚本在 `tools/env/`。
 
 原生速率为 737.28 MS/s，窗口内重采样到 998.4 MS/s。两条应用路径的职责见
 [窗口执行架构](架构_解调与窗口执行.md)。

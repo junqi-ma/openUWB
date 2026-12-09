@@ -10,6 +10,7 @@
 #include "../common/app_exit.h"
 
 #include <openuwb/runtime/core/stop_token.h>
+#include <openuwb/support/log.h>
 #include <openuwb/support/parse.h>
 
 #include <cstdlib>
@@ -90,7 +91,7 @@ int run_openuwb_tx(const OpenUwbTxOptions& opts)
     const bool ok = pipeline.run(stats, err);
 
     if (!ok) {
-        std::cerr << "openuwb_tx failed: " << err << "\n";
+        UWB_LOG_ERR("openuwb_tx", "openuwb_tx failed: " << err);
         return static_cast<int>(AppExitCode::RuntimeError);
     }
 

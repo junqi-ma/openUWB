@@ -2,7 +2,7 @@
 """Unit tests for echo_cir_freq_plan (no GNU Radio / UHD / numpy needed).
 
 Run:
-    python3 gr-uwb/apps/test_freq_plan.py
+    python3 tools/radar/test_freq_plan.py
 """
 from __future__ import annotations
 

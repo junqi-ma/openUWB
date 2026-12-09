@@ -79,7 +79,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 
 # ---------------------------------------------------------------------------
-# UCR5 parsing (same layout as apps/cir_udp_recv.py)
+# UCR5 parsing (same layout as tools/radar/cir_udp_recv.py)
 # ---------------------------------------------------------------------------
 def parse_ucr5(data):
     """Return a dict for one UCR5 datagram, or raise ValueError."""

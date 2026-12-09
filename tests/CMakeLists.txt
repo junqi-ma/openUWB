@@ -542,12 +542,12 @@ target_link_libraries(benchmark_fixed_tone_cancel openuwb_runtime_rx Threads::Th
 uwb_simd_apply(benchmark_fixed_tone_cancel)
 
 # 2026-11-11 round 2: steady-state pipeline benchmark driver.  It includes
-# pipeline_bench_setup.h / pipeline_result_json.h from apps/, where they stay
-# because uwb_uhd_sc16_pipeline_runner.cc uses them too.
+# pipeline_bench_setup.h / pipeline_result_json.h from apps/tools/, where they
+# live because uwb_uhd_sc16_pipeline_runner.cc uses them too.
 add_executable(benchmark_sc16_pipeline_steady
     ${UWB_BENCH_DIR}/benchmark_sc16_pipeline_steady.cc)
 target_link_libraries(benchmark_sc16_pipeline_steady openuwb_runtime_rx Threads::Threads)
-target_include_directories(benchmark_sc16_pipeline_steady PRIVATE ${UWB_APPS_DIR})
+target_include_directories(benchmark_sc16_pipeline_steady PRIVATE ${UWB_APPS_DIR}/tools)
 uwb_simd_apply(benchmark_sc16_pipeline_steady)
 target_compile_definitions(benchmark_sc16_pipeline_steady PRIVATE
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")

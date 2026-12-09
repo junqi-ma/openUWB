@@ -14,12 +14,12 @@
 # Offline dump postprocess: per-window notch + 65/48 (no UHD, no work())
 ########################################################################
 if(UWB_ENABLE_RX_APPS)
-add_executable(uwb_offline_postprocess_dump uwb_offline_postprocess_dump.cc)
+add_executable(uwb_offline_postprocess_dump tools/uwb_offline_postprocess_dump.cc)
 target_link_libraries(uwb_offline_postprocess_dump
     openuwb_runtime_rx
     Threads::Threads
 )
-install(TARGETS uwb_offline_postprocess_dump DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Not installed: build-tree operator tool only (see install list below).
 endif()
 
 ########################################################################
@@ -59,7 +59,7 @@ endif()
 # UHD SC16 Direct RX and Multi-Core Stream Pipeline Runner
 ########################################################################
 if(UWB_ENABLE_RUNTIME)
-add_executable(openuwb_pipeline_runner uwb_uhd_sc16_pipeline_runner.cc)
+add_executable(openuwb_pipeline_runner tools/uwb_uhd_sc16_pipeline_runner.cc)
 target_link_libraries(openuwb_pipeline_runner openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_pipeline_runner)
 target_compile_definitions(openuwb_pipeline_runner PRIVATE
@@ -98,14 +98,14 @@ uwb_simd_apply(openuwb_radar)
 endif()
 
 if(UWB_ENABLE_RX_APPS)
-add_executable(openuwb_capture uwb_uhd_sc16_capture.cc)
+add_executable(openuwb_capture tools/uwb_uhd_sc16_capture.cc)
 target_link_libraries(openuwb_capture openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_capture)
 
 # 2026-11-15: fixed-frequency CW cancellation replay driver.  It runs the real
 # source decorator over a raw SC16 capture and writes the clean stream for the
 # independent Python reference (its paired benchmark lives in tests/benchmarks).
-add_executable(fixed_tone_cancel_replay fixed_tone_cancel_replay.cc)
+add_executable(fixed_tone_cancel_replay tools/fixed_tone_cancel_replay.cc)
 target_link_libraries(fixed_tone_cancel_replay openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(fixed_tone_cancel_replay)
 
@@ -143,10 +143,10 @@ endif()
 ########################################################################
 # Install the native application entry points.
 ########################################################################
+# Installed user-facing binaries: openuwb_rx / openuwb_tx / openuwb_radar /
+# openuwb_capture.  openuwb_pipeline_runner and uwb_offline_postprocess_dump
+# stay build-tree-only operator tools (targets unchanged).
 set(_uwb_install_apps "")
-if(TARGET openuwb_pipeline_runner)
-    list(APPEND _uwb_install_apps openuwb_pipeline_runner)
-endif()
 if(TARGET openuwb_capture)
     list(APPEND _uwb_install_apps openuwb_capture)
 endif()

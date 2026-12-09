@@ -151,14 +151,36 @@ UHD_MISPLACED_NS_RE = re.compile(
     r"device_addr_t|ref_vector)\b"
 )
 
-# [SIMD] compile-time ISA contract for the refactored SIC/sensing domains: those
-# must use the UWB_SIMD_HAVE_AVX2 switch from <openuwb/support/simd_config.h>,
-# never runtime CPUID, function target attributes or a bare __AVX2__ gate.  The
-# pre-existing dsp/phy AVX-512 target-attribute kernels are out of scope (they
-# predate this gate and are documented in the AVX-512 plan).
+# [SIMD] compile-time ISA contract for all four math domains (dsp, phy, sic,
+# sensing): they must use the UWB_SIMD_HAVE_AVX2 switch from
+# <openuwb/support/simd_config.h>, never runtime CPUID, function target
+# attributes or a bare __AVX2__ gate.  The three isolated AVX-512 translation
+# units below are the single whitelist: their target("avx512...") attributes
+# keep wide kernels out of the AVX2/FMA baseline until the runtime capability
+# check passes (see cmake/Modules/UwbSimd.cmake); CPUID and bare __AVX2__
+# remain forbidden even there.
 SIMD_CPUID_RE = re.compile(r"__builtin_cpu_supports")
 SIMD_TARGET_ATTR_RE = re.compile(r"__attribute__\s*\(\s*\(\s*target\s*\(")
 SIMD_BARE_AVX2_RE = re.compile(r"#\s*(?:if|ifdef|elif)\b[^\n]*\b__AVX2__\b")
+SIMD_AVX512_WHITELIST = {
+    "lib/dsp/simd_kernels_avx512.cc",
+    "lib/dsp/uwb_rational_resampler_avx512.cc",
+    "lib/dsp/uwb_resampler_transposed_avx512.cc",
+}
+
+# [LOG] diagnostic output in the radio/runtime layers and the three main app
+# shells must go through <openuwb/support/log.h> (UWB_LOG_*), never bare
+# std::cerr / fprintf(stderr, ...).  The historical offline tools under
+# apps/tools/ keep their interactive std::cerr output and stay out of scope.
+LOG_DIRS = (
+    "lib/radio",
+    "lib/runtime",
+    "apps/openuwb_rx",
+    "apps/openuwb_tx",
+    "apps/openuwb_radar",
+)
+LOG_CERR_RE = re.compile(r"std::cerr\b")
+LOG_FPRINTF_STDERR_RE = re.compile(r"fprintf\s*\(\s*stderr\b")
 
 # [INTERNAL] private SIC/sensing implementation headers must stay private.
 INTERNAL_PRIVATE_INC_RE = re.compile(
@@ -409,10 +431,14 @@ def check_repo(root: Path) -> list[str]:
                     f"radio namespace (use ::uhd::): {m.group(0)}"
                 )
 
-    # 4h. [SIMD] compile-time ISA contract in the SIC/sensing domains.
+    # 4h. [SIMD] compile-time ISA contract in all four math domains.
     for rel, path in iter_cpp_files(
         root,
         (
+            "include/openuwb/dsp",
+            "lib/dsp",
+            "include/openuwb/phy",
+            "lib/phy",
             "include/openuwb/sic",
             "lib/sic",
             "include/openuwb/sensing",
@@ -422,13 +448,14 @@ def check_repo(root: Path) -> list[str]:
         text = strip_comments_and_strings(
             path.read_text(encoding="utf-8", errors="ignore")
         )
+        avx512_whitelisted = rel in SIMD_AVX512_WHITELIST
         for lineno, code_line in enumerate(text.splitlines(), 1):
             if SIMD_CPUID_RE.search(code_line):
                 errors.append(
                     f"[SIMD] {rel}:{lineno}: runtime CPUID dispatch is forbidden "
                     f"(use UWB_SIMD_HAVE_AVX2): {code_line.strip()}"
                 )
-            if SIMD_TARGET_ATTR_RE.search(code_line):
+            if not avx512_whitelisted and SIMD_TARGET_ATTR_RE.search(code_line):
                 errors.append(
                     f"[SIMD] {rel}:{lineno}: function target attribute is forbidden "
                     f"(use UWB_SIMD_HAVE_AVX2): {code_line.strip()}"
@@ -470,6 +497,25 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[APP-SIGNAL] {rel}:{lineno}: use runtime::SignalStopGuard, "
                     f"not a raw std::signal handler: {code_line.strip()}"
+                )
+
+    # 4k. [LOG] diagnostics must go through <openuwb/support/log.h>.
+    for rel, path in iter_cpp_files(root, LOG_DIRS):
+        text = strip_comments_and_strings(
+            path.read_text(encoding="utf-8", errors="ignore")
+        )
+        for lineno, code_line in enumerate(text.splitlines(), 1):
+            if LOG_CERR_RE.search(code_line):
+                errors.append(
+                    f"[LOG] {rel}:{lineno}: bare std::cerr is forbidden "
+                    f"(use UWB_LOG_* from <openuwb/support/log.h>): "
+                    f"{code_line.strip()}"
+                )
+            if LOG_FPRINTF_STDERR_RE.search(code_line):
+                errors.append(
+                    f"[LOG] {rel}:{lineno}: fprintf(stderr, ...) is forbidden "
+                    f"(use UWB_LOG_* from <openuwb/support/log.h>): "
+                    f"{code_line.strip()}"
                 )
 
     # 5. CMake link boundary checks
@@ -519,8 +565,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"OK: domain DAG, UHD/CMake isolation, legacy-compat removal, "
         f"namespace normalisation, Layer-1A purity, private detail headers, "
-        f"SIC/sensing SIMD ISA + internal-header gates, retired support headers "
-        f"and radio header guards verified ({root})."
+        f"all-domain SIMD ISA + internal-header + log gates, retired support "
+        f"headers and radio header guards verified ({root})."
     )
     return 0
 

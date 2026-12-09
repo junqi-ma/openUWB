@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -68,7 +68,6 @@
 
 using openuwb::dsp::RationalResampler32_65Core;
 using openuwb::dsp::RationalResampler65_48Core;
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 namespace {
@@ -262,8 +261,8 @@ std::string hex32(uint32_t u)
 }
 
 /** Bitwise compare (memcmp), reporting the first differing sample. */
-BitDiff compare_bitwise(const std::vector<gr_complex>& a,
-                        const std::vector<gr_complex>& b)
+BitDiff compare_bitwise(const std::vector<std::complex<float>>& a,
+                        const std::vector<std::complex<float>>& b)
 {
     BitDiff d;
     if (a.size() != b.size()) {
@@ -274,12 +273,12 @@ BitDiff compare_bitwise(const std::vector<gr_complex>& a,
     }
     if (a.empty())
         return d;
-    if (std::memcmp(a.data(), b.data(), a.size() * sizeof(gr_complex)) == 0)
+    if (std::memcmp(a.data(), b.data(), a.size() * sizeof(std::complex<float>)) == 0)
         return d;
 
     d.identical = false;
     for (size_t i = 0; i < a.size(); ++i) {
-        if (std::memcmp(a.data() + i, b.data() + i, sizeof(gr_complex)) == 0)
+        if (std::memcmp(a.data() + i, b.data() + i, sizeof(std::complex<float>)) == 0)
             continue;
         d.index = i;
         d.a_re = a[i].real();
@@ -295,8 +294,8 @@ BitDiff compare_bitwise(const std::vector<gr_complex>& a,
     return d;
 }
 
-float max_abs_diff(const std::vector<gr_complex>& a,
-                   const std::vector<gr_complex>& b)
+float max_abs_diff(const std::vector<std::complex<float>>& a,
+                   const std::vector<std::complex<float>>& b)
 {
     const size_t n = std::min(a.size(), b.size());
     float m = 0.0f;
@@ -315,8 +314,8 @@ void require_bitwise(const char* core_name,
                      size_t n_in,
                      bool fixed_phase,
                      const char* label,
-                     const std::vector<gr_complex>& a,
-                     const std::vector<gr_complex>& b)
+                     const std::vector<std::complex<float>>& a,
+                     const std::vector<std::complex<float>>& b)
 {
     const BitDiff d = compare_bitwise(a, b);
     if (d.identical)
@@ -348,13 +347,13 @@ void require_bitwise(const char* core_name,
  * kernels, which is what makes a length drift visible instead of silent.
  */
 template <typename Core>
-std::vector<gr_complex> run_oneshot_sc16(Core& core,
+std::vector<std::complex<float>> run_oneshot_sc16(Core& core,
                                          const sc16* in,
                                          size_t n,
                                          float scale)
 {
     const size_t lout = Core::expected_output_length(n, core.tap_count());
-    std::vector<gr_complex> y(lout + 4096, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> y(lout + 4096, std::complex<float>(0.0f, 0.0f));
     size_t produced = 0;
 
     // Call process_sc16() even for n == 0 so flush() takes the SC16 path.
@@ -384,7 +383,7 @@ std::vector<gr_complex> run_oneshot_sc16(Core& core,
  * process() returns produced > 0 with consumed == 0.
  */
 template <typename Core>
-std::vector<gr_complex> run_chunked_sc16(Core& core,
+std::vector<std::complex<float>> run_chunked_sc16(Core& core,
                                          const sc16* in,
                                          size_t n,
                                          float scale,
@@ -392,7 +391,7 @@ std::vector<gr_complex> run_chunked_sc16(Core& core,
                                          size_t grant)
 {
     BOOST_REQUIRE(!chunks.empty());
-    std::vector<gr_complex> y;
+    std::vector<std::complex<float>> y;
     y.reserve(Core::expected_output_length(n, core.tap_count()) + 4096);
 
     size_t off = 0;
@@ -402,7 +401,7 @@ std::vector<gr_complex> run_chunked_sc16(Core& core,
         ++ci;
         const size_t g =
             grant ? grant : (ch * Core::kInterp) / Core::kDecim + 512;
-        std::vector<gr_complex> tmp(g);
+        std::vector<std::complex<float>> tmp(g);
         const auto r = core.process_sc16(in + off, ch, scale, tmp.data(), g);
         BOOST_REQUIRE_LE(r.produced, g);
         y.insert(y.end(), tmp.begin(),
@@ -414,7 +413,7 @@ std::vector<gr_complex> run_chunked_sc16(Core& core,
                                   << g << " chunk=" << ch);
     }
 
-    std::vector<gr_complex> tail(
+    std::vector<std::complex<float>> tail(
         Core::expected_output_length(n, core.tap_count()) + 4096);
     size_t tail_n = 0;
     for (;;) {
@@ -435,16 +434,16 @@ std::vector<gr_complex> run_chunked_sc16(Core& core,
  * max_out in {1,2,3,7}.
  */
 template <typename Core>
-std::vector<gr_complex> run_tiny_flush(Core& core,
+std::vector<std::complex<float>> run_tiny_flush(Core& core,
                                        const sc16* in,
                                        size_t n,
                                        float scale)
 {
     const size_t lout = Core::expected_output_length(n, core.tap_count());
-    std::vector<gr_complex> y;
+    std::vector<std::complex<float>> y;
     y.reserve(lout + 4096);
 
-    std::vector<gr_complex> head(lout + 4096);
+    std::vector<std::complex<float>> head(lout + 4096);
     const auto r = core.process_sc16(in, n, scale, head.data(), head.size());
     BOOST_REQUIRE_EQUAL(r.consumed, n);
     y.insert(y.end(), head.begin(),
@@ -456,7 +455,7 @@ std::vector<gr_complex> run_tiny_flush(Core& core,
     for (;;) {
         const size_t g = grants[gi % 4];
         ++gi;
-        std::vector<gr_complex> tmp(g);
+        std::vector<std::complex<float>> tmp(g);
         const size_t k = core.flush(tmp.data(), g);
         if (k == 0)
             break;
@@ -731,7 +730,7 @@ void check_window_entry_identity(const char* core_name)
                 ca.set_fixed_phase_schedule(fp);
                 cb.set_fixed_phase_schedule(fp);
 
-                std::vector<gr_complex> ya(lout), yb(lout);
+                std::vector<std::complex<float>> ya(lout), yb(lout);
                 const auto ra = ca.process_window_sc16(x.data(), n, kUnitScale,
                                                        ya.data(), ya.size());
                 const auto rb = cb.process_window_sc16(x.data(), n, kUnitScale,
@@ -1000,9 +999,9 @@ BOOST_AUTO_TEST_CASE(test_avx512_fc32_path_bit_identity)
         const auto& taps = real_taps(tc.rel);
         for (size_t n : lengths) {
             const auto xi = make_lcg(n, 0xfeedfaceu);
-            std::vector<gr_complex> x(n);
+            std::vector<std::complex<float>> x(n);
             for (size_t i = 0; i < n; ++i)
-                x[i] = gr_complex(static_cast<float>(xi[i].real()) * kUnitScale,
+                x[i] = std::complex<float>(static_cast<float>(xi[i].real()) * kUnitScale,
                                   static_cast<float>(xi[i].imag()) * kUnitScale);
 
             RationalResampler65_48Core ca(taps);
@@ -1013,7 +1012,7 @@ BOOST_AUTO_TEST_CASE(test_avx512_fc32_path_bit_identity)
             const size_t lout =
                 RationalResampler65_48Core::expected_output_length(n,
                                                                    taps.size());
-            std::vector<gr_complex> ya(lout + 4096), yb(lout + 4096);
+            std::vector<std::complex<float>> ya(lout + 4096), yb(lout + 4096);
             const auto ra = ca.process(x.data(), n, ya.data(), ya.size());
             const auto rb = cb.process(x.data(), n, yb.data(), yb.size());
             BOOST_REQUIRE_EQUAL(ra.produced, rb.produced);
@@ -1022,7 +1021,7 @@ BOOST_AUTO_TEST_CASE(test_avx512_fc32_path_bit_identity)
             yb.resize(rb.produced);
 
             // Flush both tails into fresh buffers and compare the whole stream.
-            std::vector<gr_complex> ta(4096), tb(4096);
+            std::vector<std::complex<float>> ta(4096), tb(4096);
             const size_t na = ca.flush(ta.data(), ta.size());
             const size_t nb = cb.flush(tb.data(), tb.size());
             BOOST_REQUIRE_EQUAL(na, nb);

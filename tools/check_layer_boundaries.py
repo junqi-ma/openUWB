@@ -182,6 +182,11 @@ LOG_DIRS = (
 LOG_CERR_RE = re.compile(r"std::cerr\b")
 LOG_FPRINTF_STDERR_RE = re.compile(r"fprintf\s*\(\s*stderr\b")
 
+# [COMPLEX] the retired GNU Radio spelling of the native complex sample type
+# must not return: public headers and libraries write std::complex<float>.
+# (Historical mentions in docs/ are prose and stay out of scope.)
+GR_COMPLEX_RE = re.compile(r"\bgr_complex\b")
+
 # [INTERNAL] private SIC/sensing implementation headers must stay private.
 INTERNAL_PRIVATE_INC_RE = re.compile(
     r'#\s*include\s+[<"][^>"]*(?:lib/)?(?:sic|sensing)/internal/[^>"]+[>"]'
@@ -518,6 +523,18 @@ def check_repo(root: Path) -> list[str]:
                     f"{code_line.strip()}"
                 )
 
+    # 4l. [COMPLEX] no gr_complex spelling under include/ or lib/.
+    for rel, path in iter_cpp_files(root, ("include", "lib")):
+        text = strip_comments_and_strings(
+            path.read_text(encoding="utf-8", errors="ignore")
+        )
+        for lineno, code_line in enumerate(text.splitlines(), 1):
+            if GR_COMPLEX_RE.search(code_line):
+                errors.append(
+                    f"[COMPLEX] {rel}:{lineno}: gr_complex is forbidden "
+                    f"(use std::complex<float>): {code_line.strip()}"
+                )
+
     # 5. CMake link boundary checks
     radio_cm = root / "lib/radio/CMakeLists.txt"
     if radio_cm.exists():
@@ -565,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"OK: domain DAG, UHD/CMake isolation, legacy-compat removal, "
         f"namespace normalisation, Layer-1A purity, private detail headers, "
-        f"all-domain SIMD ISA + internal-header + log gates, retired support "
+        f"all-domain SIMD ISA + internal-header + log + complex gates, retired support "
         f"headers and radio header guards verified ({root})."
     )
     return 0

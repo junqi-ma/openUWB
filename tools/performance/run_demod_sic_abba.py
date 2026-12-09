@@ -26,7 +26,7 @@ the dumped SIC output byte for byte.  A mismatch is a hard failure: the
 kernels are supposed to be bit-identical, not merely close.
 
 Usage:
-    python3 tools/perf/run_demod_sic_abba.py \
+    python3 tools/performance/run_demod_sic_abba.py \
         --bench build/avx512-demod-sic/apps/bench_unified_timing \
         --out docs/performance/data_demod_sic_avx512_20261116/abba
 

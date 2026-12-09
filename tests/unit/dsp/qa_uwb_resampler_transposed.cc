@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -59,7 +59,6 @@ using openuwb::dsp::RationalResampler65_48Core;
 using openuwb::dsp::simd::transposed::TransposedResampler;
 using openuwb::dsp::simd::transposed::TransposedResampler65_32;
 using openuwb::dsp::simd::transposed::TransposedResampler65_48;
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 namespace {
@@ -213,7 +212,7 @@ std::vector<std::complex<double>> reference_upfirdn(
     return y;
 }
 
-double max_error(const std::vector<gr_complex>& got,
+double max_error(const std::vector<std::complex<float>>& got,
                  const std::vector<std::complex<double>>& ref)
 {
     BOOST_REQUIRE_EQUAL(got.size(), ref.size());
@@ -239,7 +238,7 @@ void check_kernel_case(const std::vector<float>& taps, const std::string& tag,
     Kernel k(taps);
     k.set_kernel(kernel);
     const size_t lout = Kernel::expected_output_length(n, taps.size());
-    std::vector<gr_complex> y(lout);
+    std::vector<std::complex<float>> y(lout);
     const size_t made = k.process_window_sc16(
         in.empty() ? nullptr : in.data(), n, kUnitScale, y.data(), y.size());
     BOOST_REQUIRE_EQUAL(made, lout);
@@ -295,7 +294,7 @@ void check_tap_set(const std::vector<float>& taps, const std::string& tag)
         Kernel k(taps);
         k.set_kernel(primary_kernel());
         const size_t lout = Kernel::expected_output_length(n, taps.size());
-        std::vector<gr_complex> y(lout);
+        std::vector<std::complex<float>> y(lout);
         BOOST_REQUIRE_EQUAL(
             k.process_window_sc16(p, n, kUnitScale, y.data(), y.size()),
             lout);
@@ -318,7 +317,7 @@ void check_core_integration(const std::vector<float>& taps,
     Kernel direct(taps);
     direct.set_kernel(primary_kernel());
     const size_t lout = direct.expected_output_length(n);
-    std::vector<gr_complex> y_direct(lout);
+    std::vector<std::complex<float>> y_direct(lout);
     BOOST_REQUIRE_EQUAL(direct.process_window_sc16(in.data(), n, kUnitScale,
                                                    y_direct.data(),
                                                    y_direct.size()),
@@ -331,26 +330,26 @@ void check_core_integration(const std::vector<float>& taps,
     BOOST_CHECK_EQUAL(std::string(core.sc16_kernel_variant()),
                       direct.kernel_name());
 
-    std::vector<gr_complex> y_core(lout);
+    std::vector<std::complex<float>> y_core(lout);
     const auto r = core.process_window_sc16(in.data(), n, kUnitScale,
                                             y_core.data(), y_core.size());
     BOOST_REQUIRE_EQUAL(r.produced, lout);
     BOOST_REQUIRE_EQUAL(r.consumed, n);
     BOOST_CHECK_EQUAL(
         std::memcmp(y_core.data(), y_direct.data(),
-                    lout * sizeof(gr_complex)),
+                    lout * sizeof(std::complex<float>)),
         0);
 
     // The standalone class is validated against the independent reference in
     // check_tap_set(); the core integration is pinned to the same bits.
 
     // resample_sc16_window() drives the same one-shot path.
-    std::vector<gr_complex> y_win;
+    std::vector<std::complex<float>> y_win;
     BOOST_CHECK_EQUAL(openuwb::dsp::resample_sc16_window(
                           core, in.data(), n, kUnitScale, y_win),
                       lout);
     BOOST_CHECK_EQUAL(std::memcmp(y_win.data(), y_direct.data(),
-                                  lout * sizeof(gr_complex)),
+                                  lout * sizeof(std::complex<float>)),
                       0);
 
     // Streaming process_sc16() continues to use the macroblock kernels and the

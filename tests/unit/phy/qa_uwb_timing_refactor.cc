@@ -33,9 +33,9 @@ constexpr double kWorkBandHz = 998.4e6;
 constexpr double kInBandHz = 500.0e6;
 constexpr size_t kSym = openuwb::hrp::kHrpSamplesPerSymbol;
 
-std::vector<gr_complex> load_normalized_sync()
+std::vector<std::complex<float>> load_normalized_sync()
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     BOOST_REQUIRE_EQUAL(raw.size(), kSym);
     auto tmpl = raw;
@@ -44,13 +44,13 @@ std::vector<gr_complex> load_normalized_sync()
 }
 
 struct LowSnrFrame {
-    std::vector<gr_complex> rx;
+    std::vector<std::complex<float>> rx;
     int64_t start = 0;
 };
 
 // Build a 256-SYNC preamble with optional SFO (symbol spacing scaled by
 // 1 + ppm*1e-6) and white AWGN at `snr_db` in-band.
-LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
+LowSnrFrame make_low_snr_frame(const std::vector<std::complex<float>>& sync,
                                int64_t pre, int64_t tail, double snr_db,
                                uint32_t seed, double sfo_ppm = 0.0)
 {
@@ -61,7 +61,7 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
         std::llround(static_cast<double>((kReps - 1) * kSym) * scale)) +
         static_cast<int64_t>(kSym);
     f.rx.assign(static_cast<size_t>(pre + span + tail),
-                gr_complex(0.0f, 0.0f));
+                std::complex<float>(0.0f, 0.0f));
     for (size_t i = 0; i < kReps; ++i) {
         const int64_t at = pre + static_cast<int64_t>(std::llround(
             static_cast<double>(i * kSym) * scale));
@@ -78,16 +78,16 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     std::mt19937 rng(seed);
     std::normal_distribution<float> g(0.0f, 1.0f);
     for (auto& v : f.rx)
-        v += gr_complex(sigma * g(rng), sigma * g(rng));
+        v += std::complex<float>(sigma * g(rng), sigma * g(rng));
     return f;
 }
 
-void apply_cfo(std::vector<gr_complex>& rx, double cfo_hz)
+void apply_cfo(std::vector<std::complex<float>>& rx, double cfo_hz)
 {
     const double w = 2.0 * M_PI * cfo_hz / kWorkBandHz;
     for (size_t i = 0; i < rx.size(); ++i) {
         const double ph = w * static_cast<double>(i);
-        rx[i] *= gr_complex(static_cast<float>(std::cos(ph)),
+        rx[i] *= std::complex<float>(static_cast<float>(std::cos(ph)),
                             static_cast<float>(std::sin(ph)));
     }
 }
@@ -243,11 +243,11 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_pure_noise_no_false_alarm)
     constexpr int kWindows = 50;
     int false_alarms = 0;
     for (int w = 0; w < kWindows; ++w) {
-        std::vector<gr_complex> noise(200000);
+        std::vector<std::complex<float>> noise(200000);
         std::mt19937 rng(424200u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         DemodScratch scratch;
         scratch.reserve(noise.size());
         TimingResult tr;
@@ -278,11 +278,11 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
     prof.timing.locked_allow_backtrack = false;
 
     constexpr int64_t kSeed = 9992;
-    std::vector<gr_complex> noise(300000);
+    std::vector<std::complex<float>> noise(300000);
     std::mt19937 rng(20261125u);
     std::normal_distribution<float> g(0.0f, 1.0f);
     for (auto& v : noise)
-        v = gr_complex(g(rng), g(rng));
+        v = std::complex<float>(g(rng), g(rng));
 
     // The narrow sweep probes one SYNC per `locked_tail_probe_step`, starting
     // after the inner symbols, as long as the template fits in the buffer.
@@ -439,7 +439,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
         const size_t lo = static_cast<size_t>(frame.start) + c.sym_lo * kSym;
         const size_t hi = static_cast<size_t>(frame.start) + c.sym_hi * kSym;
         for (size_t i = lo; i < hi && i < frame.rx.size(); ++i)
-            frame.rx[i] += gr_complex(burst_sigma * g(rng), burst_sigma * g(rng));
+            frame.rx[i] += std::complex<float>(burst_sigma * g(rng), burst_sigma * g(rng));
 
         const auto acq_prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
         DemodScratch scratch;
@@ -538,11 +538,11 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
     constexpr int kWindows = 50;
     int false_alarms = 0;
     for (int w = 0; w < kWindows; ++w) {
-        std::vector<gr_complex> noise(160000);
+        std::vector<std::complex<float>> noise(160000);
         std::mt19937 rng(707000u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         DemodScratch scratch;
         scratch.reserve(noise.size());
         TimingResult tr;

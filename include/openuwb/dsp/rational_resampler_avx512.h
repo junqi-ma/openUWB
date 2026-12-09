@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -45,7 +45,6 @@ namespace dsp {
 namespace simd {
 namespace avx512 {
 
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 /**
@@ -55,26 +54,26 @@ using sc16 = std::complex<int16_t>;
  *   win         : oldest-first SC16 window, hpad complex samples
  *   hpad        : tap count; must be a multiple of 8 for the fast path
  */
-gr_complex fir_sc16(const float* taps_scaled, const sc16* win, size_t hpad);
+std::complex<float> fir_sc16(const float* taps_scaled, const sc16* win, size_t hpad);
 
 /**
  * Single-output FC32 FIR.  Bit-identical to fir_avx2(); needed so the SC16
  * and FC32 paths keep their bit-exact agreement when the SC16 path switches
  * to AVX-512.
  */
-gr_complex fir_cf32(const float* taps_dup, const gr_complex* win, size_t hpad);
+std::complex<float> fir_cf32(const float* taps_dup, const std::complex<float>* win, size_t hpad);
 
 /**
  * Four-output FC32 FIR, pointer/arm form.  Bit-identical to fir_avx2_4x().
  */
 void fir_cf32_4x(const float* h_base,
                  size_t h_stride,
-                 uint8_t arm0, const gr_complex* win0,
-                 uint8_t arm1, const gr_complex* win1,
-                 uint8_t arm2, const gr_complex* win2,
-                 uint8_t arm3, const gr_complex* win3,
+                 uint8_t arm0, const std::complex<float>* win0,
+                 uint8_t arm1, const std::complex<float>* win1,
+                 uint8_t arm2, const std::complex<float>* win2,
+                 uint8_t arm3, const std::complex<float>* win3,
                  size_t hpad,
-                 gr_complex* dest4);
+                 std::complex<float>* dest4);
 
 /**
  * Four-output SC16 FIR, pointer/arm form used by the default (non-C1)
@@ -87,7 +86,7 @@ void fir_sc16_4x(const float* h_base,
                  uint8_t arm2, const sc16* win2,
                  uint8_t arm3, const sc16* win3,
                  size_t hpad,
-                 gr_complex* dest4);
+                 std::complex<float>* dest4);
 
 /**
  * Four-output SC16 FIR, C1 descriptor form.  h0..h3 point at one pre-scaled
@@ -103,27 +102,27 @@ void fir_sc16_4x_hp16(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 void fir_sc16_4x_hp24(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 void fir_sc16_4x_hp32(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 void fir_sc16_4x_hp48(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 void fir_sc16_4x_generic(const float* h0, const float* h1,
                          const float* h2, const float* h3,
                          const sc16* win0, const sc16* win1,
                          const sc16* win2, const sc16* win3,
-                         size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+                         size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 
 /**
  * One C1 4-output descriptor, byte-for-byte the layout of
@@ -167,20 +166,20 @@ static_assert(sizeof(C1TailDesc) == 4, "C1TailDesc layout changed");
  */
 void fir_sc16_macroblock_c1_hp16(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest);
+                                 const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblock_c1_hp24(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest);
+                                 const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblock_c1_hp32(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest);
+                                 const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblock_c1_hp48(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest);
+                                 const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblock_c1_generic(const float* h_base,
                                     const C1GroupDesc* groups, size_t ngroups,
                                     const sc16* base_win, size_t hpad,
-                                    gr_complex* dest);
+                                    std::complex<float>* dest);
 
 /**
  * RS-2 batched C1 entry point: compute `n_macroblocks` consecutive full
@@ -203,28 +202,28 @@ void fir_sc16_macroblocks_c1_hp16(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest);
+                                  const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblocks_c1_hp24(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest);
+                                  const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblocks_c1_hp32(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest);
+                                  const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblocks_c1_hp48(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest);
+                                  const sc16* base_win, std::complex<float>* dest);
 void fir_sc16_macroblocks_c1_generic(const float* h_base,
                                      const C1GroupDesc* groups, size_t ngroups,
                                      size_t n_macroblocks, size_t decim,
                                      size_t nout, const C1TailDesc* tails,
                                      size_t ntails, const sc16* base_win,
-                                     size_t hpad, gr_complex* dest);
+                                     size_t hpad, std::complex<float>* dest);
 
 /**
  * Batched DEFAULT (non-C1) macroblock: walk the production schedule arrays
@@ -237,12 +236,12 @@ void fir_sc16_macroblock(const float* h_base, size_t h_stride,
                          const uint8_t* arms, const uint8_t* advs,
                          const sc16* base_win, size_t decim,
                          size_t n_macroblocks, size_t nout, size_t hpad,
-                         gr_complex* dest);
+                         std::complex<float>* dest);
 void fir_cf32_macroblock(const float* h_base, size_t h_stride,
                          const uint8_t* arms, const uint8_t* advs,
-                         const gr_complex* base_win, size_t decim,
+                         const std::complex<float>* base_win, size_t decim,
                          size_t n_macroblocks, size_t nout, size_t hpad,
-                         gr_complex* dest);
+                         std::complex<float>* dest);
 
 } // namespace avx512
 } // namespace simd

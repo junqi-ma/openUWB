@@ -11,7 +11,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace openuwb::hrp_mod_test {
 
@@ -26,7 +25,7 @@ inline std::string golden_dir()
     return std::string(kTestdata) + "/realtime_demod_golden";
 }
 
-inline bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+inline bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -34,9 +33,9 @@ inline bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
     f.seekg(0, std::ios::end);
     const auto bytes = static_cast<size_t>(f.tellg());
     f.seekg(0);
-    if (bytes == 0 || bytes % sizeof(gr_complex) != 0)
+    if (bytes == 0 || bytes % sizeof(std::complex<float>) != 0)
         return false;
-    out.resize(bytes / sizeof(gr_complex));
+    out.resize(bytes / sizeof(std::complex<float>));
     f.read(reinterpret_cast<char*>(out.data()),
            static_cast<std::streamsize>(bytes));
     return static_cast<bool>(f);
@@ -86,15 +85,15 @@ inline bool load_f32(const std::string& path, std::vector<float>& out)
     return static_cast<bool>(f);
 }
 
-inline std::vector<gr_complex> load_template()
+inline std::vector<std::complex<float>> load_template()
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(
         load_cf32(std::string(kTestdata) + "/reference_preamble.bin", tmpl));
     return tmpl;
 }
 
-inline double l2_rel(const std::vector<gr_complex>& a, const gr_complex* b,
+inline double l2_rel(const std::vector<std::complex<float>>& a, const std::complex<float>* b,
                      size_t n)
 {
     double num = 0.0, den = 0.0;

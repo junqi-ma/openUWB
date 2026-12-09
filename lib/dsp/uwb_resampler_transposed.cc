@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -130,7 +130,7 @@ template <uint32_t Interp, uint32_t Decim>
 size_t TransposedResampler<Interp, Decim>::process_window_sc16(const sc16* in,
                            size_t ninput,
                            float scale,
-                           gr_complex* out,
+                           std::complex<float>* out,
                            size_t max_out)
 {
     size_t lout = expected_output_length(ninput, T_);
@@ -206,7 +206,7 @@ void TransposedResampler<Interp, Decim>::ensure_scaled(float scale)
 }
 template <uint32_t Interp, uint32_t Decim>
 void TransposedResampler<Interp, Decim>::scalar_output(const sc16* in, size_t ninput, size_t o,
-                   gr_complex* out) const
+                   std::complex<float>* out) const
 {
     const size_t mb = o / Interp;
     const size_t j = o % Interp;
@@ -226,11 +226,11 @@ void TransposedResampler<Interp, Decim>::scalar_output(const sc16* in, size_t ni
         re += tp[k] * static_cast<float>(x.real());
         im += tp[k] * static_cast<float>(x.imag());
     }
-    out[o] = gr_complex(re, im);
+    out[o] = std::complex<float>(re, im);
 }
 template <uint32_t Interp, uint32_t Decim>
 void TransposedResampler<Interp, Decim>::scalar_macroblock(const sc16* in, size_t ninput, size_t mb,
-                       gr_complex* out) const
+                       std::complex<float>* out) const
 {
     const size_t base = mb * Interp;
     for (size_t j = 0; j < Interp; ++j)
@@ -316,7 +316,7 @@ void TransposedResampler<Interp, Decim>::phase_accum_8x_avx2(
 template <uint32_t Interp, uint32_t Decim>
 void TransposedResampler<Interp, Decim>::transpose_4x4_store_avx2(
     __m256 c0, __m256 c1, __m256 c2, __m256 c3,
-    gr_complex* out, size_t mb0, size_t j) noexcept
+    std::complex<float>* out, size_t mb0, size_t j) noexcept
 {
     const __m256 t0 = _mm256_castpd_ps(
         _mm256_unpacklo_pd(_mm256_castps_pd(c0), _mm256_castps_pd(c1)));
@@ -342,7 +342,7 @@ void TransposedResampler<Interp, Decim>::transpose_4x4_store_avx2(
 template <uint32_t Interp, uint32_t Decim>
 template <size_t H_VAL>
 void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ninput, size_t mb0,
-                   gr_complex* out) noexcept
+                   std::complex<float>* out) noexcept
 {
     const size_t H = (H_VAL != 0) ? H_VAL : H_;
     const size_t slots = static_cast<size_t>(Decim) + H - 1;
@@ -450,14 +450,14 @@ void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ni
             _mm256_store_ps(lanes, acc);
             for (size_t m = 0; m < 4; ++m) {
                 out[(mb0 + m) * Interp + j] =
-                    gr_complex(lanes[2 * m], lanes[2 * m + 1]);
+                    std::complex<float>(lanes[2 * m], lanes[2 * m + 1]);
             }
         }
     }
 }
 template <uint32_t Interp, uint32_t Decim>
 void TransposedResampler<Interp, Decim>::avx2_group(const sc16* in, size_t ninput, size_t mb0,
-                gr_complex* out)
+                std::complex<float>* out)
 {
     if (H_ == 16) avx2_group_hp<16>(in, ninput, mb0, out);
     else if (H_ == 21) avx2_group_hp<21>(in, ninput, mb0, out);

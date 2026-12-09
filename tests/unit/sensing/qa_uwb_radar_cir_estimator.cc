@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -30,7 +30,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -57,7 +56,7 @@ constexpr size_t kRadarTaps = kRadarPre + kRadarPost;
 constexpr size_t kDemodPre = 8;
 constexpr size_t kDemodPost = 30;
 
-bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -193,7 +192,7 @@ bool prepare_code9(RadarCirScratch& scratch,
                                   max_post, scratch);
 }
 
-bool run_cir(const std::vector<gr_complex>& rx,
+bool run_cir(const std::vector<std::complex<float>>& rx,
              int64_t origin,
              size_t pre,
              size_t post,
@@ -288,19 +287,19 @@ CanonicalMeta load_canonical_meta()
     return m;
 }
 
-std::vector<gr_complex> load_radar_cf32(const char* name, size_t expect)
+std::vector<std::complex<float>> load_radar_cf32(const char* name, size_t expect)
 {
-    std::vector<gr_complex> x;
+    std::vector<std::complex<float>> x;
     const std::string path = testdata_path(std::string("uwb_radar/") + name);
     BOOST_REQUIRE_MESSAGE(load_cf32(path, x), "cannot load " + path);
     BOOST_REQUIRE_EQUAL(x.size(), expect);
     return x;
 }
 
-std::vector<gr_complex>
-shift_scale(const std::vector<gr_complex>& rx, int64_t delay, gr_complex gain)
+std::vector<std::complex<float>>
+shift_scale(const std::vector<std::complex<float>>& rx, int64_t delay, std::complex<float> gain)
 {
-    std::vector<gr_complex> y(rx.size(), gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> y(rx.size(), std::complex<float>(0.f, 0.f));
     if (delay >= 0) {
         const size_t d = static_cast<size_t>(delay);
         if (d >= rx.size())
@@ -407,15 +406,15 @@ BOOST_AUTO_TEST_CASE(test_individual_repetitions_mean_matches_average)
                            scratch.active_code_indices[i]);
         BOOST_CHECK_EQUAL(scratch.active_code_values[i],
                           scratch.sampled_code[scratch.active_code_indices[i]]);
-        BOOST_CHECK(scratch.active_code_values[i] != gr_complex(0.f, 0.f));
+        BOOST_CHECK(scratch.active_code_values[i] != std::complex<float>(0.f, 0.f));
     }
 
     RadarCirEstimate avg_out;
     BOOST_REQUIRE(run_cir(rx, meta.origin_clean, kRadarPre, kRadarPost,
                           kSkip, kMaxRep, kNSync, avg_out, scratch));
-    std::vector<gr_complex> average(scratch.raw_taps.begin(),
+    std::vector<std::complex<float>> average(scratch.raw_taps.begin(),
                                     scratch.raw_taps.begin() + kRadarTaps);
-    std::vector<gr_complex> sum(kRadarTaps, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> sum(kRadarTaps, std::complex<float>(0.f, 0.f));
     for (size_t rep = kSkip; rep < kSkip + kMaxRep; ++rep) {
         RadarCirEstimate one;
         BOOST_REQUIRE(estimate_radar_cir_repetition(
@@ -515,25 +514,25 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_amplitude_linear)
     RadarCirEstimate base;
     BOOST_REQUIRE(run_cir(rx, meta.origin_clean, kRadarPre, kRadarPost,
                           kSkip, kMaxRep, kNSync, base, scratch));
-    const std::vector<gr_complex> raw0(scratch.raw_taps.begin(),
+    const std::vector<std::complex<float>> raw0(scratch.raw_taps.begin(),
                                        scratch.raw_taps.begin() +
                                            static_cast<std::ptrdiff_t>(
                                                kRadarTaps));
-    const std::vector<gr_complex> norm0(scratch.norm_taps.begin(),
+    const std::vector<std::complex<float>> norm0(scratch.norm_taps.begin(),
                                         scratch.norm_taps.begin() +
                                             static_cast<std::ptrdiff_t>(
                                                 kRadarTaps));
 
     const float scales[] = { 0.1f, 0.5f, 2.0f };
     for (float s : scales) {
-        std::vector<gr_complex> scaled(rx.size());
+        std::vector<std::complex<float>> scaled(rx.size());
         for (size_t i = 0; i < rx.size(); ++i)
             scaled[i] = rx[i] * s;
         RadarCirEstimate out;
         BOOST_REQUIRE(run_cir(scaled, meta.origin_clean, kRadarPre, kRadarPost,
                               kSkip, kMaxRep, kNSync, out, scratch));
         BOOST_CHECK_EQUAL(out.peak_tap, base.peak_tap);
-        std::vector<gr_complex> raw_unscaled(kRadarTaps);
+        std::vector<std::complex<float>> raw_unscaled(kRadarTaps);
         for (size_t i = 0; i < kRadarTaps; ++i)
             raw_unscaled[i] = scratch.raw_taps[i] / s;
         const double e_raw =
@@ -556,10 +555,10 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_multipath_linear)
     const auto rx = load_radar_cf32("rx_clean_998p4.cf32", meta.rx_len);
 
     const int64_t delays[] = { 0, 25, 50 };
-    const gr_complex gains[] = {
-        gr_complex(0.30f, 0.00f),
-        gr_complex(1.00f, 0.00f),
-        gr_complex(0.25f, 0.40f),
+    const std::complex<float> gains[] = {
+        std::complex<float>(0.30f, 0.00f),
+        std::complex<float>(1.00f, 0.00f),
+        std::complex<float>(0.25f, 0.40f),
     };
     const size_t n_paths = 3;
     const size_t strongest = 1;
@@ -567,8 +566,8 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_multipath_linear)
     RadarCirScratch scratch;
     BOOST_REQUIRE(prepare_code9(scratch));
 
-    std::vector<std::vector<gr_complex>> path_raw(n_paths);
-    std::vector<gr_complex> combo(rx.size(), gr_complex(0.f, 0.f));
+    std::vector<std::vector<std::complex<float>>> path_raw(n_paths);
+    std::vector<std::complex<float>> combo(rx.size(), std::complex<float>(0.f, 0.f));
     for (size_t p = 0; p < n_paths; ++p) {
         auto one = shift_scale(rx, delays[p], gains[p]);
         for (size_t i = 0; i < combo.size(); ++i)
@@ -589,7 +588,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_multipath_linear)
     BOOST_CHECK_EQUAL(mp.peak_tap,
                       meta.peak_clean + static_cast<size_t>(delays[strongest]));
 
-    std::vector<gr_complex> lin(kRadarTaps, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> lin(kRadarTaps, std::complex<float>(0.f, 0.f));
     for (size_t p = 0; p < n_paths; ++p) {
         for (size_t i = 0; i < kRadarTaps; ++i)
             lin[i] += path_raw[p][i];
@@ -645,7 +644,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_skip_count_and_truncation)
         return static_cast<size_t>(hi);
     };
 
-    std::vector<gr_complex> trunc = rx;
+    std::vector<std::complex<float>> trunc = rx;
     trunc.resize(n_for_k(20));
     RadarCirEstimate t20;
     BOOST_REQUIRE(run_cir(trunc, meta.origin_clean, kRadarPre, kRadarPost,
@@ -718,7 +717,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_invalid_and_failed)
     BOOST_CHECK(out.status == CirStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.tap_count, size_t(0));
 
-    std::vector<gr_complex> tiny(32, gr_complex(0.1f, 0.0f));
+    std::vector<std::complex<float>> tiny(32, std::complex<float>(0.1f, 0.0f));
     BOOST_REQUIRE(!run_cir(tiny, meta.origin_clean, kRadarPre, kRadarPost,
                            kSkip, kMaxRep, kNSync, out, scratch));
     BOOST_CHECK(out.status == CirStatus::CirFailed);
@@ -777,7 +776,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_optional_8_30)
 {
     const auto meta = load_canonical_meta();
     const auto rx = load_radar_cf32("rx_clean_998p4.cf32", meta.rx_len);
-    std::vector<gr_complex> g_raw, g_norm;
+    std::vector<std::complex<float>> g_raw, g_norm;
     const std::string raw_path =
         testdata_path("uwb_radar/cir_raw_clean_8_30.cf32");
     const std::string norm_path =
@@ -808,12 +807,12 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_optional_8_30)
                         "8/30 norm relative L2=" + std::to_string(e_norm));
 }
 
-void shift_taps(const std::vector<gr_complex>& src,
+void shift_taps(const std::vector<std::complex<float>>& src,
                 int64_t delay,
-                gr_complex gain,
-                std::vector<gr_complex>& dst)
+                std::complex<float> gain,
+                std::vector<std::complex<float>>& dst)
 {
-    dst.assign(src.size(), gr_complex(0.f, 0.f));
+    dst.assign(src.size(), std::complex<float>(0.f, 0.f));
     for (size_t k = 0; k < src.size(); ++k) {
         const int64_t s = static_cast<int64_t>(k) - delay;
         if (s >= 0 && s < static_cast<int64_t>(src.size()))
@@ -821,7 +820,7 @@ void shift_taps(const std::vector<gr_complex>& src,
     }
 }
 
-void l2_normalize(std::vector<gr_complex>& x)
+void l2_normalize(std::vector<std::complex<float>>& x)
 {
     double n2 = 0.0;
     for (const auto& v : x)
@@ -851,14 +850,14 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_delay0_delay1_vs_matlab_clean)
                                kRadarTaps),
                    1e-5);
 
-    auto rx1 = shift_scale(rx0, 1, gr_complex(1.f, 0.f));
+    auto rx1 = shift_scale(rx0, 1, std::complex<float>(1.f, 0.f));
     RadarCirEstimate d1;
     BOOST_REQUIRE(run_cir(rx1, meta.origin_clean, kRadarPre, kRadarPost, kSkip,
                           kMaxRep, kNSync, d1, scratch));
     BOOST_CHECK_EQUAL(d1.peak_tap, meta.peak_clean + 1);
 
-    std::vector<gr_complex> exp_raw, exp_norm;
-    shift_taps(g_raw, 1, gr_complex(1.f, 0.f), exp_raw);
+    std::vector<std::complex<float>> exp_raw, exp_norm;
+    shift_taps(g_raw, 1, std::complex<float>(1.f, 0.f), exp_raw);
     exp_norm = exp_raw;
     l2_normalize(exp_norm);
     BOOST_CHECK_LT(relative_l2(scratch.raw_taps.data(), exp_raw.data(),
@@ -876,18 +875,18 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_multipath_vs_matlab_clean_taps)
     const auto g_raw = load_radar_cf32("cir_raw_clean_radar.cf32", kRadarTaps);
 
     const int64_t delays[] = { 0, 25, 50 };
-    const gr_complex gains[] = {
-        gr_complex(0.30f, 0.00f),
-        gr_complex(1.00f, 0.00f),
-        gr_complex(0.25f, 0.40f),
+    const std::complex<float> gains[] = {
+        std::complex<float>(0.30f, 0.00f),
+        std::complex<float>(1.00f, 0.00f),
+        std::complex<float>(0.25f, 0.40f),
     };
-    std::vector<gr_complex> rx(rx0.size(), gr_complex(0.f, 0.f));
-    std::vector<gr_complex> exp_raw(kRadarTaps, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> rx(rx0.size(), std::complex<float>(0.f, 0.f));
+    std::vector<std::complex<float>> exp_raw(kRadarTaps, std::complex<float>(0.f, 0.f));
     for (size_t p = 0; p < 3; ++p) {
         auto one = shift_scale(rx0, delays[p], gains[p]);
         for (size_t i = 0; i < rx.size(); ++i)
             rx[i] += one[i];
-        std::vector<gr_complex> sh;
+        std::vector<std::complex<float>> sh;
         shift_taps(g_raw, delays[p], gains[p], sh);
         for (size_t i = 0; i < kRadarTaps; ++i)
             exp_raw[i] += sh[i];
@@ -908,15 +907,15 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_multipath_vs_matlab_clean_taps)
                                kRadarTaps),
                    1e-4);
 
-    const gr_complex g1 = scratch.raw_taps[meta.peak_clean + 25];
-    const gr_complex g0 = scratch.raw_taps[meta.peak_clean + 0];
-    const gr_complex g2 = scratch.raw_taps[meta.peak_clean + 50];
+    const std::complex<float> g1 = scratch.raw_taps[meta.peak_clean + 25];
+    const std::complex<float> g0 = scratch.raw_taps[meta.peak_clean + 0];
+    const std::complex<float> g2 = scratch.raw_taps[meta.peak_clean + 50];
     BOOST_CHECK_GT(std::abs(g1), std::abs(g0));
     BOOST_CHECK_GT(std::abs(g1), std::abs(g2));
-    const gr_complex r0 = g0 / g1;
-    const gr_complex r2 = g2 / g1;
-    BOOST_CHECK_LT(std::abs(r0 - gr_complex(0.30f, 0.f)), 0.05f);
-    BOOST_CHECK_LT(std::abs(r2 - gr_complex(0.25f, 0.40f)), 0.08f);
+    const std::complex<float> r0 = g0 / g1;
+    const std::complex<float> r2 = g2 / g1;
+    BOOST_CHECK_LT(std::abs(r0 - std::complex<float>(0.30f, 0.f)), 0.05f);
+    BOOST_CHECK_LT(std::abs(r2 - std::complex<float>(0.25f, 0.40f)), 0.08f);
 }
 
 BOOST_AUTO_TEST_CASE(test_radar_cir_tap_window_edges)
@@ -931,15 +930,15 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_tap_window_edges)
     BOOST_REQUIRE(prepare_code9(scratch));
 
     auto check_delay = [&](int64_t d, size_t expect_peak, const char* label) {
-        auto rx = shift_scale(rx0, d, gr_complex(1.f, 0.f));
+        auto rx = shift_scale(rx0, d, std::complex<float>(1.f, 0.f));
         RadarCirEstimate out;
         BOOST_REQUIRE_MESSAGE(
             run_cir(rx, meta.origin_clean, kRadarPre, kRadarPost, kSkip,
                     kMaxRep, kNSync, out, scratch),
             label);
         BOOST_CHECK_MESSAGE(out.peak_tap == expect_peak, label);
-        std::vector<gr_complex> exp;
-        shift_taps(g_raw, d, gr_complex(1.f, 0.f), exp);
+        std::vector<std::complex<float>> exp;
+        shift_taps(g_raw, d, std::complex<float>(1.f, 0.f), exp);
         const double e =
             relative_l2(scratch.raw_taps.data(), exp.data(), kRadarTaps);
         BOOST_CHECK_MESSAGE(e < 5e-3, std::string(label) + " L2=" +
@@ -949,26 +948,26 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_tap_window_edges)
     check_delay(-peak, 0, "first legal tap");
     check_delay(last - peak, static_cast<size_t>(last), "last legal tap");
 
-    auto rx_before = shift_scale(rx0, -peak - 1, gr_complex(1.f, 0.f));
+    auto rx_before = shift_scale(rx0, -peak - 1, std::complex<float>(1.f, 0.f));
     RadarCirEstimate before;
     BOOST_REQUIRE(run_cir(rx_before, meta.origin_clean, kRadarPre, kRadarPost,
                           kSkip, kMaxRep, kNSync, before, scratch));
     BOOST_CHECK_EQUAL(before.tap_count, kRadarTaps);
     BOOST_CHECK_EQUAL(before.peak_tap, size_t(0));
-    std::vector<gr_complex> exp_before;
-    shift_taps(g_raw, -peak - 1, gr_complex(1.f, 0.f), exp_before);
+    std::vector<std::complex<float>> exp_before;
+    shift_taps(g_raw, -peak - 1, std::complex<float>(1.f, 0.f), exp_before);
     BOOST_CHECK_LT(relative_l2(scratch.raw_taps.data(), exp_before.data(),
                                kRadarTaps),
                    5e-3);
 
-    auto rx_after = shift_scale(rx0, last - peak + 1, gr_complex(1.f, 0.f));
+    auto rx_after = shift_scale(rx0, last - peak + 1, std::complex<float>(1.f, 0.f));
     RadarCirEstimate after;
     BOOST_REQUIRE(run_cir(rx_after, meta.origin_clean, kRadarPre, kRadarPost,
                           kSkip, kMaxRep, kNSync, after, scratch));
     BOOST_CHECK_EQUAL(after.tap_count, kRadarTaps);
     BOOST_CHECK_EQUAL(after.peak_tap, static_cast<size_t>(last));
-    std::vector<gr_complex> exp_after;
-    shift_taps(g_raw, last - peak + 1, gr_complex(1.f, 0.f), exp_after);
+    std::vector<std::complex<float>> exp_after;
+    shift_taps(g_raw, last - peak + 1, std::complex<float>(1.f, 0.f), exp_after);
     BOOST_CHECK_LT(relative_l2(scratch.raw_taps.data(), exp_after.data(),
                                kRadarTaps),
                    5e-3);

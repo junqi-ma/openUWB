@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -30,7 +30,6 @@
 #include <vector>
 
 using openuwb::dsp::RationalResampler65_48Core;
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -97,13 +96,13 @@ std::vector<float> load_f32(const std::string& path)
     return v;
 }
 
-std::vector<gr_complex> load_cf32(const std::string& path)
+std::vector<std::complex<float>> load_cf32(const std::string& path)
 {
     auto f = load_f32(path);
     BOOST_REQUIRE_EQUAL(f.size() % 2, 0u);
-    std::vector<gr_complex> v(f.size() / 2);
+    std::vector<std::complex<float>> v(f.size() / 2);
     for (size_t i = 0; i < v.size(); ++i)
-        v[i] = gr_complex(f[2 * i], f[2 * i + 1]);
+        v[i] = std::complex<float>(f[2 * i], f[2 * i + 1]);
     return v;
 }
 
@@ -116,8 +115,8 @@ struct ErrMetrics {
     size_t n = 0;
 };
 
-ErrMetrics compare_iq(const std::vector<gr_complex>& y,
-                      const std::vector<gr_complex>& ref)
+ErrMetrics compare_iq(const std::vector<std::complex<float>>& y,
+                      const std::vector<std::complex<float>>& ref)
 {
     ErrMetrics m;
     BOOST_REQUIRE_EQUAL(y.size(), ref.size());
@@ -176,13 +175,13 @@ ErrMetrics compare_iq(const std::vector<gr_complex>& y,
     return m;
 }
 
-std::vector<gr_complex> run_core_full(RationalResampler65_48Core& core,
-                                      const std::vector<gr_complex>& x)
+std::vector<std::complex<float>> run_core_full(RationalResampler65_48Core& core,
+                                      const std::vector<std::complex<float>>& x)
 {
     const size_t Lout =
         RationalResampler65_48Core::expected_output_length(x.size(),
                                                            core.tap_count());
-    std::vector<gr_complex> y(Lout + 64, gr_complex(0, 0));
+    std::vector<std::complex<float>> y(Lout + 64, std::complex<float>(0, 0));
     size_t produced = 0;
     if (!x.empty()) {
         auto r = core.process(x.data(), x.size(), y.data(), y.size());
@@ -282,7 +281,7 @@ BOOST_AUTO_TEST_CASE(test_core_zero_input)
 {
     const auto& taps = quality_taps();
     RationalResampler65_48Core core(taps);
-    std::vector<gr_complex> empty;
+    std::vector<std::complex<float>> empty;
     auto y = run_core_full(core, empty);
     const size_t expect =
         RationalResampler65_48Core::expected_output_length(0, taps.size());
@@ -301,9 +300,9 @@ BOOST_AUTO_TEST_CASE(test_core_short_inputs_length)
     const size_t Ns[] = { 0, 1, 47, 48, 49, 95, 96 };
     for (size_t N : Ns) {
         RationalResampler65_48Core core(taps);
-        std::vector<gr_complex> x(N, gr_complex(0, 0));
+        std::vector<std::complex<float>> x(N, std::complex<float>(0, 0));
         if (N > 0)
-            x[0] = gr_complex(1, 0);
+            x[0] = std::complex<float>(1, 0);
         auto y = run_core_full(core, x);
         const size_t expect =
             RationalResampler65_48Core::expected_output_length(N, taps.size());
@@ -346,16 +345,16 @@ BOOST_AUTO_TEST_CASE(test_core_long_count_no_phase_drift)
 
     // Many small chunks; phase must stay in [0,65) and counts must match.
     const size_t N = 48 * 200; // 9600
-    std::vector<gr_complex> x(N);
+    std::vector<std::complex<float>> x(N);
     for (size_t i = 0; i < N; ++i)
-        x[i] = gr_complex(std::sin(0.01f * i), std::cos(0.013f * i));
+        x[i] = std::complex<float>(std::sin(0.01f * i), std::cos(0.013f * i));
 
-    std::vector<gr_complex> y;
+    std::vector<std::complex<float>> y;
     y.reserve(N * 2);
     size_t off = 0;
     while (off < N) {
         const size_t ch = std::min<size_t>(48, N - off);
-        gr_complex tmp[128];
+        std::complex<float> tmp[128];
         auto r = core.process(x.data() + off, ch, tmp, 128);
         BOOST_CHECK_LE(core.phase(), 64u);
         for (size_t i = 0; i < r.produced; ++i)
@@ -363,7 +362,7 @@ BOOST_AUTO_TEST_CASE(test_core_long_count_no_phase_drift)
         BOOST_CHECK_EQUAL(r.consumed, ch);
         off += r.consumed;
     }
-    gr_complex tail[4096];
+    std::complex<float> tail[4096];
     size_t ntail;
     do {
         ntail = core.flush(tail, 4096);
@@ -383,8 +382,8 @@ BOOST_AUTO_TEST_CASE(test_core_reset_clears_state)
 {
     const auto& taps = quality_taps();
     RationalResampler65_48Core core(taps);
-    std::vector<gr_complex> x(100, gr_complex(1, 0));
-    gr_complex out[256];
+    std::vector<std::complex<float>> x(100, std::complex<float>(1, 0));
+    std::complex<float> out[256];
     (void)core.process(x.data(), x.size(), out, 256);
     BOOST_CHECK_GT(core.input_items(), 0u);
     core.reset();
@@ -465,7 +464,7 @@ BOOST_AUTO_TEST_CASE(test_core_chunked_and_profile)
 
     // Chunked single-core
     RationalResampler65_48Core mt(taps);
-    std::vector<gr_complex> y;
+    std::vector<std::complex<float>> y;
     y.reserve(y_ref.size());
     size_t off = 0;
     const size_t chunks[] = { 1, 47, 48, 49, 100, 4096 };
@@ -474,14 +473,14 @@ BOOST_AUTO_TEST_CASE(test_core_chunked_and_profile)
         size_t ch = chunks[ci % 6];
         ++ci;
         ch = std::min(ch, x.size() - off);
-        std::vector<gr_complex> tmp(ch * 2 + 256);
+        std::vector<std::complex<float>> tmp(ch * 2 + 256);
         auto r = mt.process(x.data() + off, ch, tmp.data(), tmp.size());
         for (size_t i = 0; i < r.produced; ++i)
             y.push_back(tmp[i]);
         BOOST_REQUIRE_EQUAL(r.consumed, ch);
         off += r.consumed;
     }
-    std::vector<gr_complex> tail(4096);
+    std::vector<std::complex<float>> tail(4096);
     size_t n;
     do {
         n = mt.flush(tail.data(), tail.size());
@@ -540,12 +539,12 @@ BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
         for (float scale : scales) {
             for (size_t n : test_sizes) {
                 std::vector<std::complex<int16_t>> in_sc16(n);
-                std::vector<gr_complex> in_cf32(n);
+                std::vector<std::complex<float>> in_cf32(n);
                 for (size_t i = 0; i < n; ++i) {
                     int16_t re = static_cast<int16_t>(std::sin(0.05 * i) * 29000.0);
                     int16_t im = static_cast<int16_t>(std::cos(0.07 * i) * 29000.0);
                     in_sc16[i] = std::complex<int16_t>(re, im);
-                    in_cf32[i] = gr_complex(static_cast<float>(re) * scale,
+                    in_cf32[i] = std::complex<float>(static_cast<float>(re) * scale,
                                             static_cast<float>(im) * scale);
                 }
 
@@ -560,10 +559,10 @@ BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
                 core_sc16.set_kernel("avx512");
 #endif
                 const size_t max_out = RationalResampler65_48Core::expected_output_length(n, taps.size()) + 256;
-                std::vector<gr_complex> out_ref(max_out);
+                std::vector<std::complex<float>> out_ref(max_out);
                 auto res_ref = core_ref.process(in_cf32.data(), n, out_ref.data(), max_out);
 
-                std::vector<gr_complex> out_sc16(max_out);
+                std::vector<std::complex<float>> out_sc16(max_out);
                 auto res_sc16 = core_sc16.process_sc16(in_sc16.data(), n, scale, out_sc16.data(), max_out);
 
                 BOOST_REQUIRE_EQUAL(res_ref.produced, res_sc16.produced);
@@ -581,8 +580,8 @@ BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
                                     " n=" + std::to_string(n) + " max_diff=" + std::to_string(max_diff));
 
                 // Flush equality
-                std::vector<gr_complex> flush_ref(500);
-                std::vector<gr_complex> flush_sc16(500);
+                std::vector<std::complex<float>> flush_ref(500);
+                std::vector<std::complex<float>> flush_sc16(500);
                 size_t nf_ref = core_ref.flush(flush_ref.data(), flush_ref.size());
                 size_t nf_sc16 = core_sc16.flush(flush_sc16.data(), flush_sc16.size());
                 BOOST_REQUIRE_EQUAL(nf_ref, nf_sc16);
@@ -606,29 +605,29 @@ BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
 
         RationalResampler65_48Core core_gold(taps);
         const size_t max_gold = RationalResampler65_48Core::expected_output_length(total_samples, taps.size()) + 500;
-        std::vector<gr_complex> gold_out;
+        std::vector<std::complex<float>> gold_out;
         gold_out.reserve(max_gold);
-        std::vector<gr_complex> gold_proc(max_gold);
+        std::vector<std::complex<float>> gold_proc(max_gold);
         auto r_gold = core_gold.process_sc16(stream_in.data(), total_samples, scale, gold_proc.data(), max_gold);
         gold_out.insert(gold_out.end(), gold_proc.begin(), gold_proc.begin() + r_gold.produced);
-        std::vector<gr_complex> gold_flush(500);
+        std::vector<std::complex<float>> gold_flush(500);
         size_t nf_gold = core_gold.flush(gold_flush.data(), gold_flush.size());
         gold_out.insert(gold_out.end(), gold_flush.begin(), gold_flush.begin() + nf_gold);
 
         for (size_t ch : chunk_sizes) {
             RationalResampler65_48Core core_ch(taps);
-            std::vector<gr_complex> ch_out;
+            std::vector<std::complex<float>> ch_out;
             ch_out.reserve(max_gold);
             size_t off = 0;
             while (off < total_samples) {
                 size_t cur_sz = std::min(ch, total_samples - off);
                 size_t max_ch_out = (cur_sz * 65 + 47) / 48 + 200;
-                std::vector<gr_complex> tmp(max_ch_out);
+                std::vector<std::complex<float>> tmp(max_ch_out);
                 auto r = core_ch.process_sc16(stream_in.data() + off, cur_sz, scale, tmp.data(), max_ch_out);
                 ch_out.insert(ch_out.end(), tmp.begin(), tmp.begin() + r.produced);
                 off += r.consumed;
             }
-            std::vector<gr_complex> fl(500);
+            std::vector<std::complex<float>> fl(500);
             size_t nf = core_ch.flush(fl.data(), fl.size());
             ch_out.insert(ch_out.end(), fl.begin(), fl.begin() + nf);
 

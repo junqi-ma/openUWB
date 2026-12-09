@@ -37,9 +37,9 @@ constexpr double kWorkBandHz = 998.4e6;
 constexpr double kInBandHz = 500.0e6;
 
 struct SfdFixture {
-    std::vector<gr_complex> sync;
+    std::vector<std::complex<float>> sync;
     std::vector<int8_t> sfd_seq;
-    std::vector<gr_complex> sfd_wf;
+    std::vector<std::complex<float>> sfd_wf;
     size_t sym = kSym;
     size_t reps = 64;
     int64_t pre = 4096;
@@ -55,7 +55,7 @@ struct SfdFixture {
         BOOST_REQUIRE_EQUAL(sync.size(), sym);
         sfd_seq = openuwb::hrp::GetSfdSequence(mode);
         BOOST_REQUIRE_GT(sfd_seq.size(), 0u);
-        sfd_wf.assign(sfd_seq.size() * sym, gr_complex(0.0f, 0.0f));
+        sfd_wf.assign(sfd_seq.size() * sym, std::complex<float>(0.0f, 0.0f));
         for (size_t i = 0; i < sfd_seq.size(); ++i)
             for (size_t k = 0; k < sym; ++k)
                 sfd_wf[i * sym + k] =
@@ -69,10 +69,10 @@ struct SfdFixture {
 
     // Build a frame with the preamble + SFD.  `flip_symbol >= 0` inverts that
     // (non-zero) SFD symbol, i.e. one anti-phase symbol of the coherent train.
-    std::vector<gr_complex> make_frame(double snr_db, uint32_t seed,
+    std::vector<std::complex<float>> make_frame(double snr_db, uint32_t seed,
                                        int flip_symbol = -1) const
     {
-        std::vector<gr_complex> rx(n, gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> rx(n, std::complex<float>(0.0f, 0.0f));
         for (size_t i = 0; i < reps; ++i)
             std::copy(sync.begin(), sync.end(),
                       rx.begin() + true_start + static_cast<int64_t>(i * sym));
@@ -101,7 +101,7 @@ struct SfdFixture {
             std::mt19937 rng(seed);
             std::normal_distribution<float> g(0.0f, 1.0f);
             for (auto& v : rx)
-                v += gr_complex(sigma * g(rng), sigma * g(rng));
+                v += std::complex<float>(sigma * g(rng), sigma * g(rng));
         }
         return rx;
     }
@@ -114,7 +114,7 @@ struct SfdFixture {
         tr.detected_peaks = reps;
         tr.peak_samples.push_back(start + static_cast<int64_t>(sym - 1));
         tr.peak_metrics.push_back(0.5f);
-        tr.peak_corr.push_back(gr_complex(1.0f, 0.0f));
+        tr.peak_corr.push_back(std::complex<float>(1.0f, 0.0f));
         tr.ok = true;
         return tr;
     }
@@ -246,11 +246,11 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
     // 200 pure-noise windows: zero false alarms.
     int false_alarms = 0;
     for (int w = 0; w < 200; ++w) {
-        std::vector<gr_complex> noise(fix.n, gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> noise(fix.n, std::complex<float>(0.0f, 0.0f));
         std::mt19937 rng(90000u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         DemodScratch scratch;
         scratch.reserve(noise.size());
         SfdResult sr;
@@ -301,11 +301,11 @@ BOOST_AUTO_TEST_CASE(test_sfd_incremental_derotate_matches_full_rotation)
 {
     openuwb::hrp::rx::DemodConfig prof = openuwb::hrp::rx::DemodConfig::Default();
     constexpr size_t n = 20000;
-    std::vector<gr_complex> rx(n);
+    std::vector<std::complex<float>> rx(n);
     std::mt19937 rng(5u);
     std::normal_distribution<float> g(0.0f, 1.0f);
     for (auto& v : rx)
-        v = gr_complex(g(rng), g(rng));
+        v = std::complex<float>(g(rng), g(rng));
 
     const double cfo_hz = 50000.0;
     DemodScratch full;
@@ -338,7 +338,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_incremental_derotate_matches_full_rotation)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -413,7 +413,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_s
     // true_sfd, and a spurious 4z2 pattern planted at +20 symbols into payload.
     const size_t total_n = static_cast<size_t>(fix.true_sfd) +
                            (20 + fix.sfd_seq.size() + 4) * kSym + 4096;
-    std::vector<gr_complex> rx(total_n, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> rx(total_n, std::complex<float>(0.0f, 0.0f));
     for (size_t i = 0; i < fix.reps; ++i)
         std::copy(fix.sync.begin(), fix.sync.end(),
                   rx.begin() + fix.true_start + static_cast<int64_t>(i * kSym));
@@ -435,7 +435,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_s
     const float sigma = static_cast<float>(std::sqrt(p_noise / 2.0));
     std::normal_distribution<float> g(0.0f, 1.0f);
     for (auto& v : rx)
-        v += gr_complex(sigma * g(rng), sigma * g(rng));
+        v += std::complex<float>(sigma * g(rng), sigma * g(rng));
 
     DemodScratch scratch;
     scratch.reserve(rx.size());

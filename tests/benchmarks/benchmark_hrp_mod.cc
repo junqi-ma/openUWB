@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -40,7 +40,6 @@ using openuwb::hrp::tx::kMaxHrpTxSamples;
 using openuwb::hrp::tx::make_random_psdu;
 using openuwb::hrp::tx::modulate_waveform;
 using openuwb::hrp::tx::packet_samples_998p4;
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -121,7 +120,7 @@ main(int argc, char** argv)
 
     ModScratch scratch;
     scratch.reserve(openuwb::hrp::kMaxPsduBytes, kMaxHrpTxSamples);
-    std::vector<gr_complex> tx(kMaxHrpTxSamples);
+    std::vector<std::complex<float>> tx(kMaxHrpTxSamples);
 
     const auto psdu_fixed = make_random_psdu(125, 20260909u, true);
     if (psdu_fixed.size() != kPsdu127) {

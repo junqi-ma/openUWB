@@ -53,7 +53,7 @@ inline float bpm_polarity_llr(const float* metrics)
 
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -289,7 +289,7 @@ inline void rescale_prefix(std::vector<float>& chips,
 
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *

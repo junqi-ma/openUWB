@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -75,7 +75,6 @@
 
 namespace {
 
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 using openuwb::dsp::RationalResampler32_65Core;
@@ -298,7 +297,7 @@ template <typename Core>
 WindowResult run_window(Core& core,
                         const std::vector<sc16>& in,
                         float scale,
-                        std::vector<gr_complex>& out,
+                        std::vector<std::complex<float>>& out,
                         size_t expect,
                         bool window_mode)
 {
@@ -320,7 +319,7 @@ WindowResult run_window(Core& core,
         w.process_us =
             std::chrono::duration<double, std::micro>(t1 - t0).count();
         w.flush_us = 0.0;
-        w.checksum = fnv1a64(out.data(), produced * sizeof(gr_complex));
+        w.checksum = fnv1a64(out.data(), produced * sizeof(std::complex<float>));
         return w;
     }
 
@@ -351,7 +350,7 @@ WindowResult run_window(Core& core,
         std::chrono::duration<double, std::micro>(t2 - t1).count();
     w.flush_us =
         std::chrono::duration<double, std::micro>(t3 - t2).count();
-    w.checksum = fnv1a64(out.data(), produced * sizeof(gr_complex));
+    w.checksum = fnv1a64(out.data(), produced * sizeof(std::complex<float>));
     return w;
 }
 
@@ -376,7 +375,7 @@ int benchmark_core(const Options& opt,
     // Same grant the pipeline uses (cf32_work.size() == expected_len in the
     // steady state) plus a little slack so the drain cannot be truncated by
     // the buffer itself.
-    std::vector<gr_complex> out(expect + 4096, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> out(expect + 4096, std::complex<float>(0.0f, 0.0f));
 
     const auto t_prep1 = Clock::now();
     const double prepare_us =
@@ -453,7 +452,7 @@ int benchmark_core(const Options& opt,
             return 3;
         }
         f.write(reinterpret_cast<const char*>(out.data()),
-                static_cast<std::streamsize>(produced_last * sizeof(gr_complex)));
+                static_cast<std::streamsize>(produced_last * sizeof(std::complex<float>)));
         if (!f) {
             std::cerr << "error: write failed for --dump-iq\n";
             return 3;
@@ -502,7 +501,7 @@ int benchmark_core(const Options& opt,
     if (dumped)
         std::printf("  dump-iq           : %s (%zu bytes)\n",
                     opt.dump_iq.c_str(),
-                    produced_last * sizeof(gr_complex));
+                    produced_last * sizeof(std::complex<float>));
 
     // ---- JSON ----
     if (!opt.json.empty()) {

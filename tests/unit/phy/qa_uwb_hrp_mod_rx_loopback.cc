@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -26,7 +26,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -65,12 +64,12 @@ void run_external_live_template_demod(const std::string& rel_path,
     BOOST_CHECK_EQUAL(want,
                       packet_samples_998p4(64, 8, bytes.size()) + tail_extra);
     scratch.reserve(bytes.size(), want);
-    std::vector<gr_complex> tx(want);
+    std::vector<std::complex<float>> tx(want);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
-    std::vector<gr_complex> tmpl(tx.begin(), tx.begin() + 1016);
+    std::vector<std::complex<float>> tmpl(tx.begin(), tx.begin() + 1016);
     double e = 0.0;
     for (const auto& z : tmpl)
         e += static_cast<double>(z.real()) * z.real() +
@@ -80,7 +79,7 @@ void run_external_live_template_demod(const std::string& rel_path,
         z *= inv;
 
     const size_t t0 = 9984;
-    std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> iq(t0 + n + 8192, std::complex<float>(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
@@ -111,12 +110,12 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
     const size_t want = packet_samples_998p4(64, 8, bytes.size(), false,
                                              &cfg.pulse);
     scratch.reserve(bytes.size(), want);
-    std::vector<gr_complex> tx(want);
+    std::vector<std::complex<float>> tx(want);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
-    std::vector<gr_complex> tmpl(tx.begin(), tx.begin() + 1016);
+    std::vector<std::complex<float>> tmpl(tx.begin(), tx.begin() + 1016);
     double e = 0.0;
     for (const auto& z : tmpl)
         e += static_cast<double>(z.real()) * z.real() +
@@ -126,7 +125,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
         z *= inv;
 
     const size_t t0 = 9984;
-    std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> iq(t0 + n + 8192, std::complex<float>(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
@@ -192,13 +191,13 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_demodulate_burst_fcs)
     ModConfig cfg;
     ModScratch scratch;
     scratch.reserve(127, 249280);
-    std::vector<gr_complex> tx(249280);
+    std::vector<std::complex<float>> tx(249280);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
 
     const size_t t0 = 9984;
-    std::vector<gr_complex> iq(t0 + n + 4096, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> iq(t0 + n + 4096, std::complex<float>(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -227,12 +226,12 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_no_sts_demod_fcs)
     ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size());
     scratch.reserve(bytes.size(), want);
-    std::vector<gr_complex> tx(want);
+    std::vector<std::complex<float>> tx(want);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
     const size_t t0 = 9984;
-    std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> iq(t0 + n + 8192, std::complex<float>(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "4z2";
@@ -259,14 +258,14 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, bytes.size());
     scratch.reserve(bytes.size(), want);
-    std::vector<gr_complex> tx(want);
+    std::vector<std::complex<float>> tx(want);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
     prof.frame.code_index = 10;
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(std::string(kTestdata) +
                                 "/reference_preamble.bin",
                             tmpl));
@@ -280,7 +279,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
     for (auto& z : tmpl)
         z *= inv;
     const size_t t0 = 9984;
-    std::vector<gr_complex> iq(t0 + n + 8192, gr_complex(0.f, 0.f));
+    std::vector<std::complex<float>> iq(t0 + n + 8192, std::complex<float>(0.f, 0.f));
     std::copy(tx.begin(), tx.end(), iq.begin() + static_cast<std::ptrdiff_t>(t0));
     openuwb::hrp::rx::DemodScratch dscratch;
     dscratch.reserve(iq.size());

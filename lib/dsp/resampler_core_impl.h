@@ -75,7 +75,7 @@ RationalResamplerLmCore<Interp, Decim>::RationalResamplerLmCore(const float* tap
     arms_rev_dup_scaled_.assign(static_cast<size_t>(kInterp) * (2 * H_pad_), 0.0f);
     last_scale_ = 0.0f;
 
-    hist_.assign(H_ > 0 ? H_ - 1 : 0, gr_complex(0.0f, 0.0f));
+    hist_.assign(H_ > 0 ? H_ - 1 : 0, std::complex<float>(0.0f, 0.0f));
     hist_sc16_.assign(H_ > 0 ? H_ - 1 : 0, std::complex<int16_t>(0, 0));
     current_sc16_ = std::complex<int16_t>(0, 0);
 
@@ -306,9 +306,9 @@ const char* RationalResamplerLmCore<Interp, Decim>::transposed_kernel_name() con
     return transposed_ ? transposed_->kernel_name() : "off";
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process(const gr_complex* in,
+typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process(const std::complex<float>* in,
                       size_t ninput,
-                      gr_complex* out,
+                      std::complex<float>* out,
                       size_t max_out)
 {
     const auto t_all0 =
@@ -344,17 +344,17 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
 
     if (hist_n > 0) {
         std::memcpy(work_.data(), hist_.data(),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     }
     size_t wpos = hist_n;
     if (started_held)
         work_[wpos++] = current_;
     if (ninput > 0) {
         std::memcpy(work_.data() + wpos, in,
-                    ninput * sizeof(gr_complex));
+                    ninput * sizeof(std::complex<float>));
         wpos += ninput;
     }
-    std::fill(work_.data() + wpos, work_.data() + wpos + H_pad_ + 16, gr_complex(0.0f, 0.0f));
+    std::fill(work_.data() + wpos, work_.data() + wpos + H_pad_ + 16, std::complex<float>(0.0f, 0.0f));
     const size_t total_w = wpos;
     if (profile_enabled_)
         profile_.ns_assemble += ns_since(t_a0);
@@ -387,7 +387,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     }
     have_current_ = true;
     current_ = (post_i < post_n) ? work_[hist_n + post_i]
-                                 : gr_complex(0.0f, 0.0f);
+                                 : std::complex<float>(0.0f, 0.0f);
 
     ProcessResult r;
     if (loop_kind_ == LoopKind::Legacy) {
@@ -409,7 +409,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     return r;
 }
 template <uint32_t Interp, uint32_t Decim>
-size_t RationalResamplerLmCore<Interp, Decim>::process(const gr_complex* in, size_t ninput, gr_complex* out)
+size_t RationalResamplerLmCore<Interp, Decim>::process(const std::complex<float>* in, size_t ninput, std::complex<float>* out)
 {
     return process(in, ninput, out, SIZE_MAX / 4).produced;
 }
@@ -417,7 +417,7 @@ template <uint32_t Interp, uint32_t Decim>
 typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process_sc16(const std::complex<int16_t>* in_sc16,
                            size_t ninput,
                            float scale,
-                           gr_complex* out,
+                           std::complex<float>* out,
                            size_t max_out)
 {
     const auto t_all0 =
@@ -514,7 +514,7 @@ template <uint32_t Interp, uint32_t Decim>
 size_t RationalResamplerLmCore<Interp, Decim>::process_sc16(const std::complex<int16_t>* in_sc16,
                     size_t ninput,
                     float scale,
-                    gr_complex* out)
+                    std::complex<float>* out)
 {
     return process_sc16(in_sc16, ninput, scale, out, SIZE_MAX / 4).produced;
 }
@@ -546,7 +546,7 @@ template <uint32_t Interp, uint32_t Decim>
 typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process_window_sc16(const std::complex<int16_t>* in,
                                   size_t ninput,
                                   float scale,
-                                  gr_complex* out,
+                                  std::complex<float>* out,
                                   size_t max_out)
 {
     const size_t lout = expected_output_length(ninput, T_);
@@ -684,7 +684,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     return ProcessResult{ lout, ninput };
 }
 template <uint32_t Interp, uint32_t Decim>
-size_t RationalResamplerLmCore<Interp, Decim>::flush(gr_complex* out, size_t max_out)
+size_t RationalResamplerLmCore<Interp, Decim>::flush(std::complex<float>* out, size_t max_out)
 {
     [[maybe_unused]] const bool first_flush = !flush_mode_;
     flush_mode_ = true;
@@ -724,9 +724,9 @@ size_t RationalResamplerLmCore<Interp, Decim>::flush(gr_complex* out, size_t max
                 std::min<int64_t>(overshoot,
                                   static_cast<int64_t>(hist_n)));
             std::memmove(hist_.data(), hist_.data() + sh,
-                         (hist_n - sh) * sizeof(gr_complex));
+                         (hist_n - sh) * sizeof(std::complex<float>));
             std::fill(hist_.data() + (hist_n - sh),
-                      hist_.data() + hist_n, gr_complex(0.0f, 0.0f));
+                      hist_.data() + hist_n, std::complex<float>(0.0f, 0.0f));
         }
     }
     } // if constexpr (kDecim > kInterp)
@@ -744,13 +744,13 @@ size_t RationalResamplerLmCore<Interp, Decim>::flush(gr_complex* out, size_t max
 
     if (hist_n > 0) {
         std::memcpy(work_.data(), hist_.data(),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     }
     size_t wpos = hist_n;
     if (have_current_) {
         work_[wpos++] = current_;
     }
-    std::fill(work_.data() + wpos, work_.data() + need, gr_complex(0.0f, 0.0f));
+    std::fill(work_.data() + wpos, work_.data() + need, std::complex<float>(0.0f, 0.0f));
 
     size_t post_i = 0;
     while (produced < max_out && output_items_ < Lout) {
@@ -766,14 +766,14 @@ size_t RationalResamplerLmCore<Interp, Decim>::flush(gr_complex* out, size_t max
     if (hist_n > 0) {
         const size_t cur = hist_n + post_i;
         std::memcpy(hist_.data(), work_.data() + (cur - hist_n),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     }
     have_current_ = false;
-    current_ = gr_complex(0.0f, 0.0f);
+    current_ = std::complex<float>(0.0f, 0.0f);
     return produced;
 }
 template <uint32_t Interp, uint32_t Decim>
-size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16(gr_complex* out, size_t max_out)
+size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16(std::complex<float>* out, size_t max_out)
 {
     is_sc16_mode_ = true;
     return flush(out, max_out);
@@ -787,11 +787,11 @@ bool RationalResamplerLmCore<Interp, Decim>::flush_complete() const
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::reset()
 {
-    std::fill(hist_.begin(), hist_.end(), gr_complex(0.0f, 0.0f));
+    std::fill(hist_.begin(), hist_.end(), std::complex<float>(0.0f, 0.0f));
     std::fill(hist_sc16_.begin(), hist_sc16_.end(), std::complex<int16_t>(0, 0));
     ctr_ = 0;
     have_current_ = false;
-    current_ = gr_complex(0.0f, 0.0f);
+    current_ = std::complex<float>(0.0f, 0.0f);
     current_sc16_ = std::complex<int16_t>(0, 0);
     is_sc16_mode_ = false;
     input_items_ = 0;
@@ -984,12 +984,12 @@ void RationalResamplerLmCore<Interp, Decim>::update_hist_from_work(size_t total_
     if (total_w >= hist_n) {
         std::memcpy(hist_.data(),
                     work_.data() + (total_w - hist_n),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     } else {
-        std::fill(hist_.begin(), hist_.end(), gr_complex(0.0f, 0.0f));
+        std::fill(hist_.begin(), hist_.end(), std::complex<float>(0.0f, 0.0f));
         std::memcpy(hist_.data() + (hist_n - total_w),
                     work_.data(),
-                    total_w * sizeof(gr_complex));
+                    total_w * sizeof(std::complex<float>));
     }
 }
 template <uint32_t Interp, uint32_t Decim>
@@ -1093,8 +1093,8 @@ void RationalResamplerLmCore<Interp, Decim>::build_fixed_phase_schedule()
     }
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_scalar(const float* trev,
-                             const gr_complex* win,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_scalar(const float* trev,
+                             const std::complex<float>* win,
                              size_t H)
 {
     float r0 = 0, r1 = 0, r2 = 0, r3 = 0;
@@ -1116,10 +1116,10 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
         acc_re += trev[q] * win[q].real();
         acc_im += trev[q] * win[q].imag();
     }
-    return gr_complex(acc_re, acc_im);
+    return std::complex<float>(acc_re, acc_im);
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_scalar_sc16(const float* trev_dup_scaled,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_scalar_sc16(const float* trev_dup_scaled,
                                          const std::complex<int16_t>* win,
                                          size_t H) noexcept
 {
@@ -1147,11 +1147,11 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
         acc_re += h * static_cast<float>(win[q].real());
         acc_im += h * static_cast<float>(win[q].imag());
     }
-    return gr_complex(acc_re, acc_im);
+    return std::complex<float>(acc_re, acc_im);
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_volk(const float* trev,
-                           const gr_complex* win,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_volk(const float* trev,
+                           const std::complex<float>* win,
                            size_t H)
 {
     return fir_scalar(trev, win, H);
@@ -1165,8 +1165,8 @@ __m256 RationalResamplerLmCore<Interp, Decim>::load_sc16_x4_as_ps(const std::com
     return _mm256_cvtepi32_ps(v32);
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_avx2(const float* trev_dup,
-                           const gr_complex* win,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_avx2(const float* trev_dup,
+                           const std::complex<float>* win,
                            size_t H_pad)
 {
     __m256 acc0 = _mm256_setzero_ps();
@@ -1190,10 +1190,10 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
     const __m128 im2 = _mm_add_ps(sh, _mm_movehl_ps(sh, sh));
     float re = _mm_cvtss_f32(re2);
     float im = _mm_cvtss_f32(im2);
-    return gr_complex(re, im);
+    return std::complex<float>(re, im);
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16(const float* trev_dup_scaled,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16(const float* trev_dup_scaled,
                                        const std::complex<int16_t>* win,
                                        size_t H_pad) noexcept
 {
@@ -1216,7 +1216,7 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
     const __m128 im2 = _mm_add_ps(sh, _mm_movehl_ps(sh, sh));
     float re = _mm_cvtss_f32(re2);
     float im = _mm_cvtss_f32(im2);
-    return gr_complex(re, im);
+    return std::complex<float>(re, im);
 }
 
 // RS-4 note (2026-11-19): a compile-time reuse-mask specialisation and a
@@ -1234,7 +1234,7 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x(const float* h_bas
                                     uint8_t arm2, const std::complex<int16_t>* win2,
                                     uint8_t arm3, const std::complex<int16_t>* win3,
                                     size_t H_pad,
-                                    gr_complex* dest4) noexcept
+                                    std::complex<float>* dest4) noexcept
 {
     const float* h0_ptr = h_base + static_cast<size_t>(arm0) * h_stride;
     const float* h1_ptr = h_base + static_cast<size_t>(arm1) * h_stride;
@@ -1295,12 +1295,12 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x(const float* h_bas
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::fir_avx2_4x(const float* h_base,
                                size_t h_stride,
-                               uint8_t arm0, const gr_complex* win0,
-                               uint8_t arm1, const gr_complex* win1,
-                               uint8_t arm2, const gr_complex* win2,
-                               uint8_t arm3, const gr_complex* win3,
+                               uint8_t arm0, const std::complex<float>* win0,
+                               uint8_t arm1, const std::complex<float>* win1,
+                               uint8_t arm2, const std::complex<float>* win2,
+                               uint8_t arm3, const std::complex<float>* win3,
                                size_t H_pad,
-                               gr_complex* dest4) noexcept
+                               std::complex<float>* dest4) noexcept
 {
     const float* h0_ptr = h_base + static_cast<size_t>(arm0) * h_stride;
     const float* h1_ptr = h_base + static_cast<size_t>(arm1) * h_stride;
@@ -1396,7 +1396,7 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x_hp(const float* h0
                                        const std::complex<int16_t>* win3,
                                        size_t hpad_rt,
                                        uint8_t reuse,
-                                       gr_complex* dest4) noexcept
+                                       std::complex<float>* dest4) noexcept
 {
     const size_t HP = (H_PAD != 0) ? H_PAD : hpad_rt;
     const bool w1_same = (reuse & 2u) != 0u;
@@ -1452,7 +1452,7 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x_hp(const float* h0
 }
 #endif
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::filter_window_sc16(uint32_t arm_idx,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window_sc16(uint32_t arm_idx,
                               const std::complex<int16_t>* win_oldest) const
 {
     switch (fir_kind_) {
@@ -1502,8 +1502,8 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
     return fir_scalar_sc16(trev_dup_scaled, win_oldest, H_);
 }
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::filter_window(uint32_t arm_idx,
-                         const gr_complex* win_oldest) const
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window(uint32_t arm_idx,
+                         const std::complex<float>* win_oldest) const
 {
     switch (fir_kind_) {
     case FirKind::Scalar: {
@@ -1590,7 +1590,7 @@ template <uint32_t Interp, uint32_t Decim>
 template <size_t H_PAD>
 void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1_avx2_hp(const std::complex<int16_t>* base_win,
                                    size_t n_mb,
-                                   gr_complex* dest)
+                                   std::complex<float>* dest)
 {
     const float* const h_base = arms_rev_dup_scaled_.data();
     const FixedPhaseGroup* const groups = fp_groups_.data();
@@ -1598,7 +1598,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1_avx2_hp(const
     for (size_t mb = 0; mb < n_mb; ++mb) {
         const std::complex<int16_t>* const base =
             base_win + mb * static_cast<size_t>(kDecim);
-        gr_complex* const d = dest + mb * kInterp;
+        std::complex<float>* const d = dest + mb * kInterp;
         for (uint32_t g = 0; g < kMacroblockGroups; ++g) {
             const FixedPhaseGroup& e = groups[g];
             fir_sc16_4x_hp_any<H_PAD, false>(
@@ -1621,7 +1621,7 @@ template <uint32_t Interp, uint32_t Decim>
 template <size_t H_PAD>
 void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1_avx512_hp(const std::complex<int16_t>* base_win,
                                      size_t n_mb,
-                                     gr_complex* dest)
+                                     std::complex<float>* dest)
 {
     const auto* desc =
         reinterpret_cast<const simd::avx512::C1GroupDesc*>(
@@ -1655,7 +1655,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1_avx512_hp(con
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1(const std::complex<int16_t>* base_win,
                            size_t n_mb,
-                           gr_complex* dest)
+                           std::complex<float>* dest)
 {
 #if UWB_RESAMP_HAVE_AVX512
     if (fir_kind_ == FirKind::Avx512) {
@@ -1698,7 +1698,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_c1(const std::co
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_sc16(const std::complex<int16_t>* base_win,
                              size_t n_mb,
-                             gr_complex* dest)
+                             std::complex<float>* dest)
 {
     if (n_mb == 0)
         return;
@@ -1725,7 +1725,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_sc16(const std::
         for (size_t mb = 0; mb < n_mb; ++mb) {
             const std::complex<int16_t>* const base =
                 base_win + mb * static_cast<size_t>(kDecim);
-            gr_complex* const d = dest + mb * kInterp;
+            std::complex<float>* const d = dest + mb * kInterp;
             size_t cur = 0;
             uint32_t o = 0;
             for (; o + 4 <= kInterp; o += 4) {
@@ -1753,7 +1753,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_sc16(const std::
     for (size_t mb = 0; mb < n_mb; ++mb) {
         const std::complex<int16_t>* const base =
             base_win + mb * static_cast<size_t>(kDecim);
-        gr_complex* const d = dest + mb * kInterp;
+        std::complex<float>* const d = dest + mb * kInterp;
         size_t cur = 0;
         for (uint32_t o = 0; o < kInterp; ++o) {
             d[o] = filter_window_sc16(arms[o], base + cur);
@@ -1763,7 +1763,7 @@ void RationalResamplerLmCore<Interp, Decim>::window_macroblocks_sc16(const std::
 }
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::window_macroblock_sc16(const std::complex<int16_t>* base_win,
-                            gr_complex* dest)
+                            std::complex<float>* dest)
 {
     window_macroblocks_sc16(base_win, 1, dest);
 }
@@ -1788,7 +1788,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                          bool started_held,
                          size_t ninput,
                          size_t total_w,
-                         gr_complex* out,
+                         std::complex<float>* out,
                          size_t max_out)
 {
     const auto t_f0 =
@@ -1830,7 +1830,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
         const size_t cur = hist_n + post_i;
         std::memcpy(hist_.data(),
                     work_.data() + (cur - hist_n),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     }
     have_current_ = true;
     current_ = work_[hist_n + post_i];
@@ -1850,7 +1850,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                              bool started_held,
                              size_t ninput,
                              size_t total_w,
-                             gr_complex* out,
+                             std::complex<float>* out,
                              size_t max_out)
 {
     size_t produced = 0;
@@ -1915,7 +1915,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
 
         const auto t_f0 =
             profile_enabled_ ? Clock::now() : Clock::time_point{};
-        gr_complex* dest = out + produced;
+        std::complex<float>* dest = out + produced;
 #if UWB_RESAMP_HAVE_AVX2
         if (use_avx2) {
             const float* h_base = arms_rev_dup_.data();
@@ -1923,16 +1923,16 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
 
             uint32_t o = 0;
             for (; o + 4 <= kInterp; o += 4) {
-                const gr_complex* win0 =
+                const std::complex<float>* win0 =
                     work_.data() + (hist_n + cur_post + 1 - H_);
                 cur_post += advs[o];
-                const gr_complex* win1 =
+                const std::complex<float>* win1 =
                     work_.data() + (hist_n + cur_post + 1 - H_);
                 cur_post += advs[o + 1];
-                const gr_complex* win2 =
+                const std::complex<float>* win2 =
                     work_.data() + (hist_n + cur_post + 1 - H_);
                 cur_post += advs[o + 2];
-                const gr_complex* win3 =
+                const std::complex<float>* win3 =
                     work_.data() + (hist_n + cur_post + 1 - H_);
                 cur_post += advs[o + 3];
 
@@ -2010,7 +2010,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
         const size_t cur = hist_n + post_i;
         std::memcpy(hist_.data(),
                     work_.data() + (cur - hist_n),
-                    hist_n * sizeof(gr_complex));
+                    hist_n * sizeof(std::complex<float>));
     }
     have_current_ = true;
     current_ = work_[hist_n + post_i];
@@ -2030,7 +2030,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                               bool started_held,
                               size_t ninput,
                               size_t total_w,
-                              gr_complex* out,
+                              std::complex<float>* out,
                               size_t max_out)
 {
     const auto t_f0 =
@@ -2092,7 +2092,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                                   bool started_held,
                                   size_t ninput,
                                   size_t total_w,
-                                  gr_complex* out,
+                                  std::complex<float>* out,
                                   size_t max_out)
 {
     // Round-2 kernel candidate C1 (C2 was removed).  Exactly ONE predicted branch per
@@ -2154,7 +2154,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
 
         const auto t_f0 =
             profile_enabled_ ? Clock::now() : Clock::time_point{};
-        gr_complex* dest = out + produced;
+        std::complex<float>* dest = out + produced;
 
 #if UWB_RESAMP_HAVE_AVX2
         if (fir_kind_ == FirKind::Avx2) {
@@ -2290,7 +2290,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                                      bool started_held,
                                      size_t ninput,
                                      size_t total_w,
-                                     gr_complex* out,
+                                     std::complex<float>* out,
                                      size_t produced,
                                      size_t max_out)
 {
@@ -2346,7 +2346,7 @@ void RationalResamplerLmCore<Interp, Decim>::fir_sc16_4x_hp_any(
     const std::complex<int16_t>* w1,
     const std::complex<int16_t>* w2,
     const std::complex<int16_t>* w3,
-    size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+    size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
 #if UWB_RESAMP_HAVE_AVX512
     if constexpr (AVX512) {
@@ -2373,7 +2373,7 @@ void RationalResamplerLmCore<Interp, Decim>::fir_sc16_4x_hp_any(
 }
 template <uint32_t Interp, uint32_t Decim>
 template <bool AVX512>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::fir_sc16_any(
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_sc16_any(
     const float* taps, const std::complex<int16_t>* win, size_t hpad)
 {
 #if UWB_RESAMP_HAVE_AVX512
@@ -2400,7 +2400,7 @@ template <bool FP, size_t H_PAD, bool AVX512>
 size_t RationalResamplerLmCore<Interp, Decim>::run_mb_sc16_candidate(size_t hist_n,
                              size_t post_n,
                              size_t& post_i,
-                             gr_complex* out,
+                             std::complex<float>* out,
                              size_t max_out)
 {
     size_t produced = 0;
@@ -2471,7 +2471,7 @@ size_t RationalResamplerLmCore<Interp, Decim>::run_mb_sc16_candidate(size_t hist
                 const size_t base_idx =
                     hist_n + post_i + mb * static_cast<size_t>(kDecim) +
                     1 - H_;
-                gr_complex* const dest = out + produced + mb * kInterp;
+                std::complex<float>* const dest = out + produced + mb * kInterp;
                 for (uint32_t g = 0; g < kMacroblockGroups; ++g) {
                     const FixedPhaseGroup& d = groups[g];
                     fir_sc16_4x_hp_any<H_PAD, false>(
@@ -2506,7 +2506,7 @@ size_t RationalResamplerLmCore<Interp, Decim>::run_mb_sc16_candidate(size_t hist
         for (size_t mb = 0; mb < n_mb; ++mb) {
             const size_t base_idx =
                 hist_n + post_i + mb * static_cast<size_t>(kDecim) + 1 - H_;
-            gr_complex* const dest = out + produced + mb * kInterp;
+            std::complex<float>* const dest = out + produced + mb * kInterp;
             size_t cur = 0;
             const uint32_t sched_base =
                 static_cast<uint32_t>(ctr_) * kInterp;
@@ -2539,7 +2539,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
                                             bool started_held,
                                             size_t ninput,
                                             size_t total_w,
-                                            gr_complex* out,
+                                            std::complex<float>* out,
                                             size_t max_out)
 {
     const auto t0 = profile_enabled_ ? Clock::now() : Clock::time_point{};
@@ -2611,7 +2611,7 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
  * still uses the AVX-512 single-output kernel.
  */
 template <uint32_t Interp, uint32_t Decim>
-typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmCore<Interp, Decim>::filter_window_sc16_mt(uint32_t arm_idx,
+std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window_sc16_mt(uint32_t arm_idx,
                                  const std::complex<int16_t>* win) const
 {
 #if UWB_RESAMP_HAVE_AVX512 && UWB_RESAMP_HAVE_AVX2
@@ -2624,7 +2624,7 @@ typename RationalResamplerLmCore<Interp, Decim>::gr_complex RationalResamplerLmC
     return filter_window_sc16(arm_idx, win);
 }
 template <uint32_t Interp, uint32_t Decim>
-size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16_internal(gr_complex* out,
+size_t RationalResamplerLmCore<Interp, Decim>::flush_sc16_internal(std::complex<float>* out,
                            size_t max_out,
                            bool first_flush,
                            uint64_t N,

@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -28,7 +28,6 @@ namespace avx512 {
 namespace {
 
 using sc16 = std::complex<int16_t>;
-using gr_complex = std::complex<float>;
 
 #define UWB_AVX512_TARGET \
     __attribute__((target("avx512f,avx512bw,avx512dq,avx512vl")))
@@ -58,13 +57,13 @@ UWB_AVX512_TARGET inline __m128 reduce_to_128(__m512 acc) noexcept
 }
 
 /** Full scalar reduction, identical to the AVX2 fir_avx2_sc16() tail. */
-UWB_AVX512_TARGET inline gr_complex reduce_to_complex(__m512 acc) noexcept
+UWB_AVX512_TARGET inline std::complex<float> reduce_to_complex(__m512 acc) noexcept
 {
     const __m128 s = reduce_to_128(acc);
     const __m128 sh = _mm_movehdup_ps(s);
     const __m128 re2 = _mm_add_ps(s, _mm_movehl_ps(s, s));
     const __m128 im2 = _mm_add_ps(sh, _mm_movehl_ps(sh, sh));
-    return gr_complex(_mm_cvtss_f32(re2), _mm_cvtss_f32(im2));
+    return std::complex<float>(_mm_cvtss_f32(re2), _mm_cvtss_f32(im2));
 }
 
 /**
@@ -87,7 +86,7 @@ fir_sc16_4x_impl(const float* h0, const float* h1,
                  const float* h2, const float* h3,
                  const sc16* win0, const sc16* win1,
                  const sc16* win2, const sc16* win3,
-                 size_t hpad_rt, uint8_t reuse, gr_complex* dest4) noexcept
+                 size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4) noexcept
 {
     const size_t HP = (H_PAD != 0) ? H_PAD : hpad_rt;
     const bool w1_same = (reuse & 2u) != 0u;
@@ -159,7 +158,7 @@ UWB_AVX512_TARGET inline void
 fir_sc16_4x_slide_impl(const float* h0, const float* h1,
                        const float* h2, const float* h3,
                        const sc16* win0, int d1, int d2, int d3,
-                       size_t hpad_rt, gr_complex* dest4) noexcept
+                       size_t hpad_rt, std::complex<float>* dest4) noexcept
 {
     const size_t HP = (H_PAD != 0) ? H_PAD : hpad_rt;
 
@@ -219,7 +218,7 @@ fir_sc16_4x_slide_impl(const float* h0, const float* h1,
 } // namespace
 
 UWB_AVX512_TARGET
-gr_complex fir_sc16(const float* taps_scaled, const sc16* win, size_t hpad)
+std::complex<float> fir_sc16(const float* taps_scaled, const sc16* win, size_t hpad)
 {
     __m512 acc = _mm512_setzero_ps();
     for (size_t q = 0; q < hpad; q += 8) {
@@ -237,7 +236,7 @@ void fir_sc16_4x(const float* h_base,
                  uint8_t arm2, const sc16* win2,
                  uint8_t arm3, const sc16* win3,
                  size_t hpad,
-                 gr_complex* dest4)
+                 std::complex<float>* dest4)
 {
     const float* h0 = h_base + static_cast<size_t>(arm0) * h_stride;
     const float* h1 = h_base + static_cast<size_t>(arm1) * h_stride;
@@ -263,9 +262,9 @@ template <size_t H_PAD>
 UWB_AVX512_TARGET inline void
 fir_cf32_4x_impl(const float* h0, const float* h1,
                  const float* h2, const float* h3,
-                 const gr_complex* win0, const gr_complex* win1,
-                 const gr_complex* win2, const gr_complex* win3,
-                 size_t hpad_rt, uint8_t reuse, gr_complex* dest4) noexcept
+                 const std::complex<float>* win0, const std::complex<float>* win1,
+                 const std::complex<float>* win2, const std::complex<float>* win3,
+                 size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4) noexcept
 {
     const size_t HP = (H_PAD != 0) ? H_PAD : hpad_rt;
     const bool w1_same = (reuse & 2u) != 0u;
@@ -315,7 +314,7 @@ fir_cf32_4x_impl(const float* h0, const float* h1,
 } // namespace
 
 UWB_AVX512_TARGET
-gr_complex fir_cf32(const float* taps_dup, const gr_complex* win, size_t hpad)
+std::complex<float> fir_cf32(const float* taps_dup, const std::complex<float>* win, size_t hpad)
 {
     __m512 acc = _mm512_setzero_ps();
     const float* const xp = reinterpret_cast<const float*>(win);
@@ -329,12 +328,12 @@ gr_complex fir_cf32(const float* taps_dup, const gr_complex* win, size_t hpad)
 UWB_AVX512_TARGET
 void fir_cf32_4x(const float* h_base,
                  size_t h_stride,
-                 uint8_t arm0, const gr_complex* win0,
-                 uint8_t arm1, const gr_complex* win1,
-                 uint8_t arm2, const gr_complex* win2,
-                 uint8_t arm3, const gr_complex* win3,
+                 uint8_t arm0, const std::complex<float>* win0,
+                 uint8_t arm1, const std::complex<float>* win1,
+                 uint8_t arm2, const std::complex<float>* win2,
+                 uint8_t arm3, const std::complex<float>* win3,
                  size_t hpad,
-                 gr_complex* dest4)
+                 std::complex<float>* dest4)
 {
     const float* h0 = h_base + static_cast<size_t>(arm0) * h_stride;
     const float* h1 = h_base + static_cast<size_t>(arm1) * h_stride;
@@ -358,7 +357,7 @@ void fir_sc16_4x_hp16(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
     fir_sc16_4x_impl<16, true>(h0, h1, h2, h3, win0, win1, win2, win3, hpad_rt,
                          reuse, dest4);
@@ -369,7 +368,7 @@ void fir_sc16_4x_hp24(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
     fir_sc16_4x_impl<24, true>(h0, h1, h2, h3, win0, win1, win2, win3, hpad_rt,
                          reuse, dest4);
@@ -380,7 +379,7 @@ void fir_sc16_4x_hp32(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
     fir_sc16_4x_impl<32, true>(h0, h1, h2, h3, win0, win1, win2, win3, hpad_rt,
                          reuse, dest4);
@@ -391,7 +390,7 @@ void fir_sc16_4x_hp48(const float* h0, const float* h1,
                       const float* h2, const float* h3,
                       const sc16* win0, const sc16* win1,
                       const sc16* win2, const sc16* win3,
-                      size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+                      size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
     fir_sc16_4x_impl<48, true>(h0, h1, h2, h3, win0, win1, win2, win3, hpad_rt,
                          reuse, dest4);
@@ -402,7 +401,7 @@ void fir_sc16_4x_generic(const float* h0, const float* h1,
                          const float* h2, const float* h3,
                          const sc16* win0, const sc16* win1,
                          const sc16* win2, const sc16* win3,
-                         size_t hpad_rt, uint8_t reuse, gr_complex* dest4)
+                         size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4)
 {
     fir_sc16_4x_impl<0, true>(h0, h1, h2, h3, win0, win1, win2, win3, hpad_rt,
                         reuse, dest4);
@@ -415,7 +414,7 @@ UWB_AVX512_TARGET inline void
 fir_sc16_macroblock_c1_impl(const float* h_base,
                             const C1GroupDesc* groups, size_t ngroups,
                             const sc16* base_win, size_t hpad_rt,
-                            gr_complex* dest,
+                            std::complex<float>* dest,
                             const C1TailDesc* tails, size_t ntails) noexcept
 {
     for (size_t g = 0; g < ngroups; ++g) {
@@ -459,7 +458,7 @@ fir_sc16_macroblocks_c1_impl(const float* h_base,
                              size_t n_macroblocks, size_t decim, size_t nout,
                              const C1TailDesc* tails, size_t ntails,
                              const sc16* base_win, size_t hpad_rt,
-                             gr_complex* dest) noexcept
+                             std::complex<float>* dest) noexcept
 {
     for (size_t mb = 0; mb < n_macroblocks; ++mb) {
         fir_sc16_macroblock_c1_impl<H_PAD>(
@@ -473,7 +472,7 @@ fir_sc16_macroblocks_c1_impl(const float* h_base,
 UWB_AVX512_TARGET
 void fir_sc16_macroblock_c1_hp16(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest)
+                                 const sc16* base_win, std::complex<float>* dest)
 {
     // Single-macroblock form has no leftover-output descriptors available;
     // callers that need them use the batched entry point.
@@ -484,7 +483,7 @@ void fir_sc16_macroblock_c1_hp16(const float* h_base,
 UWB_AVX512_TARGET
 void fir_sc16_macroblock_c1_hp24(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest)
+                                 const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblock_c1_impl<24>(h_base, groups, ngroups, base_win, 0,
                                     dest, nullptr, 0);
@@ -493,7 +492,7 @@ void fir_sc16_macroblock_c1_hp24(const float* h_base,
 UWB_AVX512_TARGET
 void fir_sc16_macroblock_c1_hp32(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest)
+                                 const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblock_c1_impl<32>(h_base, groups, ngroups, base_win, 0,
                                     dest, nullptr, 0);
@@ -502,7 +501,7 @@ void fir_sc16_macroblock_c1_hp32(const float* h_base,
 UWB_AVX512_TARGET
 void fir_sc16_macroblock_c1_hp48(const float* h_base,
                                  const C1GroupDesc* groups, size_t ngroups,
-                                 const sc16* base_win, gr_complex* dest)
+                                 const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblock_c1_impl<48>(h_base, groups, ngroups, base_win, 0,
                                     dest, nullptr, 0);
@@ -512,7 +511,7 @@ UWB_AVX512_TARGET
 void fir_sc16_macroblock_c1_generic(const float* h_base,
                                     const C1GroupDesc* groups, size_t ngroups,
                                     const sc16* base_win, size_t hpad,
-                                    gr_complex* dest)
+                                    std::complex<float>* dest)
 {
     fir_sc16_macroblock_c1_impl<0>(h_base, groups, ngroups, base_win, hpad,
                                    dest, nullptr, 0);
@@ -523,7 +522,7 @@ void fir_sc16_macroblocks_c1_hp16(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest)
+                                  const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblocks_c1_impl<16>(h_base, groups, ngroups, n_macroblocks,
                                      decim, nout, tails, ntails, base_win, 0,
@@ -535,7 +534,7 @@ void fir_sc16_macroblocks_c1_hp24(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest)
+                                  const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblocks_c1_impl<24>(h_base, groups, ngroups, n_macroblocks,
                                      decim, nout, tails, ntails, base_win, 0,
@@ -547,7 +546,7 @@ void fir_sc16_macroblocks_c1_hp32(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest)
+                                  const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblocks_c1_impl<32>(h_base, groups, ngroups, n_macroblocks,
                                      decim, nout, tails, ntails, base_win, 0,
@@ -559,7 +558,7 @@ void fir_sc16_macroblocks_c1_hp48(const float* h_base,
                                   const C1GroupDesc* groups, size_t ngroups,
                                   size_t n_macroblocks, size_t decim, size_t nout,
                                   const C1TailDesc* tails, size_t ntails,
-                                  const sc16* base_win, gr_complex* dest)
+                                  const sc16* base_win, std::complex<float>* dest)
 {
     fir_sc16_macroblocks_c1_impl<48>(h_base, groups, ngroups, n_macroblocks,
                                      decim, nout, tails, ntails, base_win, 0,
@@ -572,7 +571,7 @@ void fir_sc16_macroblocks_c1_generic(const float* h_base,
                                      size_t n_macroblocks, size_t decim,
                                      size_t nout, const C1TailDesc* tails,
                                      size_t ntails, const sc16* base_win,
-                                     size_t hpad, gr_complex* dest)
+                                     size_t hpad, std::complex<float>* dest)
 {
     fir_sc16_macroblocks_c1_impl<0>(h_base, groups, ngroups, n_macroblocks,
                                     decim, nout, tails, ntails, base_win, hpad,
@@ -584,11 +583,11 @@ void fir_sc16_macroblock(const float* h_base, size_t h_stride,
                          const uint8_t* arms, const uint8_t* advs,
                          const sc16* base_win, size_t decim,
                          size_t n_macroblocks, size_t nout, size_t hpad,
-                         gr_complex* dest)
+                         std::complex<float>* dest)
 {
     for (size_t mb = 0; mb < n_macroblocks; ++mb) {
         const sc16* const win = base_win + mb * decim;
-        gr_complex* const d = dest + mb * nout;
+        std::complex<float>* const d = dest + mb * nout;
         size_t cur = 0;
         size_t o = 0;
         for (; o + 4 <= nout; o += 4) {
@@ -641,23 +640,23 @@ void fir_sc16_macroblock(const float* h_base, size_t h_stride,
 UWB_AVX512_TARGET
 void fir_cf32_macroblock(const float* h_base, size_t h_stride,
                          const uint8_t* arms, const uint8_t* advs,
-                         const gr_complex* base_win, size_t decim,
+                         const std::complex<float>* base_win, size_t decim,
                          size_t n_macroblocks, size_t nout, size_t hpad,
-                         gr_complex* dest)
+                         std::complex<float>* dest)
 {
     for (size_t mb = 0; mb < n_macroblocks; ++mb) {
-        const gr_complex* const win = base_win + mb * decim;
-        gr_complex* const d = dest + mb * nout;
+        const std::complex<float>* const win = base_win + mb * decim;
+        std::complex<float>* const d = dest + mb * nout;
         size_t cur = 0;
         size_t o = 0;
         for (; o + 4 <= nout; o += 4) {
-            const gr_complex* const w0 = win + cur;
+            const std::complex<float>* const w0 = win + cur;
             cur += advs[o];
-            const gr_complex* const w1 = win + cur;
+            const std::complex<float>* const w1 = win + cur;
             cur += advs[o + 1];
-            const gr_complex* const w2 = win + cur;
+            const std::complex<float>* const w2 = win + cur;
             cur += advs[o + 2];
-            const gr_complex* const w3 = win + cur;
+            const std::complex<float>* const w3 = win + cur;
             cur += advs[o + 3];
 
             uint8_t reuse = 0;

@@ -7,9 +7,9 @@
 namespace {
 
 struct HeavyGridFixture {
-    std::vector<gr_complex> sync;
+    std::vector<std::complex<float>> sync;
     std::vector<int8_t> sfd_seq;
-    std::vector<gr_complex> sfd_wf;
+    std::vector<std::complex<float>> sfd_wf;
     size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     size_t reps = 256;
     int64_t pre = 8192;
@@ -42,7 +42,7 @@ struct HeavyGridFixture {
         tr.detected_peaks = reps;
         tr.peak_samples.push_back(start + static_cast<int64_t>(sym - 1));
         tr.peak_metrics.push_back(0.5f);
-        tr.peak_corr.push_back(gr_complex(1.0f, 0.0f));
+        tr.peak_corr.push_back(std::complex<float>(1.0f, 0.0f));
         tr.ok = true;
         return tr;
     }
@@ -66,7 +66,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
         int within2 = 0;
         int64_t worst = 0;
         for (int f = 0; f < kFrames; ++f) {
-            std::vector<gr_complex> rx(fix.n, gr_complex(0.0f, 0.0f));
+            std::vector<std::complex<float>> rx(fix.n, std::complex<float>(0.0f, 0.0f));
             for (size_t i = 0; i < fix.reps; ++i)
                 std::copy(fix.sync.begin(),
                           fix.sync.end(),
@@ -78,7 +78,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
             std::mt19937 rng(9000u + static_cast<uint32_t>(f));
             std::normal_distribution<float> g(0.0f, 1.0f);
             for (auto& v : rx)
-                v += gr_complex(sigma * g(rng), sigma * g(rng));
+                v += std::complex<float>(sigma * g(rng), sigma * g(rng));
             if (check_shifted_backtrack && f == 0) {
                 auto shifted = fix.make_tr(
                     fix.true_start - 4 * static_cast<int64_t>(fix.sym) - 20);
@@ -141,11 +141,11 @@ void run_noise_sweep(bool fast_sfd)
 
     int false_alarms = 0;
     for (int w = 0; w < 200; ++w) {
-        std::vector<gr_complex> rx(fix.n, gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> rx(fix.n, std::complex<float>(0.0f, 0.0f));
         std::mt19937 rng(70000u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : rx)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         TimingResult tr = fix.make_tr(fix.true_start);
         DemodScratch scratch;
         scratch.reserve(rx.size());

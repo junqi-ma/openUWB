@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -68,7 +68,6 @@
 using openuwb::dsp::RationalResampler48_65Core;
 using openuwb::dsp::RationalResampler65_32Core;
 using openuwb::dsp::RationalResampler65_48Core;
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 namespace {
@@ -188,11 +187,11 @@ std::vector<sc16> make_sc16_input(size_t n, uint32_t seed)
     return v;
 }
 
-std::vector<gr_complex> to_cf32(const std::vector<sc16>& in, float scale)
+std::vector<std::complex<float>> to_cf32(const std::vector<sc16>& in, float scale)
 {
-    std::vector<gr_complex> v(in.size());
+    std::vector<std::complex<float>> v(in.size());
     for (size_t i = 0; i < v.size(); ++i)
-        v[i] = gr_complex(static_cast<float>(in[i].real()) * scale,
+        v[i] = std::complex<float>(static_cast<float>(in[i].real()) * scale,
                           static_cast<float>(in[i].imag()) * scale);
     return v;
 }
@@ -205,13 +204,13 @@ std::vector<gr_complex> to_cf32(const std::vector<sc16>& in, float scale)
  * (that is the only way to reach run_mt() while nworkers_ stays 1).
  */
 template <typename Core>
-std::vector<gr_complex> run_oneshot_sc16(Core& core,
+std::vector<std::complex<float>> run_oneshot_sc16(Core& core,
                                          const std::vector<sc16>& in,
                                          float scale)
 {
     const size_t expect =
         Core::expected_output_length(in.size(), core.tap_count());
-    std::vector<gr_complex> out(expect + 8192, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> out(expect + 8192, std::complex<float>(0.0f, 0.0f));
     size_t produced = 0;
     if (!in.empty()) {
         auto r = core.process_sc16(in.data(), in.size(), scale, out.data(),
@@ -234,12 +233,12 @@ std::vector<gr_complex> run_oneshot_sc16(Core& core,
 
 /** Same, for the FC32 process() path. */
 template <typename Core>
-std::vector<gr_complex> run_oneshot_cf32(Core& core,
-                                         const std::vector<gr_complex>& in)
+std::vector<std::complex<float>> run_oneshot_cf32(Core& core,
+                                         const std::vector<std::complex<float>>& in)
 {
     const size_t expect =
         Core::expected_output_length(in.size(), core.tap_count());
-    std::vector<gr_complex> out(expect + 8192, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> out(expect + 8192, std::complex<float>(0.0f, 0.0f));
     size_t produced = 0;
     if (!in.empty()) {
         auto r = core.process(in.data(), in.size(), out.data(), out.size());
@@ -260,7 +259,7 @@ std::vector<gr_complex> run_oneshot_cf32(Core& core,
 }
 
 struct StreamResult {
-    std::vector<gr_complex> out;
+    std::vector<std::complex<float>> out;
     size_t process_calls = 0;
     size_t flush_calls = 0;
 };
@@ -278,7 +277,7 @@ StreamResult run_stream_sc16(Core& core,
                              const std::vector<size_t>& chunks)
 {
     StreamResult res;
-    std::vector<gr_complex> buf(std::max<size_t>(max_out, 1));
+    std::vector<std::complex<float>> buf(std::max<size_t>(max_out, 1));
     size_t off = 0;
     size_t ci = 0;
     while (off < in.size()) {
@@ -320,8 +319,8 @@ StreamResult run_stream_sc16(Core& core,
  * as the round-2 gate requires) plus one whole-vector memcmp that also
  * catches -0.0 vs +0.0, which float == hides.
  */
-void require_bit_identical(const std::vector<gr_complex>& got,
-                           const std::vector<gr_complex>& ref,
+void require_bit_identical(const std::vector<std::complex<float>>& got,
+                           const std::vector<std::complex<float>>& ref,
                            const std::string& what)
 {
     BOOST_REQUIRE_MESSAGE(got.size() == ref.size(),
@@ -334,7 +333,7 @@ void require_bit_identical(const std::vector<gr_complex>& got,
     BOOST_CHECK_MESSAGE(
         got.empty() ||
             std::memcmp(got.data(), ref.data(),
-                        got.size() * sizeof(gr_complex)) == 0,
+                        got.size() * sizeof(std::complex<float>)) == 0,
         what + ": bit pattern differs (memcmp) although float == held");
 }
 
@@ -500,14 +499,14 @@ void check_mt_reuse(const std::vector<float>& taps, const std::string& tag)
 
     // Many MT calls in a row: capacity is stable, outputs stay identical.
     Core mt_many(taps);
-    std::vector<gr_complex> many;
+    std::vector<std::complex<float>> many;
     for (int k = 0; k < 8; ++k) {
         auto yk = run_oneshot_sc16(mt_many, in, kUnitScale, 4);
         many.insert(many.end(), yk.begin(), yk.end());
         BOOST_CHECK_EQUAL(mt_many.schedule_scratch_entries(), entries1);
         mt_many.reset();
     }
-    std::vector<gr_complex> expect8;
+    std::vector<std::complex<float>> expect8;
     expect8.reserve(y1.size() * 8);
     for (int k = 0; k < 8; ++k)
         expect8.insert(expect8.end(), y1.begin(), y1.end());
@@ -530,8 +529,8 @@ void check_worker_toggle(const std::vector<float>& taps,
     Core ref(taps); // stays single-core for the whole stream
     Core tog(taps);
 
-    std::vector<gr_complex> y_ref;
-    std::vector<gr_complex> y_tog;
+    std::vector<std::complex<float>> y_ref;
+    std::vector<std::complex<float>> y_tog;
     size_t entries_after_first_mt = 0;
     size_t off = 0;
     for (size_t ci = 0; ci < chunks.size(); ++ci) {
@@ -551,8 +550,8 @@ void check_worker_toggle(const std::vector<float>& taps,
 
         const size_t cap =
             (n * Core::kInterp) / Core::kDecim + 4 * tog.arm_length() + 256;
-        std::vector<gr_complex> buf_r(cap);
-        std::vector<gr_complex> buf_t(cap);
+        std::vector<std::complex<float>> buf_r(cap);
+        std::vector<std::complex<float>> buf_t(cap);
 
         auto rr = ref.process_sc16(in.data() + off, n, kUnitScale, buf_r.data(),
                                    buf_r.size());
@@ -592,7 +591,7 @@ void check_worker_toggle(const std::vector<float>& taps,
                              tag + " toggle");
 
     // Drain both tails with the same grant.
-    std::vector<gr_complex> tail(tail_capacity(tog));
+    std::vector<std::complex<float>> tail(tail_capacity(tog));
     size_t n_tail = 0;
     while ((n_tail = ref.flush(tail.data(), tail.size())) > 0)
         y_ref.insert(y_ref.end(), tail.begin(), tail.begin() + n_tail);
@@ -793,8 +792,8 @@ uint64_t g_candidate_samples = 0;
 uint64_t g_candidate_comparisons = 0;
 
 /** Bit-identity gate that also counts what it compared. */
-void require_bit_identical_counted(const std::vector<gr_complex>& got,
-                                   const std::vector<gr_complex>& ref,
+void require_bit_identical_counted(const std::vector<std::complex<float>>& got,
+                                   const std::vector<std::complex<float>>& ref,
                                    const std::string& what)
 {
     require_bit_identical(got, ref, what);
@@ -852,13 +851,13 @@ const char* pattern_name(Pattern p)
  * the rest of the stream into the macroblock path.
  */
 template <typename Core>
-std::vector<gr_complex> feed_sc16(Core& core,
+std::vector<std::complex<float>> feed_sc16(Core& core,
                                   const std::vector<sc16>& in,
                                   float scale,
                                   size_t max_out)
 {
-    std::vector<gr_complex> acc;
-    std::vector<gr_complex> buf(std::max<size_t>(max_out, 1));
+    std::vector<std::complex<float>> acc;
+    std::vector<std::complex<float>> buf(std::max<size_t>(max_out, 1));
     size_t off = 0;
     while (off < in.size()) {
         size_t cur = in.size() - off;
@@ -877,9 +876,9 @@ std::vector<gr_complex> feed_sc16(Core& core,
 
 /** Drain the flush tail with a generous grant. */
 template <typename Core>
-void drain_sc16(Core& core, std::vector<gr_complex>& acc)
+void drain_sc16(Core& core, std::vector<std::complex<float>>& acc)
 {
-    std::vector<gr_complex> buf(tail_capacity(core));
+    std::vector<std::complex<float>> buf(tail_capacity(core));
     size_t n = 0;
     while ((n = core.flush(buf.data(), buf.size())) > 0)
         acc.insert(acc.end(), buf.begin(), buf.begin() + n);
@@ -909,7 +908,7 @@ void check_scenario(const std::vector<float>& taps,
     Core ref(taps);
     apply_variant(ref, kVariantDefault);
     BOOST_REQUIRE_EQUAL(std::string(ref.sc16_kernel_variant()), "default");
-    const std::vector<gr_complex> y_ref = scenario(ref);
+    const std::vector<std::complex<float>> y_ref = scenario(ref);
 
     const Variant variants[] = { kVariantC1 };
     for (Variant v : variants) {
@@ -917,7 +916,7 @@ void check_scenario(const std::vector<float>& taps,
         apply_variant(cand, v);
         BOOST_REQUIRE_EQUAL(std::string(cand.sc16_kernel_variant()),
                             variant_switch_name(v));
-        const std::vector<gr_complex> y = scenario(cand);
+        const std::vector<std::complex<float>> y = scenario(cand);
         require_bit_identical_counted(y, y_ref,
                                       tag + " [" + variant_switch_name(v) + "]");
     }
@@ -1121,8 +1120,8 @@ void check_candidate_phases(const std::vector<float>& taps, const std::string& t
             }
             check_scenario<Core>(
                 taps, st + " phase=" + std::to_string(p), [&](Core& c) {
-                    std::vector<gr_complex> y;
-                    std::vector<gr_complex> one(1);
+                    std::vector<std::complex<float>> y;
+                    std::vector<std::complex<float>> one(1);
                     size_t off = 0;
                     // Prime: exactly k outputs, one output per call, with a
                     // few input samples per call so the local input is not
@@ -1156,7 +1155,7 @@ void check_candidate_phases(const std::vector<float>& taps, const std::string& t
     // (which only changes kernel selection, never state) is bit-identical to
     // keeping one default core for the whole stream.
     check_scenario<Core>(taps, tag + " mid-stream toggle", [&](Core& c) {
-        std::vector<gr_complex> y;
+        std::vector<std::complex<float>> y;
         size_t off = 0;
         const size_t c0 = N / 4;
         for (int phase = 0; phase < 4; ++phase) {
@@ -1222,12 +1221,12 @@ void check_window_entry(const std::vector<float>& taps, const std::string& tag)
 
             Core ref(taps);
             ref.set_fixed_phase_schedule(fp);
-            const std::vector<gr_complex> y_ref =
+            const std::vector<std::complex<float>> y_ref =
                 run_oneshot_sc16(ref, in, kUnitScale);
 
             Core win(taps);
             win.set_fixed_phase_schedule(fp);
-            std::vector<gr_complex> y(y_ref.size());
+            std::vector<std::complex<float>> y(y_ref.size());
             const auto r = win.process_window_sc16(
                 in.empty() ? nullptr : in.data(), n, kUnitScale, y.data(),
                 y.size());
@@ -1240,7 +1239,7 @@ void check_window_entry(const std::vector<float>& taps, const std::string& tag)
             require_bit_identical_counted(y, y_ref, what + " window entry");
 
             // resample_sc16_window() is the production wrapper around it.
-            std::vector<gr_complex> y2;
+            std::vector<std::complex<float>> y2;
             const size_t made = openuwb::dsp::resample_sc16_window(
                 win, in.empty() ? nullptr : in.data(), n, kUnitScale, y2);
             BOOST_REQUIRE_EQUAL(made, y_ref.size());

@@ -1,4 +1,4 @@
-# Copyright 2011-2020 Free Software Foundation, Inc.
+# Copyright (c) 2026 OpenUWB Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ########################################################################

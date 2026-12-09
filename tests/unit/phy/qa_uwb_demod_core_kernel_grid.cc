@@ -107,7 +107,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_kernel_agrees_with_scalar)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_golden_fcs)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     for (size_t k : { size_t(4), size_t(8) }) {
@@ -129,7 +129,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_golden_fcs)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_bypass_filter_golden_fcs)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -188,7 +188,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
 {
     // Full CIR stage must keep the existing golden tolerances after the FIR
     // rewrite (L2 CIR < 0.01, soft max-diff < 1e-3, first_path / peak / count).
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE_EQUAL(iq.size(), size_t(319168));
 
@@ -242,7 +242,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
     // Microbench the three FIR candidates over the golden chip grid using the
     // real CIR taps.  Prints wall µs so the P2 report can compare a/b/c
     // without touching benchmark_detector.cc.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -324,7 +324,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
         TimingResult tr2;
         CfoResult cf2;
         CirResult cir2;
-        std::vector<gr_complex> prefix(iq.begin(), iq.begin() + (long)n_sched);
+        std::vector<std::complex<float>> prefix(iq.begin(), iq.begin() + (long)n_sched);
         BOOST_REQUIRE(run_cir_softchips(prefix, scr2, prof, tr2, cf2, cir2));
         std::cout << "[P2 CIR window] n=319168 chips=" << cir.soft_chip_count
                   << " estimate=" << cir.cir_estimate_us << " fir=" << cir.soft_fir_us
@@ -442,12 +442,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
     // template must match openuwb::hrp::kPreambleCode10 (roll-23 origin).  Sample phase 2
     // is the pulse peak of the lrwpan waveform at 998.4 MS/s.
     {
-        std::vector<gr_complex> ref;
+        std::vector<std::complex<float>> ref;
         BOOST_REQUIRE(
             load_cf32(testdata_path("uwb_code10_preamble16_payload8.cfile"), ref));
         BOOST_REQUIRE_GE(ref.size(), openuwb::hrp::kHrpSamplesPerSymbol);
         // DC-remove first symbol (same as the capture driver).
-        gr_complex mean(0.0f, 0.0f);
+        std::complex<float> mean(0.0f, 0.0f);
         for (size_t i = 0; i < openuwb::hrp::kHrpSamplesPerSymbol; ++i)
             mean += ref[i];
         mean /= static_cast<float>(openuwb::hrp::kHrpSamplesPerSymbol);
@@ -456,12 +456,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
         for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             const size_t idx = 2 + c * 8; // sample phase 2, SF=4, 2 samp/chip
             BOOST_REQUIRE_LT(idx, openuwb::hrp::kHrpSamplesPerSymbol);
-            const gr_complex v = ref[idx] - mean;
+            const std::complex<float> v = ref[idx] - mean;
             chips[c] = v.real(); // waveform is essentially real after align
             e_chips += chips[c] * chips[c];
         }
         // Project to real after a single global phase from the complex grid.
-        gr_complex gain(0.0f, 0.0f);
+        std::complex<float> gain(0.0f, 0.0f);
         for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             const size_t idx = 2 + c * 8;
             gain += (ref[idx] - mean) * static_cast<float>(c10[c]);
@@ -469,10 +469,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_self_consistency)
         // Normalized correlation of phase-aligned chips vs code.
         float corr = 0.0f, e_code = 0.0f, e_rx = 0.0f;
         const float ang = std::arg(gain);
-        const gr_complex rot(std::cos(-ang), std::sin(-ang));
+        const std::complex<float> rot(std::cos(-ang), std::sin(-ang));
         for (size_t c = 0; c < openuwb::hrp::kHrpIpatovLength; ++c) {
             const size_t idx = 2 + c * 8;
-            const gr_complex v = (ref[idx] - mean) * rot;
+            const std::complex<float> v = (ref[idx] - mean) * rot;
             const float r = v.real();
             corr += r * static_cast<float>(c10[c]);
             e_rx += r * r;
@@ -500,15 +500,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_code10_matlab_waveform_phr)
     // lrwpanWaveformGenerator: code 10, 16 SYNC, IEEE legacy SFD and an
     // 8-byte PSDU.  This locks the code-index-dependent BPM scrambler, not
     // merely the code-10 preamble cyclic origin.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(
         load_cf32(testdata_path("uwb_code10_preamble16_payload8.cfile"), iq));
     BOOST_REQUIRE_GT(iq.size(), size_t(16 * openuwb::hrp::kHrpSamplesPerSymbol));
 
-    std::vector<gr_complex> tmpl(iq.begin(), iq.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
+    std::vector<std::complex<float>> tmpl(iq.begin(), iq.begin() + openuwb::hrp::kHrpSamplesPerSymbol);
     // The generator ends exactly on the final payload sample.  Supply the
     // receive guard needed by the CIR matched filter, as a live PDU does.
-    iq.resize(iq.size() + 128, gr_complex(0.0f, 0.0f));
+    iq.resize(iq.size() + 128, std::complex<float>(0.0f, 0.0f));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 10;
     prof.frame.sync_repetitions = 16;
@@ -550,7 +550,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
     const size_t n = static_cast<size_t>(start) +
                      prof.frame.sync_repetitions * openuwb::hrp::kHrpSamplesPerSymbol +
                      48 * openuwb::hrp::kHrpSamplesPerSymbol;
-    std::vector<gr_complex> iq(n, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> iq(n, std::complex<float>(0.0f, 0.0f));
 
     const int8_t* code = openuwb::hrp::GetPreambleCode(10);
     const auto spread = openuwb::hrp::BuildSampledCode(code, openuwb::hrp::kHrpIpatovLength);
@@ -561,7 +561,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
         for (size_t chip = 0; chip < spread.size(); ++chip) {
             const size_t sample = base + 2 * chip;
             BOOST_REQUIRE_LT(sample, iq.size());
-            iq[sample] += gr_complex(static_cast<float>(spread[chip]), 0.0f);
+            iq[sample] += std::complex<float>(static_cast<float>(spread[chip]), 0.0f);
         }
     }
 
@@ -595,7 +595,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
     const auto spread = openuwb::hrp::BuildSampledCode(code, openuwb::hrp::kHrpIpatovLength);
     const size_t symbol_count = prof.frame.sync_repetitions + sfd.size();
     const size_t n = static_cast<size_t>(start + std::ceil((symbol_count + 16) * period));
-    std::vector<gr_complex> iq(n, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> iq(n, std::complex<float>(0.0f, 0.0f));
 
     auto add_symbol = [&](size_t symbol, float sign) {
         const double base = static_cast<double>(start) + symbol * period;
@@ -607,8 +607,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
             const size_t i0 = static_cast<size_t>(std::floor(pos));
             const float frac = static_cast<float>(pos - std::floor(pos));
             BOOST_REQUIRE_LT(i0 + 1, iq.size());
-            iq[i0] += gr_complex(value * (1.0f - frac), 0.0f);
-            iq[i0 + 1] += gr_complex(value * frac, 0.0f);
+            iq[i0] += std::complex<float>(value * (1.0f - frac), 0.0f);
+            iq[i0 + 1] += std::complex<float>(value * frac, 0.0f);
         }
     };
     for (size_t rep = 0; rep < prof.frame.sync_repetitions; ++rep)
@@ -638,7 +638,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_awgn_representative)
 {
     // One representative AWGN point (20 dB, N=3 seeds) — full sweep lives in
     // benchmark_detector demod-robust.  Pass = Success + FCS 0x584b.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     double sp = 0.0;
     for (size_t i = 0; i < iq.size(); ++i)
@@ -651,9 +651,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_awgn_representative)
     for (unsigned seed = 0; seed < 3; ++seed) {
         std::mt19937 rng(1000u + seed);
         std::normal_distribution<float> g(0.0f, static_cast<float>(sigma));
-        std::vector<gr_complex> iqn(iq.size());
+        std::vector<std::complex<float>> iqn(iq.size());
         for (size_t i = 0; i < iq.size(); ++i)
-            iqn[i] = iq[i] + gr_complex(g(rng), g(rng));
+            iqn[i] = iq[i] + std::complex<float>(g(rng), g(rng));
         auto res = demod_window_with_cfo(iqn, 0.0);
         if (res.status == DemodStatus::Success && res.payload.fcs_pass &&
             res.payload.received_fcs == uint16_t(0x584b))
@@ -666,15 +666,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_cfo_block_rotation_boundaries)
 {
     // Experimental CFO kernel: 1024-sample blocks, non-multiple lengths and
     // positive/negative CFO.  Check against the independent double reference.
-    std::vector<gr_complex> src(4097);
+    std::vector<std::complex<float>> src(4097);
     for (size_t i = 0; i < src.size(); ++i) {
-        src[i] = gr_complex(std::sin(0.013f * static_cast<float>(i)) + 0.2f,
+        src[i] = std::complex<float>(std::sin(0.013f * static_cast<float>(i)) + 0.2f,
                             std::cos(0.021f * static_cast<float>(i)) - 0.1f);
     }
     for (size_t n : { size_t(1000), size_t(1024), size_t(1025), size_t(4097) }) {
         for (double cfo_hz : { 50000.0, -50000.0, 300000.0 }) {
             const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
-            std::vector<gr_complex> got, ref(n);
+            std::vector<std::complex<float>> got, ref(n);
             derotate_block(got, src.data(), n, w);
             derotate_reference(ref.data(), src.data(), n, w);
             double max_err = 0.0;
@@ -691,11 +691,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_multipath_representative)
 {
     // One multipath point: gain 0.4, delay 120 samples — first packet must
     // still decode (FCS 0x584b).
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const float gain = 0.4f;
     const size_t delay = 120;
-    std::vector<gr_complex> m(iq.size() + delay, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> m(iq.size() + delay, std::complex<float>(0.0f, 0.0f));
     std::copy(iq.begin(), iq.end(), m.begin());
     for (size_t i = 0; i < iq.size(); ++i)
         m[i + delay] += gain * iq[i];
@@ -715,11 +715,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_collision_representative)
 {
     // Late packet B preamble lands on A's SFD start (offset 0 symbols).
     // Demod of A must not crash; report FCS of A (may pass or fail).
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const size_t sfd_start = 75008;
     const size_t total = sfd_start + iq.size();
-    std::vector<gr_complex> mix(total, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> mix(total, std::complex<float>(0.0f, 0.0f));
     std::copy(iq.begin(), iq.end(), mix.begin());
     for (size_t i = 0; i < iq.size(); ++i)
         mix[sfd_start + i] += iq[i];

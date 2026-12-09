@@ -10,13 +10,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
     // sample 0 (i.e. sample index i has phase -w * i, not treating lo as 0).
     // Test non-aligned block boundaries and positive/negative CFOs.
     const size_t n = 8192;
-    std::vector<gr_complex> src(n);
+    std::vector<std::complex<float>> src(n);
     for (size_t i = 0; i < n; ++i) {
-        src[i] = gr_complex(std::sin(0.017f * static_cast<float>(i)) + 0.3f,
+        src[i] = std::complex<float>(std::sin(0.017f * static_cast<float>(i)) + 0.3f,
                             std::cos(0.023f * static_cast<float>(i)) - 0.2f);
     }
 
-    const gr_complex sentinel(-999.0f, -999.0f);
+    const std::complex<float> sentinel(-999.0f, -999.0f);
 
     struct Interval {
         size_t lo;
@@ -33,10 +33,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
     for (double cfo_hz : { 50000.0, -50000.0, 150000.0 }) {
         const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
         for (const auto& iv : intervals) {
-            std::vector<gr_complex> dst_block(n, sentinel);
-            std::vector<gr_complex> dst_recurrence(n, sentinel);
-            std::vector<gr_complex> dst_scalar(n, sentinel);
-            std::vector<gr_complex> ref(n, sentinel);
+            std::vector<std::complex<float>> dst_block(n, sentinel);
+            std::vector<std::complex<float>> dst_recurrence(n, sentinel);
+            std::vector<std::complex<float>> dst_scalar(n, sentinel);
+            std::vector<std::complex<float>> ref(n, sentinel);
 
             derotate_range_block(dst_block.data(), src.data(), n, iv.lo, iv.hi, w);
             derotate_range_recurrence(
@@ -80,8 +80,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
             if (iv.lo < iv.hi && iv.lo > 0 &&
                 std::abs(w * static_cast<double>(iv.lo)) > 0.1) {
                 const double expected_phase = -w * static_cast<double>(iv.lo);
-                const gr_complex expected_lo =
-                    src[iv.lo] * gr_complex(static_cast<float>(std::cos(expected_phase)),
+                const std::complex<float> expected_lo =
+                    src[iv.lo] * std::complex<float>(static_cast<float>(std::cos(expected_phase)),
                                             static_cast<float>(std::sin(expected_phase)));
                 BOOST_CHECK_LT(std::abs(dst_block[iv.lo] - expected_lo), 2e-5f);
                 BOOST_CHECK_LT(std::abs(dst_recurrence[iv.lo] - expected_lo), 2e-5f);
@@ -102,9 +102,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
     const size_t code_len = 2 * openuwb::hrp::kHrpChipsPerSymbol; // 1016
     const size_t wlen = code_len + tap_count - 1;
 
-    std::vector<gr_complex> corr(wlen);
+    std::vector<std::complex<float>> corr(wlen);
     for (size_t i = 0; i < wlen; ++i) {
-        corr[i] = gr_complex(std::cos(0.031f * static_cast<float>(i)) + 0.1f,
+        corr[i] = std::complex<float>(std::cos(0.031f * static_cast<float>(i)) + 0.1f,
                              std::sin(0.047f * static_cast<float>(i)) - 0.15f);
     }
 
@@ -113,15 +113,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
         const auto spread = openuwb::hrp::BuildSampledCode(pc, openuwb::hrp::kHrpIpatovLength);
 
         // Dense reference implementation
-        std::vector<gr_complex> dense_work(code_len, gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> dense_work(code_len, std::complex<float>(0.0f, 0.0f));
         float dense_energy = 0.0f;
         for (size_t j = 0; j < spread.size(); ++j) {
-            dense_work[2 * j] = gr_complex(static_cast<float>(spread[j]), 0.0f);
+            dense_work[2 * j] = std::complex<float>(static_cast<float>(spread[j]), 0.0f);
             dense_energy += std::norm(dense_work[2 * j]);
         }
-        std::vector<gr_complex> dense_values(tap_count);
+        std::vector<std::complex<float>> dense_values(tap_count);
         for (size_t nn = 0; nn < tap_count; ++nn) {
-            gr_complex acc(0.0f, 0.0f);
+            std::complex<float> acc(0.0f, 0.0f);
             for (size_t m = 0; m < code_len; ++m) {
                 acc += std::conj(dense_work[m]) * corr[nn + m];
             }
@@ -136,7 +136,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a2_cir_sparse_correlation_against_dens
         BOOST_CHECK_LE(sparse_tmpl.entries.size(),
                        127u); // ternary code length <= 127 (e.g. 64 non-zeros)
 
-        std::vector<gr_complex> sparse_values;
+        std::vector<std::complex<float>> sparse_values;
         correlate_cir_sparse(corr.data(), sparse_tmpl, tap_count, sparse_values);
 
         BOOST_REQUIRE_EQUAL(sparse_values.size(), dense_values.size());
@@ -155,17 +155,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
 {
     // End-to-end full packet decode with range CFO compensation and sparse CIR:
     // Tests fast CFO rotation, on-demand soft-chips, and fused payload CMF.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
 
     for (double cfo_hz : { 0.0, 25000.0, -25000.0 }) {
-        std::vector<gr_complex> rx(iq.size());
+        std::vector<std::complex<float>> rx(iq.size());
         const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
         for (size_t i = 0; i < iq.size(); ++i) {
             const double phase = w * static_cast<double>(i);
             const float c = static_cast<float>(std::cos(phase));
             const float s = static_cast<float>(std::sin(phase));
-            rx[i] = iq[i] * gr_complex(c, s);
+            rx[i] = iq[i] * std::complex<float>(c, s);
         }
 
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -193,15 +193,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
 {
     // Verify that default RX configuration (rx_fast_cfo_rotation = false)
     // succeeds using the fast 4-chain recurrence kernel.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
 
     const double cfo_hz = 30000.0;
-    std::vector<gr_complex> rx(iq.size());
+    std::vector<std::complex<float>> rx(iq.size());
     const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
     for (size_t i = 0; i < iq.size(); ++i) {
         const double phase = w * static_cast<double>(i);
-        rx[i] = iq[i] * gr_complex(static_cast<float>(std::cos(phase)),
+        rx[i] = iq[i] * std::complex<float>(static_cast<float>(std::cos(phase)),
                                    static_cast<float>(std::sin(phase)));
     }
 
@@ -226,14 +226,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
     // Test that on softchip fallback retry:
     // 1. Fallback rotation is included in stage_softchip_fallback_us and stage_total_us
     // 2. Full window is derotated and counted
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
 
     // Corrupt payload region so fused CMF fails FCS and forces fallback retry
-    std::vector<gr_complex> rx = iq;
+    std::vector<std::complex<float>> rx = iq;
     // Preamble + SFD + PHR is ~104000 samples, corrupt payload after sample 110000
     for (size_t i = 110000; i < rx.size(); ++i) {
-        rx[i] = gr_complex(0.0f, 0.0f);
+        rx[i] = std::complex<float>(0.0f, 0.0f);
     }
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -261,7 +261,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
     // so the five buckets must sum to the in-function payload interval and can
     // never exceed the parent lap.  The only allowed difference is the
     // call/lap overhead (a few µs at 1 µs clock resolution).
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
 
     auto check_partition = [&](const DemodResult& res, const char* label) {
@@ -333,7 +333,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
 BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
 {
     const size_t L = 1016;
-    std::vector<gr_complex> tmpl = load_reference_template();
+    std::vector<std::complex<float>> tmpl = load_reference_template();
     BOOST_REQUIRE_EQUAL(tmpl.size(), L);
 
     RealSyncTemplate real_tmpl;
@@ -343,9 +343,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
     BOOST_CHECK_GT(real_tmpl.energy, 0.0f);
 
     // Generate test rx signal with synthetic multipath + noise
-    std::vector<gr_complex> rx(L + 128);
+    std::vector<std::complex<float>> rx(L + 128);
     for (size_t i = 0; i < rx.size(); ++i) {
-        rx[i] = gr_complex(std::sin(static_cast<float>(i) * 0.13f) +
+        rx[i] = std::complex<float>(std::sin(static_cast<float>(i) * 0.13f) +
                                0.1f * std::cos(static_cast<float>(i) * 0.37f),
                            std::cos(static_cast<float>(i) * 0.17f) -
                                0.2f * std::sin(static_cast<float>(i) * 0.29f));
@@ -353,12 +353,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
 
     // Verify 4-lag AVX2 dot vs VOLK across 64 candidate offsets
     for (size_t lag = 0; lag < 64; lag += 4) {
-        gr_complex v_out[4];
+        std::complex<float> v_out[4];
         for (size_t j = 0; j < 4; ++j) {
             v_out[j] = conjugate_dot(rx.data() + lag + j, tmpl.data(), L);
         }
 
-        gr_complex a_out[4];
+        std::complex<float> a_out[4];
         real_template_dot_4lag(
             rx.data() + lag, real_tmpl.taps_dup.data(), L, a_out);
 
@@ -367,7 +367,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
             BOOST_CHECK_LT(diff, 1e-5f);
 
             // Also test single lag dot
-            const gr_complex s_out = real_template_dot_single(
+            const std::complex<float> s_out = real_template_dot_single(
                 rx.data() + lag + j, real_tmpl.taps_dup.data(), L);
             const float s_diff = std::abs(v_out[j] - s_out);
             BOOST_CHECK_LT(s_diff, 1e-5f);
@@ -378,7 +378,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
 BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 {
     const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol; // 1016
-    std::vector<gr_complex> tmpl = load_reference_template();
+    std::vector<std::complex<float>> tmpl = load_reference_template();
     BOOST_REQUIRE_EQUAL(tmpl.size(), sym);
 
     RealSyncTemplate real_tmpl;
@@ -400,9 +400,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 
         // Generate synthetic test rx signal covering full SFD plus margin
         const size_t total_sfd_samples = len * sym;
-        std::vector<gr_complex> rx(total_sfd_samples + 256);
+        std::vector<std::complex<float>> rx(total_sfd_samples + 256);
         for (size_t i = 0; i < rx.size(); ++i) {
-            rx[i] = gr_complex(std::sin(static_cast<float>(i) * 0.07f) +
+            rx[i] = std::complex<float>(std::sin(static_cast<float>(i) * 0.07f) +
                                    0.3f * std::cos(static_cast<float>(i) * 0.23f),
                                std::cos(static_cast<float>(i) * 0.11f) -
                                    0.2f * std::sin(static_cast<float>(i) * 0.19f));
@@ -410,7 +410,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
 
         // Test over 64 candidate offsets, testing both 4-lag batch and single-lag
         for (size_t lag = 0; lag < 64; lag += 4) {
-            gr_complex a4[4];
+            std::complex<float> a4[4];
             sfd_real_dot_4lag(rx.data() + lag,
                                      real_tmpl.taps_dup.data(),
                                      sym,
@@ -420,7 +420,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_dot_numeric_equivalence)
                                      a4);
 
             for (size_t j = 0; j < 4; ++j) {
-                const gr_complex s_out =
+                const std::complex<float> s_out =
                     sfd_real_dot_single(rx.data() + lag + j,
                                                real_tmpl.taps_dup.data(),
                                                sym,
@@ -501,14 +501,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cached_sequence_invalidation)
 BOOST_AUTO_TEST_CASE(test_demod_core_vector_accumulate_scale)
 {
     const size_t N = 1053;
-    std::vector<gr_complex> dst_simd(N, gr_complex(0.0f, 0.0f));
-    std::vector<gr_complex> dst_scalar(N, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> dst_simd(N, std::complex<float>(0.0f, 0.0f));
+    std::vector<std::complex<float>> dst_scalar(N, std::complex<float>(0.0f, 0.0f));
 
     // Test accumulation of 16 blocks of random-ish data
     for (size_t b = 0; b < 16; ++b) {
-        std::vector<gr_complex> src(N);
+        std::vector<std::complex<float>> src(N);
         for (size_t i = 0; i < N; ++i) {
-            src[i] = gr_complex(std::sin(static_cast<float>(b * N + i) * 0.1f),
+            src[i] = std::complex<float>(std::sin(static_cast<float>(b * N + i) * 0.1f),
                                 std::cos(static_cast<float>(b * N + i) * 0.17f));
             dst_scalar[i] += src[i];
         }
@@ -537,9 +537,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("4z2");
     const size_t len = sfd_seq.size(); // 8
 
-    std::vector<gr_complex> tmpl(sym);
+    std::vector<std::complex<float>> tmpl(sym);
     for (size_t i = 0; i < sym; ++i) {
-        tmpl[i] = gr_complex(std::cos(static_cast<float>(i) * 0.12f), 0.0f);
+        tmpl[i] = std::complex<float>(std::cos(static_cast<float>(i) * 0.12f), 0.0f);
     }
     RealSyncTemplate real_tmpl;
     build_real_sync_template(tmpl, real_tmpl);
@@ -551,28 +551,28 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_fold_window_equivalence)
 
     // Synthetic rx of length 16 * sym
     const size_t rx_len = 16 * sym;
-    std::vector<gr_complex> rx(rx_len);
+    std::vector<std::complex<float>> rx(rx_len);
     for (size_t i = 0; i < rx_len; ++i) {
-        rx[i] = gr_complex(std::sin(static_cast<float>(i) * 0.05f),
+        rx[i] = std::complex<float>(std::sin(static_cast<float>(i) * 0.05f),
                            std::cos(static_cast<float>(i) * 0.07f));
     }
 
     const size_t j_lo = 100;
     const size_t j_end = 228;
     const size_t fold_len = (j_end - j_lo) + sym;
-    std::vector<gr_complex> folded(fold_len);
+    std::vector<std::complex<float>> folded(fold_len);
     fold_sfd_window(
         rx.data() + j_lo, sym, sfd_seq.data(), len, fold_len, folded.data());
 
     for (size_t j = j_lo; j <= j_end; j += 7) {
-        const gr_complex dot_direct =
+        const std::complex<float> dot_direct =
             sfd_real_dot_single(rx.data() + j,
                                        real_tmpl.taps_dup.data(),
                                        sym,
                                        sfd_seq.data(),
                                        len,
                                        sfd_scale);
-        const gr_complex dot_folded =
+        const std::complex<float> dot_folded =
             real_template_dot_single(
                 folded.data() + (j - j_lo), real_tmpl.taps_dup.data(), sym) *
             sfd_scale;
@@ -677,7 +677,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -742,7 +742,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
     // the whole preamble after the startup exclusion.  Only the excluded
     // leading SYNCs keep their zero placeholders; every measured grid point of
     // the fit carries a real matched-filter correlation.
-    std::vector<gr_complex> golden;
+    std::vector<std::complex<float>> golden;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", golden));
     const auto tmpl = load_reference_template();
     constexpr size_t start = 9984;
@@ -750,11 +750,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
     constexpr size_t original_reps = 64;
     const size_t sfd = start + original_reps * sym;
     BOOST_REQUIRE_GT(golden.size(), sfd);
-    const std::vector<gr_complex> stable_symbol(golden.begin() + sfd - sym,
+    const std::vector<std::complex<float>> stable_symbol(golden.begin() + sfd - sym,
                                                 golden.begin() + sfd);
 
     for (size_t reps : { size_t(16), size_t(32), size_t(64), size_t(128), size_t(256) }) {
-        std::vector<gr_complex> base(golden.begin(), golden.begin() + start);
+        std::vector<std::complex<float>> base(golden.begin(), golden.begin() + start);
         if (reps > original_reps) {
             for (size_t k = original_reps; k < reps; ++k)
                 base.insert(base.end(), stable_symbol.begin(), stable_symbol.end());
@@ -764,11 +764,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
         }
         for (double hz : { 0.0, -25000.0, 25000.0, -175000.0, 175000.0 }) {
             const double rate = 1.0 + hz / openuwb::hrp::rx::DemodConfig::Default().cfo.carrier_freq_hz;
-            std::vector<gr_complex> rx(base.size(), gr_complex(0.0f, 0.0f));
+            std::vector<std::complex<float>> rx(base.size(), std::complex<float>(0.0f, 0.0f));
             for (size_t k = 0; k < base.size(); ++k) {
                 const double x = static_cast<double>(k) * rate;
                 const size_t i0 = static_cast<size_t>(x);
-                gr_complex s(0.0f, 0.0f);
+                std::complex<float> s(0.0f, 0.0f);
                 if (i0 + 1 < base.size()) {
                     const double frac = x - static_cast<double>(i0);
                     s = base[i0] * static_cast<float>(1.0 - frac) +
@@ -777,7 +777,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                     s = base[i0];
                 }
                 const double phase = 2.0 * M_PI * hz * k / openuwb::hrp::kHrpWorkSampleRateHz;
-                rx[k] = s * gr_complex(std::cos(phase), std::sin(phase));
+                rx[k] = s * std::complex<float>(std::cos(phase), std::sin(phase));
             }
             // Exercise both explicit tail re-tracking and the peak-reuse path.
             for (bool reuse : { false, true }) {

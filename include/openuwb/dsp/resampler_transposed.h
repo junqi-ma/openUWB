@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -69,7 +69,6 @@ namespace dsp {
 namespace simd {
 namespace transposed {
 
-using gr_complex = std::complex<float>;
 using sc16 = std::complex<int16_t>;
 
 /** 64-byte aligned allocator (the tap table and the X_tile scratch). */
@@ -128,7 +127,7 @@ namespace avx512 {
  */
 void transposed_process_window(const float* taps, size_t H, size_t Interp,
                                size_t Decim, const sc16* in, size_t ninput,
-                               size_t n_mb_full, float* tile, gr_complex* out);
+                               size_t n_mb_full, float* tile, std::complex<float>* out);
 
 } // namespace avx512
 #endif
@@ -173,7 +172,7 @@ public:
     size_t process_window_sc16(const sc16* in,
                                size_t ninput,
                                float scale,
-                               gr_complex* out,
+                               std::complex<float>* out,
                                size_t max_out);
 
 private:
@@ -190,10 +189,10 @@ private:
     void ensure_scaled(float scale);
 
     void scalar_output(const sc16* in, size_t ninput, size_t o,
-                       gr_complex* out) const;
+                       std::complex<float>* out) const;
 
     void scalar_macroblock(const sc16* in, size_t ninput, size_t mb,
-                           gr_complex* out) const;
+                           std::complex<float>* out) const;
 
 #if UWB_SIMD_LEVEL >= 1
 
@@ -222,15 +221,15 @@ private:
 
     static inline void transpose_4x4_store_avx2(
         __m256 c0, __m256 c1, __m256 c2, __m256 c3,
-        gr_complex* out, size_t mb0, size_t j) noexcept;
+        std::complex<float>* out, size_t mb0, size_t j) noexcept;
 
     /** 4 macroblocks, all Interp outputs, compile-time H specialization. */
     template <size_t H_VAL>
     void avx2_group_hp(const sc16* in, size_t ninput, size_t mb0,
-                       gr_complex* out) noexcept;
+                       std::complex<float>* out) noexcept;
 
     void avx2_group(const sc16* in, size_t ninput, size_t mb0,
-                    gr_complex* out);
+                    std::complex<float>* out);
 
 #endif
 

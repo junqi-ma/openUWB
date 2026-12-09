@@ -34,14 +34,13 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
 using namespace openuwb::hrp::rx;
 
-// Load a CF32 (interleaved float I/Q) file into gr_complex.
-bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+// Load a CF32 (interleaved float I/Q) file into std::complex<float>.
+bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -120,9 +119,9 @@ inline bool load_u8(const std::string& path, std::vector<uint8_t>& out)
 }
 
 // The 1016-sample code-9 SYNC waveform template (reference_preamble.bin).
-std::vector<gr_complex> load_reference_template()
+std::vector<std::complex<float>> load_reference_template()
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     load_cf32(testdata_path("reference_preamble.bin"), tmpl);
     return tmpl;
 }
@@ -146,18 +145,18 @@ namespace {
 
 // Apply co-sourced crystal CFO and matching SFO (rate = 1 + f_hz / carrier_freq_hz)
 // to a baseband signal at sample_rate. Preserves buffer length (zero-padded).
-std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& iq,
+std::vector<std::complex<float>> apply_cfo_sfo_constraint(const std::vector<std::complex<float>>& iq,
                                                  double f_hz,
                                                  double sample_rate,
                                                  double carrier_freq_hz)
 {
-    std::vector<gr_complex> out(iq.size(), gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> out(iq.size(), std::complex<float>(0.0f, 0.0f));
     if (iq.empty())
         return out;
     const double rate = (carrier_freq_hz > 0.0) ? (1.0 + f_hz / carrier_freq_hz) : 1.0;
     const double w = 2.0 * M_PI * f_hz / sample_rate;
     for (size_t i = 0; i < iq.size(); ++i) {
-        gr_complex s(0.0f, 0.0f);
+        std::complex<float> s(0.0f, 0.0f);
         if (rate == 1.0) {
             s = iq[i];
         } else {
@@ -173,7 +172,7 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
         }
         if (f_hz != 0.0) {
             const double ph = w * static_cast<double>(i);
-            s *= gr_complex(static_cast<float>(std::cos(ph)),
+            s *= std::complex<float>(static_cast<float>(std::cos(ph)),
                             static_cast<float>(std::sin(ph)));
         }
         out[i] = s;
@@ -184,7 +183,7 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
 // Inject a carrier rotation of +f Hz (e^{+j2π f n/fs}) together with its
 // co-sourced crystal SFO (1 + f/fc) into the golden window and run the full
 // demod chain (IEEE SFD, seeded at the golden preamble).
-inline DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
+inline DemodResult demod_window_with_cfo(const std::vector<std::complex<float>>& iq, double f_hz)
 {
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
@@ -201,14 +200,14 @@ inline DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, doub
 // Shared R2 CIR/soft-chip driver (used by the timing and kernel-grid shards).
 // ---------------------------------------------------------------------------
 // Run timing + CFO + CIR/soft chips on `iq` and return the CIR + soft chips.
-inline bool run_cir_softchips(const std::vector<gr_complex>& iq,
+inline bool run_cir_softchips(const std::vector<std::complex<float>>& iq,
                               DemodScratch& scratch,
                               openuwb::hrp::rx::DemodConfig& prof,
                               TimingResult& tr,
                               CfoResult& cf,
                               CirResult& cir)
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     if (!load_cf32(testdata_path("reference_preamble.bin"), tmpl))
         return false;
     if (!stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))

@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -19,7 +19,6 @@
 #include <vector>
 
 using openuwb::dsp::RationalResampler65_32Core;
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -60,22 +59,22 @@ std::vector<float> load_f32(const std::string& path)
     return v;
 }
 
-std::vector<gr_complex> load_cf32(const std::string& path)
+std::vector<std::complex<float>> load_cf32(const std::string& path)
 {
     auto f = load_f32(path);
     BOOST_REQUIRE_EQUAL(f.size() % 2, 0u);
-    std::vector<gr_complex> v(f.size() / 2);
+    std::vector<std::complex<float>> v(f.size() / 2);
     for (size_t i = 0; i < v.size(); ++i)
-        v[i] = gr_complex(f[2 * i], f[2 * i + 1]);
+        v[i] = std::complex<float>(f[2 * i], f[2 * i + 1]);
     return v;
 }
 
-std::vector<gr_complex> run_core_full(RationalResampler65_32Core& core,
-                                      const std::vector<gr_complex>& x)
+std::vector<std::complex<float>> run_core_full(RationalResampler65_32Core& core,
+                                      const std::vector<std::complex<float>>& x)
 {
     const size_t Lout = RationalResampler65_32Core::expected_output_length(
         x.size(), core.tap_count());
-    std::vector<gr_complex> y(Lout + 64, gr_complex(0, 0));
+    std::vector<std::complex<float>> y(Lout + 64, std::complex<float>(0, 0));
     size_t produced = 0;
     if (!x.empty()) {
         auto r = core.process(x.data(), x.size(), y.data(), y.size());
@@ -101,8 +100,8 @@ const std::vector<float>& minorder_taps()
     return taps;
 }
 
-float max_abs_diff(const std::vector<gr_complex>& a,
-                   const std::vector<gr_complex>& b)
+float max_abs_diff(const std::vector<std::complex<float>>& a,
+                   const std::vector<std::complex<float>>& b)
 {
     BOOST_REQUIRE_EQUAL(a.size(), b.size());
     float m = 0.f;

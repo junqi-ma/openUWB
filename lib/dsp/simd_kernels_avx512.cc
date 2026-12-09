@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -32,11 +32,11 @@ namespace {
     __attribute__((target("avx512f,avx512bw,avx512dq,avx512vl")))
 
 /** AVX2 scalar reduction tree for one 256-bit accumulator (4 complex). */
-inline gr_complex reduce_256(__m256 acc) noexcept
+inline std::complex<float> reduce_256(__m256 acc) noexcept
 {
     alignas(32) float tmp[8];
     _mm256_storeu_ps(tmp, acc);
-    return gr_complex(tmp[0] + tmp[2] + tmp[4] + tmp[6],
+    return std::complex<float>(tmp[0] + tmp[2] + tmp[4] + tmp[6],
                       tmp[1] + tmp[3] + tmp[5] + tmp[7]);
 }
 
@@ -83,13 +83,13 @@ bool available() noexcept
     return true;
 }
 
-UWB_DS_AVX512_TARGET void real_template_dot_8lag(const gr_complex* rx,
+UWB_DS_AVX512_TARGET void real_template_dot_8lag(const std::complex<float>* rx,
                                                  const float* taps_dup,
-                                                 size_t L, gr_complex out[8])
+                                                 size_t L, std::complex<float> out[8])
 {
     if (L == 0 || L > 65536) {
         for (int m = 0; m < 8; ++m)
-            out[m] = gr_complex(0.f, 0.f);
+            out[m] = std::complex<float>(0.f, 0.f);
         return;
     }
     const float* rx0 = reinterpret_cast<const float*>(rx);
@@ -114,7 +114,7 @@ UWB_DS_AVX512_TARGET void real_template_dot_8lag(const gr_complex* rx,
     // Reduce each half with the AVX2 tree.  Low half = lag r, high half =
     // lag r+4.
     const __m512 acc[4] = { a0, a1, a2, a3 };
-    gr_complex res[8];
+    std::complex<float> res[8];
     for (int r = 0; r < 4; ++r) {
         res[r] = reduce_256(_mm512_castps512_ps256(acc[r]));
         res[r + 4] = reduce_256(_mm512_extractf32x8_ps(acc[r], 1));
@@ -125,7 +125,7 @@ UWB_DS_AVX512_TARGET void real_template_dot_8lag(const gr_complex* rx,
         for (int m = 0; m < 8; ++m) {
             float re = res[m].real() + rx0[2 * (k + m)] * t;
             float im = res[m].imag() + rx0[2 * (k + m) + 1] * t;
-            res[m] = gr_complex(re, im);
+            res[m] = std::complex<float>(re, im);
         }
     }
     for (int m = 0; m < 8; ++m)
@@ -133,8 +133,8 @@ UWB_DS_AVX512_TARGET void real_template_dot_8lag(const gr_complex* rx,
 }
 
 UWB_DS_AVX512_TARGET void sparse_ternary_dot_16lag(
-    const gr_complex* rx, const uint16_t* pos_offsets, size_t pos_count,
-    const uint16_t* neg_offsets, size_t neg_count, gr_complex out[16])
+    const std::complex<float>* rx, const uint16_t* pos_offsets, size_t pos_count,
+    const uint16_t* neg_offsets, size_t neg_count, std::complex<float> out[16])
 {
     const float* rx_f = reinterpret_cast<const float*>(rx);
     __m512 p0 = _mm512_setzero_ps();
@@ -156,8 +156,8 @@ UWB_DS_AVX512_TARGET void sparse_ternary_dot_16lag(
 }
 
 UWB_DS_AVX512_TARGET void sparse_ternary_dot_32lag(
-    const gr_complex* rx, const uint16_t* pos_offsets, size_t pos_count,
-    const uint16_t* neg_offsets, size_t neg_count, gr_complex out[32])
+    const std::complex<float>* rx, const uint16_t* pos_offsets, size_t pos_count,
+    const uint16_t* neg_offsets, size_t neg_count, std::complex<float> out[32])
 {
     const float* rx_f = reinterpret_cast<const float*>(rx);
     // Four independent accumulator pairs.  Thirty-two lags = four 512-bit
@@ -192,9 +192,9 @@ UWB_DS_AVX512_TARGET void sparse_ternary_dot_32lag(
     _mm512_storeu_ps(o + 48, _mm512_sub_ps(p3, n3));
 }
 
-UWB_DS_AVX512_TARGET void pack_even_complex(const gr_complex* src,
+UWB_DS_AVX512_TARGET void pack_even_complex(const std::complex<float>* src,
                                             size_t even_count,
-                                            gr_complex* dst)
+                                            std::complex<float>* dst)
 {
     const __m512i idx = _mm512_set_epi64(14, 12, 10, 8, 6, 4, 2, 0);
     size_t i = 0;
@@ -210,8 +210,8 @@ UWB_DS_AVX512_TARGET void pack_even_complex(const gr_complex* src,
         dst[i] = src[2 * i];
 }
 
-UWB_DS_AVX512_TARGET void accumulate_cf32(gr_complex* dst,
-                                          const gr_complex* src, size_t count)
+UWB_DS_AVX512_TARGET void accumulate_cf32(std::complex<float>* dst,
+                                          const std::complex<float>* src, size_t count)
 {
     if (count == 0)
         return;
@@ -219,7 +219,7 @@ UWB_DS_AVX512_TARGET void accumulate_cf32(gr_complex* dst,
                   reinterpret_cast<const float*>(src), 2 * count);
 }
 
-UWB_DS_AVX512_TARGET void sub_cf32(gr_complex* dst, const gr_complex* src,
+UWB_DS_AVX512_TARGET void sub_cf32(std::complex<float>* dst, const std::complex<float>* src,
                                    size_t count)
 {
     if (count == 0)
@@ -228,8 +228,8 @@ UWB_DS_AVX512_TARGET void sub_cf32(gr_complex* dst, const gr_complex* src,
            2 * count);
 }
 
-UWB_DS_AVX512_TARGET void sub3_cf32(gr_complex* dst, const gr_complex* a,
-                                    const gr_complex* b, size_t count)
+UWB_DS_AVX512_TARGET void sub3_cf32(std::complex<float>* dst, const std::complex<float>* a,
+                                    const std::complex<float>* b, size_t count)
 {
     if (count == 0)
         return;
@@ -237,8 +237,8 @@ UWB_DS_AVX512_TARGET void sub3_cf32(gr_complex* dst, const gr_complex* a,
             reinterpret_cast<const float*>(b), 2 * count);
 }
 
-UWB_DS_AVX512_TARGET void sub3_energy_cf32(gr_complex* dst, const gr_complex* a,
-                                           const gr_complex* b, size_t count,
+UWB_DS_AVX512_TARGET void sub3_energy_cf32(std::complex<float>* dst, const std::complex<float>* a,
+                                           const std::complex<float>* b, size_t count,
                                            double* e_a_out, double* e_dst_out)
 {
     // Four independent 512-bit double chains (two per energy) keep the
@@ -299,7 +299,7 @@ UWB_DS_AVX512_TARGET void sub3_energy_cf32(gr_complex* dst, const gr_complex* a,
         *e_dst_out = e_dst;
 }
 
-UWB_DS_AVX512_TARGET void scale_cf32(gr_complex* dst, float scale,
+UWB_DS_AVX512_TARGET void scale_cf32(std::complex<float>* dst, float scale,
                                      size_t count)
 {
     if (count == 0)
@@ -315,10 +315,10 @@ UWB_DS_AVX512_TARGET void scale_cf32(gr_complex* dst, float scale,
         d[i] *= scale;
 }
 
-UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const gr_complex* rx_base,
+UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const std::complex<float>* rx_base,
                                           size_t sym, const int8_t* sfd_seq,
                                           size_t sfd_len, size_t fold_len,
-                                          gr_complex* out)
+                                          std::complex<float>* out)
 {
     if (!rx_base || !sfd_seq || !out || sym == 0 || sfd_len == 0 ||
         fold_len == 0)
@@ -369,16 +369,16 @@ UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const gr_complex* rx_bas
         }
         for (; k < fold_len; ++k) {
             size_t j = 0;
-            gr_complex acc;
+            std::complex<float> acc;
             if (first_chunk) {
-                const gr_complex v = rx_base[idx[0] * sym + k];
-                acc = (sg[0] == 1) ? v : gr_complex(0.f, 0.f) - v;
+                const std::complex<float> v = rx_base[idx[0] * sym + k];
+                acc = (sg[0] == 1) ? v : std::complex<float>(0.f, 0.f) - v;
                 j = 1;
             } else {
                 acc = out[k];
             }
             for (; j < cnt; ++j) {
-                const gr_complex v = rx_base[idx[j] * sym + k];
+                const std::complex<float> v = rx_base[idx[j] * sym + k];
                 acc = (sg[j] == 1) ? acc + v : acc - v;
             }
             out[k] = acc;
@@ -386,7 +386,7 @@ UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const gr_complex* rx_bas
         have_out = true;
     }
     if (!have_out)
-        std::memset(out, 0, fold_len * sizeof(gr_complex));
+        std::memset(out, 0, fold_len * sizeof(std::complex<float>));
 }
 
 } // namespace avx512

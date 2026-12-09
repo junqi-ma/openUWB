@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -140,7 +140,7 @@ phase_accum_8x(const float* const* tp8, const float* const* x8, size_t h_rt,
 }
 
 UWB_TRANSPOSED_AVX512_TARGET inline void
-transpose_8x8_store(const __m512* out8, gr_complex* out, size_t mb0,
+transpose_8x8_store(const __m512* out8, std::complex<float>* out, size_t mb0,
                     size_t Interp, size_t j)
 {
     const __m512d r0 = _mm512_castps_pd(out8[0]);
@@ -195,7 +195,7 @@ template <size_t H_VAL>
 UWB_TRANSPOSED_AVX512_TARGET inline void
 transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
                              size_t Decim, const sc16* in, size_t ninput,
-                             size_t n_mb_full, float* tile, gr_complex* out)
+                             size_t n_mb_full, float* tile, std::complex<float>* out)
 {
     const size_t H = (H_VAL != 0) ? H_VAL : h_rt;
     const size_t slots = Decim + H - 1;
@@ -243,7 +243,7 @@ transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
             const size_t arm = (j * Decim) % Interp;
             const size_t w = (j * Decim) / Interp;
             const __m512 acc = phase_accum(taps + arm * H, tile + w * 16, H);
-            alignas(64) gr_complex tmp[8];
+            alignas(64) std::complex<float> tmp[8];
             _mm512_store_ps(reinterpret_cast<float*>(tmp), acc);
             for (size_t m = 0; m < 8; ++m)
                 out[(mb0 + m) * Interp + j] = tmp[m];
@@ -256,7 +256,7 @@ transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
 UWB_TRANSPOSED_AVX512_TARGET
 void transposed_process_window(const float* taps, size_t H, size_t Interp,
                                size_t Decim, const sc16* in, size_t ninput,
-                               size_t n_mb_full, float* tile, gr_complex* out)
+                               size_t n_mb_full, float* tile, std::complex<float>* out)
 {
     if (H == 16) transposed_process_window_hp<16>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
     else if (H == 21) transposed_process_window_hp<21>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);

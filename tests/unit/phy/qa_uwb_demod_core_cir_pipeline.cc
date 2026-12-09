@@ -22,8 +22,8 @@ struct CfoRefitRun {
     std::vector<uint8_t> psdu;
 };
 
-CfoRefitRun run_cfo_refit_case(const std::vector<gr_complex>& iq,
-                               const std::vector<gr_complex>& tmpl,
+CfoRefitRun run_cfo_refit_case(const std::vector<std::complex<float>>& iq,
+                               const std::vector<std::complex<float>>& tmpl,
                                int mode,
                                double skip_rad,
                                size_t min_peaks)
@@ -45,7 +45,7 @@ CfoRefitRun run_cfo_refit_case(const std::vector<gr_complex>& iq,
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
@@ -89,7 +89,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_auto_falls_back_on_drift)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
@@ -124,7 +124,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_legacy_default_is_unchanged)
 {
     // The default profile must keep the pre-existing two-fit / two-rotation
     // behaviour so every historical measurement stays comparable.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
@@ -145,7 +145,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
     // the payload start, so ~35k samples were derotated twice with the same
     // CFO.  The bound must now stop at the real requirement (soft-chip prefix
     // and fused-PHR reads) and the decode must be unchanged.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
@@ -176,7 +176,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
 {
     // Single-pass mode must derotate strictly fewer samples than the legacy
     // two-pass chain while producing the same PSDU.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
@@ -255,7 +255,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_crc16_matches_golden)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_fcs_matches_golden)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -337,7 +337,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_soft_retry_only_reported_length)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_p0_cfo_sweep_clean)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const double kfreqs[] = { -50000.0, -25000.0, -10000.0, -5000.0, -1000.0, 0.0,
                               1000.0,   5000.0,   10000.0,  25000.0, 50000.0 };
@@ -365,7 +365,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p0_cfo_sweep_awgn)
 {
     // Same sweep on a 20 dB-SNR AWGN version of the golden window: CFO
     // estimate must stay accurate and the payload must still decode.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const double snr_db = 20.0;
     double sp = 0.0;
@@ -375,9 +375,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p0_cfo_sweep_awgn)
     const double sigma = std::sqrt(sp / std::pow(10.0, snr_db / 10.0) / 2.0);
     std::mt19937 rng(12345);
     std::normal_distribution<float> g(0.0f, static_cast<float>(sigma));
-    std::vector<gr_complex> iqn(iq.size());
+    std::vector<std::complex<float>> iqn(iq.size());
     for (size_t i = 0; i < iq.size(); ++i)
-        iqn[i] = iq[i] + gr_complex(g(rng), g(rng));
+        iqn[i] = iq[i] + std::complex<float>(g(rng), g(rng));
 
     const double kfreqs[] = { -10000.0, 0.0, 10000.0 };
     for (double f : kfreqs) {
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
     BOOST_CHECK(def.cfo.sfo_from_cfo);
     BOOST_CHECK_CLOSE(def.cfo.carrier_freq_hz, 6489.6e6, 1e-12);
 
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
 
@@ -446,11 +446,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_offset)
 {
     // Shift the whole golden window right by +7 samples; through the full chain
     // the SFD must be found at 75008 + 7.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    std::vector<gr_complex> iq2(iq.size() + 7, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> iq2(iq.size() + 7, std::complex<float>(0.0f, 0.0f));
     std::copy(iq.begin(), iq.end(), iq2.begin() + 7);
     DemodScratch scratch;
     scratch.reserve(iq2.size());
@@ -469,7 +469,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_offset)
 BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
 {
     // Apply the full preamble drift before rounding the SFD search centre.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     DemodScratch scratch;
@@ -494,7 +494,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const double snr_db = 20.0;
     double sp = 0.0;
@@ -504,16 +504,16 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
     const double sigma = std::sqrt(sp / std::pow(10.0, snr_db / 10.0) / 2.0);
     std::mt19937 rng(7);
     std::normal_distribution<float> g(0.0f, static_cast<float>(sigma));
-    std::vector<gr_complex> iqn(iq.size());
+    std::vector<std::complex<float>> iqn(iq.size());
     for (size_t i = 0; i < iq.size(); ++i)
-        iqn[i] = iq[i] + gr_complex(g(rng), g(rng));
+        iqn[i] = iq[i] + std::complex<float>(g(rng), g(rng));
 
     DemodScratch scratch;
     scratch.reserve(iqn.size());
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     SfdResult sr;
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE(
         stage_timing(iqn.data(), iqn.size(), prof, tmpl, 9984, tr, scratch));
@@ -530,9 +530,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
 {
     // First path + a 0.4x echo delayed by 150 samples (≈1.5 chips): the SFD
     // must still lock onto the first-path peak.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
-    std::vector<gr_complex> m(iq.size() + 150, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> m(iq.size() + 150, std::complex<float>(0.0f, 0.0f));
     std::copy(iq.begin(), iq.end(), m.begin());
     for (size_t i = 0; i + 150 < m.size() && i < iq.size(); ++i)
         m[i + 150] += 0.4f * iq[i];
@@ -542,7 +542,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     SfdResult sr;
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE(stage_timing(m.data(), m.size(), prof, tmpl, 9984, tr, scratch));
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");

@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -45,7 +45,6 @@ using openuwb::dsp::RationalResampler48_65Core;
 using openuwb::dsp::RationalResampler32_65Core;
 using openuwb::dsp::RationalResampler65_48Core;
 using openuwb::dsp::RationalResampler65_32Core;
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -125,11 +124,11 @@ int64_t frozen_len(uint64_t N, uint32_t L, uint32_t M, size_t T)
 }
 
 template <typename Core>
-std::vector<gr_complex> run_full(Core& core, const std::vector<gr_complex>& x)
+std::vector<std::complex<float>> run_full(Core& core, const std::vector<std::complex<float>>& x)
 {
     const size_t Lout =
         Core::expected_output_length(x.size(), core.tap_count());
-    std::vector<gr_complex> y(Lout + 256, gr_complex(0, 0));
+    std::vector<std::complex<float>> y(Lout + 256, std::complex<float>(0, 0));
     size_t produced = 0;
     if (!x.empty()) {
         auto r = core.process(x.data(), x.size(), y.data(), y.size());
@@ -154,13 +153,13 @@ std::vector<gr_complex> run_full(Core& core, const std::vector<gr_complex>& x)
  * fully consumed (partial-consume path).  Then flushes.
  */
 template <typename Core>
-std::vector<gr_complex> run_chunked(Core& core,
-                                    const std::vector<gr_complex>& x,
+std::vector<std::complex<float>> run_chunked(Core& core,
+                                    const std::vector<std::complex<float>>& x,
                                     const std::vector<size_t>& chunks,
                                     size_t out_cap)
 {
-    std::vector<gr_complex> y;
-    std::vector<gr_complex> tmp(out_cap);
+    std::vector<std::complex<float>> y;
+    std::vector<std::complex<float>> tmp(out_cap);
     size_t off = 0;
     size_t ci = 0;
     while (off < x.size()) {
@@ -187,7 +186,7 @@ std::vector<gr_complex> run_chunked(Core& core,
         }
         off += ch;
     }
-    std::vector<gr_complex> tail(out_cap);
+    std::vector<std::complex<float>> tail(out_cap);
     while (true) {
         const size_t n = core.flush(tail.data(), tail.size());
         if (n == 0)
@@ -198,8 +197,8 @@ std::vector<gr_complex> run_chunked(Core& core,
     return y;
 }
 
-float max_abs_diff(const std::vector<gr_complex>& a,
-                   const std::vector<gr_complex>& b)
+float max_abs_diff(const std::vector<std::complex<float>>& a,
+                   const std::vector<std::complex<float>>& b)
 {
     BOOST_REQUIRE_EQUAL(a.size(), b.size());
     float m = 0.f;
@@ -208,18 +207,18 @@ float max_abs_diff(const std::vector<gr_complex>& a,
     return m;
 }
 
-std::vector<gr_complex> make_tone(size_t n, double f, double fs)
+std::vector<std::complex<float>> make_tone(size_t n, double f, double fs)
 {
-    std::vector<gr_complex> x(n);
+    std::vector<std::complex<float>> x(n);
     for (size_t i = 0; i < n; ++i) {
         const double p = 2.0 * M_PI * f * static_cast<double>(i) / fs;
-        x[i] = gr_complex(static_cast<float>(std::cos(p)),
+        x[i] = std::complex<float>(static_cast<float>(std::cos(p)),
                           static_cast<float>(std::sin(p)));
     }
     return x;
 }
 
-double rms(const std::vector<gr_complex>& v, size_t lo, size_t hi)
+double rms(const std::vector<std::complex<float>>& v, size_t lo, size_t hi)
 {
     if (hi <= lo)
         return 0.0;
@@ -235,7 +234,7 @@ double rms(const std::vector<gr_complex>& v, size_t lo, size_t hi)
  * valid when the reference is genuinely complex (f strictly inside the band);
  * at exact Nyquist the tone is real and has conjugate spectral energy.
  */
-double tone_corr(const std::vector<gr_complex>& y, double f, double fs,
+double tone_corr(const std::vector<std::complex<float>>& y, double f, double fs,
                  size_t lo, size_t hi)
 {
     if (hi <= lo)
@@ -255,7 +254,7 @@ double tone_corr(const std::vector<gr_complex>& y, double f, double fs,
 }
 
 /** Fine DFT peak of the output over a scan band (Hz). */
-double tone_peak_freq(const std::vector<gr_complex>& y, double fs,
+double tone_peak_freq(const std::vector<std::complex<float>>& y, double fs,
                       size_t lo, size_t hi, double f_lo, double f_hi,
                       double step)
 {
@@ -297,8 +296,8 @@ void check_length_contract(const char* name, uint32_t L, uint32_t M,
             std::string(name) + " static len N=" + std::to_string(N));
         if (N == 0)
             continue; // actual process/flush of N=0 handled in tail test
-        std::vector<gr_complex> x(N, gr_complex(0, 0));
-        x[0] = gr_complex(1, 0);
+        std::vector<std::complex<float>> x(N, std::complex<float>(0, 0));
+        x[0] = std::complex<float>(1, 0);
         Core core(taps);
         auto y = run_full(core, x);
         BOOST_CHECK_MESSAGE(
@@ -338,7 +337,7 @@ void check_gain_and_impulse(const char* name, uint32_t L, uint32_t M,
 
     // Impulse at n=0: y[m] == taps[m*M] while m*M < T (hand-derived from the
     // frozen upfirdn formula).  The peak index/value follow directly.
-    std::vector<gr_complex> x(1, gr_complex(1, 0));
+    std::vector<std::complex<float>> x(1, std::complex<float>(1, 0));
     auto y = run_full(core, x);
     size_t peak_m = 0;
     float peak_v = 0.f;
@@ -413,9 +412,9 @@ template <typename Core>
 void check_chunk_invariance(const char* name, const std::vector<float>& taps)
 {
     const size_t N = 4096;
-    std::vector<gr_complex> x(N);
+    std::vector<std::complex<float>> x(N);
     for (size_t i = 0; i < N; ++i)
-        x[i] = gr_complex(std::sin(0.01f * i), std::cos(0.013f * i));
+        x[i] = std::complex<float>(std::sin(0.01f * i), std::cos(0.013f * i));
 
     Core one(taps);
     auto y_ref = run_full(one, x);
@@ -443,10 +442,10 @@ template <typename Core>
 void check_reset_and_flush(const char* name, const std::vector<float>& taps)
 {
     const size_t N = 512;
-    std::vector<gr_complex> a(N), b(N);
+    std::vector<std::complex<float>> a(N), b(N);
     for (size_t i = 0; i < N; ++i) {
-        a[i] = gr_complex(std::sin(0.05f * i), 0.25f);
-        b[i] = gr_complex(0.5f, std::cos(0.07f * i));
+        a[i] = std::complex<float>(std::sin(0.05f * i), 0.25f);
+        b[i] = std::complex<float>(0.5f, std::cos(0.07f * i));
     }
 
     // reset() between independent bursts == a fresh core on burst B.
@@ -466,7 +465,7 @@ void check_reset_and_flush(const char* name, const std::vector<float>& taps)
 
     // process() after flush throws until reset(); reset() clears the guard.
     Core g(taps);
-    std::vector<gr_complex> out(8192);
+    std::vector<std::complex<float>> out(8192);
     auto r = g.process(a.data(), a.size(), out.data(), out.size());
     BOOST_REQUIRE_EQUAL(r.consumed, a.size());
     size_t n = 0;
@@ -504,9 +503,9 @@ template <typename Core>
 void check_kernels(const char* name, const std::vector<float>& taps)
 {
     const size_t N = 1024;
-    std::vector<gr_complex> x(N);
+    std::vector<std::complex<float>> x(N);
     for (size_t i = 0; i < N; ++i)
-        x[i] = gr_complex(std::sin(0.02f * i), std::cos(0.017f * i));
+        x[i] = std::complex<float>(std::sin(0.02f * i), std::cos(0.017f * i));
 
     Core def(taps);
     Core sca(taps);

@@ -18,12 +18,12 @@ re-derived.
 
 Usage
 -----
-  python3 tools/perf/abba_refactor_acceptance.py \
+  python3 tools/performance/abba_refactor_acceptance.py \
       --baseline /tmp/opencode/uwb-baseline \
       --out /tmp/opencode/abba-phase4
 
   # one case at a time (still serial)
-  python3 tools/perf/abba_refactor_acceptance.py ... --case steady_avx2
+  python3 tools/performance/abba_refactor_acceptance.py ... --case steady_avx2
 
 Notes
 -----

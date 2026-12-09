@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -53,7 +53,6 @@ namespace openuwb {
 namespace dsp {
 namespace avx512 {
 
-using gr_complex = std::complex<float>;
 
 /** True when this translation unit was compiled into the build. */
 bool available() noexcept;
@@ -68,8 +67,8 @@ bool available() noexcept;
  * Bit-identical to two real_template_dot_4lag() calls.  L == 0 or L > 65536
  * yields zeros, matching the AVX2 guard.
  */
-void real_template_dot_8lag(const gr_complex* rx, const float* taps_dup,
-                            size_t L, gr_complex out[8]);
+void real_template_dot_8lag(const std::complex<float>* rx, const float* taps_dup,
+                            size_t L, std::complex<float> out[8]);
 
 /**
  * Sparse ternary-code dot product for sixteen / thirty-two consecutive lags.
@@ -85,31 +84,31 @@ void real_template_dot_8lag(const gr_complex* rx, const float* taps_dup,
  * per-lane order of the AVX2 8-lag sparse kernel, so widening from 8 to 16/32
  * lags does not change a single output bit.
  */
-void sparse_ternary_dot_16lag(const gr_complex* rx,
+void sparse_ternary_dot_16lag(const std::complex<float>* rx,
                               const uint16_t* pos_offsets, size_t pos_count,
                               const uint16_t* neg_offsets, size_t neg_count,
-                              gr_complex out[16]);
+                              std::complex<float> out[16]);
 
-void sparse_ternary_dot_32lag(const gr_complex* rx,
+void sparse_ternary_dot_32lag(const std::complex<float>* rx,
                               const uint16_t* pos_offsets, size_t pos_count,
                               const uint16_t* neg_offsets, size_t neg_count,
-                              gr_complex out[32]);
+                              std::complex<float> out[32]);
 
 /**
  * Keep every even-indexed complex sample: dst[i] = src[2*i], i < even_count.
  * Bit-identical to the scalar loop (this is a select, not arithmetic).
  */
-void pack_even_complex(const gr_complex* src, size_t even_count,
-                       gr_complex* dst);
+void pack_even_complex(const std::complex<float>* src, size_t even_count,
+                       std::complex<float>* dst);
 
 /** dst[i] += src[i] for count complex samples.  Bit-identical to AVX2. */
-void accumulate_cf32(gr_complex* dst, const gr_complex* src, size_t count);
+void accumulate_cf32(std::complex<float>* dst, const std::complex<float>* src, size_t count);
 
 /** dst[i] -= src[i] for count complex samples.  Bit-identical to AVX2. */
-void sub_cf32(gr_complex* dst, const gr_complex* src, size_t count);
+void sub_cf32(std::complex<float>* dst, const std::complex<float>* src, size_t count);
 
 /** dst[i] = a[i] - b[i] for count complex samples.  Bit-identical to AVX2. */
-void sub3_cf32(gr_complex* dst, const gr_complex* a, const gr_complex* b,
+void sub3_cf32(std::complex<float>* dst, const std::complex<float>* a, const std::complex<float>* b,
                size_t count);
 
 /**
@@ -127,12 +126,12 @@ void sub3_cf32(gr_complex* dst, const gr_complex* a, const gr_complex* b,
  * non-finite reconstruction with std::isfinite(*e_dst_out) alone.  The output
  * energies are overwritten on entry (not accumulated into the old value).
  */
-void sub3_energy_cf32(gr_complex* dst, const gr_complex* a,
-                      const gr_complex* b, size_t count, double* e_a_out,
+void sub3_energy_cf32(std::complex<float>* dst, const std::complex<float>* a,
+                      const std::complex<float>* b, size_t count, double* e_a_out,
                       double* e_dst_out);
 
 /** dst[i] *= scale for count complex samples.  Bit-identical to AVX2. */
-void scale_cf32(gr_complex* dst, float scale, size_t count);
+void scale_cf32(std::complex<float>* dst, float scale, size_t count);
 
 /**
  * Whole SFD fold: out[k] = sum_i sfd_seq[i] * rx_base[i*sym + k] for
@@ -142,9 +141,9 @@ void scale_cf32(gr_complex* dst, float scale, size_t count);
  * Semantics match rxopt::fold_periodic_weighted_window() exactly, including the
  * first-nonzero-symbol memcpy/fill shortcut.
  */
-void fold_periodic_weighted_window(const gr_complex* rx_base, size_t sym,
+void fold_periodic_weighted_window(const std::complex<float>* rx_base, size_t sym,
                      const int8_t* sfd_seq, size_t sfd_len, size_t fold_len,
-                     gr_complex* out);
+                     std::complex<float>* out);
 
 } // namespace avx512
 } // namespace dsp

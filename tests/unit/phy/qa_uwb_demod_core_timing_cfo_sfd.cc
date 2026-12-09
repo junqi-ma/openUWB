@@ -69,7 +69,7 @@ BOOST_AUTO_TEST_CASE(integer_chip_grid_tolerance_matches_the_drift_budget)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_timing_matches_golden)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
     // SFD-anchored tail profile: the first tail SYNC prediction is within a
     // few samples, so the experiment tries +/-8 before the legacy wide search.
     // A miss at +12 samples must fall back and still recover all 40 peaks.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
@@ -153,7 +153,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     // sparse anchor fit plus one correlation per SYNC.  On a clean train it
     // must reproduce the legacy peak train and the fitted period, because CFO
     // (peak_corr phases) and CIR (measured_period) are downstream consumers.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -225,7 +225,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     // grid: measured_period feeds integer_chip_grid()/spc_ppm and the fused-CMF
     // admission, so a degenerate constant would silently disable the
     // Full->Bypass (grid_reject) protection for an untrimmed clock.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -236,7 +236,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     // be rejected.
     const double ppm = 50.0;
     const double rate = 1.0 + ppm * 1e-6;
-    std::vector<gr_complex> stretched;
+    std::vector<std::complex<float>> stretched;
     stretched.resize(
         static_cast<size_t>(std::floor(static_cast<double>(iq.size() - 1) / rate)));
     for (size_t n = 0; n < stretched.size(); ++n) {
@@ -278,14 +278,14 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
     // The bounded probe must then keep probing sparse tail anchors instead of
     // declaring a tracking failure, and the rescued origin must still be the
     // true first SYNC start.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     constexpr size_t kStart = 9984;
     constexpr size_t kSym = openuwb::hrp::kHrpSamplesPerSymbol;
     constexpr size_t kAtten = 20;
 
-    std::vector<gr_complex> hit = iq;
+    std::vector<std::complex<float>> hit = iq;
     // Replace the leading SYNCs with uncorrelated noise of similar power: the
     // normalised metric is scale-invariant, so attenuating them would NOT
     // lower it.  Real burst interference decorrelates the SYNC, which is what
@@ -300,7 +300,7 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
         const size_t base = kStart + k * kSym;
         BOOST_REQUIRE_LT(base + kSym, hit.size());
         for (size_t i = 0; i < kSym; ++i)
-            hit[base + i] = gr_complex(nd(rng), nd(rng)) * rms;
+            hit[base + i] = std::complex<float>(nd(rng), nd(rng)) * rms;
     }
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -333,7 +333,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
     // The on-demand experiment must not round a fractional SFO chip grid or
     // change RAKE/bypass semantics; it declines and leaves the full legacy
     // path available.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -369,7 +369,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_backtracks_weak_qm35_first_sync)
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE_EQUAL(tmpl.size(), size_t(1016));
 
@@ -377,18 +377,18 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_backtracks_weak_qm35_first_sync)
     constexpr int64_t start = 2048;
     const size_t sym = tmpl.size();
     const auto sfd = openuwb::hrp::GetSfdSequence("4z2");
-    std::vector<gr_complex> iq(static_cast<size_t>(start) +
+    std::vector<std::complex<float>> iq(static_cast<size_t>(start) +
                                    (prof.frame.sync_repetitions + sfd.size()) * sym,
-                               gr_complex(0.0f, 0.0f));
+                               std::complex<float>(0.0f, 0.0f));
 
     // The real QM35 startup transient can leave the first few SYNCs below the
     // normal 0.3 threshold.  Make SYNC #1/#2 metric 0.25 and seed at strong
     // SYNC #3; timing must lock strong first, then recover both predecessors.
-    std::vector<gr_complex> orth(sym);
+    std::vector<std::complex<float>> orth(sym);
     for (size_t i = 0; i < sym; ++i)
-        orth[i] = gr_complex(std::sin(0.173f * static_cast<float>(i)),
+        orth[i] = std::complex<float>(std::sin(0.173f * static_cast<float>(i)),
                              std::cos(0.119f * static_cast<float>(i)));
-    gr_complex projection(0.0f, 0.0f);
+    std::complex<float> projection(0.0f, 0.0f);
     float et = 0.0f;
     for (size_t i = 0; i < sym; ++i) {
         projection += std::conj(tmpl[i]) * orth[i];
@@ -432,7 +432,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_backtracks_weak_qm35_first_sync)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_matches_golden)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -476,8 +476,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_skips_24_startup_syncs)
                                   static_cast<float>(std::sin(phase)));
     }
 
-    std::vector<gr_complex> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
-                               gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+                               std::complex<float>(0.0f, 0.0f));
     DemodScratch scratch;
     scratch.reserve(iq.size());
     CfoResult cf;
@@ -517,8 +517,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sparse_anchor_cfo)
         tr.detected_peaks = prof.frame.sync_repetitions;
         tr.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
 
-        std::vector<gr_complex> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
-                                   gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+                                   std::complex<float>(0.0f, 0.0f));
         DemodScratch scratch;
         scratch.reserve(iq.size());
         CfoResult cf;
@@ -547,8 +547,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sparse_anchor_cfo)
         }
         tr.detected_peaks = prof.frame.sync_repetitions;
         tr.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
-        std::vector<gr_complex> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
-                                   gr_complex(0.0f, 0.0f));
+        std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+                                   std::complex<float>(0.0f, 0.0f));
         DemodScratch scratch;
         scratch.reserve(iq.size());
         CfoResult cf;
@@ -560,7 +560,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sparse_anchor_cfo)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_matches_golden)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -591,7 +591,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
     // MATLAB-style symmetric +-1-symbol search: an SFD one symbol LATER than
     // the nominal position (preamble start one SYNC early) is recovered inside
     // the expected +- samples_per_symbol window.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -621,7 +621,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     // An SFD one symbol EARLIER than the nominal position (preamble start one
     // SYNC late) is recovered by the same symmetric window, even from a
     // 63/64 tracked train (np no longer narrows the half-width).
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -649,7 +649,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -673,7 +673,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -697,7 +697,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -725,7 +725,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -752,7 +752,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
     // The per-delta symbol cache must reproduce the direct per-symbol grid on
     // an untrimmed clock (+27 ppm), where round(k*period) - k*sym is not zero
     // and the old code disabled the decomposition entirely.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -785,10 +785,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_bad_input_fails_cleanly)
 {
-    std::vector<gr_complex> noise(4000); // too short for a full SYNC
+    std::vector<std::complex<float>> noise(4000); // too short for a full SYNC
     for (size_t i = 0; i < noise.size(); ++i)
-        noise[i] = gr_complex((float)(i % 17) / 17.0f, 0.0f);
-    std::vector<gr_complex> tmpl(1016, gr_complex(0.0f, 0.0f));
+        noise[i] = std::complex<float>((float)(i % 17) / 17.0f, 0.0f);
+    std::vector<std::complex<float>> tmpl(1016, std::complex<float>(0.0f, 0.0f));
     DemodScratch scratch;
     scratch.reserve(4096);
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -799,7 +799,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_bad_input_fails_cleanly)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r2_cir_matches_golden)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -844,14 +844,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
     // scalar + one per-sample ramp) must reproduce the legacy "derotate the
     // whole preamble, then average" result, and the tail average must give the
     // same sync_phase_gain statistic without re-reading 32 SYNC windows.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const double cfo_hz = 25000.0;
     const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
-    std::vector<gr_complex> iqc(iq.size());
+    std::vector<std::complex<float>> iqc(iq.size());
     for (size_t i = 0; i < iq.size(); ++i) {
         const double ph = w * static_cast<double>(i);
-        iqc[i] = iq[i] * gr_complex(static_cast<float>(std::cos(ph)),
+        iqc[i] = iq[i] * std::complex<float>(static_cast<float>(std::cos(ph)),
                                     static_cast<float>(std::sin(ph)));
     }
 
@@ -860,7 +860,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
     scratch_a.reserve(iqc.size());
     scratch_b.reserve(iqc.size());
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     TimingResult tr;
     CfoResult cf;
@@ -896,9 +896,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
         (prof.frame.sync_repetitions - phase_reps) * openuwb::hrp::kHrpChipsPerSymbol;
     const int64_t base = chip_start - static_cast<int64_t>(taps - 1) +
                          static_cast<int64_t>(2 * phase_first);
-    std::vector<gr_complex> sum;
-    gr_complex gain_legacy{};
-    gr_complex gain_tail{};
+    std::vector<std::complex<float>> sum;
+    std::complex<float> gain_legacy{};
+    std::complex<float> gain_tail{};
     BOOST_REQUIRE(sync_phase_gain(scratch_a.derotated.data(),
                                          iqc.size(),
                                          base,
@@ -920,7 +920,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r2_softchips_match_golden)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -953,14 +953,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_cfo_compensated_matches_golden)
 {
     // Inject +1 kHz CFO into the golden window; after stage_cfo derotation the
     // CIR and soft chips must still match the (CFO-free) golden reference.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     const double w = 2.0 * M_PI * 1000.0 / prof.sample_rate;
-    std::vector<gr_complex> iqc(iq.size());
+    std::vector<std::complex<float>> iqc(iq.size());
     for (size_t i = 0; i < iq.size(); ++i) {
         const double ph = w * static_cast<double>(i);
-        iqc[i] = iq[i] * gr_complex(static_cast<float>(std::cos(ph)),
+        iqc[i] = iq[i] * std::complex<float>(static_cast<float>(std::cos(ph)),
                                     static_cast<float>(std::sin(ph)));
     }
 
@@ -993,9 +993,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_cfo_compensated_matches_golden)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r2_bad_input_fails_cleanly)
 {
-    std::vector<gr_complex> noise(4000);
+    std::vector<std::complex<float>> noise(4000);
     for (size_t i = 0; i < noise.size(); ++i)
-        noise[i] = gr_complex(static_cast<float>(i % 17) / 17.0f, 0.0f);
+        noise[i] = std::complex<float>(static_cast<float>(i % 17) / 17.0f, 0.0f);
     DemodScratch scratch;
     scratch.reserve(4096);
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
@@ -1017,7 +1017,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_bad_input_fails_cleanly)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r3_ns_sfd_matches_golden)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -1041,7 +1041,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_ns_sfd_matches_golden)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r3_phr_matches_golden)
 {
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -1075,7 +1075,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_full_pipeline_reaches_phr)
 {
     // Run the whole demodulate_burst chain on the golden window with the SFD
     // switched to the IEEE legacy SFD the window was generated with.
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     DemodScratch scratch;
@@ -1101,7 +1101,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_sfd_child_subtimers_are_consistent)
     // S0-A: the SFD parent stage publishes diagnostic child sub-timers.  They
     // must partition `stage_sfd_us` and must NOT be double-counted into
     // `stage_total_us`.  Decoding behaviour itself must be unchanged.
-    std::vector<gr_complex> iq;
+    std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -1151,7 +1151,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_sfd_child_subtimers_are_consistent)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
 {
-    std::vector<gr_complex> iq, tmpl;
+    std::vector<std::complex<float>> iq, tmpl;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
 
@@ -1205,7 +1205,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
     tr.peak_corr.resize(tr.peak_samples.size());
     for (size_t i = 0; i < tr.peak_samples.size(); ++i) {
         const double ph = omega * static_cast<double>(tr.peak_samples[i]) + 0.4;
-        tr.peak_corr[i] = gr_complex(static_cast<float>(std::cos(ph)),
+        tr.peak_corr[i] = std::complex<float>(static_cast<float>(std::cos(ph)),
                                      static_cast<float>(std::sin(ph)));
     }
     tr.preamble_start_sample = tr.peak_samples.front();
@@ -1216,8 +1216,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
     prof.cfo.min_fit_repetitions = 8;
     DemodScratch scratch;
     scratch.reserve(static_cast<size_t>(pos + 2048));
-    std::vector<gr_complex> rx(static_cast<size_t>(pos + 2048),
-                               gr_complex(1.0f, 0.0f));
+    std::vector<std::complex<float>> rx(static_cast<size_t>(pos + 2048),
+                               std::complex<float>(1.0f, 0.0f));
     CfoResult cfo;
     BOOST_REQUIRE(stage_cfo(rx.data(), rx.size(), prof, tr, cfo, scratch));
     BOOST_CHECK(cfo.ok);

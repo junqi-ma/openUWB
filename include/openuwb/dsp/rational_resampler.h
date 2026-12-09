@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -159,7 +159,6 @@ public:
     static_assert(Interp >= 1 && Decim >= 1, "interp/decim must be >= 1");
     static_assert(Interp <= 255, "interp must fit schedule_arm_ uint8_t");
 
-    using gr_complex = std::complex<float>;
     using TransposedKernel =
         simd::transposed::TransposedResampler<Interp, Decim>;
 
@@ -288,23 +287,23 @@ public:
 
     const char* transposed_kernel_name() const;
 
-    ProcessResult process(const gr_complex* in,
+    ProcessResult process(const std::complex<float>* in,
                           size_t ninput,
-                          gr_complex* out,
+                          std::complex<float>* out,
                           size_t max_out);
 
-    size_t process(const gr_complex* in, size_t ninput, gr_complex* out);
+    size_t process(const std::complex<float>* in, size_t ninput, std::complex<float>* out);
 
     ProcessResult process_sc16(const std::complex<int16_t>* in_sc16,
                                size_t ninput,
                                float scale,
-                               gr_complex* out,
+                               std::complex<float>* out,
                                size_t max_out);
 
     size_t process_sc16(const std::complex<int16_t>* in_sc16,
                         size_t ninput,
                         float scale,
-                        gr_complex* out);
+                        std::complex<float>* out);
 
     /**
      * RS-1: one-shot whole-window SC16 -> CF32 resampling.
@@ -332,12 +331,12 @@ public:
     ProcessResult process_window_sc16(const std::complex<int16_t>* in,
                                       size_t ninput,
                                       float scale,
-                                      gr_complex* out,
+                                      std::complex<float>* out,
                                       size_t max_out);
 
-    size_t flush(gr_complex* out, size_t max_out);
+    size_t flush(std::complex<float>* out, size_t max_out);
 
-    size_t flush_sc16(gr_complex* out, size_t max_out);
+    size_t flush_sc16(std::complex<float>* out, size_t max_out);
 
     bool flush_complete() const;
 
@@ -443,8 +442,8 @@ private:
     AlignedFloatVector arms_rev_dup_;
     AlignedFloatVector arms_rev_dup_scaled_;
     float last_scale_ = 0.0f;
-    std::vector<gr_complex> hist_;
-    std::vector<gr_complex> work_;
+    std::vector<std::complex<float>> hist_;
+    std::vector<std::complex<float>> work_;
     std::vector<std::complex<int16_t>> hist_sc16_;
     std::vector<std::complex<int16_t>> work_sc16_;
     std::complex<int16_t> current_sc16_{0, 0};
@@ -469,7 +468,7 @@ private:
     uint64_t resets_;
     uint32_t ctr_;
     bool have_current_;
-    gr_complex current_;
+    std::complex<float> current_;
     bool flush_mode_;
     FirKind fir_kind_ = FirKind::Volk;
     LoopKind loop_kind_ = LoopKind::Macroblock;
@@ -518,27 +517,27 @@ private:
      */
     void build_fixed_phase_schedule();
 
-    static gr_complex fir_scalar(const float* trev,
-                                 const gr_complex* win,
+    static std::complex<float> fir_scalar(const float* trev,
+                                 const std::complex<float>* win,
                                  size_t H);
 
-    static inline gr_complex fir_scalar_sc16(const float* trev_dup_scaled,
+    static inline std::complex<float> fir_scalar_sc16(const float* trev_dup_scaled,
                                              const std::complex<int16_t>* win,
                                              size_t H) noexcept;
 
-    static gr_complex fir_volk(const float* trev,
-                               const gr_complex* win,
+    static std::complex<float> fir_volk(const float* trev,
+                               const std::complex<float>* win,
                                size_t H);
 
 #if UWB_RESAMP_HAVE_AVX2
 
     static inline __m256 load_sc16_x4_as_ps(const std::complex<int16_t>* p) noexcept;
 
-    static gr_complex fir_avx2(const float* trev_dup,
-                               const gr_complex* win,
+    static std::complex<float> fir_avx2(const float* trev_dup,
+                               const std::complex<float>* win,
                                size_t H_pad);
 
-    static inline gr_complex fir_avx2_sc16(const float* trev_dup_scaled,
+    static inline std::complex<float> fir_avx2_sc16(const float* trev_dup_scaled,
                                            const std::complex<int16_t>* win,
                                            size_t H_pad) noexcept;
 
@@ -556,16 +555,16 @@ private:
                                         uint8_t arm2, const std::complex<int16_t>* win2,
                                         uint8_t arm3, const std::complex<int16_t>* win3,
                                         size_t H_pad,
-                                        gr_complex* dest4) noexcept;
+                                        std::complex<float>* dest4) noexcept;
 
     static inline void fir_avx2_4x(const float* h_base,
                                    size_t h_stride,
-                                   uint8_t arm0, const gr_complex* win0,
-                                   uint8_t arm1, const gr_complex* win1,
-                                   uint8_t arm2, const gr_complex* win2,
-                                   uint8_t arm3, const gr_complex* win3,
+                                   uint8_t arm0, const std::complex<float>* win0,
+                                   uint8_t arm1, const std::complex<float>* win1,
+                                   uint8_t arm2, const std::complex<float>* win2,
+                                   uint8_t arm3, const std::complex<float>* win3,
                                    size_t H_pad,
-                                   gr_complex* dest4) noexcept;
+                                   std::complex<float>* dest4) noexcept;
 
     /**
      * C1 kernel: four FIR windows over SC16 input, compile-time tap count.
@@ -598,15 +597,15 @@ private:
                                            const std::complex<int16_t>* win3,
                                            size_t hpad_rt,
                                            uint8_t reuse,
-                                           gr_complex* dest4) noexcept;
+                                           std::complex<float>* dest4) noexcept;
 
 #endif
 
-    gr_complex filter_window_sc16(uint32_t arm_idx,
+    std::complex<float> filter_window_sc16(uint32_t arm_idx,
                                   const std::complex<int16_t>* win_oldest) const;
 
-    gr_complex filter_window(uint32_t arm_idx,
-                             const gr_complex* win_oldest) const;
+    std::complex<float> filter_window(uint32_t arm_idx,
+                             const std::complex<float>* win_oldest) const;
 
     // ---------------------------------------------------------------------
     // RS-1 zero-copy whole-window helpers
@@ -626,7 +625,7 @@ private:
     template <size_t H_PAD>
     void window_macroblocks_c1_avx2_hp(const std::complex<int16_t>* base_win,
                                        size_t n_mb,
-                                       gr_complex* dest);
+                                       std::complex<float>* dest);
 
 #endif
 
@@ -635,13 +634,13 @@ private:
     template <size_t H_PAD>
     void window_macroblocks_c1_avx512_hp(const std::complex<int16_t>* base_win,
                                          size_t n_mb,
-                                         gr_complex* dest);
+                                         std::complex<float>* dest);
 
 #endif
 
     void window_macroblocks_c1(const std::complex<int16_t>* base_win,
                                size_t n_mb,
-                               gr_complex* dest);
+                               std::complex<float>* dest);
 
     /**
      * Compute n_mb consecutive full macroblocks, each starting at phase 0.
@@ -650,10 +649,10 @@ private:
      */
     void window_macroblocks_sc16(const std::complex<int16_t>* base_win,
                                  size_t n_mb,
-                                 gr_complex* dest);
+                                 std::complex<float>* dest);
 
     void window_macroblock_sc16(const std::complex<int16_t>* base_win,
-                                gr_complex* dest);
+                                std::complex<float>* dest);
 
     /** Compute consumed from posts_taken and started_held. */
     static size_t consumed_from_posts(bool started_held,
@@ -667,7 +666,7 @@ private:
                              bool started_held,
                              size_t ninput,
                              size_t total_w,
-                             gr_complex* out,
+                             std::complex<float>* out,
                              size_t max_out);
 
     ProcessResult run_macroblock(size_t hist_n,
@@ -676,7 +675,7 @@ private:
                                  bool started_held,
                                  size_t ninput,
                                  size_t total_w,
-                                 gr_complex* out,
+                                 std::complex<float>* out,
                                  size_t max_out);
 
     ProcessResult run_legacy_sc16(size_t hist_n,
@@ -685,7 +684,7 @@ private:
                                   bool started_held,
                                   size_t ninput,
                                   size_t total_w,
-                                  gr_complex* out,
+                                  std::complex<float>* out,
                                   size_t max_out);
 
     ProcessResult run_macroblock_sc16(size_t hist_n,
@@ -694,7 +693,7 @@ private:
                                       bool started_held,
                                       size_t ninput,
                                       size_t total_w,
-                                      gr_complex* out,
+                                      std::complex<float>* out,
                                       size_t max_out);
 
     // =====================================================================
@@ -722,7 +721,7 @@ private:
                                          bool started_held,
                                          size_t ninput,
                                          size_t total_w,
-                                         gr_complex* out,
+                                         std::complex<float>* out,
                                          size_t produced,
                                          size_t max_out);
 
@@ -739,10 +738,10 @@ private:
         const std::complex<int16_t>* w1,
         const std::complex<int16_t>* w2,
         const std::complex<int16_t>* w3,
-        size_t hpad_rt, uint8_t reuse, gr_complex* dest4);
+        size_t hpad_rt, uint8_t reuse, std::complex<float>* dest4);
 
     template <bool AVX512>
-    static inline gr_complex fir_sc16_any(
+    static inline std::complex<float> fir_sc16_any(
         const float* taps, const std::complex<int16_t>* win, size_t hpad);
 
     /**
@@ -761,7 +760,7 @@ private:
     size_t run_mb_sc16_candidate(size_t hist_n,
                                  size_t post_n,
                                  size_t& post_i,
-                                 gr_complex* out,
+                                 std::complex<float>* out,
                                  size_t max_out);
 
     /**
@@ -775,7 +774,7 @@ private:
                                                 bool started_held,
                                                 size_t ninput,
                                                 size_t total_w,
-                                                gr_complex* out,
+                                                std::complex<float>* out,
                                                 size_t max_out);
 
 #endif // UWB_RESAMP_HAVE_AVX2
@@ -791,10 +790,10 @@ private:
      * this change cannot regress it.  The C1 tail (one output per macroblock)
      * still uses the AVX-512 single-output kernel.
      */
-    gr_complex filter_window_sc16_mt(uint32_t arm_idx,
+    std::complex<float> filter_window_sc16_mt(uint32_t arm_idx,
                                      const std::complex<int16_t>* win) const;
 
-    size_t flush_sc16_internal(gr_complex* out,
+    size_t flush_sc16_internal(std::complex<float>* out,
                                size_t max_out,
                                bool first_flush,
                                uint64_t N,

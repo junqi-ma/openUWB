@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -31,7 +31,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -53,7 +52,7 @@ constexpr int64_t kMargin = 64;
 constexpr int64_t kPre = 256;
 constexpr int64_t kTail = 256;
 
-bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -92,9 +91,9 @@ std::string testdata_path(const std::string& rel)
     return from_def;
 }
 
-std::vector<gr_complex> load_sync_template()
+std::vector<std::complex<float>> load_sync_template()
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     const std::string path = testdata_path("reference_preamble.bin");
     BOOST_REQUIRE_MESSAGE(load_cf32(path, tmpl),
                           "cannot load reference_preamble.bin from " + path);
@@ -102,23 +101,23 @@ std::vector<gr_complex> load_sync_template()
     return tmpl;
 }
 
-std::vector<gr_complex> kron_sfd(const std::vector<int8_t>& seq,
-                                 const std::vector<gr_complex>& sync)
+std::vector<std::complex<float>> kron_sfd(const std::vector<int8_t>& seq,
+                                 const std::vector<std::complex<float>>& sync)
 {
-    std::vector<gr_complex> w(seq.size() * sync.size());
+    std::vector<std::complex<float>> w(seq.size() * sync.size());
     for (size_t i = 0; i < seq.size(); ++i) {
         const float s = static_cast<float>(seq[i]);
         for (size_t k = 0; k < sync.size(); ++k)
             w[i * sync.size() + k] =
-                gr_complex(s * sync[k].real(), s * sync[k].imag());
+                std::complex<float>(s * sync[k].real(), s * sync[k].imag());
     }
     return w;
 }
 
-void place_waveform(std::vector<gr_complex>& rx,
+void place_waveform(std::vector<std::complex<float>>& rx,
                     int64_t start,
-                    const std::vector<gr_complex>& w,
-                    gr_complex gain = gr_complex(1.0f, 0.0f))
+                    const std::vector<std::complex<float>>& w,
+                    std::complex<float> gain = std::complex<float>(1.0f, 0.0f))
 {
     BOOST_REQUIRE(start >= 0);
     BOOST_REQUIRE(static_cast<size_t>(start) + w.size() <= rx.size());
@@ -127,7 +126,7 @@ void place_waveform(std::vector<gr_complex>& rx,
 }
 
 bool prepare_seq(const std::vector<int8_t>& seq,
-                 const std::vector<gr_complex>& sync,
+                 const std::vector<std::complex<float>>& sync,
                  RadarSfdScratch& scratch)
 {
     return prepare_sfd_template(seq.data(), seq.size(), sync.data(),
@@ -135,12 +134,12 @@ bool prepare_seq(const std::vector<int8_t>& seq,
 }
 
 struct SynthFrame {
-    std::vector<gr_complex> rx;
+    std::vector<std::complex<float>> rx;
     int64_t sfd_start = 0;
     size_t sfd_len = 0;
 };
 
-SynthFrame make_frame(const std::vector<gr_complex>& sfd_wf,
+SynthFrame make_frame(const std::vector<std::complex<float>>& sfd_wf,
                       int64_t delay = 0,
                       size_t n_sync_before = 2)
 {
@@ -151,7 +150,7 @@ SynthFrame make_frame(const std::vector<gr_complex>& sfd_wf,
                   delay;
     f.rx.assign(static_cast<size_t>(f.sfd_start) + f.sfd_len +
                     static_cast<size_t>(kTail),
-                gr_complex(0.0f, 0.0f));
+                std::complex<float>(0.0f, 0.0f));
     return f;
 }
 
@@ -225,7 +224,7 @@ bool parse_nested_number(const std::string& json,
     }
 }
 
-void assert_exhaustive_offsets(const std::vector<gr_complex>& rx,
+void assert_exhaustive_offsets(const std::vector<std::complex<float>>& rx,
                                int64_t true_start,
                                int64_t margin,
                                float threshold,
@@ -357,7 +356,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_truncated_window)
     const size_t sfd_len = scratch.sfd_template.size();
 
     // Buffer shorter than the SFD template: no legal start.
-    std::vector<gr_complex> short_rx(sfd_len / 2, gr_complex(0.1f, 0.0f));
+    std::vector<std::complex<float>> short_rx(sfd_len / 2, std::complex<float>(0.1f, 0.0f));
     RadarSfdResult out;
     BOOST_CHECK(!search_sfd(short_rx.data(), short_rx.size(), 0, kMargin,
                             kSfdThreshold, out, scratch));
@@ -366,7 +365,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_truncated_window)
     BOOST_CHECK_EQUAL(out.sfd_start_sample, int64_t(-1));
 
     // Predicted near the end so the clipped window is empty.
-    std::vector<gr_complex> rx(sfd_len + 16, gr_complex(0.1f, 0.0f));
+    std::vector<std::complex<float>> rx(sfd_len + 16, std::complex<float>(0.1f, 0.0f));
     const int64_t pred = static_cast<int64_t>(rx.size()) - 4;
     RadarSfdResult end;
     BOOST_CHECK(!search_sfd(rx.data(), rx.size(), pred, kMargin, kSfdThreshold,
@@ -383,7 +382,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_invalid_input)
     const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
-    std::vector<gr_complex> rx(1024, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> rx(1024, std::complex<float>(0.0f, 0.0f));
 
     RadarSfdResult out;
     BOOST_CHECK(!search_sfd(nullptr, rx.size(), 0, kMargin, kSfdThreshold, out,
@@ -436,14 +435,14 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_invalid_input)
     BOOST_CHECK(out.status == SfdStatus::InvalidInput);
     BOOST_CHECK_EQUAL(out.sfd_start_sample, int64_t(-1));
 
-    std::vector<gr_complex> zeros(openuwb::hrp::kHrpSamplesPerSymbol,
-                                  gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> zeros(openuwb::hrp::kHrpSamplesPerSymbol,
+                                  std::complex<float>(0.0f, 0.0f));
     RadarSfdScratch zero_scratch;
     BOOST_CHECK(!prepare_seq(seq, zeros, zero_scratch));
     BOOST_CHECK(zero_scratch.sfd_template.empty());
 
-    std::vector<gr_complex> nan_sync(openuwb::hrp::kHrpSamplesPerSymbol,
-                                     gr_complex(std::numeric_limits<float>::quiet_NaN(),
+    std::vector<std::complex<float>> nan_sync(openuwb::hrp::kHrpSamplesPerSymbol,
+                                     std::complex<float>(std::numeric_limits<float>::quiet_NaN(),
                                                 0.0f));
     RadarSfdScratch nan_scratch;
     BOOST_CHECK(!prepare_seq(seq, nan_sync, nan_scratch));
@@ -458,7 +457,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_delay_phase_amplitude)
     RadarSfdScratch scratch;
     BOOST_REQUIRE(prepare_seq(seq, sync, scratch));
 
-    const gr_complex phase(std::cos(1.3f), std::sin(1.3f));
+    const std::complex<float> phase(std::cos(1.3f), std::sin(1.3f));
     const float scales[] = { 0.1f, 2.0f };
     for (float scale : scales) {
         auto frame = make_frame(sfd_wf, /*delay=*/5);
@@ -495,7 +494,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_awgn_detects)
         std::mt19937 rng(seed);
         std::normal_distribution<float> g(0.0f, noise_std);
         for (auto& v : frame.rx)
-            v += gr_complex(g(rng), g(rng));
+            v += std::complex<float>(g(rng), g(rng));
         RadarSfdResult out;
         BOOST_REQUIRE(search_sfd(frame.rx.data(), frame.rx.size(),
                                  frame.sfd_start, kMargin, kSfdThreshold, out,
@@ -515,11 +514,11 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_pure_noise_false_alarm_zero)
     const int64_t pred = proto.sfd_start + 11;
     const uint32_t seeds[] = { 20260904u, 7u, 99u, 12345u, 424242u };
     for (uint32_t seed : seeds) {
-        std::vector<gr_complex> noise(proto.rx.size());
+        std::vector<std::complex<float>> noise(proto.rx.size());
         std::mt19937 rng(seed);
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         RadarSfdResult buried;
         const bool ok = search_sfd(noise.data(), noise.size(), pred, kMargin,
                                    kSfdThreshold, buried, scratch);
@@ -565,7 +564,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_destroyed_must_not_return_predicted)
         std::fill(frame.rx.begin() + frame.sfd_start,
                   frame.rx.begin() + frame.sfd_start +
                       static_cast<int64_t>(sfd_wf.size()),
-                  gr_complex(0.0f, 0.0f));
+                  std::complex<float>(0.0f, 0.0f));
         const int64_t pred = frame.sfd_start + pred_off;
         RadarSfdResult out;
         BOOST_CHECK(!search_sfd(frame.rx.data(), frame.rx.size(), pred, kMargin,
@@ -689,11 +688,11 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_canonical_matlab_golden)
                                       sfd_start_d));
     const int64_t truth = static_cast<int64_t>(std::llround(sfd_start_d));
 
-    std::vector<gr_complex> rx, tx;
+    std::vector<std::complex<float>> rx, tx;
     BOOST_REQUIRE(load_cf32(rx_path, rx));
     BOOST_REQUIRE(load_cf32(tx_path, tx));
     BOOST_REQUIRE_GE(tx.size(), openuwb::hrp::kHrpSamplesPerSymbol);
-    std::vector<gr_complex> sync(tx.begin(),
+    std::vector<std::complex<float>> sync(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
                                          openuwb::hrp::kHrpSamplesPerSymbol));

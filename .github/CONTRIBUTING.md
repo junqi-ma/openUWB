@@ -56,7 +56,7 @@ OpenUWB is licensed under **GPL-3.0-or-later** (`LICENSE`).
   // Copyright (c) 2026 OpenUWB Contributors
   // SPDX-License-Identifier: GPL-3.0-or-later
   ```
-- Files derived from GNU Radio / Free Software Foundation must preserve their original FSF copyright notice and `SPDX-License-Identifier: GPL-3.0-or-later`.
+- All native files carry the OpenUWB Contributors notice above; do not add GNU Radio / gr-modtool template headers to new native code.
 
 ## Pull Request Checklist
 

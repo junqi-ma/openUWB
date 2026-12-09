@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -33,7 +33,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -59,7 +58,7 @@ constexpr int64_t kPre = 256;
 constexpr int64_t kTail = 256;
 constexpr size_t kSynthSyncReps = 4;
 
-bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -98,9 +97,9 @@ std::string testdata_path(const std::string& rel)
     return from_def;
 }
 
-std::vector<gr_complex> load_sync_template()
+std::vector<std::complex<float>> load_sync_template()
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     const std::string path = testdata_path("reference_preamble.bin");
     BOOST_REQUIRE_MESSAGE(load_cf32(path, tmpl),
                           "cannot load reference_preamble.bin from " + path);
@@ -109,10 +108,10 @@ std::vector<gr_complex> load_sync_template()
     return tmpl;
 }
 
-void place_waveform(std::vector<gr_complex>& rx,
+void place_waveform(std::vector<std::complex<float>>& rx,
                     int64_t start,
-                    const std::vector<gr_complex>& w,
-                    gr_complex gain = gr_complex(1.0f, 0.0f))
+                    const std::vector<std::complex<float>>& w,
+                    std::complex<float> gain = std::complex<float>(1.0f, 0.0f))
 {
     BOOST_REQUIRE(start >= 0);
     BOOST_REQUIRE(static_cast<size_t>(start) + w.size() <= rx.size());
@@ -191,13 +190,13 @@ bool parse_nested_number(const std::string& json,
 }
 
 struct SynthFrame {
-    std::vector<gr_complex> rx;
+    std::vector<std::complex<float>> rx;
     int64_t origin = 0;
     int64_t sfd_start = 0;
     size_t n_sync = 0;
 };
 
-SynthFrame make_sync_frame(const std::vector<gr_complex>& sync,
+SynthFrame make_sync_frame(const std::vector<std::complex<float>>& sync,
                            size_t n_sync = kSynthSyncReps)
 {
     SynthFrame f;
@@ -207,7 +206,7 @@ SynthFrame make_sync_frame(const std::vector<gr_complex>& sync,
                                  static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     f.rx.assign(static_cast<size_t>(f.sfd_start) +
                     openuwb::hrp::kHrpSamplesPerSymbol + static_cast<size_t>(kTail),
-                gr_complex(0.0f, 0.0f));
+                std::complex<float>(0.0f, 0.0f));
     for (size_t i = 0; i < n_sync; ++i)
         place_waveform(f.rx,
                        f.origin + static_cast<int64_t>(i) *
@@ -224,13 +223,13 @@ void assert_refine_window(const RadarTimingResult& out, int64_t expected_n)
         BOOST_CHECK_EQUAL(out.refine_hi - out.refine_lo + 1, expected_n);
 }
 
-void assert_exhaustive_offsets(const std::vector<gr_complex>& rx,
+void assert_exhaustive_offsets(const std::vector<std::complex<float>>& rx,
                                int64_t true_origin,
                                int64_t true_sfd,
                                size_t n_sync,
                                int64_t margin,
                                float threshold,
-                               const std::vector<gr_complex>& tmpl)
+                               const std::vector<std::complex<float>>& tmpl)
 {
     int misses = 0;
     int64_t first_miss = 0;
@@ -280,12 +279,12 @@ constexpr double kWorkBandHz = 998.4e6;
 constexpr double kInBandHz = 500.0e6;
 
 struct LowSnrFrame {
-    std::vector<gr_complex> rx;
+    std::vector<std::complex<float>> rx;
     int64_t start = 0;
     size_t reps = 0;
 };
 
-LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
+LowSnrFrame make_low_snr_frame(const std::vector<std::complex<float>>& sync,
                                size_t reps,
                                int64_t pre,
                                int64_t tail,
@@ -298,7 +297,7 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
     f.rx.assign(static_cast<size_t>(pre) + reps * sym +
                     static_cast<size_t>(tail),
-                gr_complex(0.0f, 0.0f));
+                std::complex<float>(0.0f, 0.0f));
     for (size_t i = 0; i < reps; ++i)
         place_waveform(f.rx, pre + static_cast<int64_t>(i * sym), sync);
 
@@ -312,7 +311,7 @@ LowSnrFrame make_low_snr_frame(const std::vector<gr_complex>& sync,
     std::mt19937 rng(seed);
     std::normal_distribution<float> g(0.0f, 1.0f);
     for (auto& v : f.rx)
-        v += gr_complex(sigma * g(rng), sigma * g(rng));
+        v += std::complex<float>(sigma * g(rng), sigma * g(rng));
     return f;
 }
 
@@ -326,9 +325,9 @@ openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin, size_t narrow_radiu
     return p;
 }
 
-std::vector<gr_complex> load_normalized_sync()
+std::vector<std::complex<float>> load_normalized_sync()
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     BOOST_REQUIRE_EQUAL(raw.size(), openuwb::hrp::kHrpSamplesPerSymbol);
     auto tmpl = raw;
@@ -344,7 +343,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
     // peak through the PAR gate.  At -4/-8 dB in-band SNR every SYNC peak sits
     // above 0.08 with PAR > 200 but only a handful of 256 clear the 0.25
     // absolute threshold, so the absolute gate alone loses the packet.
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     const auto tmpl = load_normalized_sync();
 
@@ -385,7 +384,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_acquires_at_minus_12_and_14_db)
     // Task 2/3: at -12/-14 dB in-band SNR even the PAR gate cannot help (the
     // per-SYNC metric falls below the 0.06 PAR floor), so acquisition depends
     // on the K=64 periodic fold.
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     const auto tmpl = load_normalized_sync();
 
@@ -435,7 +434,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_acquires_at_minus_12_and_14_db)
 
 BOOST_AUTO_TEST_CASE(test_low_snr_fold_resolves_sparse_anchor_cfo_alias)
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     const auto tmpl = load_normalized_sync();
     const auto profile = low_snr_profile(8192, 0);
@@ -471,14 +470,14 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_rejects_pure_noise)
     constexpr int kWindows = 100;
     int false_alarms = 0;
     float worst_metric = 0.0f;
-    std::vector<gr_complex> noise(200000);
+    std::vector<std::complex<float>> noise(200000);
     DemodScratch scratch;
     scratch.reserve(noise.size());
     for (int w = 0; w < kWindows; ++w) {
         std::mt19937 rng(777000u + static_cast<uint32_t>(w));
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         TimingResult tr;
         if (stage_timing(noise.data(), noise.size(), prof, tmpl, 8192, tr,
                          scratch)) {
@@ -496,7 +495,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_not_used_at_high_snr)
     // Task 4: the fold is a FALLBACK.  At high SNR the legacy per-SYNC train
     // must still produce the full peak train (256 peaks), not the 16
     // super-anchors the fold path reports, and the origin must be exact.
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     const auto tmpl = load_normalized_sync();
 
@@ -553,7 +552,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_arithmetic)
 BOOST_AUTO_TEST_CASE(test_radar_timing_extreme_coordinate_invalid_input)
 {
     const auto tmpl = load_sync_template();
-    std::vector<gr_complex> rx(tmpl.size(), gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> rx(tmpl.size(), std::complex<float>(0.0f, 0.0f));
     RadarTimingResult out;
 
     // nominal = INT64_MAX - 1016; adding this margin would overflow the
@@ -569,7 +568,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_extreme_coordinate_invalid_input)
 BOOST_AUTO_TEST_CASE(test_radar_timing_synthetic_noiseless)
 {
     const auto raw = [&]() {
-        std::vector<gr_complex> t;
+        std::vector<std::complex<float>> t;
         const std::string path = testdata_path("reference_preamble.bin");
         BOOST_REQUIRE(load_cf32(path, t));
         return t;
@@ -617,7 +616,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_synthetic_noiseless)
 
 BOOST_AUTO_TEST_CASE(test_radar_timing_exhaustive_synthetic_offsets)
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     auto tmpl = raw;
     openuwb::dsp::uwb_l2_normalize(tmpl);
@@ -674,12 +673,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_canonical_matlab_golden)
                                              openuwb::hrp::kHrpSamplesPerSymbol),
                       origin_truth);
 
-    std::vector<gr_complex> rx, tx;
+    std::vector<std::complex<float>> rx, tx;
     BOOST_REQUIRE(load_cf32(rx_path, rx));
     BOOST_REQUIRE(load_cf32(tx_path, tx));
     BOOST_REQUIRE_EQUAL(rx.size(), size_t(197005));
     BOOST_REQUIRE_GE(tx.size(), openuwb::hrp::kHrpSamplesPerSymbol);
-    std::vector<gr_complex> tmpl(tx.begin(),
+    std::vector<std::complex<float>> tmpl(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
                                          openuwb::hrp::kHrpSamplesPerSymbol));
@@ -741,12 +740,12 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_integer_delay)
                                       sfd_d));
     const int64_t sfd_truth = static_cast<int64_t>(std::llround(sfd_d));
 
-    std::vector<gr_complex> rx, tx;
+    std::vector<std::complex<float>> rx, tx;
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/rx_delay_int_998p4.cf32"),
                             rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
     BOOST_REQUIRE_EQUAL(rx.size(), size_t(197005));
-    std::vector<gr_complex> tmpl(tx.begin(),
+    std::vector<std::complex<float>> tmpl(tx.begin(),
                                  tx.begin() +
                                      static_cast<std::ptrdiff_t>(
                                          openuwb::hrp::kHrpSamplesPerSymbol));
@@ -765,7 +764,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_integer_delay)
 
 BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     auto tmpl = raw;
     openuwb::dsp::uwb_l2_normalize(tmpl);
@@ -775,7 +774,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
         std::fill(frame.rx.begin() + frame.origin,
                   frame.rx.begin() + frame.origin +
                       static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
-                  gr_complex(0.0f, 0.0f));
+                  std::complex<float>(0.0f, 0.0f));
         RadarTimingResult out;
         const bool ok = refine_sync_origin(
             frame.rx.data(), frame.rx.size(), frame.sfd_start, kSynthSyncReps,
@@ -807,11 +806,11 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
     auto proto = make_sync_frame(raw, kSynthSyncReps);
     const uint32_t seeds[] = { 20260904u, 7u, 99u, 12345u, 424242u };
     for (uint32_t seed : seeds) {
-        std::vector<gr_complex> noise(proto.rx.size());
+        std::vector<std::complex<float>> noise(proto.rx.size());
         std::mt19937 rng(seed);
         std::normal_distribution<float> g(0.0f, 1.0f);
         for (auto& v : noise)
-            v = gr_complex(g(rng), g(rng));
+            v = std::complex<float>(g(rng), g(rng));
         RadarTimingResult buried;
         const bool ok = refine_sync_origin(
             noise.data(), noise.size(), proto.sfd_start, kSynthSyncReps,
@@ -828,7 +827,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_destroyed_and_noise)
 BOOST_AUTO_TEST_CASE(test_radar_timing_clipped_negative_and_short)
 {
     auto tmpl = load_sync_template();
-    std::vector<gr_complex> rx(8192, gr_complex(0.1f, 0.0f));
+    std::vector<std::complex<float>> rx(8192, std::complex<float>(0.1f, 0.0f));
 
     // Nominal origin is far negative; clipped refine window is empty.
     RadarTimingResult neg;
@@ -843,8 +842,8 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_clipped_negative_and_short)
     BOOST_CHECK(neg.preamble_start_sample != neg.nominal_preamble_start);
 
     // Buffer shorter than one SYNC: no legal start.
-    std::vector<gr_complex> short_rx(openuwb::hrp::kHrpSamplesPerSymbol / 2,
-                                     gr_complex(0.1f, 0.0f));
+    std::vector<std::complex<float>> short_rx(openuwb::hrp::kHrpSamplesPerSymbol / 2,
+                                     std::complex<float>(0.1f, 0.0f));
     RadarTimingResult short_out;
     const bool ok_short = refine_sync_origin(
         short_rx.data(), short_rx.size(), /*sfd_start=*/4096, 64,
@@ -858,7 +857,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_clipped_negative_and_short)
 BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
 {
     auto tmpl = load_sync_template();
-    std::vector<gr_complex> rx(4096, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> rx(4096, std::complex<float>(0.0f, 0.0f));
     RadarTimingResult out;
 
     BOOST_CHECK(!refine_sync_origin(nullptr, rx.size(), 2000, 64,
@@ -930,8 +929,8 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
                                     kTimingThreshold, tmpl.data(), 10, out));
     BOOST_CHECK(out.status == TimingStatus::InvalidInput);
 
-    std::vector<gr_complex> nan_tmpl = tmpl;
-    nan_tmpl[3] = gr_complex(std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    std::vector<std::complex<float>> nan_tmpl = tmpl;
+    nan_tmpl[3] = std::complex<float>(std::numeric_limits<float>::quiet_NaN(), 0.0f);
     BOOST_CHECK(!refine_sync_origin(rx.data(), rx.size(), 2000, 64,
                                     openuwb::hrp::kHrpSamplesPerSymbol, kDefaultMargin,
                                     kTimingThreshold, nan_tmpl.data(),
@@ -941,7 +940,7 @@ BOOST_AUTO_TEST_CASE(test_radar_timing_invalid_input)
 
 BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_outside_margin)
 {
-    std::vector<gr_complex> raw;
+    std::vector<std::complex<float>> raw;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), raw));
     auto tmpl = raw;
     openuwb::dsp::uwb_l2_normalize(tmpl);
@@ -1026,8 +1025,8 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     const int64_t j = res.start - w0;
     BOOST_REQUIRE_GE(j, 0);
     BOOST_REQUIRE_LT(j, period + 1);
-    std::vector<gr_complex> folded(scratch.work.size(),
-                                   gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> folded(scratch.work.size(),
+                                   std::complex<float>(0.0f, 0.0f));
     for (size_t k = 0; k < res.symbols_folded; ++k)
         for (size_t i = 0; i < folded.size(); ++i)
             folded[i] += frame.rx[static_cast<size_t>(res.start) +

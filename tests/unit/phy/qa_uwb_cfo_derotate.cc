@@ -49,7 +49,6 @@
 
 namespace {
 
-using gr_complex = std::complex<float>;
 using openuwb::hrp::rx::kCfoDerotateBlock;
 
 constexpr double kFs = 998400000.0; // QM35825 work-grid sample rate
@@ -68,15 +67,15 @@ double cfo_to_w(double cfo_hz)
 
 // Deterministic, non-trivially-structured test signal (unit-ish amplitude so
 // the absolute error bound is directly comparable to the float32 epsilon).
-std::vector<gr_complex> make_signal(size_t n, unsigned seed = 12345u)
+std::vector<std::complex<float>> make_signal(size_t n, unsigned seed = 12345u)
 {
-    std::vector<gr_complex> v(n);
+    std::vector<std::complex<float>> v(n);
     std::mt19937 rng(seed);
     std::normal_distribution<float> g(0.0f, 0.3f);
     for (size_t i = 0; i < n; ++i) {
         const float re = g(rng) + 0.2f * std::sin(0.013f * static_cast<float>(i));
         const float im = g(rng) + 0.2f * std::cos(0.021f * static_cast<float>(i));
-        v[i] = gr_complex(re, im);
+        v[i] = std::complex<float>(re, im);
     }
     return v;
 }
@@ -86,8 +85,8 @@ std::vector<gr_complex> make_signal(size_t n, unsigned seed = 12345u)
 // Copied verbatim (modulo the vector wrapper) so the error contract is measured
 // against the real predecessor and not against a re-derived formula.
 // ---------------------------------------------------------------------------
-void derotate_range_two_pass_legacy(gr_complex* dst,
-                                    const gr_complex* src,
+void derotate_range_two_pass_legacy(std::complex<float>* dst,
+                                    const std::complex<float>* src,
                                     size_t n,
                                     size_t lo,
                                     size_t hi,
@@ -100,7 +99,7 @@ void derotate_range_two_pass_legacy(gr_complex* dst,
     if (lo >= hi)
         return;
 
-    std::array<gr_complex, kCfoDerotateBlock> table;
+    std::array<std::complex<float>, kCfoDerotateBlock> table;
     detail::build_cfo_table(table, w);
 
     const size_t b_start = (lo / kCfoDerotateBlock) * kCfoDerotateBlock;
@@ -112,9 +111,9 @@ void derotate_range_two_pass_legacy(gr_complex* dst,
             continue;
         const size_t len = k_end - k_start;
 
-        gr_complex* dst_ptr = dst + b0 + k_start;
-        const gr_complex* src_ptr = src + b0 + k_start;
-        const gr_complex* table_ptr = table.data() + k_start;
+        std::complex<float>* dst_ptr = dst + b0 + k_start;
+        const std::complex<float>* src_ptr = src + b0 + k_start;
+        const std::complex<float>* table_ptr = table.data() + k_start;
 
         volk_32fc_x2_multiply_32fc(reinterpret_cast<lv_32fc_t*>(dst_ptr),
                                    reinterpret_cast<const lv_32fc_t*>(src_ptr),
@@ -140,8 +139,8 @@ struct DiffStats {
 };
 
 // max |a - b| and ||a - b|| / ||b|| over [lo, hi).
-DiffStats diff_stats(const std::vector<gr_complex>& a,
-                     const std::vector<gr_complex>& b,
+DiffStats diff_stats(const std::vector<std::complex<float>>& a,
+                     const std::vector<std::complex<float>>& b,
                      size_t lo,
                      size_t hi)
 {
@@ -168,9 +167,9 @@ DiffStats diff_stats(const std::vector<gr_complex>& a,
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_error_contract_vs_legacy_two_pass)
 {
     const size_t n = 500000;
-    const std::vector<gr_complex> src = make_signal(n);
-    std::vector<gr_complex> got(n);
-    std::vector<gr_complex> old(n);
+    const std::vector<std::complex<float>> src = make_signal(n);
+    std::vector<std::complex<float>> got(n);
+    std::vector<std::complex<float>> old(n);
 
     // 0 Hz (identity), the small offsets seen on a trimmed X410 clock, the
     // +-20 kHz representative and a deliberately extreme 200 kHz.
@@ -178,8 +177,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_error_contract_vs_legacy_two_pass)
                             200000.0, -200000.0 };
     for (double cfo : cfos) {
         const double w = cfo_to_w(cfo);
-        std::fill(got.begin(), got.end(), gr_complex(0.0f, 0.0f));
-        std::fill(old.begin(), old.end(), gr_complex(0.0f, 0.0f));
+        std::fill(got.begin(), got.end(), std::complex<float>(0.0f, 0.0f));
+        std::fill(old.begin(), old.end(), std::complex<float>(0.0f, 0.0f));
         openuwb::hrp::rx::derotate_range_block(got.data(), src.data(), n, 0,
                                                     n, w);
         derotate_range_two_pass_legacy(old.data(), src.data(), n, 0, n, w);
@@ -197,10 +196,10 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_error_contract_vs_legacy_two_pass)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_absolute_accuracy_vs_double_reference)
 {
     const size_t n = 200000;
-    const std::vector<gr_complex> src = make_signal(n, 777u);
-    std::vector<gr_complex> got(n);
-    std::vector<gr_complex> ref(n);
-    std::vector<gr_complex> old(n);
+    const std::vector<std::complex<float>> src = make_signal(n, 777u);
+    std::vector<std::complex<float>> got(n);
+    std::vector<std::complex<float>> ref(n);
+    std::vector<std::complex<float>> old(n);
 
     for (double cfo : { 0.0, 2000.0, 20000.0, -200000.0 }) {
         const double w = cfo_to_w(cfo);
@@ -228,9 +227,9 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_absolute_accuracy_vs_double_reference)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_phase_origin_independent_of_lo)
 {
     const size_t n = 20000;
-    const std::vector<gr_complex> src = make_signal(n, 4242u);
-    std::vector<gr_complex> full(n);
-    std::vector<gr_complex> part(n, gr_complex(-999.0f, -999.0f));
+    const std::vector<std::complex<float>> src = make_signal(n, 4242u);
+    std::vector<std::complex<float>> full(n);
+    std::vector<std::complex<float>> part(n, std::complex<float>(-999.0f, -999.0f));
 
     const double w = cfo_to_w(20000.0);
     openuwb::hrp::rx::derotate_range_block(full.data(), src.data(), n, 0, n,
@@ -246,14 +245,14 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_phase_origin_independent_of_lo)
                                    { 1025, 1026 },  { 5120, 15361 },
                                    { 0, 1024 } };
     for (const auto& iv : intervals) {
-        std::fill(part.begin(), part.end(), gr_complex(-999.0f, -999.0f));
+        std::fill(part.begin(), part.end(), std::complex<float>(-999.0f, -999.0f));
         openuwb::hrp::rx::derotate_range_block(part.data(), src.data(), n,
                                                     iv.lo, iv.hi, w);
         // Outside the requested range nothing may be written.
         for (size_t i = 0; i < iv.lo; ++i)
-            BOOST_CHECK_EQUAL(part[i], gr_complex(-999.0f, -999.0f));
+            BOOST_CHECK_EQUAL(part[i], std::complex<float>(-999.0f, -999.0f));
         for (size_t i = iv.hi; i < n; ++i)
-            BOOST_CHECK_EQUAL(part[i], gr_complex(-999.0f, -999.0f));
+            BOOST_CHECK_EQUAL(part[i], std::complex<float>(-999.0f, -999.0f));
         // Inside, the value must match the lo = 0 call sample by sample.  The
         // fused kernel evaluates the same anchor for the same block, so this is
         // bit-exact, not tolerance-based.
@@ -272,13 +271,13 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_phase_origin_independent_of_lo)
     }
 
     // And the phase origin is really sample 0: sample lo must not be src[lo].
-    std::vector<gr_complex> lo_only(n, gr_complex(-999.0f, -999.0f));
+    std::vector<std::complex<float>> lo_only(n, std::complex<float>(-999.0f, -999.0f));
     openuwb::hrp::rx::derotate_range_block(lo_only.data(), src.data(), n,
                                                 4096, 4097, w);
     BOOST_CHECK_GT(std::abs(lo_only[4096] - src[4096]), 1e-3f);
     const double phase = -w * 4096.0;
-    const gr_complex expected =
-        src[4096] * gr_complex(static_cast<float>(std::cos(phase)),
+    const std::complex<float> expected =
+        src[4096] * std::complex<float>(static_cast<float>(std::cos(phase)),
                                static_cast<float>(std::sin(phase)));
     BOOST_CHECK_LT(std::abs(lo_only[4096] - expected), 1e-5f);
 }
@@ -289,14 +288,14 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_phase_origin_independent_of_lo)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_range_guards)
 {
     const size_t n = 4096;
-    const std::vector<gr_complex> src = make_signal(n, 99u);
-    const gr_complex sentinel(-999.0f, -999.0f);
+    const std::vector<std::complex<float>> src = make_signal(n, 99u);
+    const std::complex<float> sentinel(-999.0f, -999.0f);
     const double w = cfo_to_w(-5000.0);
 
     // hi > n must clamp to n and still fill [lo, n).
     {
-        std::vector<gr_complex> d(n, sentinel);
-        std::vector<gr_complex> ref(n, sentinel);
+        std::vector<std::complex<float>> d(n, sentinel);
+        std::vector<std::complex<float>> ref(n, sentinel);
         openuwb::hrp::rx::derotate_range_block(d.data(), src.data(), n,
                                                     1024, n + 5000, w);
         openuwb::hrp::rx::derotate_range_reference(ref.data(), src.data(),
@@ -309,7 +308,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_range_guards)
     // lo == hi and lo > hi are no-ops.
     for (auto iv : { std::pair<size_t, size_t>{ 2000, 2000 },
                      std::pair<size_t, size_t>{ 3000, 2000 } }) {
-        std::vector<gr_complex> d(n, sentinel);
+        std::vector<std::complex<float>> d(n, sentinel);
         openuwb::hrp::rx::derotate_range_block(d.data(), src.data(), n,
                                                     iv.first, iv.second, w);
         for (size_t i = 0; i < n; ++i)
@@ -317,7 +316,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_range_guards)
     }
     // n = 0 and null pointers are no-ops (must not crash).
     {
-        std::vector<gr_complex> d(4, sentinel);
+        std::vector<std::complex<float>> d(4, sentinel);
         openuwb::hrp::rx::derotate_range_block(d.data(), src.data(), 0, 0,
                                                     0, w);
         openuwb::hrp::rx::derotate_range_block(nullptr, src.data(), n, 0, 8,
@@ -335,8 +334,8 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_range_guards)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_zero_cfo_is_identity)
 {
     const size_t n = 5000;
-    const std::vector<gr_complex> src = make_signal(n, 5u);
-    std::vector<gr_complex> d(n, gr_complex(-999.0f, -999.0f));
+    const std::vector<std::complex<float>> src = make_signal(n, 5u);
+    std::vector<std::complex<float>> d(n, std::complex<float>(-999.0f, -999.0f));
     openuwb::hrp::rx::derotate_range_block(d.data(), src.data(), n, 0, n,
                                                 0.0);
     for (size_t i = 0; i < n; ++i)
@@ -349,7 +348,7 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_zero_cfo_is_identity)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_block_boundaries)
 {
     const size_t max_n = 5 * kCfoDerotateBlock + 3;
-    const std::vector<gr_complex> src = make_signal(max_n, 31337u);
+    const std::vector<std::complex<float>> src = make_signal(max_n, 31337u);
     const double w = cfo_to_w(20000.0);
 
     const size_t lengths[] = { 1,
@@ -364,9 +363,9 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_block_boundaries)
                                4 * kCfoDerotateBlock,
                                max_n };
     for (size_t n : lengths) {
-        std::vector<gr_complex> got(n);
-        std::vector<gr_complex> old(n);
-        std::vector<gr_complex> ref(n);
+        std::vector<std::complex<float>> got(n);
+        std::vector<std::complex<float>> old(n);
+        std::vector<std::complex<float>> ref(n);
         openuwb::hrp::rx::derotate_range_block(got.data(), src.data(), n, 0,
                                                     n, w);
         derotate_range_two_pass_legacy(old.data(), src.data(), n, 0, n, w);
@@ -390,11 +389,11 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_block_boundaries)
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_legacy_recurrence_unchanged)
 {
     const size_t n = 8192;
-    const std::vector<gr_complex> src = make_signal(n, 2024u);
+    const std::vector<std::complex<float>> src = make_signal(n, 2024u);
     for (double cfo : { 0.0, 20000.0, -50000.0 }) {
         const double w = cfo_to_w(cfo);
-        std::vector<gr_complex> got(n);
-        std::vector<gr_complex> ref(n);
+        std::vector<std::complex<float>> got(n);
+        std::vector<std::complex<float>> ref(n);
         openuwb::hrp::rx::derotate_range_recurrence(got.data(), src.data(),
                                                          n, 0, n, w);
         openuwb::hrp::rx::derotate_range_reference(ref.data(), src.data(),

@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -25,7 +25,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -100,7 +99,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_pulse_shape_packet_lengths)
     BOOST_CHECK_EQUAL(want_g, base + 47);
     ModScratch scratch;
     scratch.reserve(bytes.size(), want_g);
-    std::vector<gr_complex> tx(want_g);
+    std::vector<std::complex<float>> tx(want_g);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
@@ -115,7 +114,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_pulse_shape_packet_lengths)
                                                &cfg.pulse);
     BOOST_CHECK_EQUAL(want_b, base + 127);
     scratch.reserve(bytes.size(), want_b);
-    std::vector<gr_complex> txb(want_b);
+    std::vector<std::complex<float>> txb(want_b);
     size_t nb = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                txb.data(), txb.size(), nb));
@@ -138,7 +137,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_pulse_spec_rejects_invalid)
     cfg.pulse = bad;
     ModScratch scratch;
     scratch.reserve(2, 4096);
-    std::vector<gr_complex> tx(4096);
+    std::vector<std::complex<float>> tx(4096);
     const uint8_t b[2] = { 1, 2 };
     size_t n = 0;
     BOOST_CHECK(!modulate_waveform(b, 2, cfg, scratch, tx.data(), tx.size(), n));
@@ -167,14 +166,14 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_iq_matches_matlab_window)
 {
     std::vector<uint8_t> bytes;
     BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", bytes));
-    std::vector<gr_complex> window;
+    std::vector<std::complex<float>> window;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", window));
     BOOST_REQUIRE_GE(window.size(), size_t(9984 + 249280));
 
     ModConfig cfg;
     ModScratch scratch;
     scratch.reserve(127, 249280);
-    std::vector<gr_complex> tx(249280);
+    std::vector<std::complex<float>> tx(249280);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
@@ -189,7 +188,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_rejects_sts_and_bad_len)
     cfg.insert_sts = true; // default sfd ieee — not 4z
     ModScratch scratch;
     scratch.reserve(4, 4096);
-    std::vector<gr_complex> tx(4096);
+    std::vector<std::complex<float>> tx(4096);
     size_t n = 0;
     uint8_t b[2] = { 1, 2 };
     BOOST_CHECK(!modulate_waveform(b, 2, cfg, scratch, tx.data(), tx.size(), n));
@@ -205,7 +204,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_psdu0_length_and_phr)
     ModScratch scratch;
     const size_t want = packet_samples_998p4(64, 8, 0);
     scratch.reserve(0, want);
-    std::vector<gr_complex> tx(want);
+    std::vector<std::complex<float>> tx(want);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(nullptr, 0, cfg, scratch, tx.data(), tx.size(),
                                n));
@@ -234,13 +233,13 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_4z2_sts_matches_radar_length_and_sfd)
     cfg.insert_sts = true;
     ModScratch scratch;
     scratch.reserve(22, 190912);
-    std::vector<gr_complex> tx(190912);
+    std::vector<std::complex<float>> tx(190912);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(psdu22, 22, cfg, scratch, tx.data(), tx.size(),
                                n));
     BOOST_REQUIRE_EQUAL(n, size_t(190912));
 
-    std::vector<gr_complex> golden;
+    std::vector<std::complex<float>> golden;
     BOOST_REQUIRE(load_cf32(std::string(kTestdata) + "/uwb_radar/tx_998p4.cf32",
                             golden));
     BOOST_REQUIRE_EQUAL(golden.size(), n);
@@ -272,7 +271,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_sync_lengths_ieee_psdu0)
     ModConfig cfg;
     ModScratch scratch;
     scratch.reserve(0, openuwb::hrp::tx::kMaxHrpTxSamples);
-    std::vector<gr_complex> tx(openuwb::hrp::tx::kMaxHrpTxSamples);
+    std::vector<std::complex<float>> tx(openuwb::hrp::tx::kMaxHrpTxSamples);
     const size_t lens[] = { 32, 128, 256, 512, 1024, 2048 };
     for (size_t reps : lens) {
         cfg.sync_repetitions = reps;
@@ -289,14 +288,14 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_prefix_cache_preserves_p1)
 {
     std::vector<uint8_t> bytes;
     BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", bytes));
-    std::vector<gr_complex> window;
+    std::vector<std::complex<float>> window;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", window));
     BOOST_REQUIRE_GE(window.size(), size_t(9984 + 249280));
 
     ModConfig cfg;
     ModScratch scratch;
     scratch.reserve(127, 249280);
-    std::vector<gr_complex> tx(249280);
+    std::vector<std::complex<float>> tx(249280);
     size_t n = 0;
     BOOST_REQUIRE(modulate_waveform(bytes.data(), bytes.size(), cfg, scratch,
                                tx.data(), tx.size(), n));
@@ -305,7 +304,7 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_prefix_cache_preserves_p1)
 
     auto other = openuwb::hrp::tx::make_random_psdu(8, 99u, true);
     const size_t n_other = packet_samples_998p4(64, 8, other.size());
-    std::vector<gr_complex> tx2(n_other);
+    std::vector<std::complex<float>> tx2(n_other);
     size_t n2 = 0;
     BOOST_REQUIRE(modulate_waveform(other.data(), other.size(), cfg, scratch,
                                tx2.data(), tx2.size(), n2));
@@ -330,7 +329,7 @@ BOOST_AUTO_TEST_CASE(unit_real_impulses_match_complex_modulation)
         const size_t cap=300000;
         openuwb::hrp::tx::ModScratch complex_s,real_s;
         complex_s.reserve(127,cap); real_s.reserve(127,cap);
-        std::vector<gr_complex> expected(cap);
+        std::vector<std::complex<float>> expected(cap);
         size_t n=0,n_real=0;
         BOOST_REQUIRE(openuwb::hrp::tx::modulate_waveform(wire.data(),wire.size(),cfg,complex_s,
                                        expected.data(),cap,n));
@@ -498,7 +497,7 @@ BOOST_AUTO_TEST_CASE(prefix_pulse_list_span_is_sync_plus_sfd)
     // The events must reproduce the materialized prefix waveform exactly.
     openuwb::hrp::tx::ModScratch wave_s;
     wave_s.reserve(127, cap);
-    std::vector<gr_complex> wave(cap);
+    std::vector<std::complex<float>> wave(cap);
     size_t wave_n = 0;
     BOOST_REQUIRE(openuwb::hrp::tx::modulate_prefix_waveform(cfg, wave_s, wave.data(), cap,
                                                 wave_n));

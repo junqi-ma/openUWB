@@ -1,6 +1,6 @@
 /* -*- c++ -*- */
 /*
- * Copyright 2026
+ * Copyright (c) 2026 OpenUWB Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -32,7 +32,6 @@
 #include <vector>
 
 // Local spelling for the native complex sample type.
-using gr_complex = std::complex<float>;
 
 namespace {
 
@@ -61,7 +60,7 @@ constexpr size_t kCirReps = 54;
 constexpr int64_t kSynthPreGuard = 64;
 constexpr int64_t kSynthTail = 256;
 
-bool load_cf32(const std::string& path, std::vector<gr_complex>& out)
+bool load_cf32(const std::string& path, std::vector<std::complex<float>>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -100,9 +99,9 @@ std::string testdata_path(const std::string& rel)
     return from_def;
 }
 
-std::vector<gr_complex> load_sync_pulse()
+std::vector<std::complex<float>> load_sync_pulse()
 {
-    std::vector<gr_complex> tmpl;
+    std::vector<std::complex<float>> tmpl;
     const std::string path = testdata_path("reference_preamble.bin");
     BOOST_REQUIRE_MESSAGE(load_cf32(path, tmpl),
                           "cannot load reference_preamble.bin from " + path);
@@ -110,23 +109,23 @@ std::vector<gr_complex> load_sync_pulse()
     return tmpl;
 }
 
-std::vector<gr_complex> kron_sfd(const std::vector<int8_t>& seq,
-                                 const std::vector<gr_complex>& sync)
+std::vector<std::complex<float>> kron_sfd(const std::vector<int8_t>& seq,
+                                 const std::vector<std::complex<float>>& sync)
 {
-    std::vector<gr_complex> w(seq.size() * sync.size());
+    std::vector<std::complex<float>> w(seq.size() * sync.size());
     for (size_t i = 0; i < seq.size(); ++i) {
         const float s = static_cast<float>(seq[i]);
         for (size_t k = 0; k < sync.size(); ++k)
             w[i * sync.size() + k] =
-                gr_complex(s * sync[k].real(), s * sync[k].imag());
+                std::complex<float>(s * sync[k].real(), s * sync[k].imag());
     }
     return w;
 }
 
-void place_waveform(std::vector<gr_complex>& rx,
+void place_waveform(std::vector<std::complex<float>>& rx,
                     int64_t start,
-                    const std::vector<gr_complex>& w,
-                    gr_complex gain = gr_complex(1.0f, 0.0f))
+                    const std::vector<std::complex<float>>& w,
+                    std::complex<float> gain = std::complex<float>(1.0f, 0.0f))
 {
     BOOST_REQUIRE(start >= 0);
     BOOST_REQUIRE(static_cast<size_t>(start) + w.size() <= rx.size());
@@ -151,7 +150,7 @@ RadarCirConfig make_cfg(size_t n_sync = 64)
     return cfg;
 }
 
-bool prepare_from_sync(const std::vector<gr_complex>& sync,
+bool prepare_from_sync(const std::vector<std::complex<float>>& sync,
                        RadarCirCoreScratch& scratch,
                        RadarCirConfig cfg = RadarCirConfig{},
                        size_t max_pre = kCirPre,
@@ -165,13 +164,13 @@ bool prepare_from_sync(const std::vector<gr_complex>& sync,
 }
 
 struct SynthPacket {
-    std::vector<gr_complex> rx;
+    std::vector<std::complex<float>> rx;
     int64_t origin = 0;
     int64_t sfd_start = 0;
     size_t n_sync = 0;
 };
 
-SynthPacket make_sync_sfd_packet(const std::vector<gr_complex>& sync,
+SynthPacket make_sync_sfd_packet(const std::vector<std::complex<float>>& sync,
                                  size_t n_sync,
                                  int64_t pre_guard = kSynthPreGuard,
                                  int64_t tail = kSynthTail)
@@ -185,7 +184,7 @@ SynthPacket make_sync_sfd_packet(const std::vector<gr_complex>& sync,
                                   static_cast<int64_t>(sync.size());
     const size_t n = static_cast<size_t>(pre_guard) + n_sync * sync.size() +
                      sfd_wf.size() + static_cast<size_t>(tail);
-    p.rx.assign(n, gr_complex(0.0f, 0.0f));
+    p.rx.assign(n, std::complex<float>(0.0f, 0.0f));
     for (size_t i = 0; i < n_sync; ++i)
         place_waveform(p.rx,
                        p.origin + static_cast<int64_t>(i) *
@@ -259,13 +258,13 @@ std::string load_canonical_metadata()
     return json;
 }
 
-double rel_l2(const std::vector<gr_complex>& a, const std::vector<gr_complex>& b)
+double rel_l2(const std::vector<std::complex<float>>& a, const std::vector<std::complex<float>>& b)
 {
     BOOST_REQUIRE_EQUAL(a.size(), b.size());
     double num = 0.0;
     double den = 0.0;
     for (size_t i = 0; i < a.size(); ++i) {
-        const gr_complex d = a[i] - b[i];
+        const std::complex<float> d = a[i] - b[i];
         num += static_cast<double>(d.real()) * d.real() +
                static_cast<double>(d.imag()) * d.imag();
         den += static_cast<double>(b[i].real()) * b[i].real() +
@@ -278,8 +277,8 @@ double rel_l2(const std::vector<gr_complex>& a, const std::vector<gr_complex>& b
 
 void copy_taps(const RadarCirCoreScratch& scratch,
                size_t tap_count,
-               std::vector<gr_complex>& raw,
-               std::vector<gr_complex>& nrm)
+               std::vector<std::complex<float>>& raw,
+               std::vector<std::complex<float>>& nrm)
 {
     BOOST_REQUIRE_GE(scratch.cir.raw_taps.size(), tap_count);
     BOOST_REQUIRE_GE(scratch.cir.norm_taps.size(), tap_count);
@@ -410,7 +409,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_sfd_failed)
     const size_t sfd_len = openuwb::hrp::GetSfdSequence("4z2").size() * sync.size();
     std::fill(pkt.rx.begin() + pkt.sfd_start,
               pkt.rx.begin() + pkt.sfd_start + static_cast<int64_t>(sfd_len),
-              gr_complex(0.0f, 0.0f));
+              std::complex<float>(0.0f, 0.0f));
 
     const RadarCirConfig cfg = make_cfg(64);
     RadarCirResult out;
@@ -438,13 +437,13 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_predicted_timing_ignores_zeroed_sfd)
     BOOST_REQUIRE(radar_cir_one(pkt.rx.data(), pkt.rx.size(), pkt.sfd_start,
                                 make_cfg(64), scratch, clean));
     BOOST_REQUIRE(clean.status == RadarCirStatus::Ok);
-    std::vector<gr_complex> raw_clean, nrm_clean;
+    std::vector<std::complex<float>> raw_clean, nrm_clean;
     copy_taps(scratch, clean.tap_count, raw_clean, nrm_clean);
 
     const size_t sfd_len = openuwb::hrp::GetSfdSequence("4z2").size() * sync.size();
     std::fill(pkt.rx.begin() + pkt.sfd_start,
               pkt.rx.begin() + pkt.sfd_start + static_cast<int64_t>(sfd_len),
-              gr_complex(0.0f, 0.0f));
+              std::complex<float>(0.0f, 0.0f));
 
     RadarCirConfig cfg = make_cfg(64);
     cfg.use_predicted_timing = true;
@@ -460,7 +459,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_predicted_timing_ignores_zeroed_sfd)
                               static_cast<int64_t>(clean.peak_tap)),
                    1);
     BOOST_CHECK_GT(out.peak_abs, 0.0f);
-    std::vector<gr_complex> raw, nrm;
+    std::vector<std::complex<float>> raw, nrm;
     copy_taps(scratch, out.tap_count, raw, nrm);
     // Last SYNC's CIR window overlaps the SFD by ~100 samples, so wiping
     // SFD is not bit-exact; it must still recover the same peak.
@@ -475,7 +474,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_timing_failed_zeroed_sync)
     BOOST_REQUIRE(prepare_from_sync(sync, scratch));
     auto pkt = make_sync_sfd_packet(sync, 64);
     std::fill(pkt.rx.begin() + pkt.origin, pkt.rx.begin() + pkt.sfd_start,
-              gr_complex(0.0f, 0.0f));
+              std::complex<float>(0.0f, 0.0f));
 
     const RadarCirConfig cfg = make_cfg(64);
     RadarCirResult out;
@@ -497,7 +496,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_timing_failed_origin_clipped)
     BOOST_REQUIRE(prepare_from_sync(sync, scratch));
     const auto seq = openuwb::hrp::GetSfdSequence("4z2");
     const auto sfd_wf = kron_sfd(seq, sync);
-    std::vector<gr_complex> rx(sfd_wf.size() + 128, gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> rx(sfd_wf.size() + 128, std::complex<float>(0.0f, 0.0f));
     const int64_t sfd_start = 32;
     place_waveform(rx, sfd_start, sfd_wf);
 
@@ -547,7 +546,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_matlab_clean)
     BOOST_CHECK_EQUAL(origin_truth, int64_t(1997));
     BOOST_CHECK_EQUAL(sfd_truth, origin_truth + int64_t(64) * int64_t(1016));
 
-    std::vector<gr_complex> rx, tx, raw_g, nrm_g;
+    std::vector<std::complex<float>> rx, tx, raw_g, nrm_g;
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/rx_clean_998p4.cf32"), rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
     BOOST_REQUIRE(
@@ -558,7 +557,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_matlab_clean)
     BOOST_REQUIRE_EQUAL(raw_g.size(), kCirPre + kCirPost);
     BOOST_REQUIRE_EQUAL(nrm_g.size(), kCirPre + kCirPost);
 
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     RadarCirCoreScratch scratch;
@@ -580,7 +579,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_matlab_clean)
     BOOST_CHECK_GT(out.peak_abs, 0.0f);
     BOOST_CHECK_GT(out.raw_l2_norm, 0.0f);
 
-    std::vector<gr_complex> raw, nrm;
+    std::vector<std::complex<float>> raw, nrm;
     copy_taps(scratch, out.tap_count, raw, nrm);
     BOOST_CHECK_LT(rel_l2(raw, raw_g), 1e-5);
     BOOST_CHECK_LT(rel_l2(nrm, nrm_g), 1e-5);
@@ -605,7 +604,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_integer_delay_peak)
     BOOST_CHECK_EQUAL(origin_truth, int64_t(1997 + 37));
     BOOST_CHECK_EQUAL(sfd_truth, predicted + 37);
 
-    std::vector<gr_complex> rx, tx, raw_g, nrm_g;
+    std::vector<std::complex<float>> rx, tx, raw_g, nrm_g;
     BOOST_REQUIRE(
         load_cf32(testdata_path("uwb_radar/rx_delay_int_998p4.cf32"), rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
@@ -613,7 +612,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_integer_delay_peak)
         testdata_path("uwb_radar/cir_raw_delay_int_radar.cf32"), raw_g));
     BOOST_REQUIRE(load_cf32(
         testdata_path("uwb_radar/cir_norm_delay_int_radar.cf32"), nrm_g));
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     RadarCirCoreScratch scratch;
@@ -633,7 +632,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_integer_delay_peak)
     BOOST_CHECK_EQUAL(out.peak_tap, size_t(55));
     BOOST_CHECK_EQUAL(out.tap_count, kCirPre + kCirPost);
 
-    std::vector<gr_complex> raw, nrm;
+    std::vector<std::complex<float>> raw, nrm;
     copy_taps(scratch, out.tap_count, raw, nrm);
     BOOST_CHECK_LT(rel_l2(raw, raw_g), 1e-5);
     BOOST_CHECK_LT(rel_l2(nrm, nrm_g), 1e-5);
@@ -648,7 +647,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_fractional_delay)
                                       pred_d));
     const int64_t predicted = static_cast<int64_t>(std::llround(pred_d));
 
-    std::vector<gr_complex> rx, tx, raw_g, nrm_g;
+    std::vector<std::complex<float>> rx, tx, raw_g, nrm_g;
     BOOST_REQUIRE(
         load_cf32(testdata_path("uwb_radar/rx_delay_frac_998p4.cf32"), rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
@@ -656,7 +655,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_fractional_delay)
         testdata_path("uwb_radar/cir_raw_delay_frac_radar.cf32"), raw_g));
     BOOST_REQUIRE(load_cf32(
         testdata_path("uwb_radar/cir_norm_delay_frac_radar.cf32"), nrm_g));
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     RadarCirCoreScratch scratch;
@@ -672,7 +671,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_fractional_delay)
                    1);
     BOOST_CHECK_EQUAL(out.tap_count, kCirPre + kCirPost);
 
-    std::vector<gr_complex> raw, nrm;
+    std::vector<std::complex<float>> raw, nrm;
     copy_taps(scratch, out.tap_count, raw, nrm);
     BOOST_CHECK_LT(rel_l2(raw, raw_g), 1e-5);
     BOOST_CHECK_LT(rel_l2(nrm, nrm_g), 1e-5);
@@ -686,10 +685,10 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_amplitude_linearity)
                                       sfd_d));
     const int64_t sfd_truth = static_cast<int64_t>(std::llround(sfd_d));
 
-    std::vector<gr_complex> rx0, tx;
+    std::vector<std::complex<float>> rx0, tx;
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/rx_clean_998p4.cf32"), rx0));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     RadarCirCoreScratch scratch;
@@ -699,12 +698,12 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_amplitude_linearity)
     RadarCirResult ref_out;
     BOOST_REQUIRE(radar_cir_one(rx0.data(), rx0.size(), sfd_truth, cfg, scratch,
                                 ref_out));
-    std::vector<gr_complex> raw_ref, nrm_ref;
+    std::vector<std::complex<float>> raw_ref, nrm_ref;
     copy_taps(scratch, ref_out.tap_count, raw_ref, nrm_ref);
 
     const float scales[] = { 0.1f, 0.5f, 2.0f };
     for (float s : scales) {
-        std::vector<gr_complex> rx = rx0;
+        std::vector<std::complex<float>> rx = rx0;
         for (auto& v : rx)
             v *= s;
         RadarCirResult out;
@@ -713,13 +712,13 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_amplitude_linearity)
         BOOST_CHECK(out.status == RadarCirStatus::Ok);
         BOOST_CHECK_EQUAL(out.peak_tap, ref_out.peak_tap);
         BOOST_CHECK_EQUAL(out.tap_count, ref_out.tap_count);
-        std::vector<gr_complex> raw, nrm;
+        std::vector<std::complex<float>> raw, nrm;
         copy_taps(scratch, out.tap_count, raw, nrm);
 
         double raw_num = 0.0;
         double raw_den = 0.0;
         for (size_t i = 0; i < raw.size(); ++i) {
-            const gr_complex e = raw[i] - s * raw_ref[i];
+            const std::complex<float> e = raw[i] - s * raw_ref[i];
             raw_num += std::norm(e);
             raw_den += std::norm(s * raw_ref[i]);
         }
@@ -737,10 +736,10 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_bit_stable_repeat)
                                       sfd_d));
     const int64_t sfd_truth = static_cast<int64_t>(std::llround(sfd_d));
 
-    std::vector<gr_complex> rx, tx;
+    std::vector<std::complex<float>> rx, tx;
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/rx_clean_998p4.cf32"), rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     RadarCirCoreScratch scratch;
@@ -750,11 +749,11 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_bit_stable_repeat)
     RadarCirResult a, b;
     BOOST_REQUIRE(radar_cir_one(rx.data(), rx.size(), sfd_truth, cfg, scratch,
                                 a));
-    std::vector<gr_complex> raw_a, nrm_a;
+    std::vector<std::complex<float>> raw_a, nrm_a;
     copy_taps(scratch, a.tap_count, raw_a, nrm_a);
     BOOST_REQUIRE(radar_cir_one(rx.data(), rx.size(), sfd_truth, cfg, scratch,
                                 b));
-    std::vector<gr_complex> raw_b, nrm_b;
+    std::vector<std::complex<float>> raw_b, nrm_b;
     copy_taps(scratch, b.tap_count, raw_b, nrm_b);
 
     BOOST_CHECK(a.status == b.status);
@@ -767,9 +766,9 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_bit_stable_repeat)
     BOOST_CHECK_EQUAL(a.valid_repetitions, b.valid_repetitions);
     BOOST_REQUIRE_EQUAL(raw_a.size(), raw_b.size());
     BOOST_CHECK(std::memcmp(raw_a.data(), raw_b.data(),
-                            raw_a.size() * sizeof(gr_complex)) == 0);
+                            raw_a.size() * sizeof(std::complex<float>)) == 0);
     BOOST_CHECK(std::memcmp(nrm_a.data(), nrm_b.data(),
-                            nrm_a.size() * sizeof(gr_complex)) == 0);
+                            nrm_a.size() * sizeof(std::complex<float>)) == 0);
     BOOST_CHECK(std::memcmp(&a.sfd_metric, &b.sfd_metric, sizeof(float)) == 0);
     BOOST_CHECK(std::memcmp(&a.sync_metric, &b.sync_metric, sizeof(float)) ==
                 0);
@@ -830,13 +829,13 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_prepare_rejects_bad_sync)
     BOOST_CHECK(scratch.sync_template.empty());
     BOOST_CHECK(!scratch.prepared.ready);
 
-    std::vector<gr_complex> zero(sync.size(), gr_complex(0.0f, 0.0f));
+    std::vector<std::complex<float>> zero(sync.size(), std::complex<float>(0.0f, 0.0f));
     BOOST_REQUIRE(!prepare_radar_cir_core(cfg, zero.data(), zero.size(),
                                           kCirPre, kCirPost, scratch));
     BOOST_CHECK(scratch.sync_template.empty());
 
-    std::vector<gr_complex> nan_sync = sync;
-    nan_sync[0] = gr_complex(std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    std::vector<std::complex<float>> nan_sync = sync;
+    nan_sync[0] = std::complex<float>(std::numeric_limits<float>::quiet_NaN(), 0.0f);
     BOOST_REQUIRE(!prepare_radar_cir_core(cfg, nan_sync.data(), nan_sync.size(),
                                           kCirPre, kCirPost, scratch));
     BOOST_CHECK(scratch.sync_template.empty());
@@ -895,10 +894,10 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_canonical_64_rejects_32_config)
     BOOST_REQUIRE(parse_nested_number(json, "rx_clean_998p4", "sfd_start",
                                       sfd_d));
     const int64_t predicted = static_cast<int64_t>(std::llround(sfd_d));
-    std::vector<gr_complex> rx, tx;
+    std::vector<std::complex<float>> rx, tx;
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/rx_clean_998p4.cf32"), rx));
     BOOST_REQUIRE(load_cf32(testdata_path("uwb_radar/tx_998p4.cf32"), tx));
-    std::vector<gr_complex> sync(
+    std::vector<std::complex<float>> sync(
         tx.begin(),
         tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
 
@@ -975,7 +974,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_complete_packets_32_64_128)
         BOOST_CHECK_EQUAL(static_cast<int>(std::llround(v)), 48);
         BOOST_REQUIRE(parse_nested_number(json, "resample", "decim", v));
         BOOST_CHECK_EQUAL(static_cast<int>(std::llround(v)), 65);
-        std::vector<gr_complex> native;
+        std::vector<std::complex<float>> native;
         BOOST_REQUIRE(load_cf32(
             testdata_path(std::string(c.rel) + "/tx_737p28.cf32"), native));
         BOOST_CHECK_EQUAL(native.size(), native_len);
@@ -989,7 +988,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_complete_packets_32_64_128)
         BOOST_CHECK_EQUAL(sfd, origin + static_cast<int64_t>(c.n_sync) *
                                             int64_t(1016));
 
-        std::vector<gr_complex> tx, rx, raw_g, nrm_g;
+        std::vector<std::complex<float>> tx, rx, raw_g, nrm_g;
         BOOST_REQUIRE(load_cf32(
             testdata_path(std::string(c.rel) + "/tx_998p4.cf32"), tx));
         BOOST_REQUIRE(load_cf32(
@@ -1017,7 +1016,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_complete_packets_32_64_128)
         BOOST_CHECK_GE(first_lo, int64_t(0));
         BOOST_CHECK_LT(static_cast<size_t>(last_hi), rx.size());
 
-        std::vector<gr_complex> sync(
+        std::vector<std::complex<float>> sync(
             tx.begin(),
             tx.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
         RadarCirConfig cfg = make_cfg(c.n_sync);
@@ -1033,7 +1032,7 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_complete_packets_32_64_128)
         BOOST_CHECK_EQUAL(out.cir_origin_sample, origin);
         BOOST_CHECK_EQUAL(out.tap_count, kCirPre + kCirPost);
         BOOST_CHECK_EQUAL(out.valid_repetitions, count);
-        std::vector<gr_complex> raw, nrm;
+        std::vector<std::complex<float>> raw, nrm;
         copy_taps(scratch, out.tap_count, raw, nrm);
         const double e_raw = rel_l2(raw, raw_g);
         const double e_nrm = rel_l2(nrm, nrm_g);

@@ -20,7 +20,7 @@ AVX2 and AVX-512 for every cell.  A checksum mismatch is a hard failure: the
 kernels are supposed to be bit-identical, not merely close.
 
 Usage:
-    python3 tools/perf/run_avx512_abba.py \
+    python3 tools/performance/run_avx512_abba.py \
         --bench build/avx512/apps/benchmark_sc16_burst_core \
         --out docs/performance/data_avx512_20261116/abba
 

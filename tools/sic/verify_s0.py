@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026
+# Copyright (c) 2026 OpenUWB Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """INDEPENDENT verifier for the S0 preamble-collision / preamble-only-SIC artifacts.

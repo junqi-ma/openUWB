@@ -22,7 +22,7 @@ OpenUWB builds and runs offline TX→RX loopback, file replay, and unit tests wi
 ```sh
 sudo apt-get update && sudo apt-get install -y \
   build-essential cmake ninja-build pkg-config \
-  libvolk2-dev libboost-test-dev python3
+  libboost-test-dev python3
 ```
 
 *(Optional: install `libuhd-dev` / UHD if you want to build live USRP X410/X420 backends.)*

@@ -17,7 +17,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
 - 后续开发统一使用原生 UHD/C++，从仓库根目录构建。
 - 目标与目录：`openuwb_support`、`openuwb_dsp`、`openuwb_phy_hrp`、
   `openuwb_sic`、`openuwb_sensing`、`openuwb_radio`、
-  `openuwb_runtime`；头文件 `include/openuwb/<domain>/`，源码 `lib/<domain>/`。
+  `openuwb_runtime_{core,tx,rx,sensing}`；头文件 `include/openuwb/<domain>/`，源码 `lib/<domain>/`。
   依赖严格单向：`support → dsp → phy_hrp → {sic,sensing}`，
   `runtime → phy_hrp + sic + sensing + radio`，只有 `openuwb_radio` 可链接 UHD。
   TWR 原型已归档至 `archive/twr-prototype`（标签 `archive/twr-prototype-2026-12`），
@@ -34,9 +34,8 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
 
 ## 开发与验证
 
-- 完整包消费者使用 `include/openuwb/phy/hrp/rx/demod_pipeline.h` 并链接
-  `openuwb::phy_hrp`（或 `openuwb::runtime`）；单阶段 QA 可用 `demod_core.h`
-  聚合入口。TX/RX 共用编码原语放 `include/openuwb/phy/hrp/common/codec.h`。
+- 完整包消费者使用 `include/openuwb/phy/hrp/rx/demodulator.h` 并链接
+  `openuwb::phy_hrp`（或 `openuwb::runtime_rx`）。TX/RX 共用编码原语放 `include/openuwb/phy/hrp/common/hrp_codec.h`。
 - 头文件与编译分层：重型非模板实现放在 `lib/<domain>/*.cc` 编译进静态库，不把
   大段实现体写回公共头文件。重采样内核使用 `extern template` + `.cc` 显式实例化
   （`65_48`、`65_32`、`48_65`、`32_65`），消费者须链接对应库目标。保持

@@ -26,17 +26,17 @@ flowchart LR
 ```
 
 Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../tools/check_layer_boundaries.py) via the `openuwb_layer_boundaries` test):
-1. **Unidirectional DAG**: Lower layers never include or link higher layers. `openuwb_radio` depends only on `openuwb_support` (parallel to the DSP/PHY stack), and shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>`. The `twr` layer position above `phy_hrp` is reserved: the SS/DS-TWR prototype is archived on branch `archive/twr-prototype` (tag `archive/twr-prototype-2026-12`), and `main` carries only placeholder READMEs under `docs/twr/`, `include/openuwb/twr/` and `lib/twr/`.
+1. **Unidirectional DAG**: Lower layers never include or link higher layers. `openuwb_radio` depends only on `openuwb_support` (parallel to the DSP/PHY stack). The `twr` layer position above `phy_hrp` is reserved: the SS/DS-TWR prototype is archived on branch `archive/twr-prototype` (tag `archive/twr-prototype-2026-12`), and `main` carries only placeholder READMEs under `docs/twr/`, `include/openuwb/twr/` and `lib/twr/`.
 2. **Symmetric Runtime Layers**: `openuwb_runtime_core` provides hardware-agnostic scheduling/planning over `openuwb_radio`, and task runtimes (`openuwb_runtime_tx`, `openuwb_runtime_rx`, `openuwb_runtime_sensing`) sit symmetrically above it.
-3. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`), and `UHD::UHD` is linked `PRIVATE` in `openuwb_radio`. All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
+3. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`), and `UHD::UHD` is linked `PRIVATE` in `openuwb_radio`. All other domains, apps, and public headers remain UHD-free and build cleanly with `ci-no-uhd`.
 4. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
 5. **Compiled SIC/Sensing Domains**: `openuwb_sensing` is a regular `${UWB_LIBRARY_TYPE}` library (heavy bodies in `lib/sensing/*.cc`, not header-only). `openuwb_sic` is split by sub-domain (`common/`, `discrete/`, `parametric/`, `unified/`) with private headers under `lib/sic/internal/` and per-sub-domain directories. The gate enforces `[PURE]` (no file/env/thread I/O), `[SIMD]` (`UWB_SIMD_HAVE_AVX2` only in SIC/sensing — no runtime CPUID, function target attributes or bare `__AVX2__` gates) and `[INTERNAL]` (no leaking of the private `lib/{sic,sensing}/internal/` headers into `include/`, `apps/` or `tests/`).
 
 ## 2. Public vs. Internal/QA Header Boundary
 
-Headers under `include/openuwb/` are installed to `<prefix>/include/openuwb/`, **except** QA-only and internal-diagnostic headers excluded in [`include/openuwb/CMakeLists.txt`](../include/openuwb/CMakeLists.txt):
-- `radio/fake_burst_backend.h` and `radio/fake_tx_backend.h` (test mocks)
-- `phy/hrp/rx/softchip_fir_diag.h` (internal FIR diagnostic helper)
+Headers under `include/openuwb/` are installed to `<prefix>/include/openuwb/`, **except** QA-only and internal-implementation headers excluded in [`include/openuwb/CMakeLists.txt`](../include/openuwb/CMakeLists.txt):
+- `phy/hrp/rx/detail/*` and `phy/hrp/tx/detail/*` (private PHY implementation headers)
+- `radio/fake_*` (test-only mock backends)
 
 Downstream projects consume installed targets via `find_package(OpenUWB CONFIG REQUIRED)`:
 
@@ -66,7 +66,7 @@ All hardware transport is abstracted behind three UHD-free C++ interfaces in `in
 
 To add a new SDR backend (e.g., SoapySDR, BladeRF, or a custom FPGA DMA driver):
 1. Implement the relevant interface (`IRxStreamSource`, `ITxBurstSink`, or `ITrxEchoBackend`) inside `lib/radio/` using PIMPL so vendor SDK headers stay out of `include/openuwb/radio/`.
-2. Gate any optional vendor SDK in `CMakeLists.txt` / `lib/radio/CMakeLists.txt` so `no-uhd` and offline replay remain buildable without the SDK.
+2. Gate any optional vendor SDK in `CMakeLists.txt` / `lib/radio/CMakeLists.txt` so `ci-no-uhd` and offline replay remain buildable without the SDK.
 3. No changes to `dsp/`, `phy/hrp/`, `sic/`, `sensing/`, or `runtime/` are required.
 
 ## 4. Runtime Assets vs. Test Fixtures

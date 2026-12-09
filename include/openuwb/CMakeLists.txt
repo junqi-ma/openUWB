@@ -30,13 +30,12 @@ install(FILES
     DESTINATION include/openuwb/dsp
 )
 
-# --- phy/hrp/common (7 headers) ---
+# --- phy/hrp/common (6 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/cir_record.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/frame_params.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/grid_math.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/hrp_codec.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/standard_rev.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/sync_cir_core.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/common/sync_kernels.h
     DESTINATION include/openuwb/phy/hrp/common
@@ -148,14 +147,13 @@ install(FILES
     DESTINATION include/openuwb/sic
 )
 
-# --- support (16 headers) ---
+# --- support (15 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/support/api.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/condition_variable.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/burst_schedule_grid.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/checked_math.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/defaults.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/support/domain_config.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/hash.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/kernel_backend.h
     ${CMAKE_CURRENT_SOURCE_DIR}/support/linear_fit.h

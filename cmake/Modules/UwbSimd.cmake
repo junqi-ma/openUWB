@@ -186,15 +186,16 @@ if(UWB_SIMD_LEVEL GREATER 0)
     list(APPEND UWB_SIMD_COMPILE_OPTIONS -mavx2 -mfma -ffp-contract=off)
 endif()
 
-# Apply the central flags to a target.  PUBLIC so an installed consumer of
-# uwb_core/uwb_native compiles the header-only cores with the SAME backend
-# (otherwise the template instantiations would differ between the library and
-# the consumer -- the ODR hazard the plan calls out).
+# Apply the central flags to a target as PRIVATE so `-O3 -mavx2 -mfma
+# -ffp-contract=off` do not leak into exported INTERFACE_COMPILE_OPTIONS for
+# downstream CMake consumers.  All internal library, app, and QA targets invoke
+# uwb_simd_apply() explicitly, while uwb_simd_config.h keeps the header-only
+# backend selection consistent across translation units.
 function(uwb_simd_apply target)
     if(NOT TARGET ${target})
         message(FATAL_ERROR "uwb_simd_apply: no such target '${target}'")
     endif()
-    target_compile_options(${target} PUBLIC ${UWB_SIMD_COMPILE_OPTIONS})
+    target_compile_options(${target} PRIVATE ${UWB_SIMD_COMPILE_OPTIONS})
 endfunction()
 
 message(STATUS

@@ -11,6 +11,13 @@
 
 #include <cstdlib>
 #include <fstream>
+#if defined(__linux__)
+#include <climits>
+#include <unistd.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <vector>
+#endif
 
 namespace openuwb {
 namespace runtime {
@@ -21,6 +28,33 @@ bool file_exists(const std::string& path)
 {
     std::ifstream f(path, std::ios::binary);
     return static_cast<bool>(f);
+}
+
+std::string executable_dir()
+{
+    std::string exe_path;
+#if defined(__linux__)
+    char buf[PATH_MAX];
+    const ssize_t len = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (len > 0) {
+        buf[len] = '\0';
+        exe_path.assign(buf, static_cast<size_t>(len));
+    }
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    (void)::_NSGetExecutablePath(nullptr, &size);
+    if (size > 0) {
+        std::vector<char> buf(size);
+        if (::_NSGetExecutablePath(buf.data(), &size) == 0)
+            exe_path.assign(buf.data());
+    }
+#endif
+    const size_t slash = exe_path.find_last_of('/');
+    if (slash == std::string::npos)
+        return {};
+    if (slash == 0)
+        return "/";
+    return exe_path.substr(0, slash);
 }
 
 std::vector<std::string> search_roots(const std::string& explicit_dir)
@@ -35,6 +69,12 @@ std::vector<std::string> search_roots(const std::string& explicit_dir)
     if (const char* env = std::getenv("UWB_TESTDATA_DIR")) {
         if (*env)
             roots.push_back(env);
+    }
+    const std::string exe_dir = executable_dir();
+    if (!exe_dir.empty()) {
+        roots.push_back(exe_dir + "/../share/openuwb");
+        roots.push_back(exe_dir + "/share/openuwb");
+        roots.push_back(exe_dir + "/data");
     }
 #ifdef UWB_INSTALL_RESOURCE_DIR
     roots.push_back(UWB_INSTALL_RESOURCE_DIR);
@@ -95,6 +135,16 @@ support::Result<std::string> try_resolve_tx_resampler_taps(
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz,
         support::kUhdReadbackRateRelTol);
+    const bool cg500 = support::rate_matches_strict(
+        support::kNativeRate737p28MHz, native_rate_hz,
+        support::kUhdReadbackRateRelTol);
+    if (!cg400 && !cg500) {
+        return support::Result<std::string>::Err(
+            support::ErrorCode::InvalidConfig,
+            "unsupported native sample rate for resampler taps: " +
+                std::to_string(native_rate_hz) +
+                " Hz (expected 491.52 MS/s or 737.28 MS/s)");
+    }
     const std::string fname = cg400 ? "tx_32_65.f32" : "tx_48_65.f32";
     return try_resolve_resource_file(
         { "resampler_tx/" + fname, fname }, explicit_dir);
@@ -114,6 +164,16 @@ support::Result<std::string> try_resolve_rx_resampler_taps(
     const bool cg400 = support::rate_matches_strict(
         support::kNativeRate491p52MHz, native_rate_hz,
         support::kUhdReadbackRateRelTol);
+    const bool cg500 = support::rate_matches_strict(
+        support::kNativeRate737p28MHz, native_rate_hz,
+        support::kUhdReadbackRateRelTol);
+    if (!cg400 && !cg500) {
+        return support::Result<std::string>::Err(
+            support::ErrorCode::InvalidConfig,
+            "unsupported native sample rate for resampler taps: " +
+                std::to_string(native_rate_hz) +
+                " Hz (expected 491.52 MS/s or 737.28 MS/s)");
+    }
     const std::string dir = cg400 ? "resampler_65_32" : "resampler_65_48";
     const std::string prof = profile.empty() ? "eq16" : profile;
 

@@ -19,7 +19,6 @@
 #include <openuwb/support/api.h>
 #include <openuwb/radio/tx_burst_sink.h>
 #include <openuwb/runtime/core/stop_token.h>
-#include <openuwb/support/domain_config.h>
 #include <openuwb/support/burst_schedule_grid.h>
 #include <openuwb/runtime/tx/tx_frame_source.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -41,7 +40,6 @@ enum class TxBackendKind : uint8_t {
 };
 
 struct TxEngineConfig {
-    support::TxConfig domain_cfg;
     openuwb::hrp::tx::SynthConfig waveform;
     openuwb::radio::TxBurstConfig burst;
     support::BurstScheduleConfig scheduler;

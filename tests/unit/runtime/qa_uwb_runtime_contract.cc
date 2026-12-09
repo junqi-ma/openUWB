@@ -206,6 +206,28 @@ BOOST_AUTO_TEST_CASE(rx_taps_profile_mapping)
     BOOST_REQUIRE_MESSAGE(!unknown_fallback.empty(), "fallback taps not found");
     BOOST_CHECK(unknown_fallback.find("taps_quality_minorder.txt") !=
                 std::string::npos);
+
+    // Unsupported native sample rates must fail closed instead of silently
+    // mapping onto the 737.28 MS/s (65/48) tap directory.
+    for (const double bad_rate : { 200.0e6, 998.4e6, 0.0, -1.0 }) {
+        const auto tx_res = openuwb::runtime::try_resolve_tx_resampler_taps(
+            bad_rate, std::string());
+        BOOST_CHECK(!tx_res.has_value());
+        BOOST_CHECK(tx_res.error().code ==
+                    openuwb::support::ErrorCode::InvalidConfig);
+        BOOST_CHECK(openuwb::runtime::resolve_tx_resampler_taps(
+                        bad_rate, std::string())
+                        .empty());
+
+        const auto rx_res = openuwb::runtime::try_resolve_rx_resampler_taps(
+            bad_rate, "eq16", std::string(), /*allow_fallback=*/true);
+        BOOST_CHECK(!rx_res.has_value());
+        BOOST_CHECK(rx_res.error().code ==
+                    openuwb::support::ErrorCode::InvalidConfig);
+        BOOST_CHECK(openuwb::runtime::resolve_rx_resampler_taps(
+                        bad_rate, "eq16", std::string(), true)
+                        .empty());
+    }
 }
 
 // ---------------------------------------------------------------------------

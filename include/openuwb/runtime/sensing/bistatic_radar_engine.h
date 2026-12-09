@@ -48,7 +48,7 @@ struct BistaticRadarConfig {
     std::string resource_dir;
 
     // UHD RX configuration (when replay_file is empty and no custom_source)
-    std::string uhd_args = "addr=192.168.10.2";
+    std::string uhd_args;
     std::string uhd_channel = "0";
     std::string uhd_antenna = "RX1";
     std::string uhd_subdev;

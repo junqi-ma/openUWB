@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libboost-test-dev python3 ccache lld
+            libboost-test-dev python3 python3-numpy ccache lld
       - name: Configure (ci-no-uhd + warnings)
         run: env -u LD_LIBRARY_PATH cmake --preset ci-no-uhd -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
@@ -66,7 +66,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libboost-test-dev python3 ccache lld
+            libboost-test-dev python3 python3-numpy ccache lld
       - name: Configure (debug-scalar)
         run: env -u LD_LIBRARY_PATH cmake --preset debug-scalar -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
       - name: Build
@@ -182,7 +182,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld build-essential cmake ninja-build pkg-config \
-            libboost-test-dev python3
+            libboost-test-dev python3 python3-numpy
       - name: Configure (clang, ci-no-uhd, warnings-as-errors)
         run: |
           env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset ci-no-uhd \
@@ -201,7 +201,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libboost-test-dev python3
+            libboost-test-dev python3 python3-numpy
       - name: Configure (asan)
         run: env -u LD_LIBRARY_PATH cmake --preset asan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -241,11 +241,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: brew install cmake ninja boost
+        run: brew install cmake ninja boost numpy
       - name: Configure (macos-scalar)
         run: |
           env -u LD_LIBRARY_PATH cmake -S . -B build/macos-scalar -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE="$(brew --prefix)/bin/python3" \
             -DUWB_SIMD=SCALAR -DENABLE_UHD_BACKEND=OFF \
             -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -272,3 +273,32 @@ jobs:
         run: env -u LD_LIBRARY_PATH cmake --build --preset release-avx512 -j"$(nproc)"
       - name: AVX-512 zmm isolation check
         run: python3 tools/check_avx512_isolation.py --build-dir build/release-avx512
+
+  build-uhd-compile:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-uhd-compile-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-uhd-compile-${{ runner.os }}-
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libuhd-dev libboost-test-dev python3 ccache lld
+      - name: Configure (release-full + UHD compile-only)
+        run: |
+          env -u LD_LIBRARY_PATH cmake --preset release-full \
+            -DENABLE_UHD_BACKEND=ON -DUWB_BUILD_EXPERIMENTS=OFF \
+            -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build UHD targets (compile only)
+        run: |
+          ccache -z
+          env -u LD_LIBRARY_PATH cmake --build --preset release-full --target \
+            openuwb_radio openuwb_tx openuwb_rx openuwb_radar openuwb_capture -j"$(nproc)"
+          ccache -s

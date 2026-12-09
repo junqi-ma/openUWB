@@ -68,7 +68,7 @@ for h in openuwb/phy/hrp/rx/demodulator.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
          openuwb/dsp/vec_ops.h openuwb/dsp/sliding_energy.h \
          openuwb/phy/hrp/common/sync_kernels.h \
-         openuwb/support/timing_config.h openuwb/support/domain_config.h \
+         openuwb/support/timing_config.h \
          openuwb/support/hash.h openuwb/support/checked_math.h \
          openuwb/support/parse.h \
          openuwb/radio/radio_device_config.h \
@@ -109,7 +109,7 @@ cat > "$WORK/primary/tx_runtime_consumer.cc" <<'EOF'
 int main()
 {
     openuwb::runtime::tx::TxEngineConfig cfg;
-    if (cfg.domain_cfg.common.kind != openuwb::support::ConfigKind::Tx)
+    if (!(cfg.arm_delay_s > 0.0))
         return 1;
     openuwb::runtime::StopToken token;
     if (token.stop_requested())

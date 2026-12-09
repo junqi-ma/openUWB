@@ -167,7 +167,7 @@ struct ContinuousRxConfig {
     openuwb::radio::UhdDeviceSourceConfig uhd{};
 
     // Fixed-tone cancellation (continuous mode only).
-    bool tone_enable = true;
+    bool tone_enable = false;
     double tone_frequency_hz = -232.96e6;
     double tone_period_s = 20.0e-3;
     double tone_training_s = 0.5e-3;

@@ -301,7 +301,7 @@ size_t UhdRxStreamSource::read_samples(std::complex<int16_t>*,
 
 double UhdRxStreamSource::actual_rx_rate() const
 {
-    return 0.0;
+    return actual_rate_;
 }
 
 #endif

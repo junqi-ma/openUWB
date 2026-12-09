@@ -245,7 +245,6 @@ endif()
 # dropped when SIC is not configured.
 ########################################################################
 set(_uwb_phy_sources
-    ${UWB_UNIT_DIR}/phy/qa_hrp_standard_rev.cc
     ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_derotate.cc
     ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_ml.cc
     ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_cir_pipeline.cc
@@ -417,7 +416,6 @@ endif()
 set(_uwb_runtime_sources "")
 if(NOT UWB_DEV_SCOPE STREQUAL "tx")
     list(APPEND _uwb_runtime_sources
-        ${UWB_UNIT_DIR}/runtime/qa_openuwb_runtime_config.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_live_packet_processor_sic.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_preamble_xcorr_acquisition.cc

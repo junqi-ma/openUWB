@@ -40,7 +40,7 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
-class ContinuousRxConfig;
+struct ContinuousRxConfig;
 class ContinuousRxEventSink;
 class LockFeedbackQueue;
 

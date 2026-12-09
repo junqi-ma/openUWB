@@ -51,8 +51,6 @@ public:
         // macOS has no pthread_condattr_setclock; the default realtime
         // clock is used and deadlines are expressed against it below.
         pthread_cond_init(&cv_, nullptr);
-#else
-        cv_.init();
 #endif
     }
 
@@ -60,8 +58,6 @@ public:
     {
 #if defined(__linux__) || defined(__APPLE__)
         pthread_cond_destroy(&cv_);
-#else
-        cv_.destroy();
 #endif
     }
 
@@ -123,11 +119,18 @@ public:
                   const std::chrono::duration<Rep, Period>& rel_time,
                   Pred pred)
     {
+#if defined(__linux__) || defined(__APPLE__)
+        const struct timespec deadline = make_deadline(rel_time);
         while (!pred()) {
-            if (wait_for(lock, rel_time) == std::cv_status::timeout)
-                return false;
+            const int rc = pthread_cond_timedwait(
+                &cv_, lock.mutex()->native_handle(), &deadline);
+            if (rc == ETIMEDOUT)
+                return pred();
         }
         return true;
+#else
+        return cv_.wait_for(lock, rel_time, std::move(pred));
+#endif
     }
 
 private:

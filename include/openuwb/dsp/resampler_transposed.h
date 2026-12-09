@@ -58,11 +58,8 @@
 #include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>
 
-#if UWB_SIMD_LEVEL >= 1
-// The AVX2 method declarations below name `__m256` types; the
-// implementations live in lib/dsp/uwb_resampler_transposed.cc.
-#include <immintrin.h>
-#endif
+// No <immintrin.h> here: the __m256-naming helpers moved to
+// lib/dsp/resampler_transposed_impl.h (detail) in Stage B2.
 
 namespace openuwb {
 namespace dsp {
@@ -197,31 +194,6 @@ private:
 #if UWB_SIMD_LEVEL >= 1
 
     static int32_t load_sc16_bits(const sc16* p);
-
-    /**
-     * Same-loop 4-phase tap accumulation over X_tile:
-     * breaks the 4-cycle FMA dependency chain across 4 independent accumulators
-     * and reuses L1d tile lines across phases j..j+3.
-     */
-    template <size_t H_VAL>
-    static inline void phase_accum_4x_avx2(
-        const float* tp0, const float* tp1, const float* tp2, const float* tp3,
-        const float* x0, const float* x1, const float* x2, const float* x3,
-        size_t h_rt,
-        __m256& c0, __m256& c1, __m256& c2, __m256& c3) noexcept;
-
-    /**
-     * Same-loop 8-phase tap accumulation: 8 independent FMA chains saturate
-     * dual 256-bit FMA ports and reuse adjacent X_tile slots.
-     */
-    template <size_t H_VAL>
-    static inline void phase_accum_8x_avx2(
-        const float* const* tp8, const float* const* x8, size_t h_rt,
-        __m256* out8) noexcept;
-
-    static inline void transpose_4x4_store_avx2(
-        __m256 c0, __m256 c1, __m256 c2, __m256 c3,
-        std::complex<float>* out, size_t mb0, size_t j) noexcept;
 
     /** 4 macroblocks, all Interp outputs, compile-time H specialization. */
     template <size_t H_VAL>

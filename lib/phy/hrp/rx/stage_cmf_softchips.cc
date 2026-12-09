@@ -715,7 +715,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     //   chip = sum_k conj(values[T-1-k]) * rx[base-k]
     //        = sum_q conj(values[q])     * rx[base-(T-1)+q]
     // Pre-conjugated taps h[q]=conj(values[q]) once outside the chip loop.
-    // Kernels: multi-acc / fixed-38 AVX2 (see uwb_cir_fir_simd.h).
+    // Kernels: multi-acc / fixed-38 AVX2 (see detail/cir_fir_simd.h).
     //
     // On-demand uses a separate output buffer: the prefix must survive the
     // extension call's CIR re-estimate (which temporarily uses scratch.corr).

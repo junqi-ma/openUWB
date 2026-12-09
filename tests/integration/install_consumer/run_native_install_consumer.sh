@@ -66,6 +66,8 @@ for h in openuwb/phy/hrp/rx/demodulator.h \
          openuwb/runtime/sensing/bistatic_radar_engine.h openuwb/runtime/sensing/radar_control.h \
          openuwb/runtime/tx/tx_frame_source.h \
          openuwb/support/simd.h openuwb/support/simd_config.h \
+         openuwb/dsp/vec_ops.h openuwb/dsp/sliding_energy.h \
+         openuwb/phy/hrp/common/sync_kernels.h \
          openuwb/support/timing_config.h openuwb/support/domain_config.h \
          openuwb/support/hash.h openuwb/support/checked_math.h \
          openuwb/support/parse.h \
@@ -76,8 +78,16 @@ for h in openuwb/phy/hrp/rx/demodulator.h \
         exit 1
     fi
 done
+# Installed headers must be ISA-neutral (Stage B2): no intrinsics or volk
+# includes anywhere in the installed tree.
+if grep -rnE '#[[:space:]]*include[[:space:]]*[<"][^>"]*(immintrin|x86intrin|mmintrin)\.h|volk/volk\.h' "$INCDIR/openuwb" >/dev/null 2>&1; then
+    echo "FAIL: installed headers include intrinsics/volk headers:" >&2
+    grep -rnE '#[[:space:]]*include[[:space:]]*[<"][^>"]*(immintrin|x86intrin|mmintrin)\.h|volk/volk\.h' "$INCDIR/openuwb" >&2
+    exit 1
+fi
 for h in openuwb/radio/fake_trx_echo_backend.h openuwb/radio/fake_tx_burst_sink.h \
-         openuwb/phy/hrp/rx/detail/stage_cir_cmf.h; do
+         openuwb/phy/hrp/rx/detail/stage_cir_cmf.h \
+         openuwb/dsp/cir_fir_simd.h openuwb/phy/hrp/rx/detail/cir_fir_simd.h; do
     if [ -e "$INCDIR/$h" ]; then
         echo "FAIL: QA/internal header must not be installed: $INCDIR/$h" >&2
         exit 1
@@ -171,12 +181,56 @@ if command -v "$CXX" >/dev/null 2>&1; then
         HDRS=$("$CXX" -std=c++17 -I"$INCDIR" -E -H -x c++ \
             "$_src" -o /dev/null 2>&1 >/dev/null | \
             sed -n 's/^\.* \(\/.*\)$/\1/p' | sort -u || true)
-        if echo "$HDRS" | grep -E '/gnuradio/|/pmt/' | grep -q .; then
-            echo "FAIL: consumer pulls in GNU Radio/PMT headers ($_src):" >&2
-            echo "$HDRS" | grep -E '/gnuradio/|/pmt/' >&2
+        if echo "$HDRS" | grep -E '/gnuradio/|/pmt/|intrin\.h|/volk/' | grep -q .; then
+            echo "FAIL: consumer pulls in GNU Radio/PMT/intrinsics/volk headers ($_src):" >&2
+            echo "$HDRS" | grep -E '/gnuradio/|/pmt/|intrin\.h|/volk/' >&2
             exit 1
         fi
     done
+fi
+
+# No-AVX2 proof (Stage B2): a TU including dsp/sic/sensing public headers
+# must compile with plain -std=c++17 (no -mavx2/-mfma) against the installed
+# tree alone.  Compile-only: the header-inline/template surface is what is
+# under test; library code was compiled with the configured backend.
+if command -v "$CXX" >/dev/null 2>&1; then
+    cat > "$WORK/no_avx2_consumer.cc" <<'EOF'
+#include <openuwb/dsp/matched_filter.h>
+#include <openuwb/dsp/sliding_energy.h>
+#include <openuwb/dsp/vec_ops.h>
+#include <openuwb/dsp/rational_resampler.h>
+#include <openuwb/phy/hrp/common/sync_kernels.h>
+#include <openuwb/sic/sic_unified.h>
+#include <openuwb/sensing/radar_cir_estimator.h>
+
+#include <array>
+
+int main()
+{
+    const std::array<std::complex<float>, 2> a{{{1.0f, 0.0f}, {0.0f, 1.0f}}};
+    const auto dot = openuwb::dsp::conjugate_dot_scalar(a.data(), a.data(), a.size());
+    if (dot != std::complex<float>(2.0f, 0.0f))
+        return 1;
+    if (openuwb::hrp::rx::seed_refine_radius(3, 1) < 0)
+        return 1;
+    // Take the address only: vec_ops definitions live in the library.
+    auto* vec_dot = &openuwb::dsp::conjugate_dot_cf32;
+    return vec_dot == nullptr ? 1 : 0;
+}
+EOF
+    "$CXX" -std=c++17 -I"$INCDIR" -c "$WORK/no_avx2_consumer.cc" \
+        -o "$WORK/no_avx2_consumer.o" || {
+        echo "FAIL: no-AVX2 consumer TU does not compile against installed headers" >&2
+        exit 1
+    }
+    NHDRS=$("$CXX" -std=c++17 -I"$INCDIR" -E -H -x c++ \
+        "$WORK/no_avx2_consumer.cc" -o /dev/null 2>&1 >/dev/null | \
+        sed -n 's/^\.* \(\/.*\)$/\1/p' | sort -u || true)
+    if echo "$NHDRS" | grep -E 'intrin\.h|/volk/' | grep -q .; then
+        echo "FAIL: no-AVX2 consumer pulls in intrinsics/volk headers:" >&2
+        echo "$NHDRS" | grep -E 'intrin\.h|/volk/' >&2
+        exit 1
+    fi
 fi
 
 echo "NATIVE INSTALL CONSUMER: ALL OK (prefix=$PREFIX, OpenUWB, no GNU Radio)"

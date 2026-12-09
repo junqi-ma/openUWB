@@ -194,6 +194,12 @@ VOLK_RE = re.compile(
     r"volk_(?:32f|64f|get_alignment)|-lvolk\b"
 )
 
+# [PUBLIC_INTRIN] installed public headers must be ISA-neutral (Stage B2):
+# no intrinsics header may be included outside */detail/*.
+PUBLIC_INTRIN_RE = re.compile(
+    r'#\s*include\s*[<"][^>"]*(?:immintrin|x86intrin|mmintrin)\.h[>"]'
+)
+
 
 # [INTERNAL] private SIC/sensing implementation headers must stay private.
 INTERNAL_PRIVATE_INC_RE = re.compile(
@@ -575,6 +581,19 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[VOLK] {rel}:{lineno}: libvolk is forbidden "
                     f"(use openuwb::dsp vec_ops): {code_line.strip()}"
+                )
+
+
+    # 4n. [PUBLIC_INTRIN] no intrinsics includes in installed public headers.
+    for rel, path in iter_cpp_files(root, ("include/openuwb",)):
+        if "/detail/" in f"/{rel}":
+            continue
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(raw.splitlines(), 1):
+            if PUBLIC_INTRIN_RE.search(line):
+                errors.append(
+                    f"[PUBLIC_INTRIN] {rel}:{lineno}: installed public headers "
+                    f"must not include intrinsics headers: {line.strip()}"
                 )
 
     # 5. CMake link boundary checks

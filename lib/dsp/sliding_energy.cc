@@ -23,6 +23,10 @@
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/support/simd_config.h>
 
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <complex>

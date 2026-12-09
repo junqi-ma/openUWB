@@ -47,10 +47,6 @@
 #include <utility>
 #include <vector>
 
-#if UWB_SIMD_HAVE_AVX2
-#include <immintrin.h>
-#endif
-
 namespace openuwb {
 namespace dsp {
 

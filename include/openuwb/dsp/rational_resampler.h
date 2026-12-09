@@ -85,12 +85,8 @@
 #define UWB_RESAMP_HAVE_AVX2 0
 #endif
 
-#if UWB_SIMD_LEVEL >= 1
-// The declarations of the AVX2 helper members below still name
-// `__m256` types; the implementations live in
-// lib/dsp/uwb_rational_resampler_core.cc.
-#include <immintrin.h>
-#endif
+// No <immintrin.h> here: the single __m256-returning helper moved to
+// lib/dsp/resampler_core_impl.h (detail) in Stage B2.
 #if UWB_SIMD_HAVE_AVX512
 #include <openuwb/dsp/rational_resampler_avx512.h>
 #define UWB_RESAMP_HAVE_AVX512 1
@@ -521,8 +517,6 @@ private:
                                              size_t H) noexcept;
 
 #if UWB_RESAMP_HAVE_AVX2
-
-    static inline __m256 load_sc16_x4_as_ps(const std::complex<int16_t>* p) noexcept;
 
     static std::complex<float> fir_avx2(const float* trev_dup,
                                const std::complex<float>* win,

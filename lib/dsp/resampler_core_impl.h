@@ -1133,13 +1133,14 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_scalar_sc16(cons
     return std::complex<float>(acc_re, acc_im);
 }
 #if UWB_RESAMP_HAVE_AVX2
-template <uint32_t Interp, uint32_t Decim>
-__m256 RationalResamplerLmCore<Interp, Decim>::load_sc16_x4_as_ps(const std::complex<int16_t>* p) noexcept
+namespace detail {
+inline __m256 load_sc16_x4_as_ps(const std::complex<int16_t>* p) noexcept
 {
     const __m128i v16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
     const __m256i v32 = _mm256_cvtepi16_epi32(v16);
     return _mm256_cvtepi32_ps(v32);
 }
+} // namespace detail
 template <uint32_t Interp, uint32_t Decim>
 std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_avx2(const float* trev_dup,
                            const std::complex<float>* win,
@@ -1176,8 +1177,8 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16(const 
     __m256 acc0 = _mm256_setzero_ps();
     __m256 acc1 = _mm256_setzero_ps();
     for (size_t q = 0; q < H_pad; q += 8) {
-        const __m256 x0 = load_sc16_x4_as_ps(win + q);
-        const __m256 x1 = load_sc16_x4_as_ps(win + q + 4);
+        const __m256 x0 = detail::load_sc16_x4_as_ps(win + q);
+        const __m256 x1 = detail::load_sc16_x4_as_ps(win + q + 4);
         const __m256 h0 = _mm256_loadu_ps(trev_dup_scaled + 2 * q);
         const __m256 h1 = _mm256_loadu_ps(trev_dup_scaled + 2 * q + 8);
         acc0 = _mm256_fmadd_ps(x0, h0, acc0);
@@ -1227,23 +1228,23 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x(const float* h_bas
     const bool w3_same = (win3 == win2);
 
     for (size_t q = 0; q < H_pad; q += 8) {
-        __m256 x0_lo = load_sc16_x4_as_ps(win0 + q);
-        __m256 x0_hi = load_sc16_x4_as_ps(win0 + q + 4);
+        __m256 x0_lo = detail::load_sc16_x4_as_ps(win0 + q);
+        __m256 x0_hi = detail::load_sc16_x4_as_ps(win0 + q + 4);
         acc0_lo = _mm256_fmadd_ps(x0_lo, _mm256_loadu_ps(h0_ptr + 2 * q), acc0_lo);
         acc0_hi = _mm256_fmadd_ps(x0_hi, _mm256_loadu_ps(h0_ptr + 2 * q + 8), acc0_hi);
 
-        __m256 x1_lo = w1_same ? x0_lo : load_sc16_x4_as_ps(win1 + q);
-        __m256 x1_hi = w1_same ? x0_hi : load_sc16_x4_as_ps(win1 + q + 4);
+        __m256 x1_lo = w1_same ? x0_lo : detail::load_sc16_x4_as_ps(win1 + q);
+        __m256 x1_hi = w1_same ? x0_hi : detail::load_sc16_x4_as_ps(win1 + q + 4);
         acc1_lo = _mm256_fmadd_ps(x1_lo, _mm256_loadu_ps(h1_ptr + 2 * q), acc1_lo);
         acc1_hi = _mm256_fmadd_ps(x1_hi, _mm256_loadu_ps(h1_ptr + 2 * q + 8), acc1_hi);
 
-        __m256 x2_lo = w2_same ? x1_lo : load_sc16_x4_as_ps(win2 + q);
-        __m256 x2_hi = w2_same ? x1_hi : load_sc16_x4_as_ps(win2 + q + 4);
+        __m256 x2_lo = w2_same ? x1_lo : detail::load_sc16_x4_as_ps(win2 + q);
+        __m256 x2_hi = w2_same ? x1_hi : detail::load_sc16_x4_as_ps(win2 + q + 4);
         acc2_lo = _mm256_fmadd_ps(x2_lo, _mm256_loadu_ps(h2_ptr + 2 * q), acc2_lo);
         acc2_hi = _mm256_fmadd_ps(x2_hi, _mm256_loadu_ps(h2_ptr + 2 * q + 8), acc2_hi);
 
-        __m256 x3_lo = w3_same ? x2_lo : load_sc16_x4_as_ps(win3 + q);
-        __m256 x3_hi = w3_same ? x2_hi : load_sc16_x4_as_ps(win3 + q + 4);
+        __m256 x3_lo = w3_same ? x2_lo : detail::load_sc16_x4_as_ps(win3 + q);
+        __m256 x3_hi = w3_same ? x2_hi : detail::load_sc16_x4_as_ps(win3 + q + 4);
         acc3_lo = _mm256_fmadd_ps(x3_lo, _mm256_loadu_ps(h3_ptr + 2 * q), acc3_lo);
         acc3_hi = _mm256_fmadd_ps(x3_hi, _mm256_loadu_ps(h3_ptr + 2 * q + 8), acc3_hi);
     }
@@ -1385,23 +1386,23 @@ void RationalResamplerLmCore<Interp, Decim>::fir_avx2_sc16_4x_hp(const float* h0
     __m256 acc3_lo = _mm256_setzero_ps(), acc3_hi = _mm256_setzero_ps();
 
     for (size_t q = 0; q < HP; q += 8) {
-        const __m256 x0_lo = load_sc16_x4_as_ps(win0 + q);
-        const __m256 x0_hi = load_sc16_x4_as_ps(win0 + q + 4);
+        const __m256 x0_lo = detail::load_sc16_x4_as_ps(win0 + q);
+        const __m256 x0_hi = detail::load_sc16_x4_as_ps(win0 + q + 4);
         acc0_lo = _mm256_fmadd_ps(x0_lo, _mm256_loadu_ps(h0 + 2 * q), acc0_lo);
         acc0_hi = _mm256_fmadd_ps(x0_hi, _mm256_loadu_ps(h0 + 2 * q + 8), acc0_hi);
 
-        const __m256 x1_lo = w1_same ? x0_lo : load_sc16_x4_as_ps(win1 + q);
-        const __m256 x1_hi = w1_same ? x0_hi : load_sc16_x4_as_ps(win1 + q + 4);
+        const __m256 x1_lo = w1_same ? x0_lo : detail::load_sc16_x4_as_ps(win1 + q);
+        const __m256 x1_hi = w1_same ? x0_hi : detail::load_sc16_x4_as_ps(win1 + q + 4);
         acc1_lo = _mm256_fmadd_ps(x1_lo, _mm256_loadu_ps(h1 + 2 * q), acc1_lo);
         acc1_hi = _mm256_fmadd_ps(x1_hi, _mm256_loadu_ps(h1 + 2 * q + 8), acc1_hi);
 
-        const __m256 x2_lo = w2_same ? x1_lo : load_sc16_x4_as_ps(win2 + q);
-        const __m256 x2_hi = w2_same ? x1_hi : load_sc16_x4_as_ps(win2 + q + 4);
+        const __m256 x2_lo = w2_same ? x1_lo : detail::load_sc16_x4_as_ps(win2 + q);
+        const __m256 x2_hi = w2_same ? x1_hi : detail::load_sc16_x4_as_ps(win2 + q + 4);
         acc2_lo = _mm256_fmadd_ps(x2_lo, _mm256_loadu_ps(h2 + 2 * q), acc2_lo);
         acc2_hi = _mm256_fmadd_ps(x2_hi, _mm256_loadu_ps(h2 + 2 * q + 8), acc2_hi);
 
-        const __m256 x3_lo = w3_same ? x2_lo : load_sc16_x4_as_ps(win3 + q);
-        const __m256 x3_hi = w3_same ? x2_hi : load_sc16_x4_as_ps(win3 + q + 4);
+        const __m256 x3_lo = w3_same ? x2_lo : detail::load_sc16_x4_as_ps(win3 + q);
+        const __m256 x3_hi = w3_same ? x2_hi : detail::load_sc16_x4_as_ps(win3 + q + 4);
         acc3_lo = _mm256_fmadd_ps(x3_lo, _mm256_loadu_ps(h3 + 2 * q), acc3_lo);
         acc3_hi = _mm256_fmadd_ps(x3_hi, _mm256_loadu_ps(h3 + 2 * q + 8), acc3_hi);
     }

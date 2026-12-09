@@ -6,6 +6,9 @@
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/support/simd_config.h>
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
 namespace openuwb::hrp::rx {
 class SyncMatchedFilter {
 public:

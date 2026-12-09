@@ -26,7 +26,7 @@
  * Usage: bench_demod_sic_kernels [--rounds N] [--iters N]
  */
 
-#include <openuwb/dsp/cir_fir_simd.h>
+#include <openuwb/phy/hrp/rx/detail/cir_fir_simd.h>
 #include <openuwb/support/kernel_backend.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
 #include <openuwb/phy/hrp/rx/detail/stage_timing.h>

@@ -814,7 +814,8 @@ using RationalResampler65_32Core = RationalResamplerLmCore<65, 32>;
 // (998.4 -> 491.52 MS/s, CG400) are template-legal but had no alias.  The
 // template is NOT re-implemented: these are the same causal upfirdn core.
 // Their TX taps must have DC sum == Interp (48 / 32) so the effective gain is
-// 1 (G0 §3.3); see testdata/twr/m2a/taps/.
+// 1 (G0 §3.3); see data/resampler_tx/ (design origin archived on
+// archive/twr-prototype under testdata/twr/m2a/taps/).
 using RationalResampler48_65Core = RationalResamplerLmCore<48, 65>;
 using RationalResampler32_65Core = RationalResamplerLmCore<32, 65>;
 

@@ -6,38 +6,9 @@
 #
 # Phase 1 moved the benchmarks and the integration harness to tests/; what
 # stays here is what ships (or what is a reusable operator tool next to the
-# app it drives): the installed binaries, the two TWR demos, the replay driver,
+# app it drives): the installed binaries, the replay driver,
 # and the two experiment executables whose sources live in tools/sic/.
 ########################################################################
-
-########################################################################
-# M1-B: the offline two-endpoint simulation demo.
-#
-# `twr_fake_demo` links ONLY the standalone `uwb_twr_core` archive and the
-# QA-only fake link, so the demo works without the radio runtime (M1-B §8).
-# Its Python driver and the independent verifier live in tests/integration/.
-########################################################################
-if(UWB_ENABLE_TWR)
-add_executable(openuwb_twr_fake_demo twr_fake_demo.cc)
-target_include_directories(openuwb_twr_fake_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-target_link_libraries(openuwb_twr_fake_demo PRIVATE openuwb_twr_core openuwb_twr_fake_link)
-
-########################################################################
-# M2-A: offline native-rate PHY demo (G0 §10).
-#
-# `twr_native_phy_demo` links ONLY the static `uwb_twr_phy` archive (+ its
-# PUBLIC Volk/Threads), so a green run is itself evidence that the closed loop
-# is radio-free.  The independent verifier lives in tests/integration/.
-########################################################################
-add_executable(openuwb_twr_native_phy_demo twr_native_phy_demo.cc)
-target_include_directories(openuwb_twr_native_phy_demo PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-target_link_libraries(openuwb_twr_native_phy_demo PRIVATE
-    openuwb_twr_phy Volk::volk Threads::Threads)
-target_compile_definitions(openuwb_twr_native_phy_demo PRIVATE
-    "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
-endif()
 
 ########################################################################
 # Offline dump postprocess: per-window notch + 65/48 (no UHD, no work())
@@ -194,7 +165,6 @@ endif()
 
 # Stage 2: lightweight STL PCH for every application translation unit.
 foreach(_app IN ITEMS
-        openuwb_twr_fake_demo openuwb_twr_native_phy_demo
         uwb_offline_postprocess_dump experiment_preamble_recovery
         benchmark_chain_workers openuwb_pipeline_runner openuwb_capture
         fixed_tone_cancel_replay uwb_dw3000_decode openuwb_rx openuwb_tx openuwb_radar)

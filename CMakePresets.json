@@ -107,21 +107,6 @@
       }
     },
     {
-      "name": "dev-twr",
-      "displayName": "Dev TWR only (scope=twr, shared libs)",
-      "description": "Single-domain TWR shared-lib build: support+dsp+phy_hrp+twr_core/fake_link/phy, the two TWR demos and all TWR QA. Shared domain libraries are the default; install rules disabled.",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "UWB_SIMD": "AVX2",
-        "ENABLE_UHD_BACKEND": "AUTO",
-        "UWB_BUILD_EXPERIMENTS": "OFF",
-        "UWB_DEV_SCOPE": "twr",
-        "UWB_DEV_SHARED_LIBS": "ON"
-      }
-    },
-    {
       "name": "dev-radar",
       "displayName": "Dev radar only (scope=radar, shared libs)",
       "description": "Single-domain radar shared-lib build: support+dsp+phy_hrp+sensing+sic+radio+runtime, pipeline runner, sensing/radio QA. Shared domain libraries are the default; install rules disabled.",
@@ -184,10 +169,6 @@
       "configurePreset": "dev-tx"
     },
     {
-      "name": "dev-twr",
-      "configurePreset": "dev-twr"
-    },
-    {
       "name": "dev-radar",
       "configurePreset": "dev-radar"
     },
@@ -242,13 +223,6 @@
     {
       "name": "dev-tx",
       "configurePreset": "dev-tx",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "dev-twr",
-      "configurePreset": "dev-twr",
       "output": {
         "outputOnFailure": true
       }

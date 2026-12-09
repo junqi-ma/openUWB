@@ -74,8 +74,8 @@ uint64_t prefix_generation_hash(const ModConfig& mod_cfg,
 }
 
 /// Wire PSDU = caller bytes + optional IEEE FCS.  The CRC is computed inline:
-/// waveform_synthesizer.cc must not call append_ieee_fcs (qa_uwb_twr_frame.cc
-/// asserts pulse.h is the single production FCS owner).
+/// waveform_synthesizer.cc must not call append_ieee_fcs (pulse.h is the
+/// single production FCS owner).
 bool assemble_wire_psdu(const uint8_t* psdu,
                         size_t psdu_len,
                         bool append_fcs,

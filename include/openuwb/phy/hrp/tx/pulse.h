@@ -95,9 +95,8 @@ size_t packet_samples_998p4(size_t sync_repetitions,
                             bool insert_sts = false,
                             const PulseSpec* pulse = nullptr);
 
-// append_ieee_fcs is an inline definition by design: the TWR QA
-// (qa_uwb_twr_frame.cc) counts a "void append_ieee_fcs" definition in this
-// header as the single production FCS owner.
+// append_ieee_fcs is an inline definition by design: this header is the
+// single production FCS owner for phy/hrp/tx.
 inline void append_ieee_fcs(std::vector<uint8_t>& bytes)
 {
     const uint16_t crc =

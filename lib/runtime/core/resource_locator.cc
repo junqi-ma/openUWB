@@ -85,7 +85,7 @@ std::string resolve_tx_resampler_taps(double native_rate_hz,
         support::kUhdReadbackRateRelTol);
     const std::string fname = cg400 ? "tx_32_65.f32" : "tx_48_65.f32";
     return resolve_resource_file(
-        { "resampler_tx/" + fname, "twr/m2a/taps/" + fname, fname },
+        { "resampler_tx/" + fname, fname },
         explicit_dir);
 }
 

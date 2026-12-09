@@ -88,7 +88,7 @@ endif()
 #
 # UWB_DEV_SCOPE selects which domain libraries, apps and QA targets are
 # configured.  `all` (the default and the delivery/CI setting) is byte-for-byte
-# the previous behaviour.  The four single-domain values are for the daily
+# the previous behaviour.  The three single-domain values are for the daily
 # edit/build/test loop; they force the finer UWB_ENABLE_* switches to the
 # mapping documented in
 # docs/performance/多Subagent并行开发方案_按功能裁剪与编译测试再加速_2026-11-21.md.
@@ -97,15 +97,14 @@ endif()
 # install_consumer test: a partial tree must not be installed over a full one.
 ########################################################################
 set(UWB_DEV_SCOPE "all" CACHE STRING
-    "Functional scope: all|rx|tx|twr|radar (single-domain scopes are dev only)")
-set_property(CACHE UWB_DEV_SCOPE PROPERTY STRINGS all rx tx twr radar)
+    "Functional scope: all|rx|tx|radar (single-domain scopes are dev only)")
+set_property(CACHE UWB_DEV_SCOPE PROPERTY STRINGS all rx tx radar)
 string(TOLOWER "${UWB_DEV_SCOPE}" UWB_DEV_SCOPE)
 
 option(UWB_ENABLE_TX "Configure the transmit/PHY-modulation domain" ON)
 option(UWB_ENABLE_RX "Configure the receive/demodulation domain" ON)
 option(UWB_ENABLE_SIC "Configure the successive-interference-cancellation domain" ON)
 option(UWB_ENABLE_RADAR "Configure the monostatic-radar/sensing domain" ON)
-option(UWB_ENABLE_TWR "Configure the two-way-ranging domain" ON)
 option(UWB_ENABLE_BENCHMARKS "Configure the benchmark/measurement executables" ON)
 # Development-only: build the domain archives as shared libraries so editing a
 # library TU relinks one .so instead of every QA executable.  The delivery
@@ -121,9 +120,9 @@ if(UWB_DEV_SHARED_LIBS)
     set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 endif()
 
-if(NOT UWB_DEV_SCOPE MATCHES "^(all|rx|tx|twr|radar)$")
+if(NOT UWB_DEV_SCOPE MATCHES "^(all|rx|tx|radar)$")
     message(FATAL_ERROR
-        "UWB_DEV_SCOPE must be all, rx, tx, twr or radar "
+        "UWB_DEV_SCOPE must be all, rx, tx or radar "
         "(got '${UWB_DEV_SCOPE}')")
 endif()
 
@@ -136,38 +135,28 @@ if(NOT UWB_DEV_SCOPE STREQUAL "all")
         set(UWB_ENABLE_RX ON)
         set(UWB_ENABLE_SIC ON)
         set(UWB_ENABLE_RADAR OFF)
-        set(UWB_ENABLE_TWR OFF)
     elseif(UWB_DEV_SCOPE STREQUAL "tx")
         set(UWB_ENABLE_TX ON)
         set(UWB_ENABLE_RX OFF)
         set(UWB_ENABLE_SIC OFF)
         set(UWB_ENABLE_RADAR OFF)
-        set(UWB_ENABLE_TWR OFF)
     elseif(UWB_DEV_SCOPE STREQUAL "radar")
         set(UWB_ENABLE_TX OFF)
         set(UWB_ENABLE_RX ON)
         set(UWB_ENABLE_SIC ON)
         set(UWB_ENABLE_RADAR ON)
-        set(UWB_ENABLE_TWR OFF)
-    elseif(UWB_DEV_SCOPE STREQUAL "twr")
-        set(UWB_ENABLE_TX ON)
-        set(UWB_ENABLE_RX ON)
-        set(UWB_ENABLE_SIC OFF)
-        set(UWB_ENABLE_RADAR OFF)
-        set(UWB_ENABLE_TWR ON)
     endif()
 endif()
 
 # Internal consistency: the radar chain needs SIC for the scheduled pipeline.
-# RX alone (the TWR scope builds PHY receive cores but no runtime) does not.
+# RX alone does not.
 if(UWB_ENABLE_RADAR AND NOT (UWB_ENABLE_RX AND UWB_ENABLE_SIC))
     message(WARNING
         "UWB_ENABLE_RADAR=ON requires RX + SIC; enabling both.")
     set(UWB_ENABLE_RX ON)
     set(UWB_ENABLE_SIC ON)
 endif()
-# The runtime archive needs SIC; radio exists to feed it.  TWR's RX bit only
-# selects the PHY receive cores, so no runtime/radio is pulled into that tree.
+# The runtime archive needs SIC; radio exists to feed it.
 set(UWB_ENABLE_RUNTIME OFF)
 if(UWB_ENABLE_RX AND UWB_ENABLE_SIC)
     set(UWB_ENABLE_RUNTIME ON)
@@ -205,7 +194,7 @@ message(STATUS
     "UWB scope: ${UWB_DEV_SCOPE} "
     "(TX=${UWB_ENABLE_TX} RX=${UWB_ENABLE_RX} SIC=${UWB_ENABLE_SIC} "
     "RUNTIME=${UWB_ENABLE_RUNTIME} RADAR=${UWB_ENABLE_RADAR} "
-    "TWR=${UWB_ENABLE_TWR} BENCHMARKS=${UWB_ENABLE_BENCHMARKS})")
+    "BENCHMARKS=${UWB_ENABLE_BENCHMARKS})")
 
 # Make sure our local CMake Modules path comes first
 list(INSERT CMAKE_MODULE_PATH 0 ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules)
@@ -348,7 +337,7 @@ add_subdirectory(lib)
 add_subdirectory(apps)
 # Phase 1: the unit QA, benchmarks and integration harness live in tests/.
 # Registered last so it can reference the app targets it drives
-# (twr_fake_demo, twr_native_phy_demo, uwb_uhd_sc16_pipeline_runner).
+# (uwb_uhd_sc16_pipeline_runner).
 add_subdirectory(tests)
 
 include(CMakePackageConfigHelpers)

@@ -52,13 +52,13 @@ if [ ! -d "$INCDIR/openuwb" ] || [ -z "$LIBDIR" ]; then
 fi
 for l in libopenuwb_support.a libopenuwb_dsp.a libopenuwb_phy_hrp.a \
          libopenuwb_radio.a libopenuwb_runtime_core.a libopenuwb_runtime_tx.a \
-         libopenuwb_runtime_rx.a libopenuwb_runtime_sensing.a libopenuwb_twr_core.a; do
+         libopenuwb_runtime_rx.a libopenuwb_runtime_sensing.a; do
     if [ ! -f "$LIBDIR/$l" ]; then
         echo "FAIL: installed archive missing: $LIBDIR/$l" >&2
         exit 1
     fi
 done
-for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
+for h in openuwb/phy/hrp/rx/demodulator.h \
          openuwb/runtime/core/timed_rx_plan.h openuwb/runtime/core/stop_token.h \
          openuwb/runtime/rx/scheduled_rx_engine.h \
          openuwb/runtime/rx/replay_rx_stream_source.h openuwb/runtime/rx/window_ring_pool.h \
@@ -76,8 +76,7 @@ for h in openuwb/twr/twr_config.h openuwb/phy/hrp/rx/demodulator.h \
         exit 1
     fi
 done
-for h in openuwb/twr/twr_test_output.h openuwb/twr/twr_fake_link.h \
-         openuwb/radio/fake_trx_echo_backend.h openuwb/radio/fake_tx_burst_sink.h \
+for h in openuwb/radio/fake_trx_echo_backend.h openuwb/radio/fake_tx_burst_sink.h \
          openuwb/phy/hrp/rx/detail/stage_cir_cmf.h; do
     if [ -e "$INCDIR/$h" ]; then
         echo "FAIL: QA/internal header must not be installed: $INCDIR/$h" >&2
@@ -124,14 +123,10 @@ project(openuwb_package_consumer_check CXX)
 find_package(OpenUWB CONFIG REQUIRED)
 add_executable(openuwb_package_consumer "$ROOT/openuwb_package_consumer.cc")
 target_link_libraries(openuwb_package_consumer PRIVATE
-    openuwb::twr_core openuwb::runtime_rx openuwb::phy_hrp)
+    openuwb::runtime_rx openuwb::phy_hrp)
 add_executable(uwb_native_consumer "$ROOT/uwb_native_consumer.cc")
 target_link_libraries(uwb_native_consumer PRIVATE
     openuwb::runtime_rx openuwb::phy_hrp)
-add_executable(uwb_twr_config_consumer "$ROOT/install_consumer.cc")
-target_link_libraries(uwb_twr_config_consumer PRIVATE openuwb::twr_core)
-add_executable(uwb_twr_core_consumer "$ROOT/twr_core_consumer.cc")
-target_link_libraries(uwb_twr_core_consumer PRIVATE openuwb::twr_core)
 add_executable(tx_runtime_consumer "$WORK/primary/tx_runtime_consumer.cc")
 target_link_libraries(tx_runtime_consumer PRIVATE openuwb::runtime_tx)
 EOF
@@ -146,8 +141,6 @@ BIN="$WORK/primary/build/uwb_native_consumer"
 echo "running consumers"
 "$PRIMARY_BIN"
 "$BIN"
-"$WORK/primary/build/uwb_twr_config_consumer"
-"$WORK/primary/build/uwb_twr_core_consumer"
 "$WORK/primary/build/tx_runtime_consumer"
 
 # Dependency proof, for BOTH packages: no GNU Radio / PMT in the direct

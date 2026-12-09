@@ -1,8 +1,9 @@
 # OpenUWB 原生 UHD/C++ 构建使用说明
 
 仓库根目录就是 `OpenUWB` 工程（Phase 3 去掉了 `gr-uwb/` 外壳）。GNU Radio
-实现与旧用法保存在 `archive/gnuradio-adapter`（`d5dfd30`）。下面的命令都从
-仓库根目录执行，构建产物在 `build/<preset>`。
+实现与旧用法保存在 `archive/gnuradio-adapter`（`d5dfd30`）；TWR 原型保存在
+`archive/twr-prototype`（标签 `archive/twr-prototype-2026-12`），`main` 仅保留
+目录占位。下面的命令都从仓库根目录执行，构建产物在 `build/<preset>`。
 
 ## 构建与测试
 
@@ -18,13 +19,12 @@ env -u LD_LIBRARY_PATH ctest --preset native-avx2 --output-on-failure
 | `dev-avx2` | Release + AVX2/FMA，实验目标关闭（`UWB_BUILD_EXPERIMENTS=OFF`），日常编译 + `ctest -L rx_sic` 闭环的变体 |
 | `dev-rx` | 仅 RX/SIC/radio/runtime 域（`UWB_DEV_SCOPE=rx`），独立 `build/dev-rx` |
 | `dev-tx` | 仅 TX/PHY 调制域（`UWB_DEV_SCOPE=tx`），含 HRP 调制 QA 与 benchmark |
-| `dev-twr` | 仅 TWR 域（`UWB_DEV_SCOPE=twr`），含两个 demo 与全部 TWR QA |
 | `dev-radar` | 仅 radar/sensing 域（`UWB_DEV_SCOPE=radar`），含 sensing/radio QA 与 pipeline runner |
 | `native-avx512` | Release + AVX-512 宽内核 TU（基线仍是 AVX2/FMA） |
 | `scalar-debug` | Debug + 关闭自写 SIMD 内核，用于单步与参考对照 |
 | `no-uhd` | Release 且不构建 UHD 后端；回放、库和全部非硬件测试仍可运行 |
 
-四个单域预设 `dev-rx` / `dev-tx` / `dev-twr` / `dev-radar` 默认设置
+三个单域预设 `dev-rx` / `dev-tx` / `dev-radar` 默认设置
 `UWB_DEV_SHARED_LIBS=ON`，改库实现只重链 `.so`，不重链全部 QA 可执行文件；
 `dev-avx2` 如需共享库可自行追加 `-DUWB_DEV_SHARED_LIBS=ON`。交付预设
 （`native-avx2` / `native-avx512` / `no-uhd` / `scalar-debug`）保持静态库。
@@ -46,8 +46,8 @@ env -u LD_LIBRARY_PATH cmake -S . -B build/custom \
 | `ENABLE_UHD_BACKEND` | `AUTO` | `ON` 要求 UHD 开发包。仅回放可用 `OFF`。 |
 | `UWB_SIMD` | `AUTO` | 在 CMake 配置时选择 DSP 编译档位。也可指定 `AVX2`、`AVX512` 或 `SCALAR`。 |
 | `UWB_BUILD_EXPERIMENTS` | `ON` | 允许构建原生实验应用。生产部署可设 `OFF`。 |
-| `UWB_DEV_SCOPE` | `all` | `all|rx|tx|twr|radar`。非 `all` 为单功能域开发构建，禁用安装规则与 install_consumer。 |
-| `UWB_ENABLE_TX/RX/SIC/RADAR/TWR` | `ON` | 高级微调开关；`UWB_DEV_SCOPE` 非 `all` 时按上表锁定。 |
+| `UWB_DEV_SCOPE` | `all` | `all|rx|tx|radar`。非 `all` 为单功能域开发构建，禁用安装规则与 install_consumer。 |
+| `UWB_ENABLE_TX/RX/SIC/RADAR` | `ON` | 高级微调开关；`UWB_DEV_SCOPE` 非 `all` 时按上表锁定。 |
 | `UWB_ENABLE_BENCHMARKS` | `ON` | 构建 benchmark/measurement 目标；单域模式默认关闭（TX 域仍保留 `benchmark_hrp_mod`）。 |
 | `UWB_ENABLE_PCH` | `ON` | 为 QA/lib/apps 目标启用预编译头。关闭后回退到逐目标解析。 |
 | `UWB_USE_CCACHE` | `ON` | 检测到 `ccache` 时作为编译器 launcher；未安装时静默跳过。 |
@@ -59,12 +59,12 @@ C++17、CMake、VOLK、Threads 和 Boost.Test 是构建依赖。Python 解释器
 
 ### 按功能域裁剪
 
-`dev-rx/tx/twr/radar` 只配置对应域所需的库、应用和 QA，互不干扰：
+`dev-rx/tx/radar` 只配置对应域所需的库、应用和 QA，互不干扰：
 
 ```sh
-env -u LD_LIBRARY_PATH cmake --preset dev-twr
-env -u LD_LIBRARY_PATH cmake --build --preset dev-twr -j
-env -u LD_LIBRARY_PATH ctest --test-dir build/dev-twr -j --output-on-failure
+env -u LD_LIBRARY_PATH cmake --preset dev-radar
+env -u LD_LIBRARY_PATH cmake --build --preset dev-radar -j
+env -u LD_LIBRARY_PATH ctest --test-dir build/dev-radar -j --output-on-failure
 ```
 
 单域构建会打印 `UWB scope:` 行，并禁用 `install()` 与
@@ -78,7 +78,7 @@ env -u LD_LIBRARY_PATH cmake -S . -B build/dev-rx-shared \
 ```
 
 QA 组：`-L rx_sic` 为日常快闭环（已排除 `heavy`），`-L heavy` 显式运行重型
-低 SNR 网格扫描，`-L twr/sensing/dsp_extra` 按域运行。
+低 SNR 网格扫描，`-L sensing/dsp_extra` 按域运行。
 
 ### 宿主机缓存与快速链接器（可用户级安装）
 
@@ -179,9 +179,8 @@ base_dir = /path/to/openUWB
 库目标严格单向依赖（详见 `lib/CMakeLists.txt`）：
 
 ```
-openuwb_support -> openuwb_dsp -> openuwb_phy_hrp -> {openuwb_sic, openuwb_sensing,
-                                                      openuwb_twr_core}
-openuwb_twr_phy -> openuwb_twr_core + openuwb_dsp
+openuwb_support -> openuwb_dsp -> openuwb_phy_hrp -> {openuwb_sic, openuwb_sensing}
+（twr 层位保留在 phy_hrp 之上；原型见 archive/twr-prototype）
 openuwb_radio   -> openuwb_dsp（仅它可链接 UHD::UHD）
 openuwb_runtime -> openuwb_phy_hrp + openuwb_sic + openuwb_sensing + openuwb_radio
 ```
@@ -193,7 +192,6 @@ openuwb_runtime -> openuwb_phy_hrp + openuwb_sic + openuwb_sensing + openuwb_rad
 | `openuwb_rx` | 实时接收与 SC16 回放主入口 |
 | `openuwb_pipeline_runner` | 固定周期的 SIC/CIR 窗口流水线 |
 | `openuwb_capture` | UHD SC16 直接采集与离线分析 |
-| `openuwb_twr_fake_demo` / `openuwb_twr_native_phy_demo` | 离线 TWR 协议 / 原生速率 PHY 演示 |
 
 过渡期旧名 `uwb_dw3000_live`、`uwb_uhd_sc16_pipeline_runner`、
 `uwb_uhd_sc16_capture` 仍以构建树/安装树软链提供
@@ -308,7 +306,7 @@ env -u LD_LIBRARY_PATH tests/integration/install_consumer/run_native_install_con
 
 ```cmake
 find_package(OpenUWB CONFIG REQUIRED)
-target_link_libraries(app PRIVATE openuwb::runtime)   # 或 openuwb::twr_core
+target_link_libraries(app PRIVATE openuwb::runtime)
 ```
 
 公共头文件是 `<openuwb/...>`，命名空间是 `openuwb`。整包解调入口
@@ -316,7 +314,7 @@ target_link_libraries(app PRIVATE openuwb::runtime)   # 或 openuwb::twr_core
 （经 `openuwb::runtime` 传递）。
 
 旧包名仍可用（`TODO(openuwb-compat-removal)`）：`find_package(uwb CONFIG REQUIRED)`
-+ `uwb::uwb_native` / `uwb::uwb_core` / `uwb::uwb_twr_core`；头文件可继续包含
++ `uwb::uwb_native` / `uwb::uwb_core`；头文件可继续包含
 `<gnuradio/uwb/...>`，并通过 `include/gnuradio/uwb/compat.h` 使用 `gr::uwb`。
 两种写法指向同一组导入目标，不会出现第二套实现。
 

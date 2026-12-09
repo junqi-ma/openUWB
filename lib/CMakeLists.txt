@@ -9,9 +9,6 @@
 #   openuwb_phy_hrp      -> dsp
 #   openuwb_sic          -> phy_hrp
 #   openuwb_sensing      -> phy_hrp
-#   openuwb_twr_core     -> support               (protocol & ToF math)
-#   openuwb_twr_fake_link -> twr_core             (QA transport, not installed)
-#   openuwb_twr_phy      -> twr_core, phy_hrp, dsp
 #   openuwb_radio        -> support               (+ PRIVATE UHD when available)
 #   openuwb_runtime_core -> radio, support
 #   openuwb_runtime_tx   -> runtime_core, phy_hrp, dsp
@@ -31,9 +28,6 @@ endif()
 # modulator QA, so configure it in every scope (the sources only build in
 # scopes that pull in phy_hrp, which is always present).
 add_subdirectory(sensing)
-if(UWB_ENABLE_TWR)
-    add_subdirectory(twr)
-endif()
 if(UWB_ENABLE_RADIO)
     add_subdirectory(radio)
 endif()
@@ -56,7 +50,7 @@ if(UWB_ENABLE_PCH)
 endif()
 
 foreach(_lib IN ITEMS openuwb_dsp openuwb_phy_hrp
-        openuwb_sic openuwb_sensing openuwb_twr_phy
+        openuwb_sic openuwb_sensing
         openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     uwb_apply_stl_pch(${_lib})
 endforeach()
@@ -66,7 +60,7 @@ endforeach()
 #
 # The exported names drop the `openuwb_` target prefix, so consumers write
 # openuwb::support, openuwb::dsp, openuwb::phy_hrp, openuwb::sic,
-# openuwb::twr_core, openuwb::twr_phy, openuwb::radio, openuwb::runtime.
+# openuwb::radio, openuwb::runtime.
 #
 # A scoped development build (UWB_DEV_SCOPE != all) sets
 # CMAKE_SKIP_INSTALL_RULES, so only the export-name bookkeeping below runs.
@@ -79,12 +73,6 @@ if(TARGET openuwb_sic)
 endif()
 if(TARGET openuwb_sensing)
     set_target_properties(openuwb_sensing PROPERTIES EXPORT_NAME sensing)
-endif()
-if(TARGET openuwb_twr_core)
-    set_target_properties(openuwb_twr_core PROPERTIES EXPORT_NAME twr_core)
-endif()
-if(TARGET openuwb_twr_phy)
-    set_target_properties(openuwb_twr_phy PROPERTIES EXPORT_NAME twr_phy)
 endif()
 if(TARGET openuwb_radio)
     set_target_properties(openuwb_radio PROPERTIES EXPORT_NAME radio)
@@ -105,7 +93,7 @@ endif()
 set(_uwb_install_libs
     openuwb_support openuwb_dsp openuwb_phy_hrp)
 foreach(_optional_lib IN ITEMS
-        openuwb_sic openuwb_sensing openuwb_twr_core openuwb_twr_phy openuwb_radio
+        openuwb_sic openuwb_sensing openuwb_radio
         openuwb_runtime_core openuwb_runtime_tx openuwb_runtime_rx openuwb_runtime_sensing)
     if(TARGET ${_optional_lib})
         list(APPEND _uwb_install_libs ${_optional_lib})

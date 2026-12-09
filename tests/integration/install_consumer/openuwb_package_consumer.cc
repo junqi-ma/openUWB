@@ -11,7 +11,6 @@
 #include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/support/simd.h>
-#include <openuwb/twr/twr_config.h>
 
 #include <cstdio>
 #include <cstring>
@@ -21,27 +20,18 @@ main()
 {
     std::printf("openUWB installed package consumer (openuwb:: targets)\n");
 
-    const auto& caps = openuwb::twr::capabilities();
-    std::printf("  schema=%s profile=%s phy_rows=%zu simd=%s\n",
-                caps.schema_version.c_str(),
-                caps.profile_version.c_str(),
-                caps.phy_matrix.size(),
-                openuwb::support::simd::backend_name());
+    std::printf("  simd=%s\n", openuwb::support::simd::backend_name());
 
     // Touch one type from each linked layer so the archives are really used:
-    // twr_core (capability whitelist, header-only), runtime (pipeline config)
-    // and phy_hrp (take the demodulation entry point's address, which forces a
-    // real reference into libopenuwb_phy_hrp.a).
-    openuwb::twr::TwrConfig twr;
+    // runtime (pipeline config) and phy_hrp (take the demodulation entry
+    // point's address, which forces a real reference into
+    // libopenuwb_phy_hrp.a).
     openuwb::runtime::rx::ScheduledRxConfig pipeline;
     auto* demod_entry = &openuwb::hrp::rx::demodulate_burst;
-    (void)twr;
     (void)pipeline;
     (void)demod_entry;
 
-    const bool ok = caps.schema_version == "twr-config/2"
-                    && !caps.phy_matrix.empty()
-                    && std::strlen(openuwb::support::simd::backend_name()) > 0;
+    const bool ok = std::strlen(openuwb::support::simd::backend_name()) > 0;
     std::printf("  result: %s\n", ok ? "ALL OK" : "FAILED");
     return ok ? 0 : 1;
 }

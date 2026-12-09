@@ -10,10 +10,7 @@ flowchart LR
     dsp --> phy_hrp["openuwb_phy_hrp"]
     phy_hrp --> sic["openuwb_sic"]
     phy_hrp --> sensing["openuwb_sensing"]
-    support --> twr_core["openuwb_twr_core"]
-    twr_core --> twr_phy["openuwb_twr_phy"]
-    phy_hrp --> twr_phy
-    dsp --> twr_phy
+    phy_hrp -.-> twr["twr (reserved layer position)"]
     support --> radio["openuwb_radio (+ PRIVATE UHD)"]
     radio --> rt_core["openuwb_runtime_core"]
     support --> rt_core
@@ -29,7 +26,7 @@ flowchart LR
 ```
 
 Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../tools/check_layer_boundaries.py) via the `openuwb_layer_boundaries` test):
-1. **Unidirectional DAG**: Lower layers never include or link higher layers. `openuwb_radio` depends only on `openuwb_support` (parallel to the DSP/PHY stack), `openuwb_twr_core` is decoupled from `openuwb_phy_hrp`, and shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>`.
+1. **Unidirectional DAG**: Lower layers never include or link higher layers. `openuwb_radio` depends only on `openuwb_support` (parallel to the DSP/PHY stack), and shared domain configuration vocabulary lives in `<openuwb/support/domain_config.h>`. The `twr` layer position above `phy_hrp` is reserved: the SS/DS-TWR prototype is archived on branch `archive/twr-prototype` (tag `archive/twr-prototype-2026-12`), and `main` carries only placeholder READMEs under `docs/twr/`, `include/openuwb/twr/` and `lib/twr/`.
 2. **Symmetric Runtime Layers**: `openuwb_runtime_core` provides hardware-agnostic scheduling/planning over `openuwb_radio`, and task runtimes (`openuwb_runtime_tx`, `openuwb_runtime_rx`, `openuwb_runtime_sensing`) sit symmetrically above it.
 3. **UHD Isolation**: `#include <uhd/...>` is only permitted inside `lib/radio/` (and the explicit UHD hardware QA `tests/unit/radio/qa_uwb_uhd_backend_device.cc`), and `UHD::UHD` is linked `PRIVATE` in `openuwb_radio`. All other domains, apps, and public headers remain UHD-free and build cleanly with `no-uhd`.
 4. **No Legacy GNU Radio / PMT Dependencies**: Zero `#include <gnuradio/uwb/...>` or `#include <pmt/...>` references remain in the codebase.
@@ -38,8 +35,6 @@ Key invariants (enforced in CTest/CI by [`tools/check_layer_boundaries.py`](../t
 ## 2. Public vs. Internal/QA Header Boundary
 
 Headers under `include/openuwb/` are installed to `<prefix>/include/openuwb/`, **except** QA-only and internal-diagnostic headers excluded in [`include/openuwb/CMakeLists.txt`](../include/openuwb/CMakeLists.txt):
-- `twr/twr_test_output.h` (QA artifact path policy)
-- `twr/twr_fake_link.h` (backing `openuwb_twr_fake_link`, which is not installed)
 - `radio/fake_burst_backend.h` and `radio/fake_tx_backend.h` (test mocks)
 - `phy/hrp/rx/softchip_fir_diag.h` (internal FIR diagnostic helper)
 

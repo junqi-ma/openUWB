@@ -60,7 +60,7 @@ OpenUWB 采用严格单向依赖的 C++17 域库分层（`include/openuwb/<domai
 ```text
 Layer 0   support
 Layer 1A  support -> dsp -> phy_hrp -> { sic, sensing }
-          support -> twr_core -> twr_phy (+ phy_hrp, dsp)
+          （twr 层位保留；原型已归档至 archive/twr-prototype）
 Layer 1B  support -> radio (仅 openuwb_radio 私有链接 UHD)
 Layer 2   { support, radio } -> runtime_core
 Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
@@ -74,7 +74,7 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 | `native-avx2` | 完整 Release 构建（AVX2/FMA 内核，自动探测 UHD） |
 | `native-avx512` | 在 AVX2/FMA 基线上启用 AVX-512 宽内核 |
 | `dev-avx2` | 日常开发预设（关闭实验目标，快速 `rx_sic` 闭环） |
-| `dev-rx` / `dev-tx` / `dev-twr` / `dev-radar` | 单功能域共享库开发预设 |
+| `dev-rx` / `dev-tx` / `dev-radar` | 单功能域共享库开发预设 |
 | `scalar-debug` | Debug 构建并关闭手写 SIMD 内核 |
 | `asan-ubsan` | Debug 构建并启用 AddressSanitizer + UndefinedBehaviorSanitizer |
 
@@ -86,6 +86,7 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 - **2026-12-05 ~ 2026-12-06 — 原生 TX/Radar 流水线与实时稀疏波形合成**：交付原生 `openuwb_tx` 与 `openuwb_radar`（单站/双站，统一 `CirRecord`/UCR5 输出），实现每帧实时稀疏发射合成（65 相位 L1D 分块 AVX2 核、融合 SC16 量化、前缀快照与 `TxSlotPool` 多 worker 调度，软件回环验证）。
 - **2026-12-07 — Pure Layer-1A 基带与统一 Runtime 架构**：彻底纯化 Layer-1A（`dsp`/`phy`/`sic`/`sensing` 零 I/O 与零内部线程），完成 `phy/hrp/tx`（三阶段 API）与 `phy/hrp/rx`（`DemodConfig`、`detail/` 瘦身）重构，统一 `runtime/{core,rx,sensing,tx}`（`ContinuousRxEngine`、`ScheduledRxEngine`、`MonostaticRadarEngine`、`BistaticRadarEngine`、`TxEngine`、`BoundedSlotPool`）及静态门禁（软件/回放验证；尚未上板及逐样点 MATLAB 验证）。
 - **2026-12-08 — 多 USRP Radio 层重构**：新增 `RadioDeviceCapabilities` / `RadioDeviceModel` / `RadioTransportTuning`，解耦 `openuwb_radio` 的 X410 采样率硬编码（放开任意正采样率 + 严格硬件回读），抽取私有 `UhdDeviceSession` 与 `UhdTxAsyncMonitor`，分离 Fake 测试后端实现，并增补 `[UHDNS]` 静态门禁（纯软件/无 UHD 验证；UHD 启用路径与上板待核验）。
+- **2026-12-09 — TWR 原型归档**：将 SS/DS-TWR 原型（116 个文件）完整移至分支 `archive/twr-prototype`（标签 `archive/twr-prototype-2026-12`）；`main` 仅在 `docs/twr/`、`include/openuwb/twr/`、`lib/twr/` 保留目录占位，`twr` DAG 层位保留供后续重新实现。
 
 ## 当前仓库导航
 

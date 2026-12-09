@@ -101,8 +101,8 @@ endif()
 # ---------------------------------------------------------------------------
 # Stage 2: per-domain link libraries.
 #
-# Historically every unit QA linked `uwb_native uwb_twr_phy`, which bound 65
-# executables to dsp/phy_hrp/twr and made a one-line DSP edit relink the whole
+# Historically every unit QA linked a single combined archive, which bound 65
+# executables to dsp/phy_hrp and made a one-line DSP edit relink the whole
 # tree.  The table below links the smallest archive that owns the symbols the
 # file actually uses.  A per-file override covers the few targets that reach
 # across the default domain boundary.
@@ -135,9 +135,6 @@ set(UWB_QA_LINK_OVERRIDES
     # phy/: the fused CMF/PHR QAs drive the fullpacket pipeline (runtime + sic).
     qa_uwb_rx_fused_cmf.cc=openuwb_runtime_rx
     qa_uwb_rx_fused_phr.cc=openuwb_runtime_rx
-    # twr/: only the two native-rate PHY QAs link the PHY loop.
-    qa_uwb_twr_native_phy.cc=openuwb_twr_phy
-    qa_uwb_twr_phy_impairment.cc=openuwb_twr_phy
     # radio/: the tone-source decorator QA feeds the SC16 pipeline.
     qa_uwb_fixed_tone_cancel_source.cc=openuwb_runtime_rx
     # runtime/: core-only QAs
@@ -179,8 +176,6 @@ function(uwb_qa_link_libs_for qa_source out_var)
         set(_libs openuwb_sic)
     elseif(_dir STREQUAL "sensing")
         set(_libs openuwb_sensing)
-    elseif(_dir STREQUAL "twr")
-        set(_libs openuwb_twr_core)
     elseif(_dir STREQUAL "runtime")
         set(_libs openuwb_runtime_rx)
     elseif(_dir STREQUAL "radio")
@@ -204,8 +199,6 @@ function(uwb_qa_in_scope qa_source out_var)
         if(_dir STREQUAL "sic" AND NOT UWB_ENABLE_SIC)
             set(_in_scope FALSE)
         elseif(_dir STREQUAL "sensing" AND NOT UWB_ENABLE_RADAR)
-            set(_in_scope FALSE)
-        elseif(_dir STREQUAL "twr" AND NOT UWB_ENABLE_TWR)
             set(_in_scope FALSE)
         elseif((_dir STREQUAL "runtime" OR _dir STREQUAL "radio")
                AND NOT UWB_ENABLE_RUNTIME)
@@ -259,10 +252,6 @@ function(uwb_qa_in_scope qa_source out_var)
         if(_name STREQUAL "qa_uwb_runtime_contract.cc")
             set(_in_scope FALSE)
         endif()
-    elseif(UWB_DEV_SCOPE STREQUAL "twr")
-        if(_dir STREQUAL "twr")
-            set(_in_scope TRUE)
-        endif()
     endif()
     set(${out_var} ${_in_scope} PARENT_SCOPE)
 endfunction()
@@ -294,8 +283,6 @@ endfunction()
 # The list keeps the historical registration order (it was the order of the
 # old uwb_core_qa_sources list) so a `ctest -N` diff against the Phase 0
 # baseline only shows the tree move, never a reshuffle.
-# qa_uwb_twr_timestamp.cc is deliberately absent: it has never had an
-# add_executable/add_test, and registering it would change the test count.
 ########################################################################
 set(UWB_UNIT_QA_SOURCES
     ${UWB_UNIT_DIR}/dsp/qa_uwb_autocorr_gate.cc
@@ -341,13 +328,6 @@ set(UWB_UNIT_QA_SOURCES
     ${UWB_UNIT_DIR}/runtime/qa_uwb_target_lock_core.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_timed_rx_plan.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_tone_canceller.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_config.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_config_parity.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_frame.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_math.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_native_phy.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_phy_impairment.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_tof_input.cc
     ${UWB_UNIT_DIR}/runtime/qa_uwb_uhd_sc16_pipeline.cc
     # Phase 1 (1C): the header-only diagnostic logger. Appended last so the
     # historical test numbering above is untouched.
@@ -412,38 +392,6 @@ foreach(qa_source IN LISTS UWB_UNIT_QA_SOURCES)
     endif()
 endforeach()
 
-########################################################################
-# M1-B pure protocol-core tests: link only the protocol and test transport,
-# without the UHD runtime.  They need no working directory (no file I/O).
-########################################################################
-function(uwb_add_pure_twr_test test_name test_source)
-    add_executable(${test_name} ${test_source})
-    target_include_directories(${test_name}
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-    target_link_libraries(${test_name}
-        PRIVATE openuwb_twr_core openuwb_twr_fake_link Boost::unit_test_framework)
-    set_target_properties(${test_name} PROPERTIES
-        COMPILE_DEFINITIONS "BOOST_TEST_DYN_LINK;BOOST_TEST_MAIN")
-    uwb_simd_apply(${test_name})
-    if(UWB_ENABLE_PCH AND TARGET uwb_qa_pch_plain)
-        target_precompile_headers(${test_name} REUSE_FROM uwb_qa_pch_plain)
-    endif()
-    add_test(NAME ${test_name} COMMAND ${test_name})
-endfunction()
-
-if(UWB_ENABLE_TWR)
-uwb_add_pure_twr_test(uwb_qa_uwb_twr_protocol_time.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_protocol_time.cc)
-uwb_add_pure_twr_test(uwb_qa_uwb_twr_fake_link.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_fake_link.cc)
-# The endpoint core unit QA and the two-endpoint end-to-end matrix both
-# include twr_m1b_test_support.h from their own directory.
-uwb_add_pure_twr_test(uwb_qa_uwb_twr_core.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_core.cc)
-uwb_add_pure_twr_test(uwb_qa_uwb_twr_m1b_e2e.cc
-    ${UWB_UNIT_DIR}/twr/qa_uwb_twr_m1b_e2e.cc)
-endif()
-
 # UHD-gated runtime QA: only compiled when UHD is available; verifies the
 # device-unavailable contract without any USRP (skips when one exists).
 # This is the only test that disappears in the no-uhd preset.
@@ -477,7 +425,6 @@ foreach(_t IN ITEMS
         uwb_qa_uwb_rational_resampler_m2a.cc
         uwb_qa_uwb_live_packet_processor_sic.cc
         uwb_qa_uwb_resampler_transposed.cc
-        uwb_qa_uwb_twr_native_phy.cc
         uwb_qa_uwb_hrp_mod_core.cc
         uwb_qa_uwb_hrp_mod_rx_loopback.cc
         uwb_qa_uwb_tx_pulse_events.cc
@@ -489,9 +436,6 @@ foreach(_t IN ITEMS
         uwb_qa_uwb_preamble_sic_core_basics.cc
         uwb_qa_uwb_preamble_sic_core_model.cc
         uwb_qa_uwb_preamble_sic_core_perf.cc
-        uwb_qa_uwb_twr_config_parity.cc
-        uwb_qa_uwb_twr_frame.cc
-        uwb_qa_uwb_twr_math.cc
         # Reads testdata/reference_preamble_code10_998p4.cf32 and
         # testdata/reference_preamble.bin.
         uwb_qa_uwb_preamble_xcorr_acquisition.cc)
@@ -529,8 +473,7 @@ endif()
 #
 # install_consumer/ proves an installed prefix links and runs with no source
 # tree, no build tree and no GNU Radio/PMT dependency.  The shell case pins the
-# pipeline runner's exit status contract.  The Python tests pin the TWR config
-# parity and the offline two-endpoint demo/verifier.
+# pipeline runner's exit status contract.
 ########################################################################
 set(UWB_NATIVE_INSTALL_PREFIX "" CACHE PATH
     "Installed UWB prefix for the consumer test (empty skips the test)")
@@ -557,73 +500,6 @@ if(TARGET openuwb_pipeline_runner)
     set_tests_properties(uwb_qa_sc16_pipeline_runner_exit PROPERTIES TIMEOUT 120)
 endif()
 
-if(Python3_Interpreter_FOUND AND UWB_ENABLE_TWR)
-    # The parity suite derives the repository root from its own location; if
-    # that ever regresses, three cases silently become SKIPs, so run it with
-    # -v through the test and check the per-case output, not just the exit code.
-    add_test(NAME uwb_qa_twr_config_py
-        COMMAND ${Python3_EXECUTABLE} ${UWB_INTEGRATION_DIR}/test_twr_config.py
-        WORKING_DIRECTORY ${UWB_INTEGRATION_DIR})
-    set_property(TEST uwb_qa_twr_config_py APPEND PROPERTY
-        ENVIRONMENT
-            "PYTHONPATH="
-            "PYTHONDONTWRITEBYTECODE=1"
-            "UWB_TWR_PYTHON_QA=ctest")
-    set_tests_properties(uwb_qa_twr_config_py PROPERTIES
-        TIMEOUT 300
-        # A hand-edited checkout or a stale installed uwb package must not make
-        # this test's result depend on run order, so it never runs alongside
-        # anything else.
-        RUN_SERIAL TRUE)
-    message(STATUS "UWB CTest: registered uwb_qa_twr_config_py "
-                   "(tests/integration/test_twr_config.py)")
-
-    add_test(NAME uwb_qa_twr_fake_demo_py
-        COMMAND ${Python3_EXECUTABLE} ${UWB_INTEGRATION_DIR}/test_twr_fake_demo.py
-        WORKING_DIRECTORY ${UWB_INTEGRATION_DIR})
-    set_property(TEST uwb_qa_twr_fake_demo_py APPEND PROPERTY
-        ENVIRONMENT
-            "PYTHONPATH="
-            "PYTHONDONTWRITEBYTECODE=1"
-            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:openuwb_twr_fake_demo>")
-    set_tests_properties(uwb_qa_twr_fake_demo_py PROPERTIES
-        TIMEOUT 300 RUN_SERIAL TRUE)
-
-    # The independent verifier re-derives the ToF from the frame fields and the
-    # transport model without calling the C++ at all.  It needs a real
-    # request/output pair, generated in a scratch dir on the fly.
-    add_test(NAME uwb_qa_twr_m1b_verify_py
-        COMMAND sh -c
-            "d=$(mktemp -d ${CMAKE_CURRENT_BINARY_DIR}/m1b_verify.XXXXXX) && \
-${Python3_EXECUTABLE} ${UWB_INTEGRATION_DIR}/twr_fake_demo.py --scenario ds_unity \
-    --request-out $d/req.json --output $d/out.json && \
-${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/twr/verify_m1_b_protocol.py \
-    --request $d/req.json --output $d/out.json; rc=$?; rm -rf $d; exit $rc")
-    set_property(TEST uwb_qa_twr_m1b_verify_py APPEND PROPERTY
-        ENVIRONMENT
-            "PYTHONPATH="
-            "PYTHONDONTWRITEBYTECODE=1"
-            "UWB_TWR_FAKE_DEMO=$<TARGET_FILE:openuwb_twr_fake_demo>")
-    set_tests_properties(uwb_qa_twr_m1b_verify_py PROPERTIES
-        TIMEOUT 300 RUN_SERIAL TRUE)
-
-    # M2-A: run the offline native-rate demo and re-verify the manifest from
-    # the frame bytes without the C++ (the demo binary stays in apps/).
-    add_test(NAME uwb_qa_twr_m2a_native_phy_verify_py
-        COMMAND sh -c
-            "d=$(mktemp -d ${CMAKE_CURRENT_BINARY_DIR}/m2a_verify.XXXXXX) && \
-$<TARGET_FILE:openuwb_twr_native_phy_demo> --frame poll --native-rate 737280000 --iq cf32 \
-    --output $d/out.json && \
-${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/twr/verify_m2_a_native_phy.py \
-    --output $d/out.json --self-test; rc=$?; rm -rf $d; exit $rc")
-    set_property(TEST uwb_qa_twr_m2a_native_phy_verify_py APPEND PROPERTY
-        ENVIRONMENT
-            "PYTHONPATH="
-            "PYTHONDONTWRITEBYTECODE=1")
-    set_tests_properties(uwb_qa_twr_m2a_native_phy_verify_py PROPERTIES
-        TIMEOUT 300 RUN_SERIAL TRUE)
-endif()
-
 ########################################################################
 # Benchmarks.  They are measurement rigs, not production binaries: they are
 # never installed.  The two with a CTest case keep it (a smoke gate, not a
@@ -648,18 +524,6 @@ add_executable(benchmark_energy_gate_formats
 target_link_libraries(benchmark_energy_gate_formats
     openuwb_phy_hrp
 )
-
-# M2-A closeout: the A13 allocation/latency observation tool (G0 A.4).
-# An observation tool, not a timing gate; links only uwb_twr_phy.
-if(UWB_ENABLE_TWR)
-add_executable(twr_m2a_bench ${UWB_BENCH_DIR}/twr_m2a_bench.cc)
-target_include_directories(twr_m2a_bench PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-target_link_libraries(twr_m2a_bench PRIVATE
-    openuwb_twr_phy Volk::volk Threads::Threads)
-target_compile_definitions(twr_m2a_bench PRIVATE
-    "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
-endif()
 
 # 2026-11-11 round 2: pure-core resampler benchmark.
 add_executable(benchmark_sc16_burst_core
@@ -799,7 +663,6 @@ endif()
 ########################################################################
 # CTest grouping labels (non-destructive: keeps all targets and order).
 #   core / rx_sic : essential openuwb_rx, SIC, PHY, runtime & resampler QA
-#   twr           : two-way ranging unit + Python integration QA
 #   sensing       : monostatic radar CIR/SFD/timing QA
 #   dsp_extra     : secondary resampler & tone-cancellation QA
 #   legacy_diag   : historical diagnostics & experiment self-tests
@@ -851,27 +714,6 @@ if(TEST uwb_qa_uwb_preamble_sic_core_heavy.cc)
     set_tests_properties(uwb_qa_uwb_preamble_sic_core_heavy.cc PROPERTIES
         LABELS "heavy")
 endif()
-foreach(_t IN ITEMS
-    uwb_qa_uwb_twr_config.cc
-    uwb_qa_uwb_twr_config_parity.cc
-    uwb_qa_uwb_twr_frame.cc
-    uwb_qa_uwb_twr_math.cc
-    uwb_qa_uwb_twr_native_phy.cc
-    uwb_qa_uwb_twr_phy_impairment.cc
-    uwb_qa_uwb_twr_tof_input.cc
-    uwb_qa_uwb_twr_protocol_time.cc
-    uwb_qa_uwb_twr_fake_link.cc
-    uwb_qa_uwb_twr_core.cc
-    uwb_qa_uwb_twr_m1b_e2e.cc
-    uwb_qa_twr_config_py
-    uwb_qa_twr_fake_demo_py
-    uwb_qa_twr_m1b_verify_py
-    uwb_qa_twr_m2a_native_phy_verify_py
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "twr")
-    endif()
-endforeach()
 
 foreach(_t IN ITEMS
     uwb_qa_uwb_radar_cir_core.cc

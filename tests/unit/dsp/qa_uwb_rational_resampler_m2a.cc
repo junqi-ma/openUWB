@@ -4,8 +4,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * M2-A resampler core QA (G0 docs/twr/M2-A_G0接口与数字坐标.md §3.3-§3.5,
- * A03/A04/A05).
+ * M2-A resampler core QA (G0 docs/twr/M2-A_G0接口与数字坐标.md on
+ * archive/twr-prototype, §3.3-§3.5, A03/A04/A05).
  *
  * Covers BOTH new TX directions and the existing RX directions:
  *   TX work->native  <48,65>  998.4 -> 737.28 MS/s   RationalResampler48_65Core
@@ -615,7 +615,8 @@ BOOST_AUTO_TEST_CASE(test_m2a_tap_files_shape)
     const auto& b = tx_32_65_taps();
     BOOST_CHECK_EQUAL(a.size(), 2707u);
     BOOST_CHECK_EQUAL(b.size(), 2707u);
-    // Frozen sha256 (recorded in testdata/twr/m2a/taps/design.json).
+    // Frozen sha256 (recorded in the design.json archived on
+    // archive/twr-prototype under testdata/twr/m2a/taps/).
     // (Content hash is checked by the design script/README; here we pin the
     //  DC sum and length that the core contract depends on.)
     double sa = 0.0, sb = 0.0;

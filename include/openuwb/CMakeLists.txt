@@ -4,15 +4,13 @@
 ########################################################################
 # Install public header files.
 #
-# Exclude QA/internal-only headers: openuwb_twr_fake_link is not installed,
-# mock radio backends and internal FIR diagnostic headers are test-only.
+# Exclude QA/internal-only headers: mock radio backends and internal FIR
+# diagnostic headers are test-only.
 ########################################################################
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
     DESTINATION include/openuwb
     FILES_MATCHING
     PATTERN "*.h"
-    PATTERN "twr/twr_test_output.h" EXCLUDE
-    PATTERN "twr/twr_fake_link.h" EXCLUDE
     PATTERN "radio/fake_trx_echo_backend.h" EXCLUDE
     PATTERN "radio/fake_tx_burst_sink.h" EXCLUDE
     PATTERN "phy/hrp/rx/detail" EXCLUDE

@@ -9,7 +9,7 @@
  * The reference is built independently: the same real 998.4 MS/s work-grid
  * waveform is assembled by convolving the pulse events with the shaping taps,
  * then fed through the frozen RationalResampler48_65Core / 32_65Core with the
- * shipped TX taps from testdata/twr/m2a/taps/.
+ * shipped TX taps from data/resampler_tx/.
  *
  * The synthesizer output is SC16, so the comparison divides by the reported
  * scale_used.  The required SNR (>90 dB) is achievable only for a low-crest

@@ -5,7 +5,7 @@ Describe the motivation and scope of this PR.
 ## Domain(s) Affected
 
 - [ ] `support` / `dsp` / `phy_hrp`
-- [ ] `sic` / `sensing` / `twr`
+- [ ] `sic` / `sensing`
 - [ ] `radio` / `tx_runtime` / `runtime`
 - [ ] `apps` / `tests` / `tools` / `docs` / `cmake`
 

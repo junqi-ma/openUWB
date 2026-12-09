@@ -8,17 +8,21 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
 （[构建加速验收报告](docs/performance/Ninja与头文件解耦重构验收报告_2026-11-21.md)）已完成。
 当前能力、入口和验证边界见[开发状态](docs/开发状态.md)；构建预设与参数见
 [原生 UHD/C++ 使用说明](docs/guides/原生UHD与C++构建使用说明.md)。历史低 SNR 优化在
-`feature/sic-research`；相关结果为软件/文件回放，未上板。
+`feature/sic-research`；相关结果为软件/文件回放，未上板。TWR 原型已归档至
+`archive/twr-prototype`（标签 `archive/twr-prototype-2026-12`），`main` 仅保留目录占位。
 
 ## 工作范围与边界
 
 - 按用户本次任务确定范围，不自动推进硬件、TWR 或 SIC 里程碑。
 - 后续开发统一使用原生 UHD/C++，从仓库根目录构建。
 - 目标与目录：`openuwb_support`、`openuwb_dsp`、`openuwb_phy_hrp`、
-  `openuwb_sic`、`openuwb_sensing`、`openuwb_twr_core/phy`、`openuwb_radio`、
+  `openuwb_sic`、`openuwb_sensing`、`openuwb_radio`、
   `openuwb_runtime`；头文件 `include/openuwb/<domain>/`，源码 `lib/<domain>/`。
-  依赖严格单向：`support → dsp → phy_hrp → {sic,sensing,twr_core}`，
+  依赖严格单向：`support → dsp → phy_hrp → {sic,sensing}`，
   `runtime → phy_hrp + sic + sensing + radio`，只有 `openuwb_radio` 可链接 UHD。
+  TWR 原型已归档至 `archive/twr-prototype`（标签 `archive/twr-prototype-2026-12`），
+  `main` 仅在 `docs/twr/`、`include/openuwb/twr/`、`lib/twr/` 保留目录级占位，
+  架构层位 `phy_hrp → twr` 保留供后续重启测距时重新实现。
 - 历史 GNU Radio 实现在 `archive/gnuradio-adapter`（`d5dfd30`）。过渡兼容层
   `include/gnuradio/uwb/`、`gr::uwb` 别名、`uwb::` 包与 `uwb_*` 应用软链全部
   标注 `TODO(openuwb-compat-removal)`，清除顺序见重构验收报告 §4.5。
@@ -37,8 +41,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
   大段实现体写回公共头文件。重采样内核使用 `extern template` + `.cc` 显式实例化
   （`65_48`、`65_32`、`48_65`、`32_65`），消费者须链接对应库目标。保持
   `UwbSimd.cmake` 编译期 ISA 一致性，禁止 `-march=native`；新增 `uwb_simd_apply()`
-  QA 目标时同步加入 `tests/CMakeLists.txt` 的 `UWB_QA_PCH_SIMD_TARGETS`；保留
-  `include/openuwb/phy/hrp/tx/pulse.h` 中 `append_ieee_fcs` 内联（`qa_uwb_twr_frame.cc` 扫描契约）。
+  QA 目标时同步加入 `tests/CMakeLists.txt` 的 `UWB_QA_PCH_SIMD_TARGETS`。
 - 修改前检查相关实现、测试和报告。保持逐位一致性约定，不放宽既有 QA 容差。
 - UWB 检测/解调算法参考 `UWB_demodulation/` MATLAB 实现；检测位置最终须逐样点/
   逐包交叉验证。未做的 MATLAB 验证明确列出。
@@ -51,12 +54,12 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
     env -u LD_LIBRARY_PATH cmake --build --preset dev-avx2 -j
     env -u LD_LIBRARY_PATH ctest --test-dir build/dev-avx2 -L rx_sic --output-on-failure -j
     ```
-    （仅跑受影响域：改 RX/SIC 只跑 `-L rx_sic`，TWR/Sensing/DSP 修改按需换用
-    `-L twr` / `-L sensing` / `-L dsp_extra`；日常不连带跑 `legacy_diag`、
+    （仅跑受影响域：改 RX/SIC 只跑 `-L rx_sic`，Sensing/DSP 修改按需换用
+    `-L sensing` / `-L dsp_extra`；日常不连带跑 `legacy_diag`、
     `heavy` 或无关域，无真机/沙箱环境跳过 `uwb_qa_uwb_uhd_backend_device.cc`。
     重型低 SNR 网格扫描仅在改相关算法时用 `-L heavy` 显式运行。）
-  - 单功能域开发可用 `UWB_DEV_SCOPE=rx|tx|twr|radar` 对应预设
-    `dev-rx` / `dev-tx` / `dev-twr` / `dev-radar`（独立 `build/dev-*` 目录，
+  - 单功能域开发可用 `UWB_DEV_SCOPE=rx|tx|radar` 对应预设
+    `dev-rx` / `dev-tx` / `dev-radar`（独立 `build/dev-*` 目录，
     均默认开启 `UWB_DEV_SHARED_LIBS=ON`，改库实现只重链 `.so` 而不重链全部 QA 可执行文件）；
     非 `all` 作用域不生成安装规则，也不注册 install_consumer。
     `dev-avx2` 如需共享库可追加 `-DUWB_DEV_SHARED_LIBS=ON`。
@@ -72,8 +75,8 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
   记录提交、CPU、ISA、构建参数、worker/queue、夹具种子/哈希和统计口径。
 - 运行时滤波器系数与前导模板在 `data/`（安装至 `share/openuwb`），单元/集成测试夹具在 `testdata/`（可选大捕获索引见 `testdata/MANIFEST.json`）；实验报告在 `docs/performance/*.md`。
   新复现工具放入 `tools/`，生成数据放 build 或临时目录并记录来源。
-- TWR 相关修改还须遵守历史快照中“验证环境”和“TWR 开发必须遵守”两节的约束；
-  未获得 ToA/硬件证据不得声明测距有效。
+- TWR 原型已归档至 `archive/twr-prototype`；若重启测距，须重新实现并遵守历史快照中
+  “验证环境”和“TWR 开发必须遵守”两节的约束；未获得 ToA/硬件证据不得声明测距有效。
 
 ## 历史记录
 

@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 OpenUWB Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Verify OpenUWB domain DAG, UHD isolation, TWR-core isolation, and CMake boundaries."""
+"""Verify OpenUWB domain DAG, UHD isolation, and CMake boundaries.
+
+The ``twr`` DAG entry is retained as an architecture layer position only:
+the TWR prototype is archived on branch ``archive/twr-prototype`` (tag
+``archive/twr-prototype-2026-12``) and ``main`` carries placeholder READMEs.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +24,7 @@ ALLOWED_DAG: dict[str, set[str]] = {
     "phy/hrp/rx": {"support", "dsp", "phy/hrp/common"},
     "sic": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
     "sensing": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
+    # Reserved layer position (prototype archived to archive/twr-prototype).
     "twr": {"support", "dsp", "phy/hrp/common", "phy/hrp/tx", "phy/hrp/rx"},
     "radio": {"support"},
     "runtime/core": {"support", "radio"},
@@ -107,20 +113,6 @@ TX_DETAIL_ALLOWED_PREFIXES = (
     "include/openuwb/phy/hrp/tx/",
     "lib/phy/hrp/tx/",
     "tests/",
-)
-
-TWR_CORE_SOURCES = {
-    "lib/twr/uwb_twr_core.cc",
-    "lib/twr/uwb_twr_config_frame.cc",
-    "lib/twr/uwb_twr_math_time.cc",
-}
-TWR_NON_CORE_HEADERS = {
-    "include/openuwb/twr/twr_phy.h",
-    "include/openuwb/twr/twr_fake_link.h",
-    "include/openuwb/twr/twr_test_output.h",
-}
-TWR_CORE_FORBIDDEN_INC_RE = re.compile(
-    r'#\s*include\s+[<"]openuwb/(?:phy/|dsp/|twr/twr_phy\.h|twr/twr_fake_link\.h)'
 )
 
 
@@ -299,22 +291,6 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[DAG] {rel}:{lineno}: domain '{src_dom}' must not include "
                     f"'{dst_dom}' ({inc_path})"
-                )
-
-    # 1b. twr_core isolation (must not depend on phy/dsp/twr_phy/twr_fake_link)
-    for rel, path in iter_cpp_files(root, ("include/openuwb/twr", "lib/twr")):
-        is_twr_core = (
-            rel in TWR_CORE_SOURCES
-            or (rel.startswith("include/openuwb/twr/") and rel not in TWR_NON_CORE_HEADERS)
-        )
-        if not is_twr_core:
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if TWR_CORE_FORBIDDEN_INC_RE.search(line):
-                errors.append(
-                    f"[TWR_CORE] {rel}:{lineno}: twr_core must not include PHY/DSP/twr_phy: "
-                    f"{line.strip()}"
                 )
 
     # 2. UHD isolation and 3. Zero legacy GNU Radio / PMT includes
@@ -505,13 +481,6 @@ def check_repo(root: Path) -> list[str]:
         if "openuwb_dsp" in rc_text:
             errors.append("[CMAKE] lib/radio/CMakeLists.txt: openuwb_radio must not link openuwb_dsp")
 
-    twr_cm = root / "lib/twr/CMakeLists.txt"
-    if twr_cm.exists():
-        tc_text = twr_cm.read_text(encoding="utf-8", errors="ignore")
-        m_twr_core = re.search(r"target_link_libraries\s*\(\s*openuwb_twr_core\b([^)]*)\)", tc_text, re.S)
-        if m_twr_core and "openuwb_phy_hrp" in m_twr_core.group(1):
-            errors.append("[CMAKE] lib/twr/CMakeLists.txt: openuwb_twr_core must not link openuwb_phy_hrp")
-
     runtime_cm = root / "lib/runtime/CMakeLists.txt"
     if runtime_cm.exists():
         rt_text = runtime_cm.read_text(encoding="utf-8", errors="ignore")
@@ -548,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"OK: domain DAG, twr_core/UHD/CMake isolation, legacy-compat removal, "
+        f"OK: domain DAG, UHD/CMake isolation, legacy-compat removal, "
         f"namespace normalisation, Layer-1A purity, private detail headers, "
         f"SIC/sensing SIMD ISA + internal-header gates, retired support headers "
         f"and radio header guards verified ({root})."

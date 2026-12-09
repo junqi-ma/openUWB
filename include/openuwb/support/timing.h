@@ -19,7 +19,8 @@
  *
  * Contract shared with the historical code this header deduplicates:
  *   - Clock is std::chrono::steady_clock everywhere (monotonic, never the
- *     RF plane; see twr_config_util.h HostMonotonic).
+ *     RF plane; see HostMonotonic in the archived twr_config_util.h on
+ *     archive/twr-prototype).
  *   - Truncated integer helpers keep the exact duration_cast truncation of
  *     the call sites they replace, so reported microsecond values do not
  *     move (payload_elapsed_us, elapsed_ns).

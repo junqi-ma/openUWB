@@ -1,6 +1,6 @@
 # OpenUWB 文档索引
 
-更新：2026-12-08。`docs/` 按**面向读者/使用者**与**面向开发者/工程历史**分门别类组织，根目录仅保留核心入口与状态说明。
+更新：2026-12-09。`docs/` 按**面向读者/使用者**与**面向开发者/工程历史**分门别类组织，根目录仅保留核心入口与状态说明。
 
 ## 目录结构
 
@@ -12,7 +12,7 @@
 | `dev-plans/` | **开发执行方案与任务书**：OpenCode 分阶段执行方案与重构提示词（含 `openuwb_refactor/`） |
 | `performance/` | **性能分析与验收报告**：各阶段重构验收报告、ABBA 实测记录与基准数据 |
 | `sic/` | **SIC 专题文档**：前导码/离散 CIR 自干扰消除设计与阶段报告 |
-| `twr/` | **TWR 专题文档**：SS/DS-TWR 需求、协议核心、ToF 数学与阶段评审 |
+| `twr/` | **TWR 模块状态说明（占位）**：原型已归档至 `archive/twr-prototype` 分支 |
 | `archive/` | **历史归档**：2026-10-06 及更早 GNU Radio / X410 阶段开发记录 |
 
 ---
@@ -62,6 +62,7 @@
   - [SIC 与 Sensing 重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_SIC与Sensing重构_2026-12-08.md)
   - [Support 整理与上层工具下沉执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Support整理与上层工具下沉_2026-12-08.md)
   - [Runtime 调用契约统一与 APP 层重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Runtime调用契约统一与APP层重构_2026-12-08.md)
+  - [TWR 归档至独立分支与 Main 轻占位清理执行方案（2026-12-09）](dev-plans/OpenCode执行方案_TWR归档至独立分支与Main轻占位清理_2026-12-09.md)
 - **2026-11 全仓库迁移与解调链路重构方案**
   - [openUWB 全仓库架构重构执行方案（2026-11-20）](dev-plans/OpenCode执行方案_openUWB全仓库架构重构_2026-11-20.md) · [Phase 2/3/4 Prompt](dev-plans/openuwb_refactor/phase2_prompt.md)
   - [原生接收与解调重构执行方案](dev-plans/原生接收与解调重构执行方案.md)
@@ -84,6 +85,6 @@
   - [独立发射机每帧实时生成与稀疏多相合成验收报告（2026-12-06）](performance/独立发射机每帧实时生成与稀疏多相合成验收报告_2026-12-06.md)
   - [低 SNR 复现工具与统计口径](../tools/rx/low_snr_eval/README.md)
 - **TWR 专题（`twr/`）**
-  - [需求_UWB_SS_DS_TWR](twr/需求_UWB_SS_DS_TWR.md) · [开发路线与验收矩阵](twr/开发路线与验收矩阵.md) · [M2-A 最终实现评审报告](twr/M2-A_最终实现评审报告.md) · [参考资料与 API 映射](twr/参考资料与API映射.md)
+  - [TWR 模块状态说明（占位）](twr/README.md)（原型与阶段文档已归档至分支 `archive/twr-prototype`，标签 `archive/twr-prototype-2026-12`）
 - **历史归档（`archive/`）**
   - [2026-10-06 及更早阶段开发状态历史记录](archive/开发状态_历史记录_截至2026-10-06.md)

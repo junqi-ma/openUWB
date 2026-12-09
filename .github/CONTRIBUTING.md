@@ -31,14 +31,15 @@ Other useful presets in `CMakePresets.json`:
 - `dev-avx2` — Daily development with AVX2/FMA and experiments disabled (`-L rx_sic`).
 - `scalar-debug` — Debug build with hand-written SIMD disabled for step-through debugging.
 - `asan-ubsan` — Debug build with AddressSanitizer + UndefinedBehaviorSanitizer.
-- `dev-rx`, `dev-tx`, `dev-twr`, `dev-radar` — Single-domain shared-library presets for fast edit/relink loops.
+- `dev-rx`, `dev-tx`, `dev-radar` — Single-domain shared-library presets for fast edit/relink loops.
 
 ## Architecture & Coding Conventions
 
 1. **C++17 & Formatting**: Follow `.clang-format` (4-space indentation, `clang-format` before submitting).
 2. **Unidirectional Domain Layering**:
    ```text
-   support -> dsp -> phy_hrp -> { sic, sensing, twr_core } -> runtime
+   support -> dsp -> phy_hrp -> { sic, sensing } -> runtime
+   (twr layer position reserved; prototype archived to archive/twr-prototype)
    radio -> dsp  (ONLY openuwb_radio may link UHD)
    tx_runtime -> { phy_hrp, dsp, radio }
    ```

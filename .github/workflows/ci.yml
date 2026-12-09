@@ -75,7 +75,7 @@ jobs:
           env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
           ccache -s
       - name: Test
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "core|rx_sic|twr|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "core|rx_sic|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
 
   out-of-tree-check:
     runs-on: ubuntu-22.04
@@ -123,7 +123,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-numpy
       - name: Run Python unit tests
         run: |
-          python3 -m unittest tests/integration/test_twr_config.py
           python3 -m unittest \
             apps/test_cir_udp_format.py \
             apps/test_freq_plan.py \

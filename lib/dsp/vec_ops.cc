@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Self-written vector primitives replacing the former libvolk kernels.
+// Self-written vector primitives replacing the former external kernels.
 // Backend follows UWB_SIMD: SCALAR -> pure C++ loops, AVX2 -> AVX2/FMA.
 
 #include "openuwb/dsp/vec_ops.h"

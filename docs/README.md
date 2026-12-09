@@ -86,6 +86,7 @@
   - [Ninja 与头文件解耦重构验收报告（2026-11-21）](performance/Ninja与头文件解耦重构验收报告_2026-11-21.md)
   - [SIC 接入 openuwb_rx 开发与回放验证（2026-11-21）](performance/SIC接入openuwb_rx开发与回放验证_2026-11-21.md)
   - [独立发射机每帧实时生成与稀疏多相合成验收报告（2026-12-06）](performance/独立发射机每帧实时生成与稀疏多相合成验收报告_2026-12-06.md)
+  - [Stage A 构建规范化与 CI 门禁验收报告（2026-12-09）](performance/StageA构建规范化与CI门禁验收报告_2026-12-09.md)
   - [低 SNR 复现工具与统计口径](../tools/rx/low_snr_eval/README.md)
 - **TWR 专题（`twr/`）**
   - [TWR 模块状态说明（占位）](twr/README.md)（原型与阶段文档已归档至分支 `archive/twr-prototype`，标签 `archive/twr-prototype-2026-12`）

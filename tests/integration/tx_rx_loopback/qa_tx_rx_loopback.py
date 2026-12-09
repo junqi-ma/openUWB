@@ -55,11 +55,15 @@ def main() -> int:
     assert plan["code_index"] == 10
     assert plan["sync_repetitions"] == 256
 
-    # 2. Verify dependency isolation (no openuwb_sic / openuwb_runtime)
+    # 2. Verify dependency isolation (TX must not pull the RX runtime or SIC).
+    # Static archives never appear in ldd; in shared builds the TX binary
+    # legitimately NEEDs libopenuwb_runtime_tx/core, so match the RX-side
+    # libraries specifically instead of the shared "openuwb_runtime" prefix.
     ldd = subprocess.run(["ldd", tx_bin], capture_output=True, text=True)
     if ldd.returncode == 0:
         assert "openuwb_sic" not in ldd.stdout, f"unexpected openuwb_sic in {ldd.stdout}"
-        assert "openuwb_runtime" not in ldd.stdout, f"unexpected openuwb_runtime in {ldd.stdout}"
+        assert "openuwb_runtime_rx" not in ldd.stdout, f"unexpected openuwb_runtime_rx in {ldd.stdout}"
+        assert "openuwb_runtime_sensing" not in ldd.stdout, f"unexpected openuwb_runtime_sensing in {ldd.stdout}"
 
     # 3. Software TX -> RX loopback (static path)
     with tempfile.TemporaryDirectory(prefix="openuwb_txrx_") as td:

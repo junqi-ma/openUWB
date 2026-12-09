@@ -96,13 +96,14 @@ install(FILES
     DESTINATION include/openuwb/runtime/core
 )
 
-# --- runtime/rx (10 headers) ---
+# --- runtime/rx (11 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/cir_sink.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/continuous_rx_engine.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/lock_feedback_queue.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/replay_rx_stream_source.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/rx_burst_processor.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/rx_worker_pool.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/scan_gate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/scheduled_rx_engine.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/timed_replay_source.h

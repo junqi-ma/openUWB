@@ -1,0 +1,173 @@
+/* -*- c++ -*-
+ * Copyright (c) 2026 OpenUWB Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Shared RX worker-pool infrastructure for the two runtime RX engines
+ * (Stage C3b), extracted from their duplicated thread-lifecycle code:
+ *
+ *   - `WorkerReadyBarrier`: the worker ready-state machine (per-worker
+ *     WorkerReadyInfo publication, affinity outcome fields, applied
+ *     experiment strings, wait_ready / wait-for-workers semantics) that
+ *     ScheduledRxEngine used to hand-roll around ready_mutex_/ready_cv_.
+ *   - `apply_named_thread_affinity`: one affinity application path on top
+ *     of core/worker_affinity.h, with graceful "unsupported platform"
+ *     degradation (log-and-continue-unpinned) instead of fatal failure.
+ *   - `PacketWorkerPool`: the BoundedSlotPool<PacketJob> worker pool with
+ *     per-worker RxBurstProcessor ownership that ContinuousRxEngine used
+ *     to keep as a file-local Workers class.
+ *
+ * All synchronization goes through support::ConditionVariable so TSan
+ * lock tracking stays complete (Stage C3a).
+ */
+
+#pragma once
+
+#include <openuwb/runtime/core/bounded_slot_pool.h>
+#include <openuwb/runtime/core/worker_affinity.h>
+#include <openuwb/runtime/rx/rx_burst_processor.h>
+#include <openuwb/support/condition_variable.h>
+
+#include <atomic>
+#include <chrono>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace openuwb {
+namespace runtime { namespace rx {
+
+class ContinuousRxConfig;
+class ContinuousRxEventSink;
+class LockFeedbackQueue;
+
+// ---------------------------------------------------------------------------
+// WorkerReadyBarrier
+// ---------------------------------------------------------------------------
+class UWB_API WorkerReadyBarrier {
+public:
+    WorkerReadyBarrier() = default;
+
+    // (Re)initialise the epoch: `num_workers` Pending slots, empty applied
+    // experiment records.  Called from engine initialize()/start() before
+    // any thread of the epoch exists.
+    void reset(int num_workers);
+
+    // Record affinity outcome fields for one worker (bounds-checked; the
+    // worker only fills its own slot, before publishing Ready/Failed).
+    void publish_affinity(int worker_id, bool requested, bool applied,
+                          int cpu_core);
+
+    // Publish a worker state (+ error string for Failed) and wake waiters.
+    void publish_state(int worker_id, WorkerReadyState state,
+                       const std::string& error);
+
+    void set_applied(int worker_id, const std::string& value);
+    std::string applied(int worker_id) const;
+
+    // Wait until every worker is Ready, any worker Failed, or `stop`
+    // (when non-null) fires.  timeout_ms == 0 waits without a deadline.
+    // Returns true only when all workers are Ready and none failed.
+    bool wait_ready(unsigned timeout_ms,
+                    const std::atomic<bool>* stop_requested);
+    bool wait_for_workers_ready(const std::atomic<bool>* stop_requested);
+
+    bool ready_ok() const;
+    bool any_failed() const;
+    // Error string of the first Failed worker (empty when none failed).
+    std::string first_failure() const;
+    std::vector<WorkerReadyInfo> snapshot() const;
+
+    // Wake all waiters (stop path / post-join release).
+    void notify_all();
+    // Lock-briefly-then-notify variant used by stop(): prevents a lost
+    // wake-up against a waiter between predicate check and wait.
+    void signal_stop();
+
+private:
+    bool all_ready_locked() const;
+    bool any_failed_locked() const;
+    bool resolved_locked(const std::atomic<bool>* stop_requested) const;
+
+    mutable std::mutex mutex_;
+    support::ConditionVariable cv_;
+    std::vector<WorkerReadyInfo> infos_;
+    std::vector<std::string> applied_;
+};
+
+// ---------------------------------------------------------------------------
+// Named thread affinity (shared by RX producer and DSP worker threads)
+// ---------------------------------------------------------------------------
+struct ThreadAffinityResult {
+    bool requested = false;
+    bool applied = false;
+    int cpu_core = -1;
+    std::string error;
+};
+
+// Apply `cpu_core` to the calling thread.  cpu_core < 0 means "no pin".
+// On failure the result carries the reason; when `log_failures` is set the
+// failure (including the unsupported-platform case) is also logged and the
+// caller continues unpinned — affinity is an isolation hint, never fatal.
+UWB_API ThreadAffinityResult apply_named_thread_affinity(
+    int cpu_core, const char* log_tag, const char* thread_desc,
+    bool log_failures);
+
+// ---------------------------------------------------------------------------
+// PacketWorkerPool (ContinuousRxEngine worker pool)
+// ---------------------------------------------------------------------------
+class UWB_API PacketWorkerPool {
+public:
+    PacketWorkerPool(const ContinuousRxConfig& cfg,
+                     ContinuousRxEventSink& sink,
+                     const std::vector<std::complex<float>>& tmpl,
+                     LockFeedbackQueue& feedback_queue);
+    ~PacketWorkerPool();
+
+    PacketWorkerPool(const PacketWorkerPool&) = delete;
+    PacketWorkerPool& operator=(const PacketWorkerPool&) = delete;
+
+    void start();
+    void stop();
+    size_t backlog() const;
+    std::string failure() const;
+    bool wait_for_free_slot(std::chrono::milliseconds timeout);
+    bool wait_drained_or_timeout(std::chrono::milliseconds timeout);
+
+    [[nodiscard]] bool submit(
+        const PacketRequest& req, size_t count,
+        const std::vector<std::complex<int16_t>>& ring);
+
+    uint64_t interference_events() const
+    {
+        return interference_events_.load(std::memory_order_relaxed);
+    }
+    uint64_t target_dedup() const
+    {
+        return target_dedup_.load(std::memory_order_relaxed);
+    }
+    uint64_t completed() const
+    {
+        return completed_.load(std::memory_order_relaxed);
+    }
+
+private:
+    void process(size_t worker, RxBurstProcessor& processor, PacketJob& job);
+
+    const ContinuousRxConfig& cfg_;
+    ContinuousRxEventSink& sink_;
+    LockFeedbackQueue& feedback_queue_;
+    const std::vector<std::complex<float>>& tmpl_;
+    BoundedSlotPool<PacketJob> pool_;
+    double resample_group_delay_ = 0.0;
+    std::atomic<uint64_t> interference_events_{ 0 };
+    std::atomic<uint64_t> target_dedup_{ 0 };
+    std::atomic<uint64_t> completed_{ 0 };
+};
+
+} // namespace rx
+} // namespace runtime
+} // namespace openuwb

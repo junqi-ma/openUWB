@@ -11,6 +11,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/runtime/rx/rx_worker_pool.h>
 #include <openuwb/support/condition_variable.h>
 #include <openuwb/phy/hrp/common/cir_record.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
@@ -48,6 +49,12 @@ using openuwb::runtime::WorkerReadyState;
 // source_ (as an IRxStreamSource) and exposes a non-owning pointer for
 // diagnostics only.
 class FixedToneCancelSc16Source;
+
+// In-order commit buffer (lib/runtime/rx/reorder_commit_buffer.h, Stage
+// C3b).  Held through a unique_ptr so the internal header stays out of
+// this public surface; instantiated in the engine constructor.
+template <typename ResultT>
+class ReorderCommitBuffer;
 
 enum class StreamSourceType {
     Replay,
@@ -110,7 +117,7 @@ struct CommitDiagnostics {
     uint64_t max_pending_results = 0;   // peak buffered out-of-order WindowResult count
     uint64_t reorder_backpressure_waits = 0; // RX producer waits on reorder capacity
     uint64_t reorder_overflow_drops = 0;     // RX producer drops due to reorder capacity
-    double lock_wait_us = 0.0;          // waiting for commit_mutex_
+    double lock_wait_us = 0.0;          // waiting for the commit-buffer lock
     double reorder_us = 0.0;            // insertion + in-order flush, no callback
     double callback_us = 0.0;           // user result callback
 };
@@ -430,12 +437,11 @@ public:
     bool failed() const;
     // Publish-ordered snapshot of every worker.  Every state and every
     // affinity_* field is written before that worker becomes Ready/Failed.
-    // Returned by value under ready_mutex_ (Stage C3a): reading the shared
+    // Lock-guarded snapshot by value (Stage C3a/C3b): reading the shared
     // vector/strings lock-free raced with late worker publications.
     std::vector<WorkerReadyInfo> worker_ready_info() const
     {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        return worker_ready_;
+        return barrier_.snapshot();
     }
     // First worker failure reason; when no worker failed this falls back to
     // source_error().  Empty == no failure at all.
@@ -500,11 +506,8 @@ public:
         std::lock_guard<std::mutex> lk(ledger_mutex_);
         return ledger_;
     }
-    std::vector<WindowResult> results() const
-    {
-        std::lock_guard<std::mutex> lk(commit_mutex_);
-        return results_;
-    }
+    // Defined out-of-line: locks the commit buffer's mutex (Stage C3b).
+    std::vector<WindowResult> results() const;
 
 private:
     void rx_producer_loop();
@@ -516,12 +519,8 @@ private:
     // completions and flushes them strictly by window_id.
     void commit_result(int worker_id, const WindowResult& res);
 
-    // --- ready barrier helpers (all *locked variants need ready_mutex_) ---
-    bool all_ready_locked() const;
-    bool any_failed_locked() const;
-    // RX-side block until the barrier resolves; false == abort acquisition.
-    bool wait_for_workers_ready();
-    void publish_worker_state(int worker_id, WorkerReadyState state, const std::string& err);
+    // Ready-state publication lives in WorkerReadyBarrier (rx_worker_pool);
+    // the RX thread blocks on barrier_.wait_for_workers_ready().
     // Post-join safety net: settle any slot still sitting in a ring pool so
     // every admitted window reaches a terminal state.
     void recover_orphaned_windows();
@@ -559,17 +558,12 @@ private:
     // message wins so a later symptom cannot hide the root cause.
     void set_source_error(const std::string& msg);
 
-    // --- ready barrier (A2) ------------------------------------------------
+    // --- ready barrier (A2, shared WorkerReadyBarrier since Stage C3b) -----
     // Guards worker_ready_ and the ready-epoch handshake with stop().  Workers
     // publish under it and notify; wait_ready() / the RX thread wait on it.
-    // Never held while running DSP work.
-    mutable std::mutex ready_mutex_;
-    support::ConditionVariable ready_cv_;
-    std::vector<WorkerReadyInfo> worker_ready_;
-    // Per-worker record of the resampler experiment actually applied, guarded
-    // by ready_mutex_ (written by the worker before it publishes Ready, read
-    // only after wait()); empty entries mean "not started yet".
-    std::vector<std::string> applied_resampler_experiment_;
+    // Never held while running DSP work.  Also owns the per-worker applied
+    // resampler-experiment records (written before Ready, read after wait()).
+    WorkerReadyBarrier barrier_;
 
     // --- Phase 0 diagnostics accumulators ----------------------------------
     // Relaxed atomics: the RX counters have a single writer (the RX thread),
@@ -627,15 +621,11 @@ private:
     ResultCallback result_cb_;
     // Guards multi-threaded ledger mutations (DSP workers run concurrently).
     mutable std::mutex ledger_mutex_;
-    // Guards the reorder buffer, results_ and single-publisher handoff so that
-    // external observers always see strictly increasing window_id order while
-    // result_cb_ runs outside commit_mutex_.
-    mutable std::mutex commit_mutex_;
-    support::ConditionVariable commit_cv_;
-    std::vector<std::unique_ptr<WindowResult>> pending_results_;
-    uint64_t next_commit_id_ = 0;
-    size_t buffered_result_count_ = 0;
-    bool publish_in_progress_ = false;
+    // Reorder queue + single-publisher handoff (Stage C3b extraction): the
+    // buffer owns its mutex/condition variable so external observers always
+    // see strictly increasing window_id order while result_cb_ runs outside
+    // the buffer lock.  results_ retention is guarded by the same mutex.
+    std::unique_ptr<ReorderCommitBuffer<WindowResult>> commit_buffer_;
     void emit_batch_unlocked(
         std::vector<std::unique_ptr<WindowResult>>& batch,
         bool diag,

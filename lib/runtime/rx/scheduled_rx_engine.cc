@@ -10,6 +10,9 @@
 
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
+#include "rx_stream_assembly.h"
+#include "reorder_commit_buffer.h"
+#include "scheduled_rx_internal.h"
 #include <openuwb/dsp/sliding_energy.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
@@ -53,255 +56,6 @@ using openuwb::radio::UhdRxStreamSource;
 
 namespace {
 
-std::string find_testdata_file(const std::string& rel)
-{
-    const char* prefixes[] = {
-        "",
-        "testdata/",
-        "../testdata/",
-        "../../testdata/",
-        "../../../testdata/",
-        UWB_TESTDATA_DIR "/",
-    };
-    for (const char* p : prefixes) {
-        std::string cand = std::string(p) + rel;
-        std::ifstream f(cand, std::ios::binary);
-        if (f.good()) {
-            return cand;
-        }
-    }
-    return "";
-}
-
-std::vector<float> load_taps_f32(const std::string& rel)
-{
-    std::string path = find_testdata_file(rel);
-    if (path.empty()) {
-        return {};
-    }
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) return {};
-    auto bytes = static_cast<size_t>(f.tellg());
-    if (bytes == 0 || bytes % sizeof(float) != 0) return {};
-    f.seekg(0);
-    std::vector<float> taps(bytes / sizeof(float));
-    f.read(reinterpret_cast<char*>(taps.data()), static_cast<std::streamsize>(bytes));
-    return taps;
-}
-
-std::vector<std::complex<float>> load_cf32_file(const std::string& rel)
-{
-    std::string path = find_testdata_file(rel);
-    if (path.empty()) {
-        return {};
-    }
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) return {};
-    auto bytes = static_cast<size_t>(f.tellg());
-    if (bytes == 0 || bytes % sizeof(std::complex<float>) != 0) return {};
-    f.seekg(0);
-    std::vector<std::complex<float>> data(bytes / sizeof(std::complex<float>));
-    f.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(bytes));
-    return data;
-}
-
-// Load one shaped SYNC waveform (1016 samples) from the shared test data.
-// The returned vector is always exactly 1016 samples long; each DSP worker
-// calls this to obtain its own private copy (contract C4: no shared state).
-// `override_path` (when non-empty) is loaded verbatim and must already hold
-// one SYNC symbol on the 998.4 MS/s work grid.
-void load_sync_pulse_template(std::vector<std::complex<float>>& tmpl,
-                              const std::string& override_path = std::string())
-{
-    if (!override_path.empty()) {
-        tmpl.clear();
-        std::ifstream f(override_path, std::ios::binary | std::ios::ate);
-        if (f) {
-            const auto bytes = static_cast<size_t>(f.tellg());
-            if (bytes % sizeof(std::complex<float>) == 0) {
-                f.seekg(0);
-                tmpl.resize(bytes / sizeof(std::complex<float>));
-                f.read(reinterpret_cast<char*>(tmpl.data()),
-                       static_cast<std::streamsize>(bytes));
-            }
-        }
-        if (tmpl.size() >= 1016) {
-            tmpl.resize(1016);
-            return;
-        }
-        tmpl.assign(1016, std::complex<float>(1.0f, 0.0f));
-        return;
-    }
-    tmpl = load_cf32_file("reference_preamble.bin");
-    if (tmpl.empty()) {
-        tmpl = load_cf32_file("uwb_radar/tx_998p4.cf32");
-    }
-    if (tmpl.size() >= 1016) {
-        tmpl.resize(1016);
-    } else {
-        tmpl.assign(1016, std::complex<float>(1.0f, 0.0f));
-    }
-}
-
-// Resolve the resampler tap file for a profile, falling back to the two
-// historical defaults exactly like the single-consumer implementation did.
-std::vector<float> load_resampler_taps(const std::string& dir,
-                                       const std::string& profile)
-{
-    auto taps = load_taps_f32(dir + "/taps_" + profile + ".txt");
-    if (taps.empty()) {
-        taps = load_taps_f32(dir + "/taps_quality_minorder.txt");
-    }
-    if (taps.empty()) {
-        taps = load_taps_f32(dir + "/taps_quality.txt");
-    }
-    return taps;
-}
-
-std::vector<std::complex<float>> build_normalized_sync_template(
-    size_t code_index,
-    const char* sfd_mode)
-{
-    openuwb::hrp::tx::ModConfig mcfg;
-    mcfg.code_index = code_index;
-    mcfg.sync_repetitions = 1;
-    mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
-    openuwb::hrp::tx::ModScratch mscratch;
-    mscratch.reserve(1, 32 * 1016);
-    std::vector<std::complex<float>> prefix(32 * 1016);
-    size_t prefix_n = 0;
-    if (!openuwb::hrp::tx::modulate_prefix_waveform(
-            mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
-        prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
-        throw std::runtime_error(
-            "failed to synthesize SYNC template for ScheduledRxEngine demod");
-    }
-    std::vector<std::complex<float>> tmpl(
-        prefix.begin(),
-        prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
-    openuwb::dsp::uwb_l2_normalize(tmpl);
-    return tmpl;
-}
-
-std::vector<std::complex<float>> build_sic_sync_template(
-    size_t code_index,
-    const char* sfd_mode)
-{
-    openuwb::hrp::tx::ModConfig mcfg;
-    mcfg.code_index = code_index;
-    mcfg.sync_repetitions = 1;
-    mcfg.sfd_mode = (sfd_mode && *sfd_mode) ? sfd_mode : "4z2";
-    mcfg.peak_amplitude = 0.8f;
-    openuwb::hrp::tx::ModScratch mscratch;
-    mscratch.reserve(1, 32 * 1016);
-    std::vector<std::complex<float>> prefix(32 * 1016);
-    size_t prefix_n = 0;
-    if (!openuwb::hrp::tx::modulate_prefix_waveform(
-            mcfg, mscratch, prefix.data(), prefix.size(), prefix_n) ||
-        prefix_n < openuwb::hrp::kHrpSamplesPerSymbol) {
-        throw std::runtime_error(
-            "failed to synthesize SIC SYNC template for ScheduledRxEngine");
-    }
-    return std::vector<std::complex<float>>(
-        prefix.begin(),
-        prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
-}
-
-// openuwb::timing::elapsed_ns is the single library-wide implementation now
-// (identical duration_cast<nanoseconds> truncation to the historical local
-// helper it replaces); re-expose it here so the accumulator call sites below
-// keep their exact spelling.
-using openuwb::timing::elapsed_ns;
-
-// Measures how long a mutex acquisition actually blocked and accumulates it as
-// nanoseconds.  With wait_ns == nullptr this is a plain std::lock_guard, so the
-// disabled path costs one predictable branch.
-class ScopedLockWait {
-public:
-    ScopedLockWait(std::mutex& m, std::atomic<uint64_t>* wait_ns)
-        : mutex_(m), wait_ns_(wait_ns)
-    {
-        if (!wait_ns_) {
-            mutex_.lock();
-            return;
-        }
-        const auto t0 = std::chrono::steady_clock::now();
-        mutex_.lock();
-        wait_ns_->fetch_add(elapsed_ns(t0, std::chrono::steady_clock::now()),
-                            std::memory_order_relaxed);
-    }
-
-    ~ScopedLockWait() { mutex_.unlock(); }
-
-    ScopedLockWait(const ScopedLockWait&) = delete;
-    ScopedLockWait& operator=(const ScopedLockWait&) = delete;
-
-private:
-    std::mutex& mutex_;
-    std::atomic<uint64_t>* wait_ns_;
-};
-
-// Peak tracker.  Compare-exchange (not load/store) because several DSP workers
-// can contribute to the same peak counter concurrently.
-inline void note_peak(std::atomic<uint64_t>& peak, uint64_t value)
-{
-    uint64_t cur = peak.load(std::memory_order_relaxed);
-    while (value > cur &&
-           !peak.compare_exchange_weak(
-               cur, value, std::memory_order_relaxed, std::memory_order_relaxed)) {
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Phase-C resampler kernel experiment selector
-// ---------------------------------------------------------------------------
-// These are switches on HOW the 65 outputs are computed inside the resampler
-// core, never on WHAT is computed; every non-"none" variant must remain
-// bit-identical to the default kernel.  The selector is validated once in
-// initialize() and re-parsed (cheaply) by each worker.
-enum class ResamplerExperiment {
-    None,
-    FixedPhase,
-    Invalid
-};
-
-// "convert_cache" and "both" (the C2 candidate and its combination with C1)
-// were measured, NOT retained and REMOVED in the 2026-11-15 native cleanup;
-// they now parse as Invalid so callers fail closed with an explicit message
-// instead of being silently accepted.
-ResamplerExperiment parse_resampler_experiment(const std::string& name)
-{
-    if (name.empty() || name == "none") {
-        return ResamplerExperiment::None;
-    }
-    if (name == "fixed_phase") {
-        return ResamplerExperiment::FixedPhase;
-    }
-    return ResamplerExperiment::Invalid;
-}
-
-const char* resampler_experiment_name(ResamplerExperiment exp)
-{
-    switch (exp) {
-    case ResamplerExperiment::FixedPhase:
-        return "fixed_phase";
-    case ResamplerExperiment::None:
-    case ResamplerExperiment::Invalid:
-        break;
-    }
-    return "none";
-}
-
-// Apply the already-validated experiment to one worker's private core.  With
-// the default "none" no setter is called, so the default path stays
-// instruction-for-instruction identical to the pre-experiment pipeline.
-template <typename ResamplerCore>
-void apply_resampler_experiment(ResamplerCore& core, bool fixed_phase)
-{
-    if (fixed_phase) {
-        core.set_fixed_phase_schedule(true);
-    }
-}
 
 } // namespace
 // ScheduledRxLedger
@@ -347,6 +101,13 @@ ScheduledRxEngine::ScheduledRxEngine(const ScheduledRxConfig& cfg)
       stop_requested_(false),
       rx_finished_(false)
 {
+    commit_buffer_ = std::make_unique<ReorderCommitBuffer<WindowResult>>();
+}
+
+std::vector<WindowResult> ScheduledRxEngine::results() const
+{
+    std::lock_guard<std::mutex> lk(commit_buffer_->mutex());
+    return results_;
 }
 
 ScheduledRxEngine::~ScheduledRxEngine()
@@ -396,38 +157,41 @@ bool ScheduledRxEngine::initialize(std::unique_ptr<IRxStreamSource> custom_sourc
         cfg_.resampler_experiment = resampler_experiment_name(exp);
     }
 
-    if (custom_source) {
-        source_ = std::move(custom_source);
-    } else {
+    // Shared stream assembly (Stage C3b): custom/replay/UHD selection plus
+    // the opt-in fixed-tone decorator live in rx_stream_assembly.cc.  When
+    // the decorator is disabled nothing is wrapped, so the data path stays
+    // bit-identical.
+    {
+        RxStreamAssemblyParams params;
+        params.custom_source = std::move(custom_source);
         if (cfg_.source_type == StreamSourceType::Replay) {
-            source_ = std::make_unique<ReplayRxStreamSource>(
-                cfg_.replay_file, cfg_.native_rate, cfg_.paced_replay);
+            params.kind = RxAssemblyKind::Replay;
         } else if (cfg_.source_type == StreamSourceType::UhdDevice) {
-            source_ = std::make_unique<UhdRxStreamSource>(cfg_);
-        } else {
+            params.kind = RxAssemblyKind::UhdDevice;
+        } else if (!params.custom_source) {
             return false;
         }
-    }
-
-    // Fixed-frequency CW cancellation: an explicit opt-in decorator that sits
-    // between the source and the window assembler.  When disabled nothing is
-    // wrapped, so the original data path stays bit-identical.
-    fixed_tone_source_ = nullptr;
-    if (cfg_.fixed_tone_cancel_enable) {
-        openuwb::dsp::FixedToneCancelConfig tone_cfg;
-        tone_cfg.enable = true;
-        tone_cfg.sample_rate = cfg_.native_rate;
-        tone_cfg.tone_frequency_hz = cfg_.fixed_tone_cancel_frequency_hz;
-        tone_cfg.period_s = cfg_.fixed_tone_cancel_period_s;
-        tone_cfg.training_s = cfg_.fixed_tone_cancel_training_s;
-        tone_cfg.crossfade_samples = cfg_.fixed_tone_cancel_crossfade_samples;
-        auto stage = std::make_unique<FixedToneCancelSc16Source>(
-            std::move(source_),
-            tone_cfg,
-            cfg_.fixed_tone_cancel_block_samples,
-            cfg_.fixed_tone_cancel_queue_blocks);
-        fixed_tone_source_ = stage.get();
-        source_ = std::move(stage);
+        params.replay_file = cfg_.replay_file;
+        params.native_rate_hz = cfg_.native_rate;
+        params.paced_replay = cfg_.paced_replay;
+        params.uhd = cfg_;
+        params.tone_enable = cfg_.fixed_tone_cancel_enable;
+        params.tone_frequency_hz = cfg_.fixed_tone_cancel_frequency_hz;
+        params.tone_period_s = cfg_.fixed_tone_cancel_period_s;
+        params.tone_training_s = cfg_.fixed_tone_cancel_training_s;
+        params.tone_set_crossfade = true;
+        params.tone_crossfade_samples = cfg_.fixed_tone_cancel_crossfade_samples;
+        params.tone_block_samples = cfg_.fixed_tone_cancel_block_samples;
+        params.tone_queue_blocks = cfg_.fixed_tone_cancel_queue_blocks;
+        auto assembled = assemble_rx_stream(std::move(params));
+        if (!assembled) {
+            UWB_LOG_ERR("uhd_pipeline",
+                        "ScheduledRxEngine: stream assembly failed: "
+                            << assembled.error().message);
+            return false;
+        }
+        source_ = std::move(assembled.value().source);
+        fixed_tone_source_ = assembled.value().tone_source;
     }
 
     // Contract C1: one lock-free SPSC ring per worker.  pools_[w] is produced
@@ -446,26 +210,20 @@ bool ScheduledRxEngine::initialize(std::unique_ptr<IRxStreamSource> custom_sourc
     // resampler_workers config entry was always forced to 1 here and has been
     // REMOVED in the 2026-11-15 native cleanup.
 
-    // Restart safety: the reorder buffer starts empty and anchored at window 0.
+    // Restart safety: the reorder buffer starts empty and anchored at
+    // window 0 (shared ReorderCommitBuffer, Stage C3b).
+    commit_buffer_->reset();
     {
-        std::lock_guard<std::mutex> lk(commit_mutex_);
-        next_commit_id_ = 0;
-        buffered_result_count_ = 0;
-        publish_in_progress_ = false;
-        pending_results_.clear();
+        std::lock_guard<std::mutex> lk(commit_buffer_->mutex());
         results_.clear();
     }
 
     // A2: a fresh ready epoch.  Nothing is started here -- initialize() only
-    // prepares memory and the source; start() spawns the threads.
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        worker_ready_.assign(static_cast<size_t>(n_workers), WorkerReadyInfo{});
-        // Empty until a worker actually applies its experiment switch, so
-        // applied_resampler_experiment() reports "empty before start".
-        applied_resampler_experiment_.assign(static_cast<size_t>(n_workers),
-                                             std::string());
-    }
+    // prepares memory and the source; start() spawns the threads.  The
+    // applied-experiment records stay empty until a worker actually applies
+    // its switch, so applied_resampler_experiment() reports "empty before
+    // start" (shared WorkerReadyBarrier, Stage C3b).
+    barrier_.reset(n_workers);
 
     // B2: make sure the diagnostic IQ dump directory exists before any worker
     // tries to write into it (single-threaded here, so no creation race).
@@ -505,30 +263,13 @@ void ScheduledRxEngine::start()
 
     const int n_workers = effective_dsp_workers();
 
-    // A2: every start() begins a brand-new ready epoch.  Doing this under
-    // ready_mutex_ together with stop_requested_ makes "reset the epoch" and
-    // "clear the stop" atomic with respect to a concurrent wait_ready()/stop().
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        stop_requested_.store(false, std::memory_order_relaxed);
-        if (static_cast<int>(worker_ready_.size()) != n_workers) {
-            worker_ready_.assign(static_cast<size_t>(n_workers), WorkerReadyInfo{});
-        } else {
-            for (auto& info : worker_ready_) {
-                info = WorkerReadyInfo{};
-            }
-        }
-        // Same epoch reset for the experiment record: a restarted run must not
-        // report the previous run's applied value before its workers republish.
-        if (static_cast<int>(applied_resampler_experiment_.size()) != n_workers) {
-            applied_resampler_experiment_.assign(static_cast<size_t>(n_workers),
-                                                 std::string());
-        } else {
-            for (auto& applied : applied_resampler_experiment_) {
-                applied.clear();
-            }
-        }
-    }
+    // A2: every start() begins a brand-new ready epoch (shared
+    // WorkerReadyBarrier, Stage C3b).  The barrier reset and clearing the
+    // stop flag happen before any thread of the new epoch exists; a
+    // restarted run must not report the previous run's applied experiment
+    // before its workers republish.
+    stop_requested_.store(false, std::memory_order_relaxed);
+    barrier_.reset(n_workers);
     // Reset before any thread is spawned; release/acquire pairing with the
     // producer store and the worker load below.
     rx_finished_.store(false, std::memory_order_relaxed);
@@ -546,14 +287,10 @@ void ScheduledRxEngine::start()
     dsp_threads_.clear();
 
     rx_thread_ = std::thread(&ScheduledRxEngine::rx_producer_loop, this);
-#if defined(__linux__) && defined(_GNU_SOURCE)
-    if (cfg_.cpu_core_rx >= 0) {
-        cpu_set_t cpuset;
-        CPU_ZERO(&cpuset);
-        CPU_SET(cfg_.cpu_core_rx, &cpuset);
-        pthread_setaffinity_np(rx_thread_.native_handle(), sizeof(cpu_set_t), &cpuset);
-    }
-#endif
+    // Shared affinity path (Stage C3b); the RX thread historically applied
+    // its pin silently, so failures are not logged here.
+    (void)apply_named_thread_affinity(cfg_.cpu_core_rx, "uhd_pipeline",
+                                      "rx thread", false);
 
     // The DSP workers apply their own affinity so that affinity_requested /
     // affinity_applied can be reported truthfully from the thread that will
@@ -566,17 +303,14 @@ void ScheduledRxEngine::start()
 
 void ScheduledRxEngine::stop()
 {
+    // signal_stop locks briefly before notifying, preventing a lost
+    // wake-up when a waiter is between its predicate check and its wait.
+    stop_requested_.store(true, std::memory_order_relaxed);
+    barrier_.signal_stop();
     {
-        // Taking the lock (instead of a bare atomic store) prevents a lost
-        // wake-up when a waiter is between its predicate check and its wait.
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        stop_requested_.store(true, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lk(commit_buffer_->mutex());
     }
-    ready_cv_.notify_all();
-    {
-        std::lock_guard<std::mutex> lk(commit_mutex_);
-    }
-    commit_cv_.notify_all();
+    commit_buffer_->notify_all();
     // Unblock a source that waits on its own condition variable (the
     // fixed-tone stage does) so wait() cannot deadlock behind a read.
     if (source_) {
@@ -606,7 +340,7 @@ void ScheduledRxEngine::wait()
 
     running_ = false;
     // Every ready state is terminal now; release any wait_ready() caller.
-    ready_cv_.notify_all();
+    barrier_.notify_all();
     if (source_) {
         // HEAD semantics: wait() closes the source.  A second start() on the
         // same object therefore sees EOF; call initialize() again (it re-opens
@@ -618,37 +352,14 @@ void ScheduledRxEngine::wait()
 // ---------------------------------------------------------------------------
 // Ready barrier / failure propagation (A2)
 // ---------------------------------------------------------------------------
-bool ScheduledRxEngine::all_ready_locked() const
-{
-    if (worker_ready_.empty()) {
-        return false;
-    }
-    for (const auto& info : worker_ready_) {
-        if (info.state != WorkerReadyState::Ready) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool ScheduledRxEngine::any_failed_locked() const
-{
-    for (const auto& info : worker_ready_) {
-        if (info.state == WorkerReadyState::Failed) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // R2: ready_ok() answers exactly one question -- did the DSP workers finish
 // their readiness barrier?  It deliberately says nothing about the source:
 // "all workers ready" stays true even after a source that started later died.
 // Callers that gate on overall health must combine it with failed().
+// (Barrier mechanics live in WorkerReadyBarrier, Stage C3b.)
 bool ScheduledRxEngine::ready_ok() const
 {
-    std::lock_guard<std::mutex> lk(ready_mutex_);
-    return all_ready_locked() && !any_failed_locked();
+    return barrier_.ready_ok() && !barrier_.any_failed();
 }
 
 // R2: overall failure state.  A worker Failed state and a fatal source error
@@ -656,24 +367,17 @@ bool ScheduledRxEngine::ready_ok() const
 // either of them.
 bool ScheduledRxEngine::failed() const
 {
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        if (any_failed_locked()) {
-            return true;
-        }
+    if (barrier_.any_failed()) {
+        return true;
     }
     return source_failed();
 }
 
 std::string ScheduledRxEngine::init_error() const
 {
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        for (const auto& info : worker_ready_) {
-            if (info.state == WorkerReadyState::Failed) {
-                return info.error;
-            }
-        }
+    const std::string worker_error = barrier_.first_failure();
+    if (!worker_error.empty()) {
+        return worker_error;
     }
     // R2: no worker error -- fall back to a source start/fatal error so
     // init_error() is never silently empty when the run actually failed.
@@ -719,93 +423,18 @@ void ScheduledRxEngine::set_source_error(const std::string& msg)
 
 std::string ScheduledRxEngine::applied_resampler_experiment(int worker_id) const
 {
-    if (worker_id < 0) {
-        return std::string();
-    }
-    std::lock_guard<std::mutex> lk(ready_mutex_);
-    if (static_cast<size_t>(worker_id) >= applied_resampler_experiment_.size()) {
-        return std::string();
-    }
-    return applied_resampler_experiment_[static_cast<size_t>(worker_id)];
+    return barrier_.applied(worker_id);
 }
 
 bool ScheduledRxEngine::wait_ready(unsigned timeout_ms)
 {
-    std::unique_lock<std::mutex> lk(ready_mutex_);
-    auto resolved = [this] {
-        return stop_requested_.load(std::memory_order_relaxed) ||
-               any_failed_locked() || all_ready_locked();
-    };
-
-    if (timeout_ms == 0) {
-        ready_cv_.wait(lk, resolved);
-    } else if (!ready_cv_.wait_for(lk, std::chrono::milliseconds(timeout_ms), resolved)) {
-        return false; // timeout
-    }
-    // Report the current state: true only if every worker is Ready and none
-    // failed.  A stop that arrived before the workers finished keeping state
-    // Pending therefore returns false; a later call (e.g. after wait()) simply
-    // observes the final state.
-    return all_ready_locked() && !any_failed_locked();
+    // True only if every worker is Ready and none failed.  A stop that
+    // arrived before the workers finished keeping state Pending therefore
+    // returns false; a later call (e.g. after wait()) simply observes the
+    // final state.
+    return barrier_.wait_ready(timeout_ms, &stop_requested_);
 }
 
-void ScheduledRxEngine::publish_worker_state(int worker_id,
-                                           WorkerReadyState state,
-                                           const std::string& err)
-{
-    if (worker_id < 0) {
-        return;
-    }
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        if (static_cast<size_t>(worker_id) >= worker_ready_.size()) {
-            worker_ready_.resize(static_cast<size_t>(worker_id) + 1);
-        }
-        WorkerReadyInfo& info = worker_ready_[static_cast<size_t>(worker_id)];
-        info.state = state;
-        info.error = err;
-    }
-    ready_cv_.notify_all();
-}
-
-bool ScheduledRxEngine::wait_for_workers_ready()
-{
-    std::unique_lock<std::mutex> lk(ready_mutex_);
-    ready_cv_.wait(lk, [this] {
-        return stop_requested_.load(std::memory_order_relaxed) ||
-               any_failed_locked() || all_ready_locked();
-    });
-    if (stop_requested_.load(std::memory_order_relaxed) || any_failed_locked()) {
-        return false;
-    }
-    return all_ready_locked();
-}
-
-void ScheduledRxEngine::recover_orphaned_windows()
-{
-    for (size_t w = 0; w < pools_.size(); ++w) {
-        while (Sc16WindowSlot* slot = pools_[w]->acquire_ready_slot()) {
-            WindowResult res;
-            res.window_id = slot->window_id;
-            res.worker_id = static_cast<int>(w);
-            res.native_start_abs = slot->native_start_abs;
-            res.native_sample_count = slot->native_count;
-            res.rx_push_time = slot->push_time;
-            res.state = WindowTerminalState::ProcessingFailed;
-            res.sic_status = "orphaned_after_worker_exit";
-            pools_[w]->release_reading_slot(slot);
-            {
-                std::lock_guard<std::mutex> lk(ledger_mutex_);
-                ledger_.processing_failed++;
-            }
-            commit_result(static_cast<int>(w), res);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Diagnostics
-// ---------------------------------------------------------------------------
 RxDiagnostics ScheduledRxEngine::rx_diagnostics() const
 {
     RxDiagnostics v;
@@ -910,1395 +539,12 @@ bool ScheduledRxEngine::write_iq_dump(uint64_t window_id,
                                     const std::complex<float>* data,
                                     size_t n) const
 {
-    // Diagnostic dumps carry their own, non-parsing-hostile tag: the comparison
-    // tool requires win_<id>_<tag>.cf32 with a non-empty tag.
-    const std::string tag = cfg_.iq_dump_tag.empty() ? std::string("dump") : cfg_.iq_dump_tag;
-    const std::string path = cfg_.iq_dump_dir + "/win_" + std::to_string(window_id) +
-                             "_" + tag + ".cf32";
-
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        UWB_LOG_ERR("uhd_pipeline",
-                    "ScheduledRxEngine: cannot open IQ dump '" << path << "'");
-        return false;
-    }
-    f.write(reinterpret_cast<const char*>(data),
-            static_cast<std::streamsize>(n * sizeof(std::complex<float>)));
-    if (!f) {
-        UWB_LOG_ERR("uhd_pipeline",
-                    "ScheduledRxEngine: failed writing IQ dump '" << path << "' ("
-                        << n << " samples)");
-        return false;
-    }
-    f.close();
-    if (!f) {
-        UWB_LOG_ERR("uhd_pipeline",
-                    "ScheduledRxEngine: failed closing IQ dump '" << path << "'");
-        return false;
-    }
-    return true;
+    // Shared writer (Stage C3b): win_<id>_<tag>.cf32 under cfg_.iq_dump_dir.
+    return write_window_iq_dump(cfg_.iq_dump_dir, cfg_.iq_dump_tag,
+                                window_id, data, n);
 }
 
-void ScheduledRxEngine::rx_producer_loop()
-{
-    // A2 ready barrier: do not touch the source -- and in particular do not let
-    // a UHD device start streaming -- until every DSP worker published Ready.
-    // A failed worker (or a stop() while waiting) aborts before any read, so
-    // nothing was admitted and the ledger stays trivially conserved.
-    if (!wait_for_workers_ready()) {
-        rx_finished_.store(true, std::memory_order_release);
-        return;
-    }
-    if (!source_->start_stream()) {
-        UWB_LOG_ERR("uhd_pipeline",
-                    "ScheduledRxEngine: source start_stream() failed; no windows "
-                    "will be produced");
-        // R2: a start failure is a fatal run failure, not an empty-but-healthy
-        // run.  Ready states stay terminal (workers are untouched); the source
-        // failure is what failed()/init_error() now report.
-        set_source_error("source start_stream() failed");
-        rx_finished_.store(true, std::memory_order_release);
-        return;
-    }
-    // R2: publish "streaming" only after the source accepted the start request.
-    source_started_.store(true, std::memory_order_release);
 
-    const bool diag = cfg_.enable_rx_diagnostics;
-    std::atomic<uint64_t>* ledger_wait_ns = diag ? &rx_acc_.ledger_wait_ns : nullptr;
-    const size_t capacity = cfg_.native_window_capacity();
-    const double period_samples = cfg_.period_s * cfg_.native_rate;
-    const double t0 = cfg_.schedule_t0;
-    const uint64_t max_win = cfg_.max_windows;
-    const int n_workers = effective_dsp_workers();
-
-    // ---------------------------------------------------------------------
-    // Phase B RX buffering: ONE fixed allocation plus an explicit valid
-    // cursor.  The historical code grew/shrunk a vector per read (paying a
-    // full value-initialisation of the region the source was about to
-    // overwrite) and memmoved the residue with erase().
-    //
-    // State (all indices are into `storage`, all absolute values are native
-    // sample indices on the same axis as cfg_.schedule_t0):
-    //   storage           : allocated once, exactly storage_cap samples
-    //   valid_begin       : index of the first valid (already read) sample
-    //   valid_n           : number of valid samples
-    //   valid_start_abs   : absolute index of storage[valid_begin]
-    //   read_end_abs      : valid_start_abs + valid_n == absolute read end
-    // Nothing outside [valid_begin, valid_begin + valid_n) is ever read or
-    // copied: the tail past valid_n is uninitialised scratch space that the
-    // source overwrites directly.
-    //
-    // Sizing formula (documented contract):
-    //   read_slice  = kReadChunk                      (>= 1)
-    //   reserve     = max(read_slice, ceil(capacity/2))
-    //   storage_cap = capacity + 2 * reserve
-    // Why that is sufficient: a window needs at most `capacity` samples and
-    // one read overshoots by at most read_slice, so the live region never
-    // exceeds capacity + read_slice.  storage_cap leaves at least `reserve`
-    // samples of headroom even in that worst case, so after one compaction a
-    // full read slice always fits: one bounded, low-frequency memmove instead
-    // of an erase per window.  Adjacent windows (period >= capacity, the
-    // measured production geometry) drop the whole live region every window
-    // and therefore never compact at all.
-    // ---------------------------------------------------------------------
-    const size_t kReadChunk = 16384;
-    const size_t read_slice = std::max<size_t>(kReadChunk, 1);
-    const size_t reserve = std::max(read_slice, (capacity + 1) / 2);
-    const size_t storage_cap = capacity + 2 * reserve;
-
-    std::vector<std::complex<int16_t>> storage(storage_cap);
-    if (diag) {
-        // Truthful accounting: one allocation that value-initialises the whole
-        // storage once per run (the old code did this per read).
-        rx_acc_.stream_buf_resize_count.fetch_add(1, std::memory_order_relaxed);
-        rx_acc_.stream_buf_zero_init_bytes.fetch_add(
-            static_cast<uint64_t>(storage_cap) * sizeof(std::complex<int16_t>),
-            std::memory_order_relaxed);
-    }
-
-    size_t valid_begin = 0;
-    size_t valid_n = 0;
-    int64_t valid_start_abs = 0;
-    int64_t read_end_abs = 0;
-    uint64_t k = 0;
-
-    // R1: the ONE release point.  Drop every live sample strictly before
-    // min(limit_abs, read_end_abs) and keep the cursor bookkeeping consistent:
-    //   valid_start_abs advances to the first sample that is still needed,
-    //   valid_n shrinks by exactly the number of dropped samples,
-    //   read_end_abs stays valid_start_abs + valid_n (never past what was read),
-    //   valid_begin is rebased to 0 for free when nothing is live any more.
-    // limit_abs is always a window start, and window starts are monotone, so
-    // nothing that a future window needs is ever dropped.  Callers: once per
-    // window and once at the top of EVERY read iteration below.
-    auto release_before = [&](int64_t limit_abs) {
-        if (limit_abs <= valid_start_abs) {
-            return;
-        }
-        const int64_t keep_from = std::min<int64_t>(limit_abs, read_end_abs);
-        if (keep_from <= valid_start_abs) {
-            return;
-        }
-        const size_t drop = static_cast<size_t>(keep_from - valid_start_abs);
-        valid_begin += drop;
-        valid_n -= drop;
-        valid_start_abs = keep_from;
-        read_end_abs = valid_start_abs + static_cast<int64_t>(valid_n);
-        if (valid_n == 0) {
-            // Nothing live: restart at index 0 for free (no move, no copy).
-            valid_begin = 0;
-        }
-    };
-
-    // R1: a source that keeps answering "no samples, not EOF" must not spin
-    // this thread forever.  Sixteen consecutive zero-progress reads is far
-    // above anything a real source does while catching up (each call is
-    // blocking) and still bounds the run.
-    constexpr int kMaxZeroProgressReads = 16;
-
-    while (!stop_requested_) {
-        if (max_win > 0 && k >= max_win) {
-            break;
-        }
-
-        int64_t pred_start = static_cast<int64_t>(std::llround(t0 + static_cast<double>(k) * period_samples));
-        int64_t win_start = pred_start - static_cast<int64_t>(cfg_.pre_guard_samples);
-        if (win_start < 0) {
-            win_start = 0;
-        }
-        int64_t win_end = win_start + static_cast<int64_t>(capacity);
-
-        // Window starts are monotone, so everything strictly before this
-        // window's start can be released.  When the source has already been
-        // read past win_start (overlap) the surplus is kept.
-        //
-        // R1 invariant (and the reason a gap larger than the whole buffer is
-        // harmless): the live region is released before EVERY read, so it never
-        // exceeds `capacity` (plus the current read slice) no matter how far
-        // apart the scheduled windows are.  Reading through a gap therefore
-        // recycles the same storage slice after slice; it is dropped again at
-        // the top of the next iteration, long before `room` can reach 0.
-        release_before(win_start);
-
-        bool eof_hit = false;
-        bool source_fatal = false;
-        int zero_progress_reads = 0;
-        while (read_end_abs < win_end && !stop_requested_) {
-            // R1: release again on entry to every read iteration.  Without this
-            // the gap samples pile up until `room` hits 0 and `to_read` becomes
-            // 0, which ReplayRxStreamSource reports as EOF (permanent, wrong) and
-            // which makes a zero-progress fake source spin forever.
-            release_before(win_start);
-
-            const size_t needed = static_cast<size_t>(win_end - read_end_abs);
-            size_t to_read = std::max(read_slice, needed);
-            size_t room = storage_cap - (valid_begin + valid_n);
-            if (room < to_read && valid_begin > 0) {
-                // Compact: move ONLY the live tail that future windows still
-                // need, and account for exactly those bytes.
-                const size_t moved_bytes =
-                    valid_n * sizeof(std::complex<int16_t>);
-                std::chrono::steady_clock::time_point t_move{};
-                if (diag) {
-                    t_move = std::chrono::steady_clock::now();
-                }
-                if (moved_bytes > 0) {
-                    std::memmove(storage.data(), storage.data() + valid_begin, moved_bytes);
-                }
-                if (diag) {
-                    rx_acc_.assemble_ns.fetch_add(
-                        elapsed_ns(t_move, std::chrono::steady_clock::now()),
-                        std::memory_order_relaxed);
-                    rx_acc_.compact_move_bytes.fetch_add(
-                        static_cast<uint64_t>(moved_bytes), std::memory_order_relaxed);
-                }
-                valid_begin = 0;
-                room = storage_cap - valid_n;
-            }
-            if (to_read > room) {
-                // Bounded slice: the read loop simply runs another iteration.
-                to_read = room;
-            }
-            if (to_read == 0) {
-                // R1: never ask the source for zero samples.  ReplayRxStreamSource
-                // treats max_samples == 0 as EOF and latches eof_ forever, so a
-                // zero-length "probe" silently truncates a run that still has
-                // data.  Reaching this point with the release helper above means
-                // a state that must not happen (no room even after compaction);
-                // fail loudly instead of pretending the input ended.
-                UWB_LOG_ERR("uhd_pipeline",
-                            "ScheduledRxEngine: RX storage cannot fit a read for "
-                            "window "
-                                << k << " (storage_cap=" << storage_cap
-                                << " valid_begin=" << valid_begin
-                                << " valid_n=" << valid_n << "); aborting the run");
-                set_source_error("RX storage produced a zero-length read request");
-                source_fatal = true;
-                break;
-            }
-
-            std::chrono::steady_clock::time_point t_read{};
-            if (diag) {
-                t_read = std::chrono::steady_clock::now();
-            }
-            StreamReadMeta meta;
-            // Read straight into the uninitialised tail: no value
-            // initialisation of the bytes the source is about to write.
-            size_t n_read = source_->read_samples(
-                storage.data() + valid_begin + valid_n, to_read, meta);
-            if (diag) {
-                rx_acc_.read_ns.fetch_add(
-                    elapsed_ns(t_read, std::chrono::steady_clock::now()),
-                    std::memory_order_relaxed);
-                rx_acc_.read_calls.fetch_add(1, std::memory_order_relaxed);
-                rx_acc_.samples_read.fetch_add(n_read, std::memory_order_relaxed);
-                rx_acc_.bytes_read.fetch_add(
-                    static_cast<uint64_t>(n_read) * sizeof(std::complex<int16_t>),
-                    std::memory_order_relaxed);
-            }
-            valid_n += n_read;
-            read_end_abs += static_cast<int64_t>(n_read);
-            if (diag) {
-                note_peak(rx_acc_.max_buffered_samples,
-                          static_cast<uint64_t>(valid_n));
-            }
-
-            {
-                ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-                ledger_.total_samples_received += n_read;
-                if (meta.is_gap) {
-                    ledger_.read_overflows++;
-                }
-                if (n_read == 0 && !meta.is_eof) {
-                    ledger_.read_timeouts++;
-                }
-            }
-
-            // R2: a failed source is fatal, never a normal end of input.  Check
-            // it before is_eof so a source that reports both (the fatal error
-            // that made it return 0) is not silently downgraded to "drained".
-            if (source_failed()) {
-                source_fatal = true;
-                break;
-            }
-            // A source may also report a fatal error on its own (the
-            // fixed-tone stage wraps another source and must not disguise a
-            // reader-thread failure as a short read).
-            {
-                std::string wrapped_error;
-                if (source_->fatal_error(&wrapped_error)) {
-                    set_source_error(wrapped_error.empty()
-                                         ? std::string("stream source reported a fatal error")
-                                         : wrapped_error);
-                    source_fatal = true;
-                    break;
-                }
-            }
-            if (meta.is_eof) {
-                eof_hit = true;
-                break;
-            }
-            if (n_read == 0) {
-                // R1: bounded tolerance for non-EOF zero-progress reads.
-                ++zero_progress_reads;
-                if (zero_progress_reads >= kMaxZeroProgressReads) {
-                    UWB_LOG_ERR("uhd_pipeline",
-                                "ScheduledRxEngine: source made no progress after "
-                                    << zero_progress_reads
-                                    << " consecutive reads for window " << k
-                                    << "; aborting the run");
-                    set_source_error(
-                        "source returned no samples and no EOF for " +
-                        std::to_string(zero_progress_reads) + " consecutive reads");
-                    source_fatal = true;
-                    break;
-                }
-                std::this_thread::yield();
-            } else {
-                zero_progress_reads = 0;
-            }
-        }
-
-        if (source_fatal) {
-            // Offered + cancelled: the window was scheduled but never admitted,
-            // and the run stops so the caller sees a failed (non-zero) process
-            // instead of a short, seemingly-successful one.
-            ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-            ledger_.offered_windows++;
-            ledger_.cancelled_windows++;
-            break;
-        }
-
-        if (stop_requested_) {
-            ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-            ledger_.offered_windows++;
-            ledger_.cancelled_windows++;
-            break;
-        }
-
-        if (read_end_abs < win_end && eof_hit) {
-            ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-            ledger_.offered_windows++;
-            ledger_.cancelled_windows++;
-            break;
-        }
-
-        // Contract: only already-written samples may be copied out.  This is
-        // guaranteed by construction (the read loop only exits once
-        // read_end_abs >= win_end, and the cursor never advances past
-        // win_start); the explicit check turns a future regression into a loud
-        // cancelled window instead of a silent copy out of uninitialised
-        // storage.
-        if (win_start < valid_start_abs ||
-            static_cast<size_t>(win_start - valid_start_abs) + capacity > valid_n) {
-            UWB_LOG_ERR("uhd_pipeline",
-                        "ScheduledRxEngine: internal RX buffer invariant violated for "
-                        "window "
-                            << k << " (win_start=" << win_start
-                            << " valid_start_abs=" << valid_start_abs
-                            << " valid_n=" << valid_n << "); window cancelled");
-            ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-            ledger_.offered_windows++;
-            ledger_.cancelled_windows++;
-            break;
-        }
-
-        {
-            ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-            ledger_.offered_windows++;
-        }
-
-        // Bounded reorder window & pre-admission backpressure / overflow drop:
-        // keep capacity reserved for the earliest unfinished window
-        // (next_commit_id_) when out-of-order span or buffered results reach
-        // max_reorder_pending_windows.
-        if (cfg_.max_reorder_pending_windows > 0) {
-            bool drop_for_reorder_limit = false;
-            {
-                std::unique_lock<std::mutex> lk(commit_mutex_);
-                auto limit_reached = [&]() {
-                    const uint64_t span =
-                        (k >= next_commit_id_) ? (k - next_commit_id_) : 0;
-                    return span >= cfg_.max_reorder_pending_windows ||
-                           buffered_result_count_ >= cfg_.max_reorder_pending_windows;
-                };
-                if (limit_reached()) {
-                    if (cfg_.backpressure_on_reorder_limit) {
-                        if (diag || cfg_.enable_commit_diagnostics) {
-                            commit_acc_.reorder_backpressure_waits.fetch_add(
-                                1, std::memory_order_relaxed);
-                        }
-                        commit_cv_.wait(lk, [&]() {
-                            return stop_requested_.load(std::memory_order_relaxed) ||
-                                   !limit_reached();
-                        });
-                    } else {
-                        drop_for_reorder_limit = true;
-                        if (diag || cfg_.enable_commit_diagnostics) {
-                            commit_acc_.reorder_overflow_drops.fetch_add(
-                                1, std::memory_order_relaxed);
-                        }
-                    }
-                }
-            }
-            if (stop_requested_.load(std::memory_order_relaxed)) {
-                ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-                ledger_.cancelled_windows++;
-                break;
-            }
-            if (drop_for_reorder_limit) {
-                {
-                    ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-                    ledger_.dropped_admission++;
-                }
-                if (diag) {
-                    rx_acc_.windows_dropped.fetch_add(1, std::memory_order_relaxed);
-                }
-                WindowResult drop_res;
-                drop_res.window_id = k;
-                drop_res.state = WindowTerminalState::DroppedAdmission;
-                drop_res.native_start_abs = win_start;
-                drop_res.native_sample_count = capacity;
-                drop_res.rx_push_time = std::chrono::steady_clock::now();
-                commit_result(-1, drop_res);
-                ++k;
-                continue;
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Dispatch (contract §1.2): prefer pools_[k % N], then probe the
-        // remaining pools in order.  Only a fully saturated ring set counts
-        // as a dropped admission.  rx_thread_ is the sole producer, so every
-        // pool stays a strict 1P/1C SPSC ring and no CAS is needed.
-        // ------------------------------------------------------------------
-        Sc16WindowSlot* slot = nullptr;
-        int pool_idx = -1;
-        std::chrono::steady_clock::time_point t_probe{};
-        if (diag) {
-            t_probe = std::chrono::steady_clock::now();
-        }
-        for (int probe = 0; probe < n_workers; ++probe) {
-            const int cand = static_cast<int>(
-                (k + static_cast<uint64_t>(probe)) % static_cast<uint64_t>(n_workers));
-            Sc16WindowSlot* candidate =
-                pools_[static_cast<size_t>(cand)]->acquire_filling_slot();
-            if (candidate) {
-                slot = candidate;
-                pool_idx = cand;
-                break;
-            }
-        }
-        if (diag) {
-            rx_acc_.dispatch_ns.fetch_add(
-                elapsed_ns(t_probe, std::chrono::steady_clock::now()),
-                std::memory_order_relaxed);
-        }
-
-        if (!slot) {
-            {
-                ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-                ledger_.dropped_admission++;
-            }
-            if (diag) {
-                rx_acc_.windows_dropped.fetch_add(1, std::memory_order_relaxed);
-            }
-            WindowResult drop_res;
-            drop_res.window_id = k;
-            drop_res.state = WindowTerminalState::DroppedAdmission;
-            drop_res.native_start_abs = win_start;
-            drop_res.native_sample_count = capacity;
-            // Nothing was queued for this window: only rx_push_time is
-            // meaningful, the remaining stage stamps stay default.
-            drop_res.rx_push_time = std::chrono::steady_clock::now();
-            // commit_result() stamps worker_id = -1 for producer-side drops
-            // and keeps the drop in window_id order with the DSP results.
-            commit_result(-1, drop_res);
-        } else {
-            {
-                ScopedLockWait lk(ledger_mutex_, ledger_wait_ns);
-                ledger_.admitted_windows++;
-            }
-            slot->window_id = k;
-            slot->native_start_abs = win_start;
-            slot->native_count = capacity;
-            slot->native_rate = cfg_.native_rate;
-            slot->work_rate = cfg_.work_rate;
-            // Single timestamp shared with WindowResult::rx_push_time so
-            // queue_us keeps its historical meaning.
-            slot->push_time = std::chrono::steady_clock::now();
-
-            std::chrono::steady_clock::time_point t_copy{};
-            if (diag) {
-                t_copy = std::chrono::steady_clock::now();
-            }
-            // The window is fully inside the live region: the read loop above
-            // stopped only at read_end_abs >= win_end, and release_data()
-            // guarantees valid_start_abs <= win_start.  Copy exactly
-            // `capacity` samples; nothing uninitialised is ever touched.
-            const size_t src_off =
-                valid_begin + static_cast<size_t>(win_start - valid_start_abs);
-            std::memcpy(slot->sc16_samples.data(), storage.data() + src_off,
-                        capacity * sizeof(std::complex<int16_t>));
-            if (diag) {
-                rx_acc_.slot_copy_ns.fetch_add(
-                    elapsed_ns(t_copy, std::chrono::steady_clock::now()),
-                    std::memory_order_relaxed);
-                rx_acc_.slot_copy_bytes.fetch_add(
-                    static_cast<uint64_t>(capacity) * sizeof(std::complex<int16_t>),
-                    std::memory_order_relaxed);
-            }
-
-            if (diag) {
-                t_copy = std::chrono::steady_clock::now();
-            }
-            // Publish on the pool the slot actually came from.
-            pools_[static_cast<size_t>(pool_idx)]->publish_ready_slot(slot);
-            if (diag) {
-                rx_acc_.dispatch_ns.fetch_add(
-                    elapsed_ns(t_copy, std::chrono::steady_clock::now()),
-                    std::memory_order_relaxed);
-                rx_acc_.windows_published.fetch_add(1, std::memory_order_relaxed);
-            }
-        }
-
-        // No post-window compaction here any more: the release step at the top
-        // of the next iteration drops exactly the samples that window will
-        // never need again, and the storage is compacted only when a read
-        // would otherwise not fit (counted in compact_move_bytes).
-
-        ++k;
-    }
-
-    // Release: everything this producer admitted has already been published
-    // to the ring pools, so any worker that observes this flag is guaranteed
-    // to see those slots and can drain them before exiting.
-    rx_finished_.store(true, std::memory_order_release);
-}
-
-void ScheduledRxEngine::dsp_consumer_loop(int worker_id)
-{
-    // ------------------------------------------------------------------
-    // A2: affinity first, then every allocation / template load / scratch
-    // preparation, then publish Ready.  The RX thread does not read a single
-    // sample before this thread is ready.
-    // ------------------------------------------------------------------
-    // Contract §1.4: explicit list wins, otherwise derive cpu_core_dsp + w,
-    // otherwise stay unpinned.
-    int affinity_target = -1;
-    if (static_cast<size_t>(worker_id) < cfg_.cpu_cores_dsp.size()) {
-        affinity_target = cfg_.cpu_cores_dsp[static_cast<size_t>(worker_id)];
-    } else if (cfg_.cpu_core_dsp >= 0) {
-        affinity_target = cfg_.cpu_core_dsp + worker_id;
-    }
-    const bool affinity_requested = (affinity_target >= 0);
-    bool affinity_applied = false;
-    if (affinity_requested) {
-#if defined(__linux__) && defined(_GNU_SOURCE)
-        if (affinity_target < CPU_SETSIZE) {
-            cpu_set_t cpuset;
-            CPU_ZERO(&cpuset);
-            CPU_SET(affinity_target, &cpuset);
-            const int rc = pthread_setaffinity_np(
-                pthread_self(), sizeof(cpu_set_t), &cpuset);
-            if (rc == 0) {
-                affinity_applied = true;
-            } else {
-                // Never report a silent success: the caller must be able to see
-                // that the requested isolation is not in effect.
-                UWB_LOG_WARN("uhd_pipeline",
-                             "ScheduledRxEngine: dsp worker " << worker_id
-                                 << " affinity to core " << affinity_target
-                                 << " failed: " << std::strerror(rc));
-            }
-        } else {
-            UWB_LOG_WARN("uhd_pipeline",
-                         "ScheduledRxEngine: dsp worker " << worker_id
-                             << " affinity core " << affinity_target
-                             << " is out of range (CPU_SETSIZE=" << CPU_SETSIZE << ")");
-        }
-#else
-        UWB_LOG_WARN("uhd_pipeline",
-                     "ScheduledRxEngine: dsp worker " << worker_id
-                         << " affinity to core " << affinity_target
-                         << " requested but thread affinity is not supported on this "
-                            "platform");
-#endif
-    }
-    {
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        if (static_cast<size_t>(worker_id) < worker_ready_.size()) {
-            WorkerReadyInfo& info = worker_ready_[static_cast<size_t>(worker_id)];
-            info.affinity_requested = affinity_requested;
-            info.affinity_applied = affinity_applied;
-            info.cpu_core = affinity_target;
-        }
-    }
-
-    // Contract C1: this thread is the only consumer of its own ring pool and
-    // never touches another worker's pool.  Contract C4: every piece of DSP
-    // state below is a function-local object owned by this worker, so there is
-    // zero shared write and zero false sharing between workers.
-    Sc16WindowRingPool* my_pool = pools_[static_cast<size_t>(worker_id)].get();
-
-    const size_t native_capacity = cfg_.native_window_capacity();
-    const bool need_resample = (std::abs(cfg_.native_rate - cfg_.work_rate) > 1e3);
-
-    // Phase-C experiment selector: initialize() already validated and
-    // normalised cfg_.resampler_experiment.  Resolved once per worker; with the
-    // default "none" no setter is called below, so the default path stays
-    // instruction-for-instruction identical.
-    const ResamplerExperiment resampler_experiment =
-        parse_resampler_experiment(cfg_.resampler_experiment);
-    const bool exp_fixed_phase =
-        (resampler_experiment == ResamplerExperiment::FixedPhase);
-    // True once this worker owns a resampler core that received the switch.
-    // A worker with no core (native == work, or a rate without a dedicated
-    // kernel) reports "none" because nothing was actually applied.
-    bool experiment_applied_to_core = false;
-
-    std::unique_ptr<openuwb::dsp::RationalResampler65_48Core> resamp_65_48;
-    std::unique_ptr<openuwb::dsp::RationalResampler65_32Core> resamp_65_32;
-    size_t work_capacity = native_capacity;
-
-    std::vector<std::complex<float>> cf32_native;
-    std::vector<std::complex<float>> cf32_work;
-    std::vector<std::complex<float>> sic_out;
-    std::vector<std::complex<float>> sic_ihat;
-
-    sic::SicUnifiedConfig worker_sic_cfg = cfg_.sic_cfg;
-    std::string worker_sic_sfd;
-    sic::SicUnifiedScratch sic_scratch;
-    sic::SicUnifiedTemplates sic_templates;
-    std::vector<std::complex<float>> sic_sync_tmpl;
-    std::vector<std::complex<float>> sic_preamble_tmpl;
-
-    sensing::RadarCirCoreScratch radar_scratch;
-    std::vector<std::complex<float>> radar_sync_tmpl;
-
-    openuwb::hrp::rx::DemodConfig demod_prof = cfg_.demod_profile;
-    openuwb::hrp::rx::DemodScratch demod_scratch;
-    std::vector<std::complex<float>> demod_tmpl;
-    cir::PreparedSyncCode sync_code;
-    cir::SyncCirScratch sync_cir_scratch;
-    bool has_sync_code = false;
-
-    const bool run_sic =
-        (cfg_.consumer_mode == ConsumerMode::SicOnly ||
-         cfg_.consumer_mode == ConsumerMode::Both ||
-         cfg_.consumer_mode == ConsumerMode::SicAndDemod);
-    const bool run_legacy_radar =
-        (cfg_.consumer_mode == ConsumerMode::SensingCir ||
-         cfg_.consumer_mode == ConsumerMode::Both);
-    const bool run_demod =
-        (cfg_.consumer_mode == ConsumerMode::CommDemod ||
-         cfg_.consumer_mode == ConsumerMode::SicAndDemod);
-
-    try {
-        // QA-only failure injection point (default empty => no-op, no lock).
-        if (cfg_.test_worker_init_hook) {
-            cfg_.test_worker_init_hook(worker_id);
-        }
-
-        if (need_resample) {
-            const std::string profile =
-                cfg_.resampler_profile.empty() ? "quality_minorder" : cfg_.resampler_profile;
-            if (std::abs(cfg_.native_rate - 737.28e6) < 1e5) {
-                auto taps = load_resampler_taps("resampler_65_48", profile);
-                if (taps.empty()) {
-                    // Historical fallback.  It is a flat boxcar, NOT the designed
-                    // 65/48 filter: it doubles the resample cost and destroys the
-                    // passband, so every downstream detector fails.  Make the
-                    // silent degradation at least visible.
-                    UWB_LOG_WARN("uhd_pipeline",
-                                 "ScheduledRxEngine: warning: resampler_65_48 profile '"
-                                     << profile
-                                     << "' taps not found (cwd-dependent); falling back to a "
-                                     << "flat " << (65 * 64)
-                                     << "-tap placeholder filter, DSP output "
-                                     << "will be wrong");
-                    taps.resize(65 * 64, 1.0f / 48.0f);
-                }
-                resamp_65_48 = std::make_unique<openuwb::dsp::RationalResampler65_48Core>(taps);
-                // Phase-C experiment switch (default "none" => no call).
-                apply_resampler_experiment(*resamp_65_48, exp_fixed_phase);
-                if (exp_fixed_phase) {
-                    resamp_65_48->set_kernel("transposed");
-                }
-                experiment_applied_to_core = true;
-                work_capacity = openuwb::dsp::RationalResampler65_48Core::expected_output_length(
-                    native_capacity, taps.size()) + 256;
-            } else if (std::abs(cfg_.native_rate - 491.52e6) < 1e5) {
-                auto taps = load_resampler_taps("resampler_65_32", profile);
-                if (taps.empty()) {
-                    taps.resize(65 * 64, 1.0f / 32.0f);
-                }
-                resamp_65_32 = std::make_unique<openuwb::dsp::RationalResampler65_32Core>(taps);
-                // Phase-C experiment switch (default "none" => no call).
-                apply_resampler_experiment(*resamp_65_32, exp_fixed_phase);
-                if (exp_fixed_phase) {
-                    resamp_65_32->set_kernel("transposed");
-                }
-                experiment_applied_to_core = true;
-                work_capacity = openuwb::dsp::RationalResampler65_32Core::expected_output_length(
-                    native_capacity, taps.size()) + 256;
-            } else {
-                work_capacity = static_cast<size_t>(std::ceil(
-                    static_cast<double>(native_capacity) * (cfg_.work_rate / cfg_.native_rate))) + 512;
-            }
-        }
-
-        cf32_native.assign(native_capacity, std::complex<float>(0.0f, 0.0f));
-        cf32_work.assign(work_capacity, std::complex<float>(0.0f, 0.0f));
-        sic_out.assign(work_capacity, std::complex<float>(0.0f, 0.0f));
-        sic_ihat.assign(work_capacity, std::complex<float>(0.0f, 0.0f));
-
-        if (run_sic) {
-            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod &&
-                cfg_.sic_sync_template_file.empty()) {
-                sic_sync_tmpl = build_sic_sync_template(
-                    worker_sic_cfg.comm_code, worker_sic_cfg.sfd_mode);
-            } else {
-                load_sync_pulse_template(sic_sync_tmpl, cfg_.sic_sync_template_file);
-            }
-
-            const size_t sic_reps = std::max<size_t>(1, worker_sic_cfg.sync_reps);
-            sic_preamble_tmpl.reserve(sic_reps * sic_sync_tmpl.size());
-            for (size_t rep = 0; rep < sic_reps; ++rep) {
-                sic_preamble_tmpl.insert(sic_preamble_tmpl.end(),
-                                         sic_sync_tmpl.begin(), sic_sync_tmpl.end());
-            }
-
-            sic_templates.sync = sic_sync_tmpl.data();
-            sic_templates.sync_len = sic_sync_tmpl.size();
-            sic_templates.preamble = sic_preamble_tmpl.data();
-            sic_templates.preamble_len = sic_preamble_tmpl.size();
-
-            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod) {
-                worker_sic_sfd = (worker_sic_cfg.sfd_mode && *worker_sic_cfg.sfd_mode)
-                    ? worker_sic_cfg.sfd_mode
-                    : "4z2";
-                worker_sic_cfg.sfd_mode = worker_sic_sfd.c_str();
-                worker_sic_cfg.sync_reps = sic_reps;
-                worker_sic_cfg.sample_rate = openuwb::hrp::kHrpWorkSampleRateHz;
-                worker_sic_cfg.samples_per_symbol = openuwb::hrp::kHrpSamplesPerSymbol;
-                worker_sic_cfg.allow_partial_window_clip = true;
-                if (worker_sic_cfg.max_window_samples == 0)
-                    worker_sic_cfg.max_window_samples = work_capacity;
-                if (worker_sic_cfg.max_packet_samples == 0)
-                    worker_sic_cfg.max_packet_samples = work_capacity;
-                if (worker_sic_cfg.roi_hi <= worker_sic_cfg.roi_lo) {
-                    worker_sic_cfg.roi_lo = 0;
-                    worker_sic_cfg.roi_hi = static_cast<int64_t>(worker_sic_cfg.max_window_samples);
-                }
-                if (worker_sic_cfg.sub_roi_hi <= worker_sic_cfg.sub_roi_lo) {
-                    worker_sic_cfg.sub_roi_lo = 0;
-                    worker_sic_cfg.sub_roi_hi = static_cast<int64_t>(worker_sic_cfg.max_window_samples);
-                }
-            }
-
-            prepare_sic_unified(worker_sic_cfg, sic_templates, sic_scratch);
-        }
-
-        if (run_legacy_radar) {
-            load_sync_pulse_template(radar_sync_tmpl);
-
-            prepare_radar_cir_core(cfg_.radar_cfg, radar_sync_tmpl.data(),
-                                   cfg_.radar_cfg.samples_per_symbol,
-                                   cfg_.radar_cfg.cir_pre,
-                                   cfg_.radar_cfg.cir_post,
-                                   radar_scratch);
-        }
-
-        if (run_demod) {
-            demod_tmpl = build_normalized_sync_template(
-                demod_prof.frame.code_index, demod_prof.frame.sfd_mode.c_str());
-            demod_scratch.reserve(work_capacity);
-            if (demod_prof.cir.pre_samples + demod_prof.cir.post_samples > 64) {
-                demod_prof.cir.pre_samples = 8;
-                demod_prof.cir.post_samples = 30;
-            }
-            if (cfg_.cir_sink != nullptr) {
-                const int8_t* pcode = openuwb::hrp::GetPreambleCode(demod_prof.frame.code_index);
-                if (pcode && cir::prepare_sync_cir_code(
-                                 pcode, openuwb::hrp::kHrpIpatovLength, sync_code)) {
-                    const size_t want_pre =
-                        (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
-                            ? cfg_.radar_cfg.cir_pre
-                            : demod_prof.cir.pre_samples;
-                    const size_t want_post =
-                        (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
-                            ? cfg_.radar_cfg.cir_post
-                            : demod_prof.cir.post_samples;
-                    sync_cir_scratch.reserve(
-                        openuwb::hrp::kHrpSamplesPerSymbol, want_pre + want_post);
-                    has_sync_code = true;
-                }
-            }
-        }
-    } catch (const std::exception& e) {
-        publish_worker_state(worker_id, WorkerReadyState::Failed, e.what());
-        return;
-    } catch (...) {
-        publish_worker_state(worker_id, WorkerReadyState::Failed,
-                             "unknown exception during worker initialisation");
-        return;
-    }
-
-    // Everything this worker needs is in place: from here on the RX producer
-    // may read the source and hand windows over.
-    //
-    // Record what this worker ACTUALLY applied before the ready handshake, so
-    // applied_resampler_experiment(w) is stable for readers that only
-    // synchronise through wait_ready() / wait().
-    {
-        const std::string applied =
-            experiment_applied_to_core
-                ? std::string(resampler_experiment_name(resampler_experiment))
-                : std::string("none");
-        std::lock_guard<std::mutex> lk(ready_mutex_);
-        if (static_cast<size_t>(worker_id) >= applied_resampler_experiment_.size()) {
-            applied_resampler_experiment_.resize(static_cast<size_t>(worker_id) + 1);
-        }
-        applied_resampler_experiment_[static_cast<size_t>(worker_id)] = applied;
-    }
-    publish_worker_state(worker_id, WorkerReadyState::Ready, std::string());
-
-    const float scale = (cfg_.scale_mode == Sc16ScaleMode::UnitRange) ? (1.0f / 32768.0f) : 1.0f;
-
-    // B2: one boolean, evaluated once per worker, so the disabled path costs a
-    // single predictable test per window.
-    const bool dump_enabled = (!cfg_.iq_dump_dir.empty() && cfg_.iq_dump_windows > 0);
-
-    // Idle backoff (Stage C3a): a bounded number of yields absorbs
-    // sub-microsecond publish gaps, then the worker sleeps in short
-    // slices instead of busy-spinning (which starved the producer and
-    // blew up TSan shadow churn/timeouts).  Wake latency stays ~100 us.
-    int idle_spins = 0;
-    while (true) {
-        Sc16WindowSlot* slot = my_pool->acquire_ready_slot();
-        if (!slot) {
-            // Exit gate is rx_finished_ ONLY.  stop_requested_ must not stop
-            // a worker: the RX producer may already be past its own stop
-            // check and still admit+publish one more window into this pool.
-            // Leaving it unprocessed would break the ledger invariant
-            // admitted == completed + failed + invalid_gap_after.
-            if (rx_finished_.load(std::memory_order_acquire)) {
-                // Double-check after observing the finish flag: the producer
-                // publishes slots before setting rx_finished_, but a slot
-                // could have been published between our two reads.
-                slot = my_pool->acquire_ready_slot();
-                if (!slot) {
-                    break;
-                }
-            } else {
-                if (++idle_spins < 64) {
-                    std::this_thread::yield();
-                } else {
-                    std::this_thread::sleep_for(
-                        std::chrono::microseconds(100));
-                }
-                continue;
-            }
-        }
-        idle_spins = 0;
-
-        auto t_start = std::chrono::steady_clock::now();
-        WindowResult res;
-        res.window_id = slot->window_id;
-        res.worker_id = worker_id;
-        res.native_start_abs = slot->native_start_abs;
-        res.native_sample_count = slot->native_count;
-        // Same clock reading that commit_result()/queue_us use: the RX thread
-        // stored it in the slot right before publishing.
-        res.rx_push_time = slot->push_time;
-        res.worker_start_time = t_start;
-        res.timing.queue_us = std::chrono::duration<double, std::micro>(t_start - slot->push_time).count();
-
-        // 1 & 2. Fused SC16 -> Work Resample or Direct SC16 -> CF32 Convert
-        const std::complex<float>* dsp_in = nullptr;
-        size_t dsp_n = 0;
-
-        if (need_resample) {
-            auto t_resamp_start = std::chrono::steady_clock::now();
-            if (resamp_65_48) {
-                dsp_n = openuwb::dsp::resample_sc16_window(*resamp_65_48,
-                    slot->sc16_samples.data(), slot->native_count, scale, cf32_work);
-                dsp_in = cf32_work.data();
-            } else if (resamp_65_32) {
-                dsp_n = openuwb::dsp::resample_sc16_window(*resamp_65_32,
-                    slot->sc16_samples.data(), slot->native_count, scale, cf32_work);
-                dsp_in = cf32_work.data();
-            } else {
-                if (cf32_native.size() < slot->native_count) {
-                    cf32_native.resize(slot->native_count);
-                }
-                sc16_to_cf32(slot->sc16_samples.data(), cf32_native.data(), slot->native_count, scale);
-                dsp_in = cf32_native.data();
-                dsp_n = slot->native_count;
-            }
-            auto t_resamp_end = std::chrono::steady_clock::now();
-            res.timing.convert_us = 0.0;
-            res.timing.resample_us = std::chrono::duration<double, std::micro>(t_resamp_end - t_resamp_start).count();
-        } else {
-            // Direct SC16 -> CF32 without resampling
-            auto t_conv_start = std::chrono::steady_clock::now();
-            if (cf32_native.size() < slot->native_count) {
-                cf32_native.resize(slot->native_count);
-            }
-            sc16_to_cf32(slot->sc16_samples.data(), cf32_native.data(), slot->native_count, scale);
-            auto t_conv_end = std::chrono::steady_clock::now();
-            res.timing.convert_us = std::chrono::duration<double, std::micro>(t_conv_end - t_conv_start).count();
-            res.timing.resample_us = 0.0;
-            dsp_in = cf32_native.data();
-            dsp_n = slot->native_count;
-        }
-
-        // 2b. Diagnostic IQ dump (default off): the exact CF32 samples that
-        // SIC/radar are about to consume, written before any of that work runs.
-        // The dump duration is kept out of every service timer below and is
-        // subtracted from e2e_us (it is file I/O, not pipeline work).
-        double iq_dump_us = 0.0;
-        if (dump_enabled &&
-            (cfg_.iq_dump_window_limit == 0 ||
-             res.window_id < static_cast<uint64_t>(cfg_.iq_dump_window_limit))) {
-            if (iq_dump_started_.fetch_add(1, std::memory_order_relaxed) <
-                static_cast<uint64_t>(cfg_.iq_dump_windows)) {
-                const auto t_dump = std::chrono::steady_clock::now();
-                if (write_iq_dump(res.window_id, dsp_in, dsp_n)) {
-                    iq_dump_written_.fetch_add(1, std::memory_order_relaxed);
-                }
-                iq_dump_us = std::chrono::duration<double, std::micro>(
-                                 std::chrono::steady_clock::now() - t_dump)
-                                 .count();
-            }
-        }
-
-        // 3. SIC processing
-        if (run_sic) {
-            auto t_sic_start = std::chrono::steady_clock::now();
-            res.sic_executed = true;
-
-            if (sic_out.size() < dsp_n) {
-                sic_out.resize(dsp_n);
-            }
-            if (sic_ihat.size() < dsp_n) {
-                sic_ihat.resize(dsp_n);
-            }
-
-            sic::SicUnifiedResult sic_res;
-            sic_res.out = sic_out.data();
-            sic_res.i_hat = sic_ihat.data();
-
-            sic::SicUnifiedConfig call_cfg = worker_sic_cfg;
-            if (cfg_.consumer_mode == ConsumerMode::SicAndDemod) {
-                call_cfg.roi_lo = std::max<int64_t>(
-                    0, std::min<int64_t>(call_cfg.roi_lo, static_cast<int64_t>(dsp_n)));
-                call_cfg.roi_hi = std::min<int64_t>(
-                    static_cast<int64_t>(dsp_n), call_cfg.roi_hi);
-                if (call_cfg.roi_hi <= call_cfg.roi_lo) {
-                    call_cfg.roi_lo = 0;
-                    call_cfg.roi_hi = static_cast<int64_t>(dsp_n);
-                }
-                call_cfg.sub_roi_lo = std::max<int64_t>(
-                    0, std::min<int64_t>(call_cfg.sub_roi_lo, static_cast<int64_t>(dsp_n)));
-                call_cfg.sub_roi_hi = std::min<int64_t>(
-                    static_cast<int64_t>(dsp_n), call_cfg.sub_roi_hi);
-                if (call_cfg.sub_roi_hi <= call_cfg.sub_roi_lo) {
-                    call_cfg.sub_roi_lo = 0;
-                    call_cfg.sub_roi_hi = static_cast<int64_t>(dsp_n);
-                }
-                call_cfg.observed_end_sample = 0;
-            }
-
-            bool sic_ok = sic::sic_process_unified(
-                dsp_in, dsp_n, sic_templates, call_cfg, sic_scratch, sic_res);
-
-            auto t_sic_end = std::chrono::steady_clock::now();
-            res.timing.sic_us = std::chrono::duration<double, std::micro>(t_sic_end - t_sic_start).count();
-
-            if (sic_ok) {
-                res.sic_committed = sic_res.committed;
-                res.actual_suppression_db = static_cast<float>(sic_res.suppression_db);
-                res.sic_status = sic_res.reason ? sic_res.reason : "";
-                if (sic_res.committed) {
-                    dsp_in = sic_out.data();
-                }
-            } else {
-                res.sic_status = "sic_process_failed";
-            }
-        }
-
-        // 4. Sensing CIR / Standard Demodulation processing
-        if (run_legacy_radar) {
-            auto t_sens_start = std::chrono::steady_clock::now();
-            res.radar_executed = true;
-
-            double rate_ratio = cfg_.work_rate / cfg_.native_rate;
-            int64_t pred_sfd = static_cast<int64_t>(std::llround(static_cast<double>(cfg_.pre_guard_samples) * rate_ratio)) +
-                               static_cast<int64_t>(cfg_.radar_cfg.sync_repetitions * cfg_.radar_cfg.samples_per_symbol);
-
-            sensing::RadarCirResult cir_res;
-            bool cir_ok = sensing::radar_cir_one(
-                dsp_in, dsp_n, pred_sfd, cfg_.radar_cfg, radar_scratch, cir_res);
-
-            auto t_sens_end = std::chrono::steady_clock::now();
-            res.timing.sensing_us = std::chrono::duration<double, std::micro>(t_sens_end - t_sens_start).count();
-
-            if (cir_ok && cir_res.status == sensing::RadarCirStatus::Ok) {
-                res.radar_sfd_found = (cir_res.sfd_start_sample >= 0);
-                res.radar_peak_metric = cir_res.peak_abs;
-                res.radar_detected_start = cir_res.preamble_start_sample;
-            } else {
-                res.radar_sfd_found = false;
-                res.radar_peak_metric = 0.0f;
-                res.radar_detected_start = -1;
-            }
-
-            if (cfg_.cir_sink != nullptr) {
-                res.has_cir_record = true;
-                res.cir_pre_samples = cfg_.radar_cfg.cir_pre;
-                res.cir_post_samples = cfg_.radar_cfg.cir_post;
-                res.cir_axis_origin = cir_res.cir_origin_sample;
-                res.cir_detected_sync_origin = cir_res.preamble_start_sample;
-                res.cir_samples_per_symbol =
-                    static_cast<double>(cfg_.radar_cfg.samples_per_symbol);
-                res.cir_estimator_us = static_cast<uint32_t>(res.timing.sensing_us);
-                res.demod_sfd_metric = cir_res.sfd_metric;
-                if (cir_ok && cir_res.status == sensing::RadarCirStatus::Ok &&
-                    cir_res.tap_count > 0 &&
-                    cir_res.tap_count <= radar_scratch.cir.raw_taps.size() &&
-                    cir_res.tap_count <= radar_scratch.cir.norm_taps.size()) {
-                    res.cir_status = cir::CirStatus::Ok;
-                    res.cir_peak_tap = cir_res.peak_tap;
-                    res.cir_peak_abs = cir_res.peak_abs;
-                    res.cir_raw_l2_norm = cir_res.raw_l2_norm;
-                    res.cir_valid_repetitions = cir_res.valid_repetitions;
-                    res.cir_raw_taps.assign(
-                        radar_scratch.cir.raw_taps.begin(),
-                        radar_scratch.cir.raw_taps.begin() +
-                            static_cast<std::ptrdiff_t>(cir_res.tap_count));
-                    res.cir_norm_taps.assign(
-                        radar_scratch.cir.norm_taps.begin(),
-                        radar_scratch.cir.norm_taps.begin() +
-                            static_cast<std::ptrdiff_t>(cir_res.tap_count));
-                } else if (cir_res.status == sensing::RadarCirStatus::SfdFailed) {
-                    res.cir_status = cir::CirStatus::SfdFailed;
-                } else if (cir_res.status == sensing::RadarCirStatus::TimingFailed) {
-                    res.cir_status = cir::CirStatus::TimingFailed;
-                } else {
-                    res.cir_status = cir::CirStatus::CirFailed;
-                }
-            }
-        } else if (run_demod) {
-            auto t_sens_start = std::chrono::steady_clock::now();
-            res.radar_executed = true;
-            res.demod_executed = true;
-
-            const int64_t pred_start =
-                (demod_prof.timing.sync_strategy == openuwb::hrp::rx::SyncStrategy::Locked)
-                    ? static_cast<int64_t>(std::llround(
-                          static_cast<double>(cfg_.pre_guard_samples) *
-                          (cfg_.work_rate / cfg_.native_rate)))
-                    : -1;
-
-            openuwb::hrp::rx::DemodResult d_res = openuwb::hrp::rx::demodulate_burst(
-                dsp_in, dsp_n, demod_prof, res.window_id,
-                pred_start, 0, demod_tmpl, demod_scratch);
-
-            res.demod_status = d_res.status;
-            res.demod_fcs_pass = (d_res.payload.ok && d_res.payload.fcs_pass);
-            res.demod_cfo_hz = d_res.cfo.ok ? d_res.cfo.cfo_hz : 0.0;
-            res.demod_sfd_metric = d_res.sfd.metric;
-            if (res.demod_fcs_pass) {
-                res.demod_psdu = d_res.payload.bytes;
-            }
-
-            res.radar_sfd_found = d_res.sfd.ok;
-            res.radar_peak_metric = d_res.cir.cir_peak_metric;
-            res.radar_detected_start = d_res.timing.preamble_start_sample;
-
-            if (cfg_.cir_sink != nullptr) {
-                res.has_cir_record = true;
-                res.cir_detected_sync_origin = d_res.timing.preamble_start_sample;
-                res.cir_samples_per_symbol =
-                    (d_res.timing.measured_period > 0.0)
-                        ? d_res.timing.measured_period
-                        : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
-                res.cir_estimator_us = static_cast<uint32_t>(d_res.cir.cir_estimate_us);
-
-                const size_t want_pre =
-                    (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
-                        ? cfg_.radar_cfg.cir_pre
-                        : demod_prof.cir.pre_samples;
-                const size_t want_post =
-                    (cfg_.radar_cfg.cir_pre + cfg_.radar_cfg.cir_post > 0)
-                        ? cfg_.radar_cfg.cir_post
-                        : demod_prof.cir.post_samples;
-                res.cir_pre_samples = want_pre;
-                res.cir_post_samples = want_post;
-
-                if (d_res.cir.ok &&
-                    want_pre == demod_prof.cir.pre_samples &&
-                    want_post == demod_prof.cir.post_samples &&
-                    !d_res.cir.cir_raw_taps.empty() &&
-                    d_res.cir.cir_raw_taps.size() == d_res.cir.cir_norm_taps.size()) {
-                    res.cir_status = cir::CirStatus::Ok;
-                    res.cir_axis_origin = d_res.cir.cir_axis_origin;
-                    res.cir_peak_tap = d_res.cir.peak_tap;
-                    res.cir_peak_abs = d_res.cir.cir_peak_metric;
-                    res.cir_raw_l2_norm = d_res.cir.raw_l2_norm;
-                    res.cir_valid_repetitions = d_res.cir.valid_repetitions;
-                    res.cir_raw_taps = d_res.cir.cir_raw_taps;
-                    res.cir_norm_taps = d_res.cir.cir_norm_taps;
-                } else if (has_sync_code &&
-                           d_res.timing.ok &&
-                           d_res.timing.preamble_start_sample >= 0) {
-                    cir::SyncCirRequest req;
-                    req.cir_axis_origin = d_res.timing.preamble_start_sample;
-                    req.samples_per_symbol = res.cir_samples_per_symbol;
-                    req.total_repetitions = demod_prof.frame.sync_repetitions;
-                    req.skip_initial = cfg_.radar_cfg.cir_skip_initial;
-                    req.max_repetitions = cfg_.radar_cfg.cir_repetitions;
-                    req.pre = want_pre;
-                    req.post = want_post;
-                    req.cfo_hz = res.demod_cfo_hz;
-                    req.sample_rate_hz = demod_prof.sample_rate;
-
-                    cir::SyncCirOutput sc_out;
-                    if (cir::estimate_sync_cir(
-                            dsp_in, dsp_n, req, sync_code, sync_cir_scratch, sc_out) &&
-                        sc_out.status == cir::CirStatus::Ok &&
-                        sc_out.tap_count > 0) {
-                        res.cir_status = cir::CirStatus::Ok;
-                        res.cir_axis_origin = req.cir_axis_origin;
-                        res.cir_peak_tap = sc_out.peak_tap;
-                        res.cir_peak_abs = sc_out.peak_abs;
-                        res.cir_raw_l2_norm = sc_out.raw_l2_norm;
-                        res.cir_valid_repetitions = sc_out.valid_repetitions;
-                        res.cir_raw_taps.assign(
-                            sync_cir_scratch.raw_taps.begin(),
-                            sync_cir_scratch.raw_taps.begin() +
-                                static_cast<std::ptrdiff_t>(sc_out.tap_count));
-                        res.cir_norm_taps.assign(
-                            sync_cir_scratch.norm_taps.begin(),
-                            sync_cir_scratch.norm_taps.begin() +
-                                static_cast<std::ptrdiff_t>(sc_out.tap_count));
-                    } else {
-                        res.cir_status = cir::CirStatus::CirFailed;
-                    }
-                } else if (d_res.status == openuwb::hrp::rx::DemodStatus::SfdFailed) {
-                    res.cir_status = cir::CirStatus::SfdFailed;
-                } else if (d_res.status == openuwb::hrp::rx::DemodStatus::TimingFailed) {
-                    res.cir_status = cir::CirStatus::TimingFailed;
-                } else {
-                    res.cir_status = cir::CirStatus::CirFailed;
-                }
-            }
-
-            auto t_sens_end = std::chrono::steady_clock::now();
-            res.timing.sensing_us =
-                std::chrono::duration<double, std::micro>(t_sens_end - t_sens_start).count();
-        }
-
-        auto t_end = std::chrono::steady_clock::now();
-        double e2e_us = std::chrono::duration<double, std::micro>(t_end - t_start).count();
-        if (iq_dump_us > 0.0) {
-            // The diagnostic dump is not pipeline work: keep it out of e2e_us
-            // (sic_us/sensing_us/resample_us/convert_us never included it).
-            e2e_us -= iq_dump_us;
-            if (e2e_us < 0.0) {
-                e2e_us = 0.0;
-            }
-        }
-        res.timing.e2e_us = e2e_us;
-        res.worker_end_time = t_end;
-        res.state = WindowTerminalState::Completed;
-
-        // Release the slot before committing: the RX producer may refill this
-        // ring immediately while this worker is busy ordering the result.
-        my_pool->release_reading_slot(slot);
-
-        {
-            std::lock_guard<std::mutex> lk(ledger_mutex_);
-            ledger_.completed_windows++;
-        }
-
-        // Contract §1.3: never hold ledger_mutex_ while committing (no lock
-        // nesting); commit_result owns commit_mutex_ and the reorder buffer.
-        commit_result(worker_id, res);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// In-order result commit (reorder buffer + outside-lock publication)
-// ---------------------------------------------------------------------------
-void ScheduledRxEngine::emit_batch_unlocked(
-    std::vector<std::unique_ptr<WindowResult>>& batch,
-    bool diag,
-    std::atomic<uint64_t>* lock_wait_ns)
-{
-    if (batch.empty()) {
-        return;
-    }
-    uint64_t callback_ns = 0;
-    for (auto& item : batch) {
-        if (!item) {
-            continue;
-        }
-        if (diag) {
-            commit_acc_.results_emitted.fetch_add(1, std::memory_order_relaxed);
-        }
-        item->commit_time = std::chrono::steady_clock::now();
-        if (cfg_.cir_sink != nullptr && item->has_cir_record) {
-            cir::CirRecord rec;
-            rec.status = item->cir_status;
-            rec.source_mode = cfg_.cir_source_mode;
-            rec.seq_id = item->window_id;
-            rec.pre_samples = item->cir_pre_samples;
-            rec.post_samples = item->cir_post_samples;
-            rec.cir_axis_origin = item->cir_axis_origin;
-            rec.detected_sync_origin = item->cir_detected_sync_origin;
-            rec.cfo_hz = item->demod_cfo_hz;
-            rec.samples_per_symbol = item->cir_samples_per_symbol;
-            rec.center_freq_hz = cfg_.uhd_center_freq;
-            rec.rx_time_ticks = item->native_start_abs;
-            rec.sfd_metric = item->demod_sfd_metric;
-            rec.estimator_us = item->cir_estimator_us;
-            rec.repetition_index = 0xFFFF;
-            rec.repetition_count = static_cast<uint16_t>(item->cir_valid_repetitions);
-            rec.valid_repetitions = item->cir_valid_repetitions;
-            if (item->cir_status == cir::CirStatus::Ok &&
-                !item->cir_raw_taps.empty() &&
-                item->cir_raw_taps.size() == item->cir_norm_taps.size()) {
-                rec.raw_taps = item->cir_raw_taps.data();
-                rec.norm_taps = item->cir_norm_taps.data();
-                rec.tap_count = item->cir_raw_taps.size();
-                rec.peak_tap = item->cir_peak_tap;
-                rec.peak_abs = item->cir_peak_abs;
-                rec.raw_l2_norm = item->cir_raw_l2_norm;
-            }
-            cfg_.cir_sink->emit(rec);
-        }
-        if (result_cb_) {
-            // Invoked outside commit_mutex_ by the single active publisher so
-            // observers always see strict window_id order without blocking
-            // concurrent commit_result() insertions.  *item lives on the heap
-            // inside `batch` for the entire callback.
-            const auto t_cb = diag ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
-            result_cb_(*item);
-            const auto t_cb_done = std::chrono::steady_clock::now();
-            if (diag) {
-                callback_ns += elapsed_ns(t_cb, t_cb_done);
-            }
-            // Stamped after the callback returned so retained results record
-            // the full commit boundary (including callback duration).
-            item->commit_time = t_cb_done;
-        }
-    }
-    if (diag && callback_ns > 0) {
-        commit_acc_.callback_ns.fetch_add(callback_ns, std::memory_order_relaxed);
-    }
-    if (cfg_.retain_results) {
-        ScopedLockWait lk(commit_mutex_, lock_wait_ns);
-        const auto t_ret = diag ? std::chrono::steady_clock::now()
-                                : std::chrono::steady_clock::time_point{};
-        for (auto& item : batch) {
-            if (item) {
-                results_.push_back(std::move(*item));
-            }
-        }
-        if (diag) {
-            commit_acc_.reorder_ns.fetch_add(
-                elapsed_ns(t_ret, std::chrono::steady_clock::now()),
-                std::memory_order_relaxed);
-        }
-    }
-}
-
-void ScheduledRxEngine::commit_result(int worker_id, const WindowResult& res)
-{
-    const bool diag = cfg_.enable_commit_diagnostics;
-    std::atomic<uint64_t>* lock_wait_ns = diag ? &commit_acc_.lock_wait_ns : nullptr;
-    if (diag) {
-        commit_acc_.commit_calls.fetch_add(1, std::memory_order_relaxed);
-    }
-
-    auto stored = std::make_unique<WindowResult>(res);
-    stored->worker_id = worker_id;
-
-    {
-        ScopedLockWait lk(commit_mutex_, lock_wait_ns);
-        const auto t_reorder0 = diag ? std::chrono::steady_clock::now()
-                                     : std::chrono::steady_clock::time_point{};
-        // pending_results_ is indexed relative to next_commit_id_, so index 0
-        // is always the next window_id to emit.
-        if (res.window_id < next_commit_id_) {
-            return;
-        }
-        const size_t rel = static_cast<size_t>(res.window_id - next_commit_id_);
-        if (diag) {
-            note_peak(commit_acc_.max_out_of_order_span,
-                      static_cast<uint64_t>(rel));
-        }
-        if (pending_results_.size() <= rel) {
-            pending_results_.resize(rel + 1);
-        }
-        if (!pending_results_[rel]) {
-            ++buffered_result_count_;
-        }
-        pending_results_[rel] = std::move(stored);
-        if (diag) {
-            note_peak(commit_acc_.max_pending_results,
-                      static_cast<uint64_t>(buffered_result_count_));
-            commit_acc_.reorder_ns.fetch_add(
-                elapsed_ns(t_reorder0, std::chrono::steady_clock::now()),
-                std::memory_order_relaxed);
-        }
-        if (publish_in_progress_) {
-            return;
-        }
-        publish_in_progress_ = true;
-    }
-
-    std::vector<std::unique_ptr<WindowResult>> batch;
-    while (true) {
-        batch.clear();
-        {
-            ScopedLockWait lk(commit_mutex_, lock_wait_ns);
-            const auto t_reorder0 = diag ? std::chrono::steady_clock::now()
-                                         : std::chrono::steady_clock::time_point{};
-            size_t flushed = 0;
-            while (flushed < pending_results_.size() && pending_results_[flushed]) {
-                batch.push_back(std::move(pending_results_[flushed]));
-                ++flushed;
-            }
-            if (flushed > 0) {
-                pending_results_.erase(
-                    pending_results_.begin(),
-                    pending_results_.begin() + static_cast<ptrdiff_t>(flushed));
-                next_commit_id_ += flushed;
-                buffered_result_count_ =
-                    (buffered_result_count_ >= flushed)
-                        ? (buffered_result_count_ - flushed)
-                        : 0;
-            }
-            if (diag) {
-                commit_acc_.reorder_ns.fetch_add(
-                    elapsed_ns(t_reorder0, std::chrono::steady_clock::now()),
-                    std::memory_order_relaxed);
-            }
-            if (batch.empty()) {
-                publish_in_progress_ = false;
-                commit_cv_.notify_all();
-                return;
-            }
-        }
-        commit_cv_.notify_all();
-        emit_batch_unlocked(batch, diag, lock_wait_ns);
-    }
-}
-
-void ScheduledRxEngine::flush_pending_results()
-{
-    const bool diag = cfg_.enable_commit_diagnostics;
-    std::atomic<uint64_t>* lock_wait_ns = diag ? &commit_acc_.lock_wait_ns : nullptr;
-    std::vector<std::unique_ptr<WindowResult>> batch;
-    {
-        ScopedLockWait lk(commit_mutex_, lock_wait_ns);
-        const auto t_reorder0 = diag ? std::chrono::steady_clock::now()
-                                     : std::chrono::steady_clock::time_point{};
-        // Contract §1.3: after all threads have joined, force out whatever is
-        // still buffered (max_windows tail / stop()) in ascending window_id
-        // order.  Holes are windows that never produced a result (cancelled
-        // before admission); they are skipped without shifting later results.
-        size_t advanced = 0;
-        for (size_t i = 0; i < pending_results_.size(); ++i) {
-            if (!pending_results_[i]) {
-                continue;
-            }
-            batch.push_back(std::move(pending_results_[i]));
-            advanced = i + 1;
-        }
-        if (advanced > 0) {
-            pending_results_.erase(
-                pending_results_.begin(),
-                pending_results_.begin() + static_cast<ptrdiff_t>(advanced));
-            next_commit_id_ += advanced;
-        }
-        pending_results_.clear();
-        buffered_result_count_ = 0;
-        publish_in_progress_ = false;
-        if (diag) {
-            commit_acc_.reorder_ns.fetch_add(
-                elapsed_ns(t_reorder0, std::chrono::steady_clock::now()),
-                std::memory_order_relaxed);
-        }
-    }
-    commit_cv_.notify_all();
-    emit_batch_unlocked(batch, diag, lock_wait_ns);
-}
 
 } // namespace rx
 } // namespace runtime

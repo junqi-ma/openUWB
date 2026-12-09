@@ -40,9 +40,15 @@ if(UWB_ENABLE_RUNTIME)
     set(_uwb_runtime_rx_sources
         rx/tone_cancel_source.cc
         rx/scheduled_rx_engine.cc
+        rx/scheduled_rx_producer.cc
+        rx/scheduled_rx_dsp_worker.cc
+        rx/scheduled_rx_commit.cc
         rx/window_ring_pool.cc
         rx/replay_rx_stream_source.cc
         rx/cir_sink.cc
+        rx/rx_stream_assembly.cc
+        rx/rx_worker_pool.cc
+        rx/reorder_commit_buffer.cc
         rx/rx_burst_processor.cc
         rx/continuous_rx_engine.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})

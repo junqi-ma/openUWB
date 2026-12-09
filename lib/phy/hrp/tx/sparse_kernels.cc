@@ -207,13 +207,6 @@ inline __m256 broadcast_sign_pm1(int8_t s) noexcept
     return _mm256_castsi256_ps(_mm256_set1_epi32(static_cast<int>(bits)));
 }
 
-inline __m256 broadcast_sign_mask(int8_t s) noexcept
-{
-    const uint32_t bits =
-        static_cast<uint32_t>(static_cast<int32_t>(s)) & 0x80000000u;
-    return _mm256_castsi256_ps(_mm256_set1_epi32(static_cast<int>(bits)));
-}
-
 struct QuantTables {
     __m256 scale;
     __m256 signmask;

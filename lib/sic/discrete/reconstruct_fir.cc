@@ -66,7 +66,9 @@ fused_axpy(cf* __restrict dst, const cf* __restrict src, cf h, size_t count)
     const float hr = h.real();
     const float hi = h.imag();
     // No loop-carried dependence: each sample updates only its own two floats.
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC ivdep
+#endif
     for (size_t i = 0; i < count; ++i) {
         const float sr = s[2 * i];
         const float si = s[2 * i + 1];

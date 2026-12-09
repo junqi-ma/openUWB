@@ -310,7 +310,11 @@ inline void dot_avx2_fixed38_x4(const std::complex<float>* rx_win,
     // Two chains per output halve the accumulator dependency chain.  Keep the
     // group loops rolled: fully unrolling them makes GCC software-pipeline the
     // live accumulators/products across groups and spill every ymm.
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 1
+#elif defined(__clang__)
+#pragma clang loop unroll(disable)
+#endif
     for (int off = 16; off <= 64; off += 16) {
         const __m256 ht = _mm256_loadu_ps(hp + off);
         const __m256 hsw = _mm256_permute_ps(ht, 0xB1);
@@ -319,7 +323,11 @@ inline void dot_avx2_fixed38_x4(const std::complex<float>* rx_win,
         a2 = cir_fir_avx2_accum4(a2, xp, off + 8, ht, hsw);
         a3 = cir_fir_avx2_accum4(a3, xp, off + 12, ht, hsw);
     }
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 1
+#elif defined(__clang__)
+#pragma clang loop unroll(disable)
+#endif
     for (int off = 24; off <= 56; off += 16) {
         const __m256 ht = _mm256_loadu_ps(hp + off);
         const __m256 hsw = _mm256_permute_ps(ht, 0xB1);

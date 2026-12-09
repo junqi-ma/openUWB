@@ -50,7 +50,7 @@ install(FILES
     DESTINATION include/openuwb/phy/hrp/rx/acq
 )
 
-# --- phy/hrp/rx (5 headers) ---
+# --- phy/hrp/rx (6 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_config.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_diagnostics.h

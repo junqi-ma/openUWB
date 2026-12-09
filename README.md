@@ -27,12 +27,12 @@ sudo apt-get update && sudo apt-get install -y \
 
 *(Optional: install `libuhd-dev` / UHD if you want to build live USRP X410/X420 backends.)*
 
-### 2. Build & Run Unit Tests (`no-uhd` preset)
+### 2. Build & Run Unit Tests (`ci-no-uhd` preset)
 
 ```sh
-env -u LD_LIBRARY_PATH cmake --preset no-uhd
-env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j
-env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --output-on-failure -j
+env -u LD_LIBRARY_PATH cmake --preset ci-no-uhd
+env -u LD_LIBRARY_PATH cmake --build --preset ci-no-uhd -j
+env -u LD_LIBRARY_PATH ctest --preset ci-no-uhd --output-on-failure -j
 ```
 
 ### 3. Run an Offline TX → RX Loopback Demo
@@ -40,12 +40,12 @@ env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "core|rx_sic" -LE "heavy" --outp
 Generate a 737.28 MS/s SC16 waveform with `openuwb_tx` and demodulate it with `openuwb_rx`:
 
 ```sh
-./build/no-uhd/apps/openuwb_tx \
+./build/ci-no-uhd/apps/openuwb_tx \
   --sink-file /tmp/openuwb_demo.sc16 \
   --rate 737280000 --code 10 --sync-reps 256 --sfd 4z2 \
   --psdu-hex 418801CAFEBABE112233445566 --pri-ms 5 --pulses 10 --arm-delay-s 0.002
 
-./build/no-uhd/apps/openuwb_rx \
+./build/ci-no-uhd/apps/openuwb_rx \
   --replay /tmp/openuwb_demo.sc16 \
   --tone off --sync locked --cir full --fused on --taps eq16 --sic off \
   --print packets --summary 1
@@ -70,13 +70,14 @@ Layer 3   runtime_tx      <- { runtime_core, phy_hrp, dsp }
 
 | Preset | Purpose |
 | --- | --- |
-| `no-uhd` | Hardware-free Release build (offline replay, loopback, all non-UHD QA) |
-| `native-avx2` | Full Release build with AVX2/FMA kernels and auto-detected UHD |
-| `native-avx512` | Release build adding AVX-512 wide kernels on an AVX2/FMA baseline |
-| `dev-avx2` | Daily development preset (experiments disabled, fast `rx_sic` loop) |
+| `dev` | Daily development preset (experiments disabled, `ctest --preset fast` / `pr`) |
 | `dev-rx` / `dev-tx` / `dev-radar` | Single-domain shared-library dev builds |
-| `scalar-debug` | Debug build with hand-written SIMD disabled |
-| `asan-ubsan` | Debug build with AddressSanitizer + UndefinedBehaviorSanitizer |
+| `ci-no-uhd` | Hardware-free Release build (offline replay, loopback, all non-UHD QA) |
+| `release-full` | Full Release build with AVX2/FMA kernels, experiments ON, and auto-detected UHD |
+| `release-avx512` | Full Release build adding AVX-512 wide kernels on an AVX2/FMA baseline |
+| `debug-scalar` | Debug build (`-Og -g`) with hand-written SIMD disabled |
+| `asan` | `-O1` Debug build with AddressSanitizer + UndefinedBehaviorSanitizer |
+| `tsan` | `-O1` Debug build with ThreadSanitizer |
 
 ## Development Timeline (Core Milestones)
 

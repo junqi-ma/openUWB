@@ -46,7 +46,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
 - 测试架构基线约束（Test Architecture v2，见[测试框架重构方案](docs/dev-plans/OpenCode执行方案_测试框架破坏性重构_TestArchitectureV2_2026-12-09.md)）：
   - **单一入口与按域聚合**：所有 C++/Python 测试统一在 `tests/CMakeLists.txt` 注册，不再向 `apps/`、`lib/` 散落 `add_test()`，也不再新建“1 文件 = 1 独立二进制”的孤立 QA；新单测以 `BOOST_AUTO_TEST_SUITE(...)` 包裹并合入对应域测试二进制（`openuwb_test_<domain>`），保留 Boost.Test 断言语义（不放宽 `BOOST_CHECK_CLOSE` 等既有容差）。
   - **正交标签与单测预算**：统一使用 `tier:unit|integration|mc|device|legacy` × `domain:*` 标签；`tier:unit` 须确定性且单 suite Release `<1s`（Debug `-Og` `<3s`），凡大样本蒙特卡洛、低 SNR 网格或高耗时虚警扫描一律拆入 `tier:mc`，不得塞入日常回归与 Sanitizer 门禁；测试循环内复用 `DemodScratch` 与 `tests/common/` 共享夹具，避免重复磁盘 I/O 与大块分配。
-  - **Debug/Sanitizer 性能约定**：`scalar-debug` 使用 `-Og -g`，`asan-ubsan`/`tsan` 使用 `-O1 -g -fno-omit-frame-pointer` 且不强绑 `UWB_SIMD=SCALAR`，禁止以 `-O0` 运行密集 DSP 测试。
+  - **Debug/Sanitizer 性能约定**：`debug-scalar` 使用 `-Og -g`，`asan`/`tsan` 使用 `-O1 -g -fno-omit-frame-pointer` 且不强绑 `UWB_SIMD=SCALAR`，禁止以 `-O0` 运行密集 DSP 测试。
 - UWB 检测/解调算法参考 `UWB_demodulation/` MATLAB 实现；检测位置最终须逐样点/
   逐包交叉验证。未做的 MATLAB 验证明确列出。
 - 修改代码后构建并运行测试（全预设已切 **Ninja**，QA/lib/apps 默认启用 PCH，ccache 自动探测且
@@ -55,9 +55,9 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
   - 日常迭代快闭环（关闭实验目标；`tier:unit` 已剥离全部蒙特卡洛扫描，
     或等价 `ctest --preset fast`）：
     ```sh
-    env -u LD_LIBRARY_PATH cmake --preset dev-avx2
-    env -u LD_LIBRARY_PATH cmake --build --preset dev-avx2 -j
-    env -u LD_LIBRARY_PATH ctest --test-dir build/dev-avx2 -L "tier:unit" --output-on-failure -j
+    env -u LD_LIBRARY_PATH cmake --preset dev
+    env -u LD_LIBRARY_PATH cmake --build --preset dev -j
+    env -u LD_LIBRARY_PATH ctest --test-dir build/dev -L "tier:unit" --output-on-failure -j
     ```
     （仅跑受影响域：改 RX/SIC 只跑 `-L "domain:phy|domain:sic"`，
     Sensing/DSP 修改按需换用 `-L "domain:sensing"` / `-L "domain:dsp"`；
@@ -69,12 +69,12 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
     `dev-rx` / `dev-tx` / `dev-radar`（独立 `build/dev-*` 目录，
     均默认开启 `UWB_DEV_SHARED_LIBS=ON`，改库实现只重链 `.so` 而不重链全部 QA 可执行文件）；
     非 `all` 作用域不生成安装规则，也不注册 install_consumer。
-    `dev-avx2` 如需共享库可追加 `-DUWB_DEV_SHARED_LIBS=ON`。
+    `dev` 如需共享库可追加 `-DUWB_DEV_SHARED_LIBS=ON`。
     `UWB_LINKER=AUTO|lld|mold|gold|ld` 选择链接器（先探活再启用）。
   - 交付验收与跨预设门禁（**仅在最终合入/交付或用户要求时运行，日常修改不重复跑**）：
-    运行 `native-avx2`、`no-uhd` 全量构建与全量 `ctest`（无硬件/沙箱可排除
-    `radio.uhd_backend_device`），`native-avx512` 全量编译（无 AVX-512 机器仅编译并核验强符号），
-    以及 `scalar-debug`；改动公共头、安装规则或 CMake 包导出时，须以临时前缀
+    运行 `release-full`、`ci-no-uhd` 全量构建与全量 `ctest`（无硬件/沙箱可排除
+    `radio.uhd_backend_device`），`release-avx512` 全量编译（无 AVX-512 机器仅编译并核验强符号），
+    以及 `debug-scalar`；改动公共头、安装规则或 CMake 包导出时，须以临时前缀
     （`-DUWB_NATIVE_INSTALL_PREFIX=...` 或 `tests/integration/install_consumer/run_native_install_consumer.sh`）
     实跑 `infra.native_install_consumer`。
 - 仅在有明确性能对比需求或用户要求时再做串行 ABBA 回归（避免每次小改都跑全场景大矩阵）。

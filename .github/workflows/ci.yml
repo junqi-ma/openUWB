@@ -19,7 +19,7 @@ env:
   CCACHE_NOHASHDIR: "true"
 
 jobs:
-  build-no-uhd:
+  build-ci-no-uhd:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -27,30 +27,30 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
-          key: ccache-no-uhd-${{ runner.os }}-${{ github.sha }}
+          key: ccache-ci-no-uhd-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            ccache-no-uhd-${{ runner.os }}-
+            ccache-ci-no-uhd-${{ runner.os }}-
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
             libboost-test-dev python3 ccache lld
-      - name: Configure (no-uhd + warnings)
-        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Configure (ci-no-uhd + warnings)
+        run: env -u LD_LIBRARY_PATH cmake --preset ci-no-uhd -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
         run: |
           ccache -z
-          env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+          env -u LD_LIBRARY_PATH cmake --build --preset ci-no-uhd -j"$(nproc)"
           ccache -s
       - name: Test (unit + integration)
-        run: env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --preset ci-no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
       - name: Install & run install_consumer
         run: |
-          env -u LD_LIBRARY_PATH cmake --install build/no-uhd --prefix /tmp/openuwb-install
+          env -u LD_LIBRARY_PATH cmake --install build/ci-no-uhd --prefix /tmp/openuwb-install
           tests/integration/install_consumer/run_native_install_consumer.sh --prefix /tmp/openuwb-install
 
-  build-scalar-debug:
+  build-debug-scalar:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -58,24 +58,24 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
-          key: ccache-scalar-debug-${{ runner.os }}-${{ github.sha }}
+          key: ccache-debug-scalar-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            ccache-scalar-debug-${{ runner.os }}-
+            ccache-debug-scalar-${{ runner.os }}-
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
             libboost-test-dev python3 ccache lld
-      - name: Configure (scalar-debug)
-        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
+      - name: Configure (debug-scalar)
+        run: env -u LD_LIBRARY_PATH cmake --preset debug-scalar -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
       - name: Build
         run: |
           ccache -z
-          env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
+          env -u LD_LIBRARY_PATH cmake --build --preset debug-scalar -j"$(nproc)"
           ccache -s
       - name: Test
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/debug-scalar -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
 
   out-of-tree-check:
     runs-on: ubuntu-22.04
@@ -183,16 +183,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang lld build-essential cmake ninja-build pkg-config \
             libboost-test-dev python3
-      - name: Configure (clang, no-uhd, warnings-as-errors)
+      - name: Configure (clang, ci-no-uhd, warnings-as-errors)
         run: |
-          env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset no-uhd \
+          env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset ci-no-uhd \
             -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
-        run: env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH cmake --build --preset ci-no-uhd -j"$(nproc)"
       - name: Test (unit + integration)
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/ci-no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
 
-  asan-ubsan:
+  asan:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -202,12 +202,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
             libboost-test-dev python3
-      - name: Configure (asan-ubsan)
-        run: env -u LD_LIBRARY_PATH cmake --preset asan-ubsan -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Configure (asan)
+        run: env -u LD_LIBRARY_PATH cmake --preset asan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
-        run: env -u LD_LIBRARY_PATH cmake --build --preset asan-ubsan -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH cmake --build --preset asan -j"$(nproc)"
       - name: Test (unit)
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan-ubsan -L "tier:unit" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan -L "tier:unit" --output-on-failure -j"$(nproc)"
 
   tsan-runtime:
     runs-on: ubuntu-22.04
@@ -246,12 +246,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config binutils \
             libboost-test-dev python3
-      - name: Configure (native-avx512, no UHD, no experiments)
+      - name: Configure (release-avx512, no UHD, no experiments)
         run: |
-          env -u LD_LIBRARY_PATH cmake --preset native-avx512 \
+          env -u LD_LIBRARY_PATH cmake --preset release-avx512 \
             -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF \
             -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build (compile only; runner may lack AVX-512)
-        run: env -u LD_LIBRARY_PATH cmake --build --preset native-avx512 -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH cmake --build --preset release-avx512 -j"$(nproc)"
       - name: AVX-512 zmm isolation check
-        run: python3 tools/check_avx512_isolation.py --build-dir build/native-avx512
+        run: python3 tools/check_avx512_isolation.py --build-dir build/release-avx512

@@ -498,7 +498,7 @@ endif()
 ########################################################################
 # openuwb_test_uhd_device -- UHD-gated device contract (no USRP needed;
 # skips/short-circuits when one exists).  Only test that disappears in
-# the no-uhd preset.
+# the ci-no-uhd preset.
 ########################################################################
 if(UWB_HAVE_UHD AND TARGET openuwb_radio)
     add_executable(openuwb_test_uhd_device

@@ -3,14 +3,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify AVX-512 (zmm) instructions stay inside the whitelisted TUs.
 
-In a ``native-avx512`` build only the three AVX-512 kernel translation
+In a ``release-avx512`` build only the three AVX-512 kernel translation
 units may contain zmm-register instructions; every other object —
 in particular the baseline-ISA ``openuwb_support`` probe and the common
 code paths — must stay free of them, so binaries do not SIGILL on AVX-512
 hosts' less-capable siblings.  The whitelist mirrors
 ``SIMD_AVX512_WHITELIST`` in ``tools/check_layer_boundaries.py``.
 
-Usage: check_avx512_isolation.py [--build-dir build/native-avx512]
+Usage: check_avx512_isolation.py [--build-dir build/release-avx512]
 Exit code 0 means isolation holds; 1 means a leak (or a whitelisted TU
 that contains no zmm at all, i.e. the AVX-512 backend silently degraded).
 """
@@ -63,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--build-dir",
         type=Path,
-        default=Path("build/native-avx512"),
-        help="Build tree to scan (default: build/native-avx512)",
+        default=Path("build/release-avx512"),
+        help="Build tree to scan (default: build/release-avx512)",
     )
     args = parser.parse_args(argv)
     build_dir = args.build_dir.resolve()

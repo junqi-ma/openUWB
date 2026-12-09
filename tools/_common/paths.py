@@ -10,7 +10,7 @@ Resolution order for a build directory
 --------------------------------------
 1. ``$OPENUWB_BUILD_DIR`` (explicit override, used by CI and ABBA drivers).
 2. ``<repo>/build/<preset>`` for the presets that actually have a CMakeCache,
-   preferring ``native-avx2``.
+   preferring ``dev``.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ __all__ = [
     "find_binary",
 ]
 
-PRESETS = ("native-avx2", "native-avx512", "no-uhd", "scalar-debug")
+PRESETS = ("dev", "release-full", "release-avx512", "ci-no-uhd", "debug-scalar")
 
 _BINARY_SUBDIRS = ("apps",)
 
@@ -59,7 +59,7 @@ def build_dir(required: bool = True) -> Path | None:
         return None
     raise SystemExit(
         "no configured build directory found; configure one with "
-        "`cmake --preset native-avx2` or set OPENUWB_BUILD_DIR"
+        "`cmake --preset dev` or set OPENUWB_BUILD_DIR"
     )
 
 

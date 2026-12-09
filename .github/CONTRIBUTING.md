@@ -13,7 +13,7 @@ sudo apt-get update && sudo apt-get install -y \
 ```
 
 Optional tools:
-- **UHD (`libuhd-dev`)** — only required when building hardware USRP backends (`ENABLE_UHD_BACKEND=ON/AUTO`). Offline replay and loopback work with `no-uhd`.
+- **UHD (`libuhd-dev`)** — only required when building hardware USRP backends (`ENABLE_UHD_BACKEND=ON/AUTO`). Offline replay and loopback work with `ci-no-uhd`.
 - **`ccache` and `mold` / `lld`** — automatically detected by CMake for fast incremental builds.
 
 ### Build & Test Presets
@@ -22,15 +22,15 @@ Always run `cmake` / `ctest` with `env -u LD_LIBRARY_PATH` to avoid picking up s
 
 ```sh
 # Hardware-free build (recommended for most contributors & CI)
-env -u LD_LIBRARY_PATH cmake --preset no-uhd
-env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j
+env -u LD_LIBRARY_PATH cmake --preset ci-no-uhd
+env -u LD_LIBRARY_PATH cmake --build --preset ci-no-uhd -j
 env -u LD_LIBRARY_PATH ctest --preset pr --output-on-failure -j
 ```
 
 Other useful presets in `CMakePresets.json`:
-- `dev-avx2` — Daily development with AVX2/FMA and experiments disabled (`ctest --preset fast`, `tier:unit` only).
-- `scalar-debug` — Debug build with hand-written SIMD disabled for step-through debugging.
-- `asan-ubsan` — `-O1` build with AddressSanitizer + UndefinedBehaviorSanitizer.
+- `dev` — Daily development with AVX2/FMA and experiments disabled (`ctest --preset fast`, `tier:unit` only).
+- `debug-scalar` — Debug build (`-Og -g`) with hand-written SIMD disabled for step-through debugging.
+- `asan` — `-O1` build with AddressSanitizer + UndefinedBehaviorSanitizer.
 - `dev-rx`, `dev-tx`, `dev-radar` — Single-domain shared-library presets for fast edit/relink loops.
 
 ## Architecture & Coding Conventions
@@ -61,7 +61,7 @@ OpenUWB is licensed under **GPL-3.0-or-later** (`LICENSE`).
 ## Pull Request Checklist
 
 - [ ] Code formatted with `.clang-format`.
-- [ ] `no-uhd` preset builds cleanly (ideally with `-DUWB_ENABLE_WARNINGS=ON`) and non-heavy CTest passes.
-- [ ] `scalar-debug` or `asan-ubsan` checked for memory/UB safety when touching DSP/runtime/pointer code.
+- [ ] `ci-no-uhd` preset builds cleanly (ideally with `-DUWB_ENABLE_WARNINGS=ON`) and non-heavy CTest passes.
+- [ ] `debug-scalar` or `asan` checked for memory/UB safety when touching DSP/runtime/pointer code.
 - [ ] No `-march=native` or hardcoded local machine paths added.
 - [ ] PR description states whether changes were tested via offline replay/loopback or live hardware.

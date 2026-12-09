@@ -34,8 +34,8 @@ done
 if [ -z "$PREFIX" ]; then
     echo "SKIP: no install prefix supplied (--prefix)."
     echo "      Install the native build and re-run, e.g."
-    echo "        cmake --preset native-avx2"
-    echo "        cmake --build --preset native-avx2 && cmake --install build/native-avx2 --prefix <prefix>"
+    echo "        cmake --preset release-full"
+    echo "        cmake --build --preset release-full && cmake --install build/release-full --prefix <prefix>"
     echo "        $0 --prefix <prefix>"
     exit 77
 fi

@@ -7,9 +7,9 @@
   },
   "configurePresets": [
     {
-      "name": "native-avx2",
-      "displayName": "Native release (AVX2/FMA)",
-      "description": "Release build of the native UHD/C++ chain with the AVX2/FMA DSP kernels and the UHD backend auto-detected.",
+      "name": "release-full",
+      "displayName": "Full release (AVX2/FMA)",
+      "description": "Full Release build with AVX2/FMA DSP kernels, experiments ON, and UHD backend auto-detected.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
@@ -21,9 +21,9 @@
       }
     },
     {
-      "name": "native-avx512",
-      "displayName": "Native release (AVX-512)",
-      "description": "Release build enabling the AVX-512 DSP kernel translation unit on an AVX2/FMA baseline, with the UHD backend auto-detected.",
+      "name": "release-avx512",
+      "displayName": "Full release (AVX-512)",
+      "description": "Full Release build enabling the AVX-512 DSP kernel translation unit on an AVX2/FMA baseline, with the UHD backend auto-detected.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
@@ -35,8 +35,8 @@
       }
     },
     {
-      "name": "scalar-debug",
-      "displayName": "Scalar debug",
+      "name": "debug-scalar",
+      "displayName": "Scalar debug (-Og)",
       "description": "Debug build with the self-written SIMD kernels disabled, for reference/step-through QA. -Og keeps Debug introspection without -O0 DSP cost (Test Architecture v2).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
@@ -50,8 +50,8 @@
       }
     },
     {
-      "name": "no-uhd",
-      "displayName": "Native release (no UHD)",
+      "name": "ci-no-uhd",
+      "displayName": "CI release (no UHD)",
       "description": "Release build with the UHD device backends disabled; the replay/library/QA chain still builds and tests.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
@@ -64,7 +64,7 @@
       }
     },
     {
-      "name": "dev-avx2",
+      "name": "dev",
       "displayName": "Daily dev (Ninja, AVX2, experiments off)",
       "description": "Ninja + Release + AVX2/FMA, UHD backend auto-detected, experiments OFF: the everyday build+test loop.",
       "generator": "Ninja",
@@ -80,7 +80,7 @@
     {
       "name": "dev-rx",
       "displayName": "Dev RX only (scope=rx, shared libs)",
-      "description": "Single-domain RX/SIC shared-lib build: support+dsp+phy_hrp+sic+radio+runtime, RX apps, rx_sic/dsp_extra QA. Shared domain libraries are the default; install rules disabled.",
+      "description": "Single-domain RX/SIC shared-lib build: support+dsp+phy_hrp+sic+radio+runtime, RX apps, RX/SIC/DSP unit suites. Shared domain libraries are the default; install rules disabled.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
@@ -123,7 +123,7 @@
       }
     },
     {
-      "name": "asan-ubsan",
+      "name": "asan",
       "displayName": "ASan + UBSan (-O1, no UHD)",
       "description": "AddressSanitizer + UndefinedBehaviorSanitizer at -O1 (never -O0 for DSP loops), AUTO SIMD, UHD disabled (Test Architecture v2).",
       "generator": "Ninja",
@@ -159,24 +159,24 @@
   ],
   "buildPresets": [
     {
-      "name": "native-avx2",
-      "configurePreset": "native-avx2"
+      "name": "release-full",
+      "configurePreset": "release-full"
     },
     {
-      "name": "native-avx512",
-      "configurePreset": "native-avx512"
+      "name": "release-avx512",
+      "configurePreset": "release-avx512"
     },
     {
-      "name": "scalar-debug",
-      "configurePreset": "scalar-debug"
+      "name": "debug-scalar",
+      "configurePreset": "debug-scalar"
     },
     {
-      "name": "no-uhd",
-      "configurePreset": "no-uhd"
+      "name": "ci-no-uhd",
+      "configurePreset": "ci-no-uhd"
     },
     {
-      "name": "dev-avx2",
-      "configurePreset": "dev-avx2"
+      "name": "dev",
+      "configurePreset": "dev"
     },
     {
       "name": "dev-rx",
@@ -191,8 +191,8 @@
       "configurePreset": "dev-radar"
     },
     {
-      "name": "asan-ubsan",
-      "configurePreset": "asan-ubsan"
+      "name": "asan",
+      "configurePreset": "asan"
     },
     {
       "name": "tsan",
@@ -201,8 +201,8 @@
   ],
   "testPresets": [
     {
-      "name": "native-avx2",
-      "configurePreset": "native-avx2",
+      "name": "release-full",
+      "configurePreset": "release-full",
       "execution": {
         "jobs": 8
       },
@@ -216,8 +216,8 @@
       }
     },
     {
-      "name": "native-avx512",
-      "configurePreset": "native-avx512",
+      "name": "release-avx512",
+      "configurePreset": "release-avx512",
       "execution": {
         "jobs": 8
       },
@@ -231,8 +231,8 @@
       }
     },
     {
-      "name": "scalar-debug",
-      "configurePreset": "scalar-debug",
+      "name": "debug-scalar",
+      "configurePreset": "debug-scalar",
       "execution": {
         "jobs": 8
       },
@@ -246,8 +246,8 @@
       }
     },
     {
-      "name": "no-uhd",
-      "configurePreset": "no-uhd",
+      "name": "ci-no-uhd",
+      "configurePreset": "ci-no-uhd",
       "execution": {
         "jobs": 8
       },
@@ -261,8 +261,8 @@
       }
     },
     {
-      "name": "dev-avx2",
-      "configurePreset": "dev-avx2",
+      "name": "dev",
+      "configurePreset": "dev",
       "execution": {
         "jobs": 8
       },
@@ -321,8 +321,8 @@
       }
     },
     {
-      "name": "asan-ubsan",
-      "configurePreset": "asan-ubsan",
+      "name": "asan",
+      "configurePreset": "asan",
       "execution": {
         "jobs": 8
       },
@@ -352,7 +352,7 @@
     },
     {
       "name": "fast",
-      "configurePreset": "dev-avx2",
+      "configurePreset": "dev",
       "execution": {
         "jobs": 8
       },
@@ -367,7 +367,7 @@
     },
     {
       "name": "pr",
-      "configurePreset": "dev-avx2",
+      "configurePreset": "dev",
       "execution": {
         "jobs": 8
       },
@@ -382,7 +382,7 @@
     },
     {
       "name": "mc",
-      "configurePreset": "dev-avx2",
+      "configurePreset": "dev",
       "execution": {
         "jobs": 8
       },

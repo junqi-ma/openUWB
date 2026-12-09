@@ -11,8 +11,8 @@ Describe the motivation and scope of this PR.
 
 ## Verification
 
-- [ ] Built and tested with `no-uhd` preset (`ctest --preset pr` — tier:unit+tier:integration)
-- [ ] Verified `scalar-debug` or `asan-ubsan` (for DSP/runtime/memory changes)
+- [ ] Built and tested with `ci-no-uhd` preset (`ctest --preset pr` — tier:unit+tier:integration)
+- [ ] Verified `debug-scalar` or `asan` (for DSP/runtime/memory changes)
 - [ ] Preserved unidirectional domain layering and did not add `-march=native`
 - [ ] Verification scope clearly stated:
   - [ ] Software / offline replay / loopback only

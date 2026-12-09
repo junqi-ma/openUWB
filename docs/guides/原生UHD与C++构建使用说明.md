@@ -8,29 +8,30 @@
 ## 构建与测试
 
 ```sh
-env -u LD_LIBRARY_PATH cmake --preset native-avx2
-env -u LD_LIBRARY_PATH cmake --build --preset native-avx2 -j
-env -u LD_LIBRARY_PATH ctest --preset native-avx2 --output-on-failure
+env -u LD_LIBRARY_PATH cmake --preset dev
+env -u LD_LIBRARY_PATH cmake --build --preset dev -j
+env -u LD_LIBRARY_PATH ctest --preset fast
 ```
 
 | 预设 | 用途 |
 | --- | --- |
-| `native-avx2` | Release + AVX2/FMA 基线，UHD 自动探测;日常开发与验收默认档 |
-| `dev-avx2` | Release + AVX2/FMA，实验目标关闭（`UWB_BUILD_EXPERIMENTS=OFF`），日常编译 + `ctest --preset fast`（`tier:unit`）闭环的变体 |
+| `dev` | 日常开发默认档：Release + AVX2/FMA，实验目标关闭（`UWB_BUILD_EXPERIMENTS=OFF`），配合 `ctest --preset fast` / `pr` |
 | `dev-rx` | 仅 RX/SIC/radio/runtime 域（`UWB_DEV_SCOPE=rx`），独立 `build/dev-rx` |
 | `dev-tx` | 仅 TX/PHY 调制域（`UWB_DEV_SCOPE=tx`），含 HRP 调制 QA 与 benchmark |
 | `dev-radar` | 仅 radar/sensing 域（`UWB_DEV_SCOPE=radar`），含 sensing/radio QA 与 pipeline runner |
-| `native-avx512` | Release + AVX-512 宽内核 TU（基线仍是 AVX2/FMA） |
-| `scalar-debug` | Debug + 关闭自写 SIMD 内核，用于单步与参考对照 |
-| `no-uhd` | Release 且不构建 UHD 后端；回放、库和全部非硬件测试仍可运行 |
+| `release-full` | 完整 Release + AVX2/FMA 基线，含全部实验与 benchmark，UHD 自动探测 |
+| `release-avx512` | 完整 Release + AVX-512 宽内核 TU（基线仍是 AVX2/FMA） |
+| `debug-scalar` | Debug（`-Og -g`）+ 关闭自写 SIMD 内核，用于单步与参考对照 |
+| `ci-no-uhd` | Release 且不构建 UHD 后端；回放、库和全部非硬件测试仍可运行（CI 主门禁） |
+| `asan` / `tsan` | `-O1 -g` + ASan/UBSan 或 TSan 检测 |
 
 三个单域预设 `dev-rx` / `dev-tx` / `dev-radar` 默认设置
 `UWB_DEV_SHARED_LIBS=ON`，改库实现只重链 `.so`，不重链全部 QA 可执行文件；
-`dev-avx2` 如需共享库可自行追加 `-DUWB_DEV_SHARED_LIBS=ON`。交付预设
-（`native-avx2` / `native-avx512` / `no-uhd` / `scalar-debug`）保持静态库。
+`dev` 如需共享库可自行追加 `-DUWB_DEV_SHARED_LIBS=ON`。交付预设
+（`release-full` / `release-avx512` / `ci-no-uhd` / `debug-scalar`）保持静态库。
 
 所有预设现在使用 Ninja 生成器（Stage 1）。首次切换到 Ninja 后，请删除旧的
-Makefile build 目录（如 `build/native-avx2`）并重新配置。QA/lib/apps 目标默认启用
+Makefile build 目录（如 `build/release-full`）并重新配置。QA/lib/apps 目标默认启用
 预编译头（`UWB_ENABLE_PCH=ON`）；可用 ccache 时自动探测并加速
 （`UWB_USE_CCACHE=ON`）。
 
@@ -155,7 +156,7 @@ base_dir = /path/to/openUWB
 
 ### SIMD 自动选择
 
-同一分支包含 AVX2 和 AVX-512 内核。`native-avx2` / `native-avx512` 预设显式
+同一分支包含 AVX2 和 AVX-512 内核。`release-full` / `release-avx512` 预设显式
 指定档位；自行配置时 `AUTO` 会检查编译器能力与所有可见逻辑 CPU 的标志，并在
 `UWB SIMD:` 日志中输出 `selected` 和 `required_isa`。
 
@@ -206,7 +207,7 @@ build 目录提供，不再安装；辅助/离线工具源码在 `apps/tools/`�
 直接启动 C++ 程序（省略 `--replay` 会连接硬件）：
 
 ```sh
-build/native-avx2/apps/openuwb_rx \
+build/release-full/apps/openuwb_rx \
   --replay /path/to/capture.sc16 --workers 4 --sync locked --period-ms 5
 ```
 
@@ -273,7 +274,7 @@ build/native-avx2/apps/openuwb_rx \
 为 6.468 ppm，而 live 默认取物理上限常量；调用时显式容差决定实际准入。
 
 **Python 包装入口有区别**：`tools/rx/live_dw3000_packets.py` 仍显式传入默认
-`--cir auto`。它复用 `$OPENUWB_BUILD_DIR` 或 `build/native-avx2`，构建目标为
+`--cir auto`。它复用 `$OPENUWB_BUILD_DIR` 或 `build/release-full`，构建目标为
 `openuwb_rx`（不再创建私有 `build-live-wrapper` 目录）。
 兼容入口之外的 C++ 参数通过 `--` 传入，例如：
 
@@ -298,7 +299,7 @@ python3 tools/rx/live_dw3000_packets.py --replay /path/to/capture.sc16 \
 ## 安装与 C++ 消费者
 
 ```sh
-cmake --install build/native-avx2 --prefix /tmp/openuwb-install
+cmake --install build/release-full --prefix /tmp/openuwb-install
 env -u LD_LIBRARY_PATH tests/integration/install_consumer/run_native_install_consumer.sh \
   --prefix /tmp/openuwb-install
 ```

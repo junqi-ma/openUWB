@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # OPENUWB_BUILD_DIR still wins, so an existing preset build is reused as-is.
 # (tools/_common/paths.py is for read-only discovery; this wrapper creates the
 # tree, so it names the default explicitly.)
-BUILD = Path(os.environ.get('OPENUWB_BUILD_DIR') or (ROOT / 'build' / 'native-avx2'))
+BUILD = Path(os.environ.get('OPENUWB_BUILD_DIR') or (ROOT / 'build' / 'release-full'))
 
 
 def main() -> int:

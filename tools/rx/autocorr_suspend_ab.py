@@ -395,9 +395,9 @@ def build_cache_note(binary: str) -> Dict[str, Any]:
         "cache_file": cache if os.path.exists(cache) else None,
         "cmake_entries": {},
         "reproduction": (
-            "cmake --preset native-avx2 "
+            "cmake --preset release-full "
             "-DCMAKE_BUILD_TYPE=Release -DENABLE_UHD_BACKEND=ON && "
-            "cmake --build --preset native-avx2 -j4; "
+            "cmake --build --preset release-full -j4; "
             "every run used env -u LD_LIBRARY_PATH"),
     }
     if not note["cache_file"]:

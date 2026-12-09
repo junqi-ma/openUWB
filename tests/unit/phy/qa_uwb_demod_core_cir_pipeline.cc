@@ -557,5 +557,5 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
 // ---------------------------------------------------------------------------
 // P2: CIR soft-chip FIR SIMD — kernel consistency vs multi-acc reference,
 // golden soft-chip / CIR tolerances, and a small microbench of the three
-// candidates (a=MultiAcc8, b=VOLK, c=AVX2 fixed-38).
+// candidates (a=MultiAcc8, b=vec_ops, c=AVX2 fixed-38).
 // ---------------------------------------------------------------------------

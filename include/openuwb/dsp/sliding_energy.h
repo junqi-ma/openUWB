@@ -14,8 +14,8 @@
  *   2. preamble detection -- normalized matched-filter correlation score
  *
  * The GNU Radio blocks in this module are thin adapters that call these
- * functions.  The hot correlation loops use VOLK (the standalone SIMD
- * abstraction library that GNU Radio builds on) for vectorization; VOLK is a
+ * functions.  The hot correlation loops use the dsp vec_ops primitives
+ * for vectorization; vec_ops is a
  * separate low-level library, not the GNU Radio runtime.
  *
  * All constants were taken from the MATLAB reference implementation in

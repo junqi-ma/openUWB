@@ -42,8 +42,8 @@ constexpr int group_index(KernelGroup g) noexcept
  *   Sync           yes  real-template 8-lag dot -36%/lag, SFD fold -41%,
  *                       element-wise accumulate/sub -62% (small n) and
  *                       -11..-12% (135k samples), scale -23..-35%.
- *   Cfo            no   the rotation is VOLK-owned (volk_32fc_x2_multiply /
- *                       volk_32fc_s32fc_multiply); not converted this round.
+ *   Cfo            no   the rotation uses the dsp vec_ops elementwise
+ *                       multiply/scale primitives; not converted this round.
  *   Cir            no   the 512-bit complex MAC is SLOWER here: fixed-52
  *                       payload dot +29%, fixed-38 CIR FIR +95%.
  *   SicReconstruct no   the 20-tap pulse accumulation is store-forwarding

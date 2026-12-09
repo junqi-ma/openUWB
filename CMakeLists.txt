@@ -26,7 +26,6 @@ set(UWB_DATA_DIR ${CMAKE_INSTALL_DATADIR}/openuwb)
 # Primary package: find_package(OpenUWB CONFIG REQUIRED) + openuwb::* targets.
 set(OPENUWB_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/OpenUWB)
 
-find_package(Volk REQUIRED)
 find_package(Threads REQUIRED)
 if(BUILD_TESTING)
     find_package(Boost REQUIRED COMPONENTS unit_test_framework)

@@ -10,7 +10,7 @@ target_include_directories(openuwb_support PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>
     $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
     $<INSTALL_INTERFACE:include>)
-target_link_libraries(openuwb_support PUBLIC Volk::volk Threads::Threads)
+target_link_libraries(openuwb_support PUBLIC Threads::Threads)
 target_compile_features(openuwb_support PUBLIC cxx_std_17)
 target_compile_options(openuwb_support PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 set_target_properties(openuwb_support PROPERTIES POSITION_INDEPENDENT_CODE ON)

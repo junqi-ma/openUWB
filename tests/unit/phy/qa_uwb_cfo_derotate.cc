@@ -37,7 +37,7 @@
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include <algorithm>
 #include <array>
@@ -115,20 +115,14 @@ void derotate_range_two_pass_legacy(std::complex<float>* dst,
         const std::complex<float>* src_ptr = src + b0 + k_start;
         const std::complex<float>* table_ptr = table.data() + k_start;
 
-        volk_32fc_x2_multiply_32fc(reinterpret_cast<lv_32fc_t*>(dst_ptr),
-                                   reinterpret_cast<const lv_32fc_t*>(src_ptr),
-                                   reinterpret_cast<const lv_32fc_t*>(table_ptr),
-                                   static_cast<unsigned>(len));
+        openuwb::dsp::mul_cf32(dst_ptr, src_ptr, table_ptr, len);
 
         if (b0 != 0) {
             const double phase = -w * static_cast<double>(b0);
             const float ar = static_cast<float>(std::cos(phase));
             const float ai = static_cast<float>(std::sin(phase));
-            volk_32fc_s32fc_multiply_32fc(
-                reinterpret_cast<lv_32fc_t*>(dst_ptr),
-                reinterpret_cast<const lv_32fc_t*>(dst_ptr),
-                lv_cmake(ar, ai),
-                static_cast<unsigned>(len));
+            openuwb::dsp::scale_cf32(
+                dst_ptr, dst_ptr, std::complex<float>(ar, ai), len);
         }
     }
 }

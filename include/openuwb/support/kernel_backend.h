@@ -41,7 +41,7 @@ enum class KernelGroup : int {
     /** D1: real-template dots, SFD fold, element-wise complex ops.
      *  Shared by the demodulator and by every SIC path that reuses comm_rx. */
     Sync = 0,
-    /** D3: CFO table rotation (VOLK-owned today; kept for attribution). */
+    /** D3: CFO table rotation (dsp vec_ops today; kept for attribution). */
     Cfo = 1,
     /** D2: fixed-38 CIR FIR and the fused PHR/payload CMF dots. */
     Cir = 2,

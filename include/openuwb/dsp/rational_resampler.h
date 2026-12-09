@@ -23,7 +23,6 @@
  *
  * Kernels (kernel_name()):
  *   scalar_macroblock       — reference FIR + 65-out macroblock schedule
- *   volk_macroblock         — VOLK FIR + macroblock
  *   avx2_fma_macroblock     — AVX2/FMA FIR + macroblock (default if built)
  *   *_legacy                — per-output loop (Phase-2 baseline for A/B)
  *
@@ -70,8 +69,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#include <volk/volk.h>
 
 #include <openuwb/support/simd.h>
 #include <openuwb/support/timing.h>
@@ -195,9 +192,7 @@ public:
 
     void force_scalar_kernel();
 
-    void enable_volk_kernel();
-
-    /** Force kernel for A/B: scalar|scalar_legacy|volk|volk_legacy|avx2|avx512|default */
+    /** Force kernel for A/B: scalar|scalar_legacy|avx2|avx512|default */
     void set_kernel(const std::string& name);
 
     void enable_profiling(bool on);
@@ -403,7 +398,7 @@ public:
 private:
     using Clock = openuwb::timing::Clock;
 
-    enum class FirKind { Scalar, Volk, Avx2, Avx512 };
+    enum class FirKind { Scalar, Avx2, Avx512 };
     enum class LoopKind { Legacy, Macroblock };
 
     // Lazy MT schedule-scratch geometry (2026-11-11 round 2, A1).
@@ -470,14 +465,14 @@ private:
     bool have_current_;
     std::complex<float> current_;
     bool flush_mode_;
-    FirKind fir_kind_ = FirKind::Volk;
+    FirKind fir_kind_ = FirKind::Scalar;
     LoopKind loop_kind_ = LoopKind::Macroblock;
     // FC32 (process()) uses AVX-512 only when explicitly forced with
     // set_kernel("avx512").  The default AVX-512 selection is for the SC16
     // production path; the FC32 GR path measured ~6-8% slower for H_pad
     // 16/32, so it stays on AVX2 unless the caller asks for the wide kernel.
     bool fc32_use_avx512_ = false;
-    const char* kernel_name_ = "volk_macroblock";
+    const char* kernel_name_ = "scalar_macroblock";
     // RS-5: optional one-shot transposed window kernel (explicit switch).
     bool transposed_enabled_ = false;
     std::unique_ptr<TransposedKernel> transposed_;
@@ -524,10 +519,6 @@ private:
     static inline std::complex<float> fir_scalar_sc16(const float* trev_dup_scaled,
                                              const std::complex<int16_t>* win,
                                              size_t H) noexcept;
-
-    static std::complex<float> fir_volk(const float* trev,
-                               const std::complex<float>* win,
-                               size_t H);
 
 #if UWB_RESAMP_HAVE_AVX2
 

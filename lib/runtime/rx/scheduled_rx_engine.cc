@@ -19,7 +19,6 @@
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
 #include <openuwb/support/timing.h>
-#include <volk/volk.h>
 
 #include <algorithm>
 #include <chrono>
@@ -363,9 +362,6 @@ int ScheduledRxEngine::effective_dsp_workers() const
 
 bool ScheduledRxEngine::initialize(std::unique_ptr<IRxStreamSource> custom_source)
 {
-    // Ensure VOLK alignment mask is initialized when running outside GNU Radio scheduler
-    (void)volk_get_alignment();
-
     const int n_workers = effective_dsp_workers();
 
     // Fail closed (contract §1.4): an explicit affinity list must describe

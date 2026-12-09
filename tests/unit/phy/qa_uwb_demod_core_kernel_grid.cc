@@ -22,7 +22,7 @@ std::complex<float> cir_fir_serial_ref(const std::complex<float>* rx_win,
 
 } // namespace
 
-BOOST_AUTO_TEST_CASE(test_demod_core_timing_volk_dot_agrees_with_scalar)
+BOOST_AUTO_TEST_CASE(test_demod_core_timing_vec_dot_agrees_with_scalar)
 {
     constexpr size_t N = 1016;
     std::mt19937 rng(0x71A11u);
@@ -170,7 +170,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_kernels_agree)
         const auto ref = cir_fir_serial_ref(win, values.data(), T);
 
         const auto a = cir_fir::dot_multi_acc8(win, h_conj, T);
-        const auto b = cir_fir::dot_volk(win, values_nat, T);
+        const auto b = openuwb::dsp::conjugate_dot(win, values_nat, T);
         const auto c = cir_fir::dot_avx2_fixed38(win, h_conj, T);
 
         auto check_close = [&](std::complex<float> x, const char* name) {
@@ -179,7 +179,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_kernels_agree)
                 d < 1e-4f, name << " vs serial ref abs-diff=" << d << " off=" << off);
         };
         check_close(a, "MultiAcc8");
-        check_close(b, "VOLK");
+        check_close(b, "VecDot");
         check_close(c, "Avx2Fixed38");
     }
 }
@@ -303,13 +303,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_fir_microbench)
     };
 
     const double ua = time_kernel(cir_fir::Kernel::MultiAcc8, "a_MultiAcc8");
-    const double ub = time_kernel(cir_fir::Kernel::Volk, "b_VOLK");
     const double uc = time_kernel(cir_fir::Kernel::Avx2Fixed, "c_Avx2Fixed38");
-    std::cout << "[P2 FIR microbench] summary a=" << ua << " b=" << ub << " c=" << uc
+    std::cout << "[P2 FIR microbench] summary a=" << ua << " c=" << uc
               << " us (default kernel=" << static_cast<int>(cir_fir::kDefaultKernel)
               << ")\n";
     BOOST_CHECK_GT(ua, 0.0);
-    BOOST_CHECK_GT(ub, 0.0);
     BOOST_CHECK_GT(uc, 0.0);
 
     // 203776-sample scheduling window: re-run full CIR stage on a truncated

@@ -511,7 +511,6 @@ if(UWB_ENABLE_BENCHMARKS OR UWB_DEV_SCOPE STREQUAL "tx")
 add_executable(benchmark_hrp_mod ${UWB_BENCH_DIR}/benchmark_hrp_mod.cc)
 target_link_libraries(benchmark_hrp_mod
     openuwb_phy_hrp
-    Volk::volk
 )
 add_test(NAME uwb_benchmark_hrp_mod
     COMMAND benchmark_hrp_mod 4 32)

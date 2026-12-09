@@ -187,6 +187,14 @@ LOG_FPRINTF_STDERR_RE = re.compile(r"fprintf\s*\(\s*stderr\b")
 # (Historical mentions in docs/ are prose and stay out of scope.)
 GR_COMPLEX_RE = re.compile(r"\bgr_complex\b")
 
+# [VOLK] libvolk is removed (Stage B1): no volk header, link target, package
+# lookup or volk_* kernel symbol may reappear in build/code sources.
+VOLK_RE = re.compile(
+    r"volk/volk\.h|Volk::volk|find_package\s*\(\s*Volk\b|"
+    r"volk_(?:32f|64f|get_alignment)|-lvolk\b"
+)
+
+
 # [INTERNAL] private SIC/sensing implementation headers must stay private.
 INTERNAL_PRIVATE_INC_RE = re.compile(
     r'#\s*include\s+[<"][^>"]*(?:lib/)?(?:sic|sensing)/internal/[^>"]+[>"]'
@@ -533,6 +541,40 @@ def check_repo(root: Path) -> list[str]:
                 errors.append(
                     f"[COMPLEX] {rel}:{lineno}: gr_complex is forbidden "
                     f"(use std::complex<float>): {code_line.strip()}"
+                )
+
+
+    # 4m. [VOLK] no libvolk anywhere in build or code sources.
+    _volk_files: list[tuple[str, Path]] = list(
+        iter_cpp_files(root, ("include", "lib", "apps"))
+    )
+    for _cmake_rel in ("CMakeLists.txt",):
+        _p = root / _cmake_rel
+        if _p.exists():
+            _volk_files.append((_cmake_rel, _p))
+    for _base in (root / "cmake", root / "lib", root / "apps", root / "include"):
+        if not _base.exists():
+            continue
+        for _dirpath, _dirs, _fns in os.walk(_base):
+            _dirs[:] = [d for d in _dirs if d not in ("build", ".git")]
+            for _fn in sorted(_fns):
+                if _fn == "CMakeLists.txt" or _fn.endswith((".cmake", ".cmake.in")):
+                    _p = Path(_dirpath) / _fn
+                    _volk_files.append((_p.relative_to(root).as_posix(), _p))
+    for rel, path in sorted(set(_volk_files)):
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        if path.suffix in (".h", ".hpp", ".c", ".cc", ".cpp"):
+            scan_text = strip_comments_and_strings(raw)
+        else:
+            scan_text = "\n".join(
+                ln.split("#", 1)[0] if not ln.lstrip().startswith("#") else ""
+                for ln in raw.splitlines()
+            )
+        for lineno, code_line in enumerate(scan_text.splitlines(), 1):
+            if VOLK_RE.search(code_line):
+                errors.append(
+                    f"[VOLK] {rel}:{lineno}: libvolk is forbidden "
+                    f"(use openuwb::dsp vec_ops): {code_line.strip()}"
                 )
 
     # 5. CMake link boundary checks

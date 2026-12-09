@@ -104,19 +104,18 @@ enum class SicSupportMode : uint8_t { ConfiguredNominal = 0, ConfirmedLegacy = 1
 constexpr size_t kSicMaxPaths = 16;
 
 // Round-trip notes: no gnuradio headers, no Eigen.  Detection is
-// VOLK-vectorized (volk_32fc_x2_conjugate_dot_prod_32fc_u for the template
-// correlation); the segment self-energy is a precomputed double-precision
+// vectorized with the dsp vec_ops primitives (conjugate_dot_cf32 for the
+// template correlation); the segment self-energy is a precomputed double-precision
 // prefix sum of |y|^2 (one indexed difference per lag) rather than a second
-// per-lag VOLK dot.  The reconstruction combine is VOLK 32fc
-// (volk_64f_convert_32f to narrow the double accumulation, then
-// volk_32fc_x2_multiply_32fc with a block-decomposed float32 CFO ramp).  The
+// per-lag vec_ops dot.  The reconstruction combine is vec_ops 32fc
+// (convert_f64_to_f32 to narrow the double accumulation, then mul_cf32
+// with a block-decomposed float32 CFO ramp).  The
 // final gain fit solves the M x K least squares by Householder QR of A (NO
 // normal equations, NO explicit inverse) and reports cond(A) computed from the
 // singular values of the K x K factor R (A = QR, Q orthogonal => cond2(A) ==
 // cond2(R) exactly) via a self-contained one-sided complex Jacobi SVD.  The old
 // max|R_kk|/min|R_kk| diagonal ratio was NOT cond(A) and has been removed; see
-// `SicResult::gain_condition`.  VOLK is already a link dependency of
-// gnuradio-uwb, so this adds no new wiring.  The fractional-refine seed solve
+// `SicResult::gain_condition`.  The fractional-refine seed solve
 // Performance/cache toggles (not part of the frozen model hash).
 struct SicPerfOptions {
     bool refine_diag = true;
@@ -445,7 +444,7 @@ struct SicScratch {
     // Float32 CFO ramp for the reconstruction combine and its fixed block base
     // ramp: rot_f[b*B + j] = rot_base[j] * blockphase_b.  Building the ramp this
     // way replaces the previous serial per-sample double recurrence (which cost
-    // ~0.39 ms over the ~65k-sample reconstruction window) with one VOLK 32fc
+    // ~0.39 ms over the ~65k-sample reconstruction window) with one vec_ops 32fc
     // scalar multiply per block, re-anchored absolutely every block so the phase
     // error stays at float32 rounding (~1.4e-7 max vs the double ramp) instead
     // of accumulating over the whole window.
@@ -458,11 +457,11 @@ struct SicScratch {
     // Sliding-window self-energy prefix of |y|^2 (absolute index, double
     // precision): energy_prefix[i] = sum_{k<i} |y[k]|^2.  The detection
     // normalization ||y[d..d+Ls)||^2 = energy_prefix[d+Ls] - energy_prefix[d]
-    // is then ONE indexed difference per lag instead of a second per-lag VOLK
+    // is then ONE indexed difference per lag instead of a second per-lag vec_ops
     // conjugate dot <seg,seg>, halving the detection work with (double-exact)
     // identical normalization.  Sized by prepare_sic_core to cover every lag
     // the prepared ROI + repetition geometry can query; any query outside it
-    // falls back to the exact legacy VOLK self-dot, so a runtime ROI/window
+    // falls back to the exact legacy vec_ops self-dot, so a runtime ROI/window
     // change stays correct.  Size is O(ROI + reps*sps) doubles.
     std::vector<double> energy_prefix;
 
@@ -584,7 +583,7 @@ UWB_API bool self_energy_geometry_matches(int64_t fit_lo,
 // Returns false when the scratch cannot hold the table.
 UWB_API bool fill_self_energy_for_test(SicScratch& scratch);
 
-// One grid point: cached table value versus a fresh VOLK self-dot of the
+// One grid point: cached table value versus a fresh vec_ops self-dot of the
 // live column.  *geometry_match is the production predicate above.  Returns
 // false when the table is not ready, the relative delay is not an in-range
 // integer, or oi is outside 0..20.  The live column is built from the

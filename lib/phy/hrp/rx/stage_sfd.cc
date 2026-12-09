@@ -235,7 +235,7 @@ bool stage_sfd(const std::complex<float>* rx,
     const bool par_only = profile.timing.sfd_par_only;
 
     const SyncMatchedFilter sync_filter(
-        template_wf.data(), sym, real_taps, sparse_tmpl, /*volk_complex=*/false);
+        template_wf.data(), sym, real_taps, sparse_tmpl, /*complex_dot=*/false);
     double sync_energy = 0.0;
     if (sparse_tmpl) {
         sync_energy = static_cast<double>(sparse_tmpl->code_energy);

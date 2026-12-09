@@ -610,7 +610,7 @@ BOOST_AUTO_TEST_CASE(test_sic_perf_r01_self_energy_geometry)
     }
 
     // A stale stamp must not use a planted denominator.  Restoring the live
-    // VOLK path keeps the committed waveform.
+    // vec_ops path keeps the committed waveform.
     {
         Fixture f = make_fixture(10, 8, static_cast<int64_t>(kPre), 64, 64, 1, 8, 8, 100);
         const std::vector<Path> paths = { { 0.0, cplx(1.f, 0.f) } };

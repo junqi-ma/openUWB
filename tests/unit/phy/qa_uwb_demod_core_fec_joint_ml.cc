@@ -351,7 +351,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_real_sync_dot_numeric_equivalence)
                                0.2f * std::sin(static_cast<float>(i) * 0.29f));
     }
 
-    // Verify 4-lag AVX2 dot vs VOLK across 64 candidate offsets
+    // Verify 4-lag AVX2 dot vs vec_ops across 64 candidate offsets
     for (size_t lag = 0; lag < 64; lag += 4) {
         std::complex<float> v_out[4];
         for (size_t j = 0; j < 4; ++j) {

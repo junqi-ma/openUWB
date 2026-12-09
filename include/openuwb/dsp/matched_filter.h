@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 #include <complex>
 #include <cstddef>
 
 namespace openuwb { namespace dsp {
 
 // A lag points to the first sample aligned with taps[0]. Keep the scalar
-// reference and VOLK reductions separate because their accumulation differs.
+// reference and vec_ops reductions separate because their accumulation differs.
 inline std::complex<float> conjugate_dot_scalar(const std::complex<float>* input,
                                                 const std::complex<float>* taps,
                                                 size_t count)
@@ -24,11 +24,7 @@ inline void conjugate_dot_into(std::complex<float>& out,
                                const std::complex<float>* taps,
                                size_t count)
 {
-    if (count != 0)
-        volk_32fc_x2_conjugate_dot_prod_32fc(
-            &out, input, taps, static_cast<unsigned int>(count));
-    else
-        out = {};
+    out = conjugate_dot_cf32(input, taps, count);
 }
 
 inline std::complex<float> conjugate_dot(const std::complex<float>* input,

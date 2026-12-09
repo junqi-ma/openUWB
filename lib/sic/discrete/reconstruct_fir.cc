@@ -20,7 +20,7 @@
 #include <cstring>
 #include <limits>
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include "internal/common_math.h"
 #include "internal/simd_kernels.h"
@@ -393,8 +393,8 @@ bool apply_discrete_cir_impl(
                        static_cast<float>(bstate.base_i));
         const cf* const src = acc + (j - clip_lo);
         const unsigned nrot = static_cast<unsigned>(count);
-        volk_32fc_s32fc_multiply_32fc(tmp, rotation.data() + j0, block, nrot);
-        volk_32fc_x2_multiply_32fc(recon + j, src, tmp, nrot);
+        openuwb::dsp::scale_cf32(tmp, rotation.data() + j0, block, nrot);
+        openuwb::dsp::mul_cf32(recon + j, src, tmp, nrot);
         j += static_cast<int64_t>(count);
     }
     for (int64_t j = clip_lo; j < clip_hi; ++j) {

@@ -164,17 +164,7 @@ void RationalResamplerLmCore<Interp, Decim>::force_scalar_kernel()
     fc32_use_avx512_ = false;
     kernel_name_ = "scalar_macroblock";
 }
-template <uint32_t Interp, uint32_t Decim>
-void RationalResamplerLmCore<Interp, Decim>::enable_volk_kernel()
-{
-    transposed_enabled_ = false;
-    fir_kind_ = FirKind::Volk;
-    loop_kind_ = LoopKind::Macroblock;
-    fc32_use_avx512_ = false;
-    kernel_name_ = "volk_macroblock";
-}
-
-/** Force kernel for A/B: scalar|scalar_legacy|volk|volk_legacy|avx2|avx512|default */
+/** Force kernel for A/B: scalar|scalar_legacy|avx2|avx512|default */
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::set_kernel(const std::string& name)
 {
@@ -207,13 +197,6 @@ void RationalResamplerLmCore<Interp, Decim>::set_kernel(const std::string& name)
         loop_kind_ = LoopKind::Legacy;
         fc32_use_avx512_ = false;
         kernel_name_ = "scalar_legacy";
-    } else if (name == "volk" || name == "volk_macroblock") {
-        enable_volk_kernel();
-    } else if (name == "volk_legacy") {
-        fir_kind_ = FirKind::Volk;
-        loop_kind_ = LoopKind::Legacy;
-        fc32_use_avx512_ = false;
-        kernel_name_ = "volk_legacy";
     } else if (name == "default") {
         select_default_kernel();
     } else if (name == "avx2" || name == "avx2_fma_macroblock") {
@@ -223,7 +206,7 @@ void RationalResamplerLmCore<Interp, Decim>::set_kernel(const std::string& name)
         fc32_use_avx512_ = false;
         kernel_name_ = "avx2_fma_macroblock";
 #else
-        enable_volk_kernel();
+        force_scalar_kernel();
 #endif
     } else if (name == "avx512" || name == "avx512_fma_macroblock") {
 #if UWB_RESAMP_HAVE_AVX512
@@ -971,9 +954,9 @@ void RationalResamplerLmCore<Interp, Decim>::select_default_kernel()
     kernel_name_ = "avx2_fma_macroblock";
     return;
 #endif
-    fir_kind_ = FirKind::Volk;
+    fir_kind_ = FirKind::Scalar;
     loop_kind_ = LoopKind::Macroblock;
-    kernel_name_ = "volk_macroblock";
+    kernel_name_ = "scalar_macroblock";
 }
 template <uint32_t Interp, uint32_t Decim>
 void RationalResamplerLmCore<Interp, Decim>::update_hist_from_work(size_t total_w)
@@ -1148,13 +1131,6 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_scalar_sc16(cons
         acc_im += h * static_cast<float>(win[q].imag());
     }
     return std::complex<float>(acc_re, acc_im);
-}
-template <uint32_t Interp, uint32_t Decim>
-std::complex<float> RationalResamplerLmCore<Interp, Decim>::fir_volk(const float* trev,
-                           const std::complex<float>* win,
-                           size_t H)
-{
-    return fir_scalar(trev, win, H);
 }
 #if UWB_RESAMP_HAVE_AVX2
 template <uint32_t Interp, uint32_t Decim>
@@ -1456,8 +1432,7 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window_sc16(u
                               const std::complex<int16_t>* win_oldest) const
 {
     switch (fir_kind_) {
-    case FirKind::Scalar:
-    case FirKind::Volk: {
+    case FirKind::Scalar: {
         const float* trev_dup_scaled =
             arms_rev_dup_scaled_.data() +
             static_cast<size_t>(arm_idx) * (2 * H_pad_);
@@ -1511,11 +1486,6 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window(uint32
             arms_rev_.data() + static_cast<size_t>(arm_idx) * H_;
         return fir_scalar(trev, win_oldest, H_);
     }
-    case FirKind::Volk: {
-        const float* trev =
-            arms_rev_pad_.data() + static_cast<size_t>(arm_idx) * H_pad_;
-        return fir_volk(trev, win_oldest, H_);
-    }
     case FirKind::Avx2:
 #if UWB_RESAMP_HAVE_AVX2
     {
@@ -1527,7 +1497,7 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window(uint32
     {
         const float* trev =
             arms_rev_pad_.data() + static_cast<size_t>(arm_idx) * H_pad_;
-        return fir_volk(trev, win_oldest, H_);
+        return fir_scalar(trev, win_oldest, H_);
     }
 #endif
     case FirKind::Avx512:
@@ -1541,7 +1511,7 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window(uint32
 #else
             const float* trev = arms_rev_pad_.data() +
                                 static_cast<size_t>(arm_idx) * H_pad_;
-            return fir_volk(trev, win_oldest, H_);
+            return fir_scalar(trev, win_oldest, H_);
 #endif
         }
         {
@@ -1554,7 +1524,7 @@ std::complex<float> RationalResamplerLmCore<Interp, Decim>::filter_window(uint32
     {
         const float* trev =
             arms_rev_pad_.data() + static_cast<size_t>(arm_idx) * H_pad_;
-        return fir_volk(trev, win_oldest, H_);
+        return fir_scalar(trev, win_oldest, H_);
     }
 #endif
     }

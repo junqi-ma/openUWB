@@ -412,12 +412,11 @@ BOOST_AUTO_TEST_CASE(test_core_kernel_name_and_scalar_match)
     const auto& taps = quality_taps();
     RationalResampler65_48Core core_def(taps);
     const std::string kn = core_def.kernel_name();
-    BOOST_CHECK(kn.find("volk") != std::string::npos ||
-                kn.find("scalar") != std::string::npos ||
+    BOOST_CHECK(kn.find("scalar") != std::string::npos ||
                 kn.find("avx2") != std::string::npos ||
                 kn.find("avx512") != std::string::npos);
 
-    // Default (AVX2/VOLK macroblock) vs forced scalar — sample-exact within ulps.
+    // Default (AVX2 macroblock) vs forced scalar — sample-exact within ulps.
     const auto x = load_cf32(find_golden_base("impulse") + "_in.cf32");
     RationalResampler65_48Core core_s(taps);
     core_s.force_scalar_kernel();
@@ -437,9 +436,9 @@ BOOST_AUTO_TEST_CASE(test_core_kernel_name_and_scalar_match)
 
     // Macroblock vs legacy loop, same FIR kernel — bitwise preferred.
     RationalResampler65_48Core core_leg(taps);
-    core_leg.set_kernel("volk_legacy");
+    core_leg.set_kernel("scalar_legacy");
     RationalResampler65_48Core core_mb(taps);
-    core_mb.set_kernel("volk_macroblock");
+    core_mb.set_kernel("scalar_macroblock");
     auto y_leg = run_core_full(core_leg, x);
     auto y_mb = run_core_full(core_mb, x);
     BOOST_REQUIRE_EQUAL(y_leg.size(), y_mb.size());

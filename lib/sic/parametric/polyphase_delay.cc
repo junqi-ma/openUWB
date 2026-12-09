@@ -14,7 +14,7 @@
 
 #include <openuwb/sic/preamble_sic_core.h>
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -75,7 +75,8 @@ void fill_self_energy_table(SicScratch& scratch, const cplx* up, size_t plen)
             const double delta = -0.5 + 0.05 * static_cast<double>(oi);
             build_shifted_f(colf, M, up, plen, 0, rel0 + delta);
             cplx self(0.f, 0.f);
-            volk_32fc_x2_conjugate_dot_prod_32fc_u(&self, colf, colf, np);
+            self = openuwb::dsp::conjugate_dot_cf32(colf, colf,
+                                                     static_cast<std::size_t>(np));
             scratch.self_energy[ri * 21u + static_cast<size_t>(oi)] =
                 static_cast<double>(self.real());
         }
@@ -152,8 +153,8 @@ bool self_energy_denominator_probe(SicScratch& scratch, int64_t fit_lo,
     build_shifted_f(colf, M, scratch.self_energy_up, scratch.self_energy_plen,
                     fit_lo, tau_abs + delta);
     cplx self(0.f, 0.f);
-    volk_32fc_x2_conjugate_dot_prod_32fc_u(&self, colf, colf,
-                                           static_cast<unsigned>(M));
+    self = openuwb::dsp::conjugate_dot_cf32(
+        colf, colf, static_cast<std::size_t>(M));
     *live = static_cast<double>(self.real());
     return true;
 }

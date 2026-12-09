@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache lld
+            libboost-test-dev python3 ccache lld
       - name: Configure (no-uhd + warnings)
         run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
@@ -66,7 +66,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache lld
+            libboost-test-dev python3 ccache lld
       - name: Configure (scalar-debug)
         run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
       - name: Build
@@ -93,7 +93,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3 ccache lld
+            libboost-test-dev python3 ccache lld
       - name: Configure out-of-tree
         run: |
           env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot -G Ninja \
@@ -176,7 +176,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3
+            libboost-test-dev python3
       - name: Configure (clang, no-uhd, warnings-as-errors)
         run: |
           env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset no-uhd \
@@ -195,7 +195,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3
+            libboost-test-dev python3
       - name: Configure (asan-ubsan)
         run: env -u LD_LIBRARY_PATH cmake --preset asan-ubsan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -212,7 +212,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libvolk2-dev libboost-test-dev python3
+            libboost-test-dev python3
       - name: Configure (tsan)
         run: env -u LD_LIBRARY_PATH cmake --preset tsan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -239,7 +239,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config binutils \
-            libvolk2-dev libboost-test-dev python3
+            libboost-test-dev python3
       - name: Configure (native-avx512, no UHD, no experiments)
         run: |
           env -u LD_LIBRARY_PATH cmake --preset native-avx512 \

@@ -869,13 +869,13 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_real_vs_complex_template_equivalence)
     BOOST_REQUIRE_MESSAGE(prepare_ok(p, cfg, scratch_real, err), err);
     BOOST_REQUIRE(scratch_real.sync_real.is_real);
 
-    // Direct comparison of real_template_dot_single / 4lag vs VOLK complex dot
+    // Direct comparison of real_template_dot_single / 4lag vs vec_ops complex dot
     const size_t Ls = scratch_real.sync_len;
     for (size_t lag = 0; lag + 4 + Ls <= y.size(); lag += 7) {
         cf dot_c[4];
         for (size_t j = 0; j < 4; ++j) {
-            volk_32fc_x2_conjugate_dot_prod_32fc_u(
-                &dot_c[j], y.data() + lag + j, scratch_real.sync_norm.data(), static_cast<unsigned>(Ls));
+            dot_c[j] = openuwb::dsp::conjugate_dot_cf32(
+                y.data() + lag + j, scratch_real.sync_norm.data(), Ls);
         }
 
         cf dot_single[4];

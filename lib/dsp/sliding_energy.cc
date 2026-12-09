@@ -245,8 +245,8 @@ void uwb_coarse_peaks(const std::complex<float>* in,
     const size_t avail = (sym_ds > 0) ? nscore / sym_ds : 0;
     const size_t R_eff = (avail >= R && R > 0) ? R : 1;
 
-    // VOLK conjugate dot product helper: score[j] = |Σ sig_ds[j+k]·conj(tmpl_ds[k])|
-    // / sqrt(pow·etd).  (VOLK vectorizes the decimated matched filter.)
+    // vec_ops conjugate dot product helper: score[j] = |Σ sig_ds[j+k]·conj(tmpl_ds[k])|
+    // / sqrt(pow·etd).  (vec_ops vectorizes the decimated matched filter.)
     auto compute_score = [&](size_t j) {
         const auto acc = conjugate_dot(sig_ds.data() + j, tmpl_ds, Ld);
         score_ds[j] = std::abs(acc) / (std::sqrt(pow_ds[j] * etd + kUwbEpsilon));

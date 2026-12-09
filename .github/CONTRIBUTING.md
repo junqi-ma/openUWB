@@ -9,7 +9,7 @@ Thank you for your interest in contributing to **OpenUWB**! This guide covers th
 ```sh
 sudo apt-get update && sudo apt-get install -y \
   build-essential cmake ninja-build pkg-config \
-  libvolk2-dev libboost-test-dev python3
+  libboost-test-dev python3
 ```
 
 Optional tools:

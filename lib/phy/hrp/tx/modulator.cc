@@ -17,7 +17,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 namespace openuwb {
 namespace hrp { namespace tx {
@@ -1132,8 +1132,6 @@ bool modulate_waveform_impl(const uint8_t* psdu,
 
     if (scratch.iq_re.size() < n_out)
         scratch.iq_re.resize(n_out);
-    if (!unit_real && scratch.iq_im.size() < n_out)
-        scratch.iq_im.assign(n_out, 0.f);
     float* y = scratch.iq_re.data();
     std::memcpy(y, scratch.prefix.samples.data(), prefix_n * sizeof(float));
     if (prefix_n < n_out)
@@ -1167,11 +1165,9 @@ bool modulate_waveform_impl(const uint8_t* psdu,
     if (!(peak > 0.f))
         return false;
     const float scale = cfg.peak_amplitude / peak;
-    volk_32f_s32f_multiply_32f(y, y, scale,
-                               static_cast<unsigned int>(n_out));
-    volk_32f_x2_interleave_32fc(reinterpret_cast<lv_32fc_t*>(out), y,
-                                scratch.iq_im.data(),
-                                static_cast<unsigned int>(n_out));
+    dsp::scale_f32(y, y, scale, n_out);
+    for (size_t i = 0; i < n_out; ++i)
+        out[i] = {y[i], 0.0f};
     out_n = n_out;
     return true;
 }
@@ -1494,7 +1490,6 @@ void ModScratch::reserve(size_t max_psdu_bytes, size_t max_samples)
         pn_slots[i].valid = false;
     }
     iq_re.reserve(max_samples);
-    iq_im.assign(max_samples, 0.f);
     prefix.samples.reserve(max_samples);
     const size_t max_events =
         max_samples / openuwb::hrp::kHrpSamplesPerChip + 2;

@@ -5,7 +5,7 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/timing.h>
 #include <array>
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 #include <chrono>
 #include <cstring>
 #include <limits>
@@ -254,15 +254,15 @@ FullPacketResult fullpacket_cancel(
         const size_t j0=size_t(p-b*rot_block), count=std::min<size_t>(rot_block-j0,hi-j);
         const cf block(std::exp(cd(0,omega*double(b*int64_t(rot_block)))));
         // Keep the absolute 1024-sample phase grid; use the same dispatched
-        // VOLK kernels as the preamble operator, without stateful float drift.
+        // vec_ops kernels as the preamble operator, without stateful float drift.
         // Stack storage and existing model scratch avoid hot-path allocation.
-        volk_32fc_s32fc_multiply_32fc(rotation.data(),base.data()+j0,block,
-                                    static_cast<unsigned>(count));
-        volk_64f_convert_32f(reinterpret_cast<float*>(s.model.data()+j),
-                            reinterpret_cast<const double*>(s.accum.data()+j),
-                            static_cast<unsigned>(2*count));
-        volk_32fc_x2_multiply_32fc(s.model.data()+j,s.model.data()+j,rotation.data(),
-                                  static_cast<unsigned>(count));
+        openuwb::dsp::scale_cf32(rotation.data(), base.data() + j0, block,
+                                 count);
+        openuwb::dsp::convert_f64_to_f32(
+            reinterpret_cast<float*>(s.model.data() + j),
+            reinterpret_cast<const double*>(s.accum.data() + j), 2 * count);
+        openuwb::dsp::mul_cf32(s.model.data() + j, s.model.data() + j,
+                               rotation.data(), count);
         for(size_t z=0;z<count;++z) {
             if(!finite(s.model[j+z]) || !finite(y[j+z]-s.model[j+z])) {
                 r.reason="nonfinite_reconstruction";r.cfo_check_us=us(t_cfo);r.channel_us=us(tc);return r;

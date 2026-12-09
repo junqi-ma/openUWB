@@ -25,7 +25,6 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/support/simd_config.h>      // UWB_SIMD_HAVE_AVX2
 
-#include <volk/volk.h>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif

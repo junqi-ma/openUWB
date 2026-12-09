@@ -3,7 +3,7 @@
 # Installed as
 #   <prefix>/<libdir>/cmake/OpenUWB/OpenUWBConfig.cmake
 # and deliberately does NOT find_package(Gnuradio): the openuwb::* targets link
-# only the C++ standard library, VOLK, Threads and (when built with UHD) UHD.
+# only the C++ standard library, Threads and (when built with UHD) UHD.
 #
 # Usage:
 #   find_package(OpenUWB CONFIG REQUIRED)
@@ -13,7 +13,6 @@
 include(CMakeFindDependencyMacro)
 
 find_dependency(Threads)
-find_dependency(Volk)
 # TRUE unless the UHD dependency of a UHD-enabled build could not be closed
 # (then OpenUWBConfigUhdDep.cmake has already reported why).
 set(OPENUWB_UHD_DEP_OK TRUE)

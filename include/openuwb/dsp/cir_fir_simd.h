@@ -15,15 +15,7 @@
  *
  * Candidate kernels (P2):
  *   (a) MultiAcc8  — 8-way scalar accumulators (breaks serial reduction chain)
- *   (b) Volk       — volk_32fc_x2_conjugate_dot_prod_32fc (runtime dispatch)
  *   (c) Avx2Fixed  — fixed-38-tap AVX2/FMA with portable scalar fallback
- *
- * VOLK note (local install: /usr/include/volk, volk 2.5):
- *   volk_32fc_x2_conjugate_dot_prod_32fc(result, input, taps, N)
- *   computes  result = sum_i input[i] * conj(taps[i])
- *   so for our form we pass taps = values (natural order, NOT pre-conjugated)
- *   and input = &rx[base-(T-1)].  Dispatch picks AVX/SSE/generic once per call;
- *   ~154k short (38-pt) calls can dominate over the arithmetic.
  *
  * Prefer (c) when UWB_SIMD_HAVE_AVX2; fallback (a).  Tail of 38 taps is
  * scalar (2 remaining after 9×4 SIMD lanes); no out-of-bounds loads.
@@ -137,7 +129,6 @@ inline void dot_topk_x4_avx2(const std::complex<float>* rx_win,
 
 enum class Kernel : int {
     MultiAcc8 = 0, // (a)
-    Volk = 1,      // (b)
     Avx2Fixed = 2, // (c)
 };
 
@@ -169,18 +160,6 @@ dot_multi_acc8(const std::complex<float>* rx_win,
     for (; q < tap_count; ++q)
         acc += h[q] * rx_win[q];
     return acc;
-}
-
-// ---------------------------------------------------------------------------
-// (b) VOLK conjugate dot product.
-// Uses natural-order values (NOT pre-conjugated): VOLK conjugates the taps.
-// ---------------------------------------------------------------------------
-inline std::complex<float>
-dot_volk(const std::complex<float>* rx_win,
-         const std::complex<float>* values_natural,
-         size_t tap_count)
-{
-    return openuwb::dsp::conjugate_dot(rx_win, values_natural, tap_count);
 }
 
 // Zero-padded edge of a forward FIR window. Sparse tap indices, when
@@ -367,12 +346,10 @@ inline std::complex<float>
 dot(Kernel k,
     const std::complex<float>* rx_win,
     const std::complex<float>* h_conj,
-    const std::complex<float>* values_natural,
+    const std::complex<float>* /*values_natural*/,
     size_t tap_count)
 {
     switch (k) {
-    case Kernel::Volk:
-        return dot_volk(rx_win, values_natural, tap_count);
     case Kernel::Avx2Fixed:
         return dot_avx2_fixed38(rx_win, h_conj, tap_count);
     case Kernel::MultiAcc8:
@@ -383,7 +360,7 @@ dot(Kernel k,
 
 // Production default: fixed-38 AVX2/FMA when available, else multi-acc.
 // Overridden at compile time for candidate benchmarking via
-// -DUWB_CIR_FIR_KERNEL=0|1|2 .
+// -DUWB_CIR_FIR_KERNEL=0|2 .
 #if defined(UWB_CIR_FIR_KERNEL)
 static constexpr Kernel kDefaultKernel =
     static_cast<Kernel>(UWB_CIR_FIR_KERNEL);

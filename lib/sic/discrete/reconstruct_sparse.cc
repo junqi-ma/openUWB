@@ -25,7 +25,6 @@
 #include <openuwb/support/kernel_backend.h>
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
-#include <volk/volk.h>
 
 #include "internal/common_math.h"
 #include "reconstruct_shared.h"

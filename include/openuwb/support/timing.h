@@ -34,7 +34,7 @@
  *     and decide by compile-time default or per-TU <true>.
  *
  * This header is deliberately baseline-ISA (pure <chrono>/<ctime>, no SIMD,
- * no Volk): openuwb_support refuses uwb_simd_apply() and timing must not
+ * no runtime SIMD dispatch): openuwb_support refuses uwb_simd_apply() and timing must not
  * change that.
  */
 #pragma once

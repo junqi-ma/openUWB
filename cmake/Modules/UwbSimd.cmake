@@ -15,8 +15,9 @@
 #                    separate file with function target attributes, so no
 #                    AVX-512 instruction can execute before the runtime check.
 #   UWB_SIMD=SCALAR  disable the self-written SIMD kernels (reference /
-#                    compatibility builds).  External VOLK runtime dispatch is
-#                    NOT controlled by this option and is documented as such.
+#                    compatibility builds).  The vec_ops primitives in
+#                    lib/dsp/vec_ops.cc follow the same selection, so a
+#                    SCALAR build has no runtime SIMD dispatch at all.
 #
 # The generated uwb_simd_config.h is the single source of truth every
 # translation unit sees, which is what keeps the header-only resampler core

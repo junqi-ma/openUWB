@@ -3,7 +3,7 @@
  * 2026-11-15 native-cleanup installed-consumer proof.
  *
  * This program includes ONLY installed gr-uwb public headers and links ONLY
- * the installed `uwb_native` / `uwb_core` static archives (+ VOLK/Threads).
+ * the installed `uwb_native` / `uwb_core` static archives (+ Threads).
  * It must compile and run against an install prefix with NO GNU Radio
  * development headers, NO source tree and NO build tree on the include or
  * library path -- the wrapper additionally proves with readelf/ldd that the

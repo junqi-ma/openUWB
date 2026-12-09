@@ -13,13 +13,13 @@ public:
                       size_t length,
                       const float* real_taps_dup,
                       const SparseCirTemplate* sparse,
-                      bool volk_complex = true,
+                      bool complex_dot = true,
                       const ShapedSparseTemplate* shaped = nullptr)
         : dense_(dense),
           length_(length),
           real_(real_taps_dup),
           sparse_(sparse && sparse->code_energy > 0.0f ? sparse : nullptr),
-          volk_complex_(volk_complex),
+          complex_dot_(complex_dot),
           shaped_(shaped && shaped->valid ? shaped : nullptr)
     {
     }
@@ -32,7 +32,7 @@ public:
             return sparse_ternary_dot_single(rx, *sparse_);
         if (real_)
             return real_template_dot_single(rx, real_, length_);
-        if (volk_complex_)
+        if (complex_dot_)
             return conjugate_dot(rx, dense_, length_);
         return openuwb::dsp::conjugate_dot_scalar(rx, dense_, length_);
     }
@@ -120,7 +120,7 @@ private:
     size_t length_;
     const float* real_;
     const SparseCirTemplate* sparse_;
-    bool volk_complex_;
+    bool complex_dot_;
     const ShapedSparseTemplate* shaped_;
 };
 

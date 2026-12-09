@@ -19,7 +19,7 @@
 
 #include "internal/common_math.h"
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -270,9 +270,8 @@ inline void fill_rot_f_abs(cplx* out, size_t count, int64_t p0, double w,
         const dcp blk = std::exp(
             dcp(0.0, w * static_cast<double>(b * static_cast<int64_t>(kRotBlock))));
         const cplx bf(static_cast<float>(blk.real()), static_cast<float>(blk.imag()));
-        volk_32fc_s32fc_multiply_32fc(reinterpret_cast<lv_32fc_t*>(out + i),
-                                      reinterpret_cast<const lv_32fc_t*>(base + j0),
-                                      bf, static_cast<unsigned>(nb));
+        openuwb::dsp::scale_cf32(out + i, base + j0, bf,
+                                 static_cast<std::size_t>(nb));
         i += nb;
         p += static_cast<int64_t>(nb);
     }
@@ -313,13 +312,10 @@ inline bool reconstruct_region(int64_t lo, size_t len, const SicModel& m,
     }
     fill_rot_f_abs(s.rot_f.data(), len, lo - m.phase_reference_sample, w,
                    s.rot_base.data(), !base_hit);
-    volk_64f_convert_32f(reinterpret_cast<float*>(dst),
-                         reinterpret_cast<const double*>(s.acc.data()),
-                         static_cast<unsigned>(2 * len));
-    volk_32fc_x2_multiply_32fc(reinterpret_cast<lv_32fc_t*>(dst),
-                               reinterpret_cast<const lv_32fc_t*>(dst),
-                               reinterpret_cast<const lv_32fc_t*>(s.rot_f.data()),
-                               static_cast<unsigned>(len));
+    openuwb::dsp::convert_f64_to_f32(
+        reinterpret_cast<float*>(dst),
+        reinterpret_cast<const double*>(s.acc.data()), 2 * len);
+    openuwb::dsp::mul_cf32(dst, dst, s.rot_f.data(), len);
     return true;
 }
 

@@ -88,11 +88,6 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/uwb_native_consumer.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 CXX=${CXX:-c++}
-VOLK_INC=""
-if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists volk 2>/dev/null; then
-    VOLK_INC=$(pkg-config --cflags volk)
-fi
-
 # PRIMARY: find_package(OpenUWB CONFIG REQUIRED), openuwb::* targets, only
 # <openuwb/...> includes.
 mkdir -p "$WORK/primary"
@@ -173,7 +168,7 @@ done
 if command -v "$CXX" >/dev/null 2>&1; then
     for _src in "$ROOT/openuwb_package_consumer.cc" "$ROOT/uwb_native_consumer.cc"; do
         # -H writes included files to stderr with leading dots; extract paths.
-        HDRS=$("$CXX" -std=c++17 $VOLK_INC -I"$INCDIR" -E -H -x c++ \
+        HDRS=$("$CXX" -std=c++17 -I"$INCDIR" -E -H -x c++ \
             "$_src" -o /dev/null 2>&1 >/dev/null | \
             sed -n 's/^\.* \(\/.*\)$/\1/p' | sort -u || true)
         if echo "$HDRS" | grep -E '/gnuradio/|/pmt/' | grep -q .; then

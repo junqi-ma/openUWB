@@ -28,7 +28,6 @@
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/runtime/core/resource_locator.h>
 
-#include <volk/volk.h>
 
 #include <algorithm>
 #include <chrono>

@@ -108,7 +108,6 @@ struct ModScratch {
     std::vector<int8_t> g0;
     std::vector<int8_t> g1;
     std::vector<float> iq_re;
-    std::vector<float> iq_im; // zeros for VOLK interleave
     // Active prefix cache entry (also the working buffer).  prefix_slots is
     // the 8-entry LRU of immutable prefix snapshots; the active entry is
     // swapped with a slot on a hit, so a hit never copies the event list.

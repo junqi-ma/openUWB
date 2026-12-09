@@ -127,7 +127,7 @@ BOOST_AUTO_TEST_CASE(test_sic_core_fractional)
     // Cross-model (Blackman generator vs Hamming core): declared looser bound.
     BOOST_CHECK_MESSAGE(e < 0.05, "fractional cross-model NMSE too high: " << e);
     // S0 optimization iter-3 fractional-refine guard: the optional-window stage
-    // now scores candidate offsets through the float32 VOLK projection path (and
+    // now scores candidate offsets through the float32 vec_ops projection path (and
     // a branch-free shifted-template build) instead of rebuilding a double
     // column per offset.  This fixed synthetic window is deterministic and the
     // double reference measured NMSE=1.309e-06, so a regression that shifts a
@@ -1023,7 +1023,7 @@ BOOST_AUTO_TEST_CASE(test_sic_core_union_low_edge_negative_delay)
 // 18. energy_prefix fallback + empty-prefix prepare (F3)
 // ---------------------------------------------------------------------------
 // prepare_sic_core sizes the |y|^2 prefix from the ROI it is given.  A runtime
-// ROI that reaches past it must fall back to the per-lag VOLK self-dot and still
+// ROI that reaches past it must fall back to the per-lag vec_ops self-dot and still
 // produce the SAME detection as a run whose prefix covers the whole search; and
 // preparing with roi 0,0 (prefix disabled) with a full-window runtime ROI must
 // agree with it too.

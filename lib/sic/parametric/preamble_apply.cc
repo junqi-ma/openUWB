@@ -13,7 +13,6 @@
 
 #include <openuwb/sic/preamble_sic_core.h>
 
-#include <volk/volk.h>
 
 #include <algorithm>
 #include <chrono>
@@ -114,7 +113,7 @@ bool apply_model(const SicModel& model,
     // Model-global reconstruction region and a FIXED absolute block grid.  The
     // region bounds and every block's length come from the MODEL only (never
     // from the chunk), and each block is reconstructed into scratch.ihat[0..len)
-    // -- so the VOLK calls always see the same buffers, the same length and the
+    // -- so the vec_ops calls always see the same buffers, the same length and the
     // same absolute phase, and the value of an absolute sample is bit-identical
     // for every chunking.  Only the blocks that intersect this chunk are built.
     const int64_t g_lo = std::min<int64_t>(union_lo, model.predicted_support_lo);

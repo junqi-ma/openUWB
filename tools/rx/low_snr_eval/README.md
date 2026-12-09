@@ -9,7 +9,7 @@
 ```sh
 mkdir -p /tmp/uwb-low-snr
 c++ -std=c++17 -O2 -Igr-uwb/include -Igr-uwb/build-native/include \
-  tools/rx/low_snr_eval/gen_full_frame.cc -lvolk -o /tmp/uwb-low-snr/gen_full_frame
+  tools/rx/low_snr_eval/gen_full_frame.cc -o /tmp/uwb-low-snr/gen_full_frame
 python3 tools/rx/low_snr_eval/build_stream.py \
   --generator /tmp/uwb-low-snr/gen_full_frame --snr -12 --packets 200 \
   --seed 1 --out /tmp/uwb-low-snr/fm12_200.sc16

@@ -4,7 +4,7 @@
 ########################################################################
 # Phase 2+: one static library per domain, with a strictly one-way DAG.
 #
-#   openuwb_support         Threads, Volk         (baseline ISA, no UHD)
+#   openuwb_support         Threads                 (baseline ISA, no UHD)
 #   openuwb_dsp          -> support
 #   openuwb_phy_hrp      -> dsp
 #   openuwb_sic          -> phy_hrp

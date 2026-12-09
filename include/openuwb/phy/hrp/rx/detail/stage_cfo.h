@@ -56,7 +56,6 @@
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include <volk/volk.h>
 
 #include <algorithm>
 #include <array>

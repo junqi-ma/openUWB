@@ -14,7 +14,7 @@
 //                            shaped_ternary_dot_single() near the frame edge;
 //   * SparseCirTemplate    : sparse_ternary_dot_4lag() / SyncMatchedFilter;
 //   * RealSyncTemplate     : real_template_dot_4lag() / ..._single();
-//   * any other waveform   : openuwb::dsp::conjugate_dot() (VOLK).
+//   * any other waveform   : openuwb::dsp::conjugate_dot() (vec_ops).
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
 // DemodScratch and are only rebuilt when their content key changes.
@@ -31,7 +31,7 @@ namespace openuwb::hrp::rx {
 namespace {
 
 // Template dispatch order, identical to SyncMatchedFilter::dot().
-enum class SyncPath { Shaped, Sparse, Real, Volk };
+enum class SyncPath { Shaped, Sparse, Real, VecDot };
 
 // 4-tap Catmull-Rom weights for a fractional delay `d` in [0, 1); the same
 // cubic as build_fractional_cir_bank():
@@ -173,7 +173,7 @@ size_t sample_sync_symbols_simd(
     }
 
     const RealSyncTemplate& real_tmpl = scratch.real_sync_template;
-    SyncPath path = SyncPath::Volk;
+    SyncPath path = SyncPath::VecDot;
     if (shaped) {
         path = SyncPath::Shaped;
     } else if (sparse) {
@@ -190,7 +190,7 @@ size_t sample_sync_symbols_simd(
         template_wf.data(), L,
         path == SyncPath::Real ? real_tmpl.taps_dup.data() : nullptr,
         path == SyncPath::Sparse ? sparse : nullptr,
-        /*volk_complex=*/true,
+        /*complex_dot=*/true,
         path == SyncPath::Shaped ? shaped : nullptr);
 
     // The 16-lag batch reads lag 15 of every sparse offset; a window that ends
@@ -239,7 +239,7 @@ size_t sample_sync_symbols_simd(
                 return true;
             }
             return false;
-        case SyncPath::Volk:
+        case SyncPath::VecDot:
         default:
             if (fits(base, L + 3, n)) {
                 for (size_t j = 0; j < 4; ++j)

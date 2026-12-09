@@ -47,7 +47,7 @@ def build(root):
                '-I'+str(root/'include'), '-I'+str(build_dir/'include'),
                str(root/'tools/rx/diagnose_failure_window.cc'),
                str(private/'uwb_demod_pipeline.cc'),
-               str(build_dir/'lib/libuwb_core.a'), '-lvolk', '-ldl', '-lm', '-pthread',
+               str(build_dir/'lib/libuwb_core.a'), '-ldl', '-lm', '-pthread',
                '-o', str(work/'diagnose')]
     subprocess.run(command, cwd=root, check=True)
     return work/'diagnose'

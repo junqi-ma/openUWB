@@ -18,7 +18,7 @@
 
 #include <openuwb/sic/preamble_sic_core.h>
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include <algorithm>
 #include <chrono>
@@ -259,7 +259,7 @@ bool prepare_sic_core(const SicConfig& cfg,
     // can query for THIS (prepare-time) ROI and repetition geometry, i.e. the
     // coarse/fine search over [roi_lo, roi_hi) plus the `rtot` repetition peaks
     // that extend (rtot-1) symbols past the detected origin.  A runtime ROI that
-    // exceeds it simply falls back to the per-lag VOLK self-dot, so the fast
+    // exceeds it simply falls back to the per-lag vec_ops self-dot, so the fast
     // path is always safe.  roi_hi <= roi_lo (0 => full window, unknown here)
     // disables the prefix and the core keeps the exact legacy kernel.
     {
@@ -424,14 +424,16 @@ void estimate_impl(const cplx* y,
         const cplx* const seg = y + d;
         const unsigned np = static_cast<unsigned>(Ls);
         cplx dot(0.f, 0.f);
-        volk_32fc_x2_conjugate_dot_prod_32fc_u(&dot, seg, syncn, np);
+        dot = openuwb::dsp::conjugate_dot_cf32(
+            seg, syncn, static_cast<std::size_t>(np));
         const size_t ehi = static_cast<size_t>(d) + Ls;
         double e = 0.0;
         if (energy && ehi <= energy_fill) {
             e = std::sqrt(energy[ehi] - energy[static_cast<size_t>(d)]);
         } else {
             cplx self(0.f, 0.f);
-            volk_32fc_x2_conjugate_dot_prod_32fc_u(&self, seg, seg, np);
+            self = openuwb::dsp::conjugate_dot_cf32(
+                seg, seg, static_cast<std::size_t>(np));
             e = std::sqrt(static_cast<double>(self.real()));
         }
         if (corr_out)
@@ -921,7 +923,8 @@ void estimate_impl(const cplx* y,
                     } else {
                         const auto tp = diag ? std::chrono::steady_clock::now()
                                              : t0;
-                        volk_32fc_x2_conjugate_dot_prod_32fc_u(&num, colf, qf, np);
+                        num = openuwb::dsp::conjugate_dot_cf32(
+                            colf, qf, static_cast<std::size_t>(np));
                         add_us(r.timings.refine_project_us, tp);
                         if (rel_index >= 0 &&
                             self_energy_column_matches(fit_lo, rel0, tau_abs[k],
@@ -931,7 +934,7 @@ void estimate_impl(const cplx* y,
                                 static_cast<size_t>(oi)];
                             // Only a positive finite entry matches the live
                             // `den > 0` gate.  A non-positive or non-finite
-                            // entry is a miss and falls through to VOLK.
+                            // entry is a miss and falls through to vec_ops.
                             // Geometry mismatch also falls through, even when
                             // the old integer-rel rule would have hit.
                             if (std::isfinite(e) && e > 0.0) {
@@ -943,8 +946,8 @@ void estimate_impl(const cplx* y,
                             const auto te = diag ? std::chrono::steady_clock::now()
                                                  : t0;
                             cplx self(0.f, 0.f);
-                            volk_32fc_x2_conjugate_dot_prod_32fc_u(
-                                &self, colf, colf, np);
+                            self = openuwb::dsp::conjugate_dot_cf32(
+                                colf, colf, static_cast<std::size_t>(np));
                             den = static_cast<double>(self.real());
                             add_us(r.timings.refine_self_energy_us, te);
                             ++r.timings.refine_self_energy_misses;

@@ -125,7 +125,6 @@ def generate_fixtures(fixtures_dir: Path, build_dir: Path, force: bool = False) 
                 "-I" + str(REPO / "include"),
                 "-I" + str(build_dir / "include"),
                 str(src_path),
-                "-lvolk",
                 "-o",
                 str(bin_path),
             ],

@@ -9,7 +9,8 @@ set(sources
     resampler_rx_65_32.cc
     resampler_tx_down.cc
     uwb_resampler_transposed.cc
-    uwb_sc16_quantize.cc)
+    uwb_sc16_quantize.cc
+    vec_ops.cc)
 # The AVX-512 kernels live in their own translation units and are built only
 # when CMake selected the AVX-512 backend; the rest stays on AVX2/FMA.
 if(UWB_SIMD_HAVE_AVX512)

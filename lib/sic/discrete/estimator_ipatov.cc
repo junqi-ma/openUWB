@@ -15,7 +15,7 @@
 #include <openuwb/sic/discrete_cir_sic.h>
 #include <openuwb/support/timing.h>
 
-#include <volk/volk.h>
+#include "openuwb/dsp/vec_ops.h"
 
 #include <algorithm>
 #include <array>
@@ -616,8 +616,8 @@ bool estimate_discrete_cir(const std::complex<float>* y,
                 dot = openuwb::hrp::rx::real_template_dot_single(
                     seg, scratch.sync_real.taps_dup.data(), Ls);
             } else {
-                volk_32fc_x2_conjugate_dot_prod_32fc_u(
-                    &dot, seg, syncn, static_cast<unsigned>(Ls));
+                dot = openuwb::dsp::conjugate_dot_cf32(
+                    seg, syncn, static_cast<std::size_t>(Ls));
             }
             const double e = get_energy(d, Ls);
             const double nrm = (e > 0.0) ? static_cast<double>(std::abs(dot)) / e : 0.0;

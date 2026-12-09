@@ -715,7 +715,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     //   chip = sum_k conj(values[T-1-k]) * rx[base-k]
     //        = sum_q conj(values[q])     * rx[base-(T-1)+q]
     // Pre-conjugated taps h[q]=conj(values[q]) once outside the chip loop.
-    // Kernels: multi-acc / VOLK / fixed-38 AVX2 (see uwb_cir_fir_simd.h).
+    // Kernels: multi-acc / fixed-38 AVX2 (see uwb_cir_fir_simd.h).
     //
     // On-demand uses a separate output buffer: the prefix must survive the
     // extension call's CIR re-estimate (which temporarily uses scratch.corr).
@@ -725,7 +725,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     const int64_t fwd = static_cast<int64_t>(tap_count) - 1;
 
     // Stack buffers — no heap alloc in the FIR hot path.
-    // h_conj[q] = conj(values[q]) for multi-acc / AVX2; values_nat for VOLK.
+    // h_conj[q] = conj(values[q]) for multi-acc / AVX2.
     alignas(32) std::complex<float> h_conj[64];
     alignas(32) std::complex<float> values_nat[64];
     if (tap_count > 64)
@@ -938,13 +938,6 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
                 const size_t win = static_cast<size_t>(p - fwd);
                 fir_out[i] =
                     cir_fir::dot_avx2_fixed38(rx0 + win, h_conj, tap_count);
-            }
-        } else if (fir_k == cir_fir::Kernel::Volk) {
-            for (size_t i = checked; i < num_chips; ++i) {
-                const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-                const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] =
-                    cir_fir::dot_volk(rx0 + win, values_nat, tap_count);
             }
         } else {
             for (size_t i = checked; i < num_chips; ++i) {
@@ -2220,9 +2213,6 @@ bool diagnose_softchip_fir_segments(
     const int64_t spc_i = std::max<int64_t>(1, std::llround(samples_per_chip));
     const bool fractional =
         std::abs(samples_per_chip - static_cast<double>(spc_i)) > 1e-9;
-    alignas(32) std::complex<float> values_nat[64];
-    for (size_t q = 0; q < tap_count; ++q)
-        values_nat[q] = std::conj(fir_taps[q]);
     const cir_fir::Kernel fir_k = cir_fir::kDefaultKernel;
 
     work.resize(total_chips);
@@ -2280,8 +2270,6 @@ bool diagnose_softchip_fir_segments(
                     tap_count == cir_fir::kDefaultTapCount)
                     return cir_fir::dot_avx2_fixed38(
                         rx + win, fir_taps, tap_count);
-                if (fir_k == cir_fir::Kernel::Volk)
-                    return cir_fir::dot_volk(rx + win, values_nat, tap_count);
                 return cir_fir::dot_multi_acc8(rx + win, fir_taps, tap_count);
             }();
             work[static_cast<size_t>(i)] = value;

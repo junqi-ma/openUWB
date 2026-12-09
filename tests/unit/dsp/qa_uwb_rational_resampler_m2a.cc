@@ -49,7 +49,7 @@ using openuwb::dsp::RationalResampler65_32Core;
 namespace {
 
 constexpr float kTolAbs = 2e-3f;   // vs float32 golden export (existing QA)
-constexpr float kKernelTol = 1e-4f; // default (VOLK/AVX2) vs scalar
+constexpr float kKernelTol = 1e-4f; // default (AVX2) vs scalar
 
 std::string find_path(const std::string& rel_to_testdata)
 {

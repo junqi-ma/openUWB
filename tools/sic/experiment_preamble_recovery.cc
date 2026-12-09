@@ -122,7 +122,7 @@ int main(int argc,char** argv) {
         for(size_t code:{size_t(9),size_t(10)}) for(unsigned seed=0;seed<seeds;++seed) {
             // Sweep 16 configured work-grid origins in native mode, exposing
             // different fractional phases on the 48/65 synthesis grid.
-            const size_t q=::q+(mode=="work"?0:seed%16);
+            const size_t qpos=::q+(mode=="work"?0:seed%16);
             Packet target(code,1000+seed,target_reps,psdu_bytes),
                    interferer(code==9?10:9,2000+seed,interference_reps,psdu_bytes);
             if(mode=="dump") {
@@ -133,10 +133,10 @@ int main(int argc,char** argv) {
             }
             for(const auto& sc:scenarios) {
                 if(mode=="dump" && argc>4 && std::string(sc.name)!=argv[4]) continue;
-                const size_t iq=q+sc.offset;
-                size_t n=std::max(q+target.wave.size(),iq+interferer.prefix.size())+1024;
+                const size_t iq=qpos+sc.offset;
+                size_t n=std::max(qpos+target.wave.size(),iq+interferer.prefix.size())+1024;
                 std::vector<cf> clean(n), raw(n), out(n), ihat(n);
-                std::copy(target.wave.begin(),target.wave.end(),clean.begin()+q);
+                std::copy(target.wave.begin(),target.wave.end(),clean.begin()+qpos);
                 // 20 dB SNR referenced to desired packet mean power, identical
                 // noise in clean/raw/SIC. No per-path normalization or oracle fit.
                 std::mt19937 rng(3000+seed); std::normal_distribution<float> normal(0,1);
@@ -156,10 +156,10 @@ int main(int argc,char** argv) {
                     if(!file) throw std::runtime_error("source dump failed");
                     continue;
                 }
-                int64_t predicted=q, interference_predicted=iq;
+                int64_t predicted=qpos, interference_predicted=iq;
                 Observation ideal;
                 if(mode=="native") {
-                    ideal=observe(clean,target,q);
+                    ideal=observe(clean,target,qpos);
                     std::ifstream file(stem+".sc16",std::ios::binary);
                     uint64_t count=0; double scale=0;
                     file.read(reinterpret_cast<char*>(&count),sizeof(count));
@@ -190,7 +190,7 @@ int main(int argc,char** argv) {
                     // coordinates by the known FIR delay; acquisition refines
                     // the fractional residual, without oracle alignment.
                     const double delay=(taps.size()-1)/96.;
-                    predicted=std::llround(q+delay);
+                    predicted=std::llround(qpos+delay);
                     interference_predicted=std::llround(iq+delay);
                 }
                 sic::SicUnifiedConfig cfg; cfg.policy=sic::SicPolicy::PreambleOnly;

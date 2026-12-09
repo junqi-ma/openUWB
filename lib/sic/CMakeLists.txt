@@ -21,6 +21,9 @@ set(sources
     unified/empirical_l1.cc
     unified/pipeline.cc)
 add_library(openuwb_sic ${UWB_LIBRARY_TYPE} ${sources})
+if(NOT TARGET openuwb::sic)
+    add_library(openuwb::sic ALIAS openuwb_sic)
+endif()
 target_link_libraries(openuwb_sic PUBLIC openuwb_phy_hrp)
 target_include_directories(openuwb_sic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(openuwb_sic PROPERTIES POSITION_INDEPENDENT_CODE ON)

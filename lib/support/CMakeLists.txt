@@ -3,8 +3,12 @@ add_library(openuwb_support ${UWB_LIBRARY_TYPE}
     simd_runtime.cc
     kernel_backend.cc
 )
+if(NOT TARGET openuwb::support)
+    add_library(openuwb::support ALIAS openuwb_support)
+endif()
 target_include_directories(openuwb_support PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>
+    $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
     $<INSTALL_INTERFACE:include>)
 target_link_libraries(openuwb_support PUBLIC Volk::volk Threads::Threads)
 target_compile_features(openuwb_support PUBLIC cxx_std_17)

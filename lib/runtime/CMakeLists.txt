@@ -12,6 +12,9 @@ add_library(openuwb_runtime_core ${UWB_LIBRARY_TYPE}
     core/worker_affinity.cc)
 target_link_libraries(openuwb_runtime_core PUBLIC
     openuwb_radio openuwb_support)
+if(NOT TARGET openuwb::runtime_core)
+    add_library(openuwb::runtime_core ALIAS openuwb_runtime_core)
+endif()
 set_target_properties(openuwb_runtime_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(openuwb_runtime_core PRIVATE
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\""
@@ -26,6 +29,9 @@ if(UWB_ENABLE_TX)
         tx/tx_engine.cc)
     target_link_libraries(openuwb_runtime_tx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_dsp)
+    if(NOT TARGET openuwb::runtime_tx)
+        add_library(openuwb::runtime_tx ALIAS openuwb_runtime_tx)
+    endif()
     set_target_properties(openuwb_runtime_tx PROPERTIES POSITION_INDEPENDENT_CODE ON)
     uwb_simd_apply(openuwb_runtime_tx)
 endif()
@@ -42,6 +48,9 @@ if(UWB_ENABLE_RUNTIME)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
     target_link_libraries(openuwb_runtime_rx PUBLIC
         openuwb_runtime_core openuwb_phy_hrp openuwb_sic openuwb_sensing)
+    if(NOT TARGET openuwb::runtime_rx)
+        add_library(openuwb::runtime_rx ALIAS openuwb_runtime_rx)
+    endif()
     set_target_properties(openuwb_runtime_rx PROPERTIES POSITION_INDEPENDENT_CODE ON)
     uwb_simd_apply(openuwb_runtime_rx)
     target_compile_definitions(openuwb_runtime_rx PRIVATE
@@ -58,6 +67,9 @@ if(UWB_ENABLE_RADAR)
         sensing/radar_control.cc)
     target_link_libraries(openuwb_runtime_sensing PUBLIC
         openuwb_runtime_rx openuwb_sensing)
+    if(NOT TARGET openuwb::runtime_sensing)
+        add_library(openuwb::runtime_sensing ALIAS openuwb_runtime_sensing)
+    endif()
     set_target_properties(openuwb_runtime_sensing PROPERTIES POSITION_INDEPENDENT_CODE ON)
     uwb_simd_apply(openuwb_runtime_sensing)
 endif()

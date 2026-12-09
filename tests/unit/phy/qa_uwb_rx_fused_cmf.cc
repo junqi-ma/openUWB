@@ -350,7 +350,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_rake_and_bypass)
 
 BOOST_AUTO_TEST_CASE(fused_cmf_pipeline_decodes_same_psdu)
 {
-    for (const auto spec : { std::pair<size_t, size_t>{ 32, 10 },
+    for (const auto& spec : { std::pair<size_t, size_t>{ 32, 10 },
                              std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
         openuwb::hrp::rx::BurstDemodulator legacy(
@@ -689,7 +689,7 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_decision_ties_match_legacy)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
 {
-    for (const auto spec : { std::pair<size_t, size_t>{ 32, 10 },
+    for (const auto& spec : { std::pair<size_t, size_t>{ 32, 10 },
                              std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
         auto profile = openuwb::hrp::rx::DemodConfig::Default();

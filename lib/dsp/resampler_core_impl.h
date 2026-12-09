@@ -1858,9 +1858,11 @@ typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResampler
     // AVX-512 selection applies to SC16 only and FC32 stays on AVX2.
     const bool use_avx512 =
         (fir_kind_ == FirKind::Avx512 && fc32_use_avx512_);
+#if UWB_RESAMP_HAVE_AVX2
     const bool use_avx2 =
         (fir_kind_ == FirKind::Avx2) ||
         (fir_kind_ == FirKind::Avx512 && !fc32_use_avx512_);
+#endif
 
 #if UWB_RESAMP_HAVE_AVX512        // AVX-512: batch every full macroblock of this call into ONE wide
     // call.  The schedule is identical for every macroblock (ctr_ returns

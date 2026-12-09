@@ -81,7 +81,7 @@ int g_failures = 0;
 // Consumes measured results so the optimiser cannot delete the timed loops.
 volatile float g_sink = 0.0f;
 
-void report(const char* name, double avx2_ns, double cand_ns, bool identical)
+[[maybe_unused]] void report(const char* name, double avx2_ns, double cand_ns, bool identical)
 {
     const double ratio = (avx2_ns > 0.0) ? cand_ns / avx2_ns : 0.0;
     std::printf("  %-40s %10.1f %10.1f  %+7.2f%%  %s\n", name, avx2_ns,
@@ -398,7 +398,7 @@ UWB_BENCH_AVX512 inline void accumulate_pulses_20tap_avx512(
 #endif // UWB_SIMD_HAVE_AVX512
 
 // Scalar reference for the identity check.
-cf dot_fixed52_scalar(const cf* rx_win, const cf* taps)
+[[maybe_unused]] cf dot_fixed52_scalar(const cf* rx_win, const cf* taps)
 {
     cf acc(0.f, 0.f);
     for (size_t i = 0; i < 52; ++i)
@@ -406,7 +406,7 @@ cf dot_fixed52_scalar(const cf* rx_win, const cf* taps)
     return acc;
 }
 
-cf dot_fixed38_scalar(const cf* rx_win, const cf* h_conj)
+[[maybe_unused]] cf dot_fixed38_scalar(const cf* rx_win, const cf* h_conj)
 {
     cf acc(0.f, 0.f);
     for (size_t i = 0; i < 38; ++i)

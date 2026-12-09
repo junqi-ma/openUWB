@@ -981,7 +981,6 @@ bool run_prefix_cir_ns_sfd_and_phr(
     DemodResult& res,
     PrefixPhrAttempt& out)
 {
-    const std::vector<int8_t>& pcode = scratch.cached_seq.pcode;
     const std::vector<int8_t>& nsfd_seq = scratch.cached_seq.sfd_seq;
     const bool phr_fusion_requested = cmf_uses_fused_phr(profile.decode.cmf_path);
     const bool phr_fusion_cfg_supported =

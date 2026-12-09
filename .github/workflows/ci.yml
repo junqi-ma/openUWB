@@ -103,9 +103,9 @@ jobs:
           ccache -z
           env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot --target \
             openuwb_tx openuwb_rx \
-            uwb_qa_uwb_demod_core_timing_cfo_sfd.cc \
-            uwb_qa_uwb_rational_resampler_core.cc \
-            uwb_qa_uwb_tx_rx_loopback.cc -j"$(nproc)"
+            uwb_qa_uwb_demod_core_timing_cfo_sfd \
+            uwb_qa_uwb_rational_resampler_core \
+            uwb_qa_uwb_tx_rx_loopback -j"$(nproc)"
           ccache -s
       - name: Test out-of-tree
         run: |

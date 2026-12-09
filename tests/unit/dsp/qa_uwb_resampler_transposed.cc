@@ -309,7 +309,7 @@ void check_tap_set(const std::vector<float>& taps, const std::string& tag)
 
 template <class Core, uint32_t Interp, uint32_t Decim>
 void check_core_integration(const std::vector<float>& taps,
-                            const std::string& tag)
+                            const std::string& /*tag*/)
 {
     const size_t n = 4096;
     const auto in = make_input(n, Pattern::Random, 0x1234abcdu);

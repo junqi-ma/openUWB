@@ -481,9 +481,9 @@ struct ScheduleFrameSource::Impl {
             size_t max_sync = cfg.base_mod_cfg.sync_repetitions;
             for (size_t v : cfg.sync_seq)
                 max_sync = std::max(max_sync, v);
-            size_t max_psdu = cfg.base_psdu.size();
+            size_t max_psdu_local = cfg.base_psdu.size();
             for (size_t v : cfg.psdu_bytes_seq)
-                max_psdu = std::max(max_psdu, v);
+                max_psdu_local = std::max(max_psdu_local, v);
             bool any_sts = cfg.base_mod_cfg.insert_sts;
             for (uint8_t v : cfg.sts_seq)
                 any_sts = any_sts || v != 0;
@@ -491,7 +491,7 @@ struct ScheduleFrameSource::Impl {
             hcfg.sync_repetitions = max_sync;
             hcfg.insert_sts = any_sts;
             hint = estimate_native_tx_samples(
-                hcfg, std::min(max_psdu, kMaxPsduBytes), cfg.append_fcs,
+                hcfg, std::min(max_psdu_local, kMaxPsduBytes), cfg.append_fcs,
                 cfg.native_rate_hz);
         }
     }
@@ -768,7 +768,7 @@ struct ScheduleFrameSource::Impl {
     }
 
     void scan_schedule_file(size_t& max_sync,
-                            size_t& max_psdu,
+                            size_t& max_psdu_out,
                             bool& any_sts,
                             std::string& error)
     {
@@ -798,9 +798,9 @@ struct ScheduleFrameSource::Impl {
             if (tmp.has_sync)
                 max_sync = std::max(max_sync, tmp.sync);
             if (tmp.psdu_mode == JsonOverride::PsduMode::Bytes)
-                max_psdu = std::max(max_psdu, tmp.psdu_bytes);
+                max_psdu_out = std::max(max_psdu_out, tmp.psdu_bytes);
             else if (tmp.psdu_mode == JsonOverride::PsduMode::Hex)
-                max_psdu = std::max(max_psdu, tmp.psdu_hex.size());
+                max_psdu_out = std::max(max_psdu_out, tmp.psdu_hex.size());
             if (tmp.has_sts && tmp.sts)
                 any_sts = true;
         }
@@ -855,7 +855,7 @@ struct ScheduleFrameSource::Impl {
         }
 
         size_t max_sync = cfg.base_mod_cfg.sync_repetitions;
-        size_t max_psdu = cfg.base_psdu.size();
+        size_t max_psdu_local = cfg.base_psdu.size();
         bool any_sts = cfg.base_mod_cfg.insert_sts;
 
         for (size_t v : cfg.sync_seq) {
@@ -868,7 +868,7 @@ struct ScheduleFrameSource::Impl {
                 error = "psdu_bytes_seq exceeds 125";
                 return false;
             }
-            max_psdu = std::max(max_psdu, v);
+            max_psdu_local = std::max(max_psdu_local, v);
         }
         for (uint8_t v : cfg.sts_seq) {
             if (v != 0)
@@ -882,7 +882,7 @@ struct ScheduleFrameSource::Impl {
         }
 
         if (!cfg.schedule_file.empty()) {
-            scan_schedule_file(max_sync, max_psdu, any_sts, error);
+            scan_schedule_file(max_sync, max_psdu_local, any_sts, error);
             if (!error.empty())
                 return false;
         }
@@ -893,7 +893,7 @@ struct ScheduleFrameSource::Impl {
             // A live control line can raise sync/length arbitrarily; reserve
             // the largest synthesizer-supported frame as an upper bound.
             max_sync = std::max<size_t>(max_sync, kMaxSyncRepetitions);
-            max_psdu = kMaxPsduBytes;
+            max_psdu_local = kMaxPsduBytes;
             any_sts = true;
         }
         if (max_sync > kMaxSyncRepetitions) {
@@ -901,11 +901,11 @@ struct ScheduleFrameSource::Impl {
             return false;
         }
 
-        max_psdu = std::min(max_psdu, kMaxPsduBytes);
-        const size_t hint_psdu = max_psdu;
+        max_psdu_local = std::min(max_psdu_local, kMaxPsduBytes);
+        const size_t hint_psdu = max_psdu_local;
         // Always reserve storage for a full PSDU: JSONL/control hex payloads
         // can still produce up to 125 bytes on any later frame.
-        max_psdu = kMaxPsduBytes;
+        max_psdu_local = kMaxPsduBytes;
 
         openuwb::hrp::tx::ModConfig hint_cfg = cfg.base_mod_cfg;
         hint_cfg.sync_repetitions = max_sync;

@@ -14,9 +14,9 @@
 # script self-checks, because those sources did not move.
 #
 # Target names are load-bearing.  uwb_register_qa() names each executable (and
-# therefore each CTest case) "uwb_<file>.cc"; several uwb_simd_apply() and
-# target_compile_definitions() calls address those names, and tools/ scripts
-# match them.  Do not "tidy" the .cc suffix away.
+# therefore each CTest case) "uwb_<file-without-.cc>"; several uwb_simd_apply()
+# and target_compile_definitions() calls address those names, and tools/
+# scripts match them.  Keep target names suffix-free (NAME_WE).
 ########################################################################
 
 set(UWB_UNIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/unit)
@@ -70,7 +70,7 @@ if(UWB_ENABLE_PCH)
         ${CMAKE_CURRENT_SOURCE_DIR}/unit/openuwb_qa_pch_proto.cc)
     add_library(uwb_qa_pch_plain STATIC ${OPENUWB_QA_PCH_PROTO_TU})
     target_include_directories(uwb_qa_pch_plain PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_BINARY_DIR}/include)
     # GCC validates a PCH against the consuming TU's macro set and -m flags.
     # The QA executables define the two Boost.Test macros and (through the
     # library interface, and now explicitly) the production ISA flags, so the
@@ -85,7 +85,7 @@ if(UWB_ENABLE_PCH)
 
     add_library(uwb_qa_pch_simd STATIC ${OPENUWB_QA_PCH_PROTO_TU})
     target_include_directories(uwb_qa_pch_simd PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_BINARY_DIR}/include)
     target_compile_definitions(uwb_qa_pch_simd PUBLIC
         BOOST_TEST_DYN_LINK BOOST_TEST_MAIN)
     target_link_libraries(uwb_qa_pch_simd PRIVATE Boost::unit_test_framework)
@@ -380,8 +380,8 @@ set(UWB_SHARDED_QA_BINARIES
     qa_uwb_preamble_sic_core_perf.cc)
 
 foreach(qa_source IN LISTS UWB_UNIT_QA_SOURCES)
-    # NAME keeps the ".cc" suffix: it is part of every CTest name.
-    get_filename_component(qa_name "${qa_source}" NAME)
+    # NAME_WE drops the ".cc" suffix: test/binary names are suffix-free.
+    get_filename_component(qa_name "${qa_source}" NAME_WE)
     uwb_qa_in_scope("${qa_source}" _in_scope)
     if(_in_scope)
         if("${qa_name}" IN_LIST UWB_SHARDED_QA_BINARIES)
@@ -399,7 +399,7 @@ if(UWB_HAVE_UHD AND UWB_ENABLE_RADIO)
     uwb_register_qa(qa_uwb_uhd_backend_device.cc
         ${UWB_UNIT_DIR}/radio/qa_uwb_uhd_backend_device.cc)
     # Device discovery can take several seconds on transport timeouts.
-    set_tests_properties(uwb_qa_uwb_uhd_backend_device.cc PROPERTIES
+    set_tests_properties(uwb_qa_uwb_uhd_backend_device PROPERTIES
         TIMEOUT 300)
 endif()
 
@@ -416,29 +416,29 @@ endfunction()
 
 # Radar QAs and the SC16 pipeline read generated fixtures.
 foreach(_t IN ITEMS
-        uwb_qa_uwb_radar_sfd_core.cc
-        uwb_qa_uwb_radar_cir_estimator.cc
-        uwb_qa_uwb_uhd_sc16_pipeline.cc
-        uwb_qa_uwb_radar_timing_core.cc
-        uwb_qa_uwb_radar_cir_core.cc
-        uwb_qa_uwb_rational_resampler_core_65_32.cc
-        uwb_qa_uwb_rational_resampler_m2a.cc
-        uwb_qa_uwb_live_packet_processor_sic.cc
-        uwb_qa_uwb_resampler_transposed.cc
-        uwb_qa_uwb_hrp_mod_core.cc
-        uwb_qa_uwb_hrp_mod_rx_loopback.cc
-        uwb_qa_uwb_tx_pulse_events.cc
-        uwb_qa_uwb_tx_sparse_synth.cc
-        uwb_qa_uwb_tx_frame_source.cc
-        uwb_qa_uwb_tx_pipeline_realtime.cc
-        uwb_qa_uwb_tx_rx_loopback.cc
-        uwb_qa_uwb_tx_cli.cc
-        uwb_qa_uwb_preamble_sic_core_basics.cc
-        uwb_qa_uwb_preamble_sic_core_model.cc
-        uwb_qa_uwb_preamble_sic_core_perf.cc
+        uwb_qa_uwb_radar_sfd_core
+        uwb_qa_uwb_radar_cir_estimator
+        uwb_qa_uwb_uhd_sc16_pipeline
+        uwb_qa_uwb_radar_timing_core
+        uwb_qa_uwb_radar_cir_core
+        uwb_qa_uwb_rational_resampler_core_65_32
+        uwb_qa_uwb_rational_resampler_m2a
+        uwb_qa_uwb_live_packet_processor_sic
+        uwb_qa_uwb_resampler_transposed
+        uwb_qa_uwb_hrp_mod_core
+        uwb_qa_uwb_hrp_mod_rx_loopback
+        uwb_qa_uwb_tx_pulse_events
+        uwb_qa_uwb_tx_sparse_synth
+        uwb_qa_uwb_tx_frame_source
+        uwb_qa_uwb_tx_pipeline_realtime
+        uwb_qa_uwb_tx_rx_loopback
+        uwb_qa_uwb_tx_cli
+        uwb_qa_uwb_preamble_sic_core_basics
+        uwb_qa_uwb_preamble_sic_core_model
+        uwb_qa_uwb_preamble_sic_core_perf
         # Reads testdata/reference_preamble_code10_998p4.cf32 and
         # testdata/reference_preamble.bin.
-        uwb_qa_uwb_preamble_xcorr_acquisition.cc)
+        uwb_qa_uwb_preamble_xcorr_acquisition)
     uwb_qa_set_testdata_dir(${_t})
 endforeach()
 
@@ -446,16 +446,16 @@ endforeach()
 # uwb_register_qa().  This list only selects the PCH prototype that also
 # precompiles <immintrin.h>.
 set(UWB_QA_PCH_SIMD_TARGETS
-    uwb_qa_uwb_fullpacket_fast_rx.cc
-    uwb_qa_uwb_live_packet_processor_sic.cc
-    uwb_qa_uwb_rx_fused_cmf.cc
-    uwb_qa_uwb_rx_fused_phr.cc
-    uwb_qa_uwb_uhd_sc16_pipeline.cc
-    uwb_qa_uwb_rational_resampler_core.cc
-    uwb_qa_uwb_resampler_burst_opt.cc
-    uwb_qa_uwb_resampler_transposed.cc
-    uwb_qa_uwb_rational_resampler_core_65_32.cc
-    uwb_qa_uwb_cfo_ml.cc)
+    uwb_qa_uwb_fullpacket_fast_rx
+    uwb_qa_uwb_live_packet_processor_sic
+    uwb_qa_uwb_rx_fused_cmf
+    uwb_qa_uwb_rx_fused_phr
+    uwb_qa_uwb_uhd_sc16_pipeline
+    uwb_qa_uwb_rational_resampler_core
+    uwb_qa_uwb_resampler_burst_opt
+    uwb_qa_uwb_resampler_transposed
+    uwb_qa_uwb_rational_resampler_core_65_32
+    uwb_qa_uwb_cfo_ml)
 
 # Stage 1: SIMD-chain rebinding.  The nine QA targets above were first
 # bound to the plain PCH by uwb_register_qa(); they are compiled through
@@ -619,43 +619,43 @@ endif()
 # Sharded CTest registrations (one compiled binary, parallel Boost cases).
 # Registered BEFORE the label foreach() below so labels apply cleanly.
 ########################################################################
-if(TARGET uwb_qa_uwb_demod_core_heavy_grid.cc)
+if(TARGET uwb_qa_uwb_demod_core_heavy_grid)
     foreach(_snr IN ITEMS m10db m12db m14db noise_scalar noise_fast)
-        add_test(NAME "uwb_qa_uwb_demod_core_heavy_grid.cc_${_snr}"
-            COMMAND uwb_qa_uwb_demod_core_heavy_grid.cc
+        add_test(NAME "uwb_qa_uwb_demod_core_heavy_grid_${_snr}"
+            COMMAND uwb_qa_uwb_demod_core_heavy_grid
                     "--run_test=test_demod_core_low_snr_sfd_discrete_grid_${_snr}"
             WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-        set_tests_properties("uwb_qa_uwb_demod_core_heavy_grid.cc_${_snr}" PROPERTIES
+        set_tests_properties("uwb_qa_uwb_demod_core_heavy_grid_${_snr}" PROPERTIES
             LABELS "heavy")
     endforeach()
 endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_basics.cc)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics.cc_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_basics.cc
+if(TARGET uwb_qa_uwb_preamble_sic_core_basics)
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics_1
+        COMMAND uwb_qa_uwb_preamble_sic_core_basics
                 "--run_test=test_sic_core_integer_single_path,test_sic_core_integer_four_path,test_sic_core_fractional,test_sic_core_cfo,test_sic_core_roi_narrow_vs_wide,test_sic_core_comm_outside_sensing_roi_bypasses,test_sic_core_wrong_code_no_commit,test_sic_core_bypass_bit_exact,test_sic_core_oracle_truth_isolation,test_sic_core_timings_no_double_count,test_sic_core_gain_condition_semantics,test_sic_core_fractional_selection_differential"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics.cc_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_basics.cc
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics_2
+        COMMAND uwb_qa_uwb_preamble_sic_core_basics
                 "--run_test=test_sic_core_gain_fit_ill_conditioned,test_sic_core_adjacent_path_conditioning,test_sic_core_union_low_edge_negative_delay,test_sic_s1_prefix_isolation,test_sic_s1_cfo_isolation,test_sic_s1_full_support_and_tail,test_sic_s1_chunk_invariance"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
 endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_model.cc)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_model.cc_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_model.cc
+if(TARGET uwb_qa_uwb_preamble_sic_core_model)
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_model_1
+        COMMAND uwb_qa_uwb_preamble_sic_core_model
                 "--run_test=test_sic_s1_extrapolation_mismatch,test_sic_s1_bypass_untrusted_model,test_sic_s1_degenerate_nonfinite_model_bypass,test_sic_s1_prefix_guard_page"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_model.cc_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_model.cc
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_model_2
+        COMMAND uwb_qa_uwb_preamble_sic_core_model
                 "--run_test=test_sic_core_golden_crosscheck,test_sic_core_k_sweep,test_sic_core_noise_bypass_is_clean"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
 endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_perf.cc)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf.cc_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_perf.cc
+if(TARGET uwb_qa_uwb_preamble_sic_core_perf)
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf_1
+        COMMAND uwb_qa_uwb_preamble_sic_core_perf
                 "--run_test=test_sic_perf_e0_cache_matches_uncached,test_sic_perf_e0_k_and_flags,test_sic_perf_recon_cache_and_diag"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf.cc_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_perf.cc
+    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf_2
+        COMMAND uwb_qa_uwb_preamble_sic_core_perf
                 "--run_test=test_sic_perf_r01_self_energy_geometry,test_sic_core_fit_reps_sweep,test_sic_core_energy_prefix_fallback"
         WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
 endif()
@@ -669,39 +669,39 @@ endif()
 #   infra         : contract/config/log/install/benchmark smoke QA
 ########################################################################
 foreach(_t IN ITEMS
-    uwb_qa_uwb_live_packet_processor_sic.cc
-    uwb_qa_uwb_uhd_sc16_pipeline.cc
+    uwb_qa_uwb_live_packet_processor_sic
+    uwb_qa_uwb_uhd_sc16_pipeline
     uwb_qa_sc16_pipeline_runner_exit
-    uwb_qa_uwb_sic_unified.cc
-    uwb_qa_uwb_discrete_cir_estimator.cc
-    uwb_qa_uwb_discrete_cir_reconstruct.cc
-    uwb_qa_uwb_fullpacket_sic_core.cc
-    uwb_qa_uwb_preamble_sic_core_basics.cc_1
-    uwb_qa_uwb_preamble_sic_core_basics.cc_2
-    uwb_qa_uwb_preamble_sic_core_model.cc_1
-    uwb_qa_uwb_preamble_sic_core_model.cc_2
-    uwb_qa_uwb_preamble_sic_core_perf.cc_1
-    uwb_qa_uwb_preamble_sic_core_perf.cc_2
-    uwb_qa_uwb_demod_core_timing_cfo_sfd.cc
-    uwb_qa_uwb_demod_core_cir_pipeline.cc
-    uwb_qa_uwb_cfo_ml.cc
-    uwb_qa_uwb_demod_core_kernel_grid.cc
-    uwb_qa_uwb_demod_core_fec_joint_ml.cc
-    uwb_qa_uwb_hrp_mod_core.cc
-    uwb_qa_uwb_hrp_mod_rx_loopback.cc
-    uwb_qa_uwb_rx_fused_cmf.cc
-    uwb_qa_uwb_rx_fused_phr.cc
-    uwb_qa_uwb_rx_phase_sfo.cc
-    uwb_qa_uwb_cfo_derotate.cc
-    uwb_qa_uwb_target_lock_core.cc
-    uwb_qa_uwb_timed_rx_plan.cc
-    uwb_qa_uwb_autocorr_gate.cc
-    uwb_qa_uwb_runtime_contract.cc
-    uwb_qa_uwb_rational_resampler_core.cc
-    uwb_qa_uwb_resampler_transposed.cc
-    uwb_qa_uwb_timing_refactor.cc
-    uwb_qa_uwb_sfd_refactor.cc
-    uwb_qa_uwb_preamble_xcorr_acquisition.cc
+    uwb_qa_uwb_sic_unified
+    uwb_qa_uwb_discrete_cir_estimator
+    uwb_qa_uwb_discrete_cir_reconstruct
+    uwb_qa_uwb_fullpacket_sic_core
+    uwb_qa_uwb_preamble_sic_core_basics_1
+    uwb_qa_uwb_preamble_sic_core_basics_2
+    uwb_qa_uwb_preamble_sic_core_model_1
+    uwb_qa_uwb_preamble_sic_core_model_2
+    uwb_qa_uwb_preamble_sic_core_perf_1
+    uwb_qa_uwb_preamble_sic_core_perf_2
+    uwb_qa_uwb_demod_core_timing_cfo_sfd
+    uwb_qa_uwb_demod_core_cir_pipeline
+    uwb_qa_uwb_cfo_ml
+    uwb_qa_uwb_demod_core_kernel_grid
+    uwb_qa_uwb_demod_core_fec_joint_ml
+    uwb_qa_uwb_hrp_mod_core
+    uwb_qa_uwb_hrp_mod_rx_loopback
+    uwb_qa_uwb_rx_fused_cmf
+    uwb_qa_uwb_rx_fused_phr
+    uwb_qa_uwb_rx_phase_sfo
+    uwb_qa_uwb_cfo_derotate
+    uwb_qa_uwb_target_lock_core
+    uwb_qa_uwb_timed_rx_plan
+    uwb_qa_uwb_autocorr_gate
+    uwb_qa_uwb_runtime_contract
+    uwb_qa_uwb_rational_resampler_core
+    uwb_qa_uwb_resampler_transposed
+    uwb_qa_uwb_timing_refactor
+    uwb_qa_uwb_sfd_refactor
+    uwb_qa_uwb_preamble_xcorr_acquisition
 )
     if(TEST ${_t})
         set_tests_properties(${_t} PROPERTIES LABELS "core;rx_sic")
@@ -710,16 +710,16 @@ endforeach()
 
 # Heavy low-SNR grid scans: compile/run in full and explicit Sweep runs, but
 # stay out of the `rx_sic` fast loop.  `ctest -L heavy` opts in.
-if(TEST uwb_qa_uwb_preamble_sic_core_heavy.cc)
-    set_tests_properties(uwb_qa_uwb_preamble_sic_core_heavy.cc PROPERTIES
+if(TEST uwb_qa_uwb_preamble_sic_core_heavy)
+    set_tests_properties(uwb_qa_uwb_preamble_sic_core_heavy PROPERTIES
         LABELS "heavy")
 endif()
 
 foreach(_t IN ITEMS
-    uwb_qa_uwb_radar_cir_core.cc
-    uwb_qa_uwb_radar_cir_estimator.cc
-    uwb_qa_uwb_radar_sfd_core.cc
-    uwb_qa_uwb_radar_timing_core.cc
+    uwb_qa_uwb_radar_cir_core
+    uwb_qa_uwb_radar_cir_estimator
+    uwb_qa_uwb_radar_sfd_core
+    uwb_qa_uwb_radar_timing_core
 )
     if(TEST ${_t})
         set_tests_properties(${_t} PROPERTIES LABELS "sensing")
@@ -727,13 +727,13 @@ foreach(_t IN ITEMS
 endforeach()
 
 foreach(_t IN ITEMS
-    uwb_qa_uwb_rational_resampler_core_65_32.cc
-    uwb_qa_uwb_rational_resampler_m2a.cc
-    uwb_qa_uwb_resampler_avx512.cc
-    uwb_qa_uwb_resampler_burst_opt.cc
-    uwb_qa_uwb_fixed_tone_cancel_core.cc
-    uwb_qa_uwb_fixed_tone_cancel_source.cc
-    uwb_qa_uwb_tone_canceller.cc
+    uwb_qa_uwb_rational_resampler_core_65_32
+    uwb_qa_uwb_rational_resampler_m2a
+    uwb_qa_uwb_resampler_avx512
+    uwb_qa_uwb_resampler_burst_opt
+    uwb_qa_uwb_fixed_tone_cancel_core
+    uwb_qa_uwb_fixed_tone_cancel_source
+    uwb_qa_uwb_tone_canceller
 )
     if(TEST ${_t})
         set_tests_properties(${_t} PROPERTIES LABELS "dsp_extra")
@@ -741,11 +741,11 @@ foreach(_t IN ITEMS
 endforeach()
 
 foreach(_t IN ITEMS
-    uwb_qa_uwb_fullpacket_cfo_diag.cc
-    uwb_qa_uwb_fullpacket_fast_rx.cc
-    uwb_qa_uwb_fullpacket_payload_cache.cc
+    uwb_qa_uwb_fullpacket_cfo_diag
+    uwb_qa_uwb_fullpacket_fast_rx
+    uwb_qa_uwb_fullpacket_payload_cache
     uwb_qa_fullpacket_segment_diag
-    uwb_qa_uwb_demod_sic_avx512.cc
+    uwb_qa_uwb_demod_sic_avx512
 )
     if(TEST ${_t})
         set_tests_properties(${_t} PROPERTIES LABELS "legacy_diag")
@@ -753,12 +753,12 @@ foreach(_t IN ITEMS
 endforeach()
 
 foreach(_t IN ITEMS
-    uwb_qa_uwb_defaults.cc
-    uwb_qa_uwb_refactor_contracts.cc
-    uwb_qa_uwb_log.cc
-    uwb_qa_hrp_standard_rev.cc
-    uwb_qa_openuwb_runtime_config.cc
-    uwb_qa_uwb_scheduled_dump_io.cc
+    uwb_qa_uwb_defaults
+    uwb_qa_uwb_refactor_contracts
+    uwb_qa_uwb_log
+    uwb_qa_hrp_standard_rev
+    uwb_qa_openuwb_runtime_config
+    uwb_qa_uwb_scheduled_dump_io
     uwb_benchmark_hrp_mod
     uwb_qa_native_install_consumer
 )
@@ -767,37 +767,37 @@ foreach(_t IN ITEMS
     endif()
 endforeach()
 
-if(TEST uwb_qa_uwb_sync_cir_core.cc)
+if(TEST uwb_qa_uwb_sync_cir_core)
     if(UWB_ENABLE_RX)
-        target_compile_definitions(uwb_qa_uwb_sync_cir_core.cc PRIVATE UWB_TEST_WITH_RX_DEMOD=1)
+        target_compile_definitions(uwb_qa_uwb_sync_cir_core PRIVATE UWB_TEST_WITH_RX_DEMOD=1)
     endif()
-    set_tests_properties(uwb_qa_uwb_sync_cir_core.cc PROPERTIES LABELS "core;rx_sic;sensing")
+    set_tests_properties(uwb_qa_uwb_sync_cir_core PROPERTIES LABELS "core;rx_sic;sensing")
 endif()
-if(TEST uwb_qa_uwb_sc16_quantize.cc)
-    set_tests_properties(uwb_qa_uwb_sc16_quantize.cc PROPERTIES LABELS "dsp_extra")
+if(TEST uwb_qa_uwb_sc16_quantize)
+    set_tests_properties(uwb_qa_uwb_sc16_quantize PROPERTIES LABELS "dsp_extra")
 endif()
-if(TEST uwb_qa_uwb_sparse_pulse_kernels.cc)
-    set_tests_properties(uwb_qa_uwb_sparse_pulse_kernels.cc PROPERTIES LABELS "dsp_extra")
+if(TEST uwb_qa_uwb_sparse_pulse_kernels)
+    set_tests_properties(uwb_qa_uwb_sparse_pulse_kernels PROPERTIES LABELS "dsp_extra")
 endif()
-if(TEST uwb_qa_uwb_tx_pipeline.cc)
-    set_tests_properties(uwb_qa_uwb_tx_pipeline.cc PROPERTIES LABELS "radio_tx")
+if(TEST uwb_qa_uwb_tx_pipeline)
+    set_tests_properties(uwb_qa_uwb_tx_pipeline PROPERTIES LABELS "radio_tx")
 endif()
-if(TEST uwb_qa_uwb_radio_capabilities.cc)
-    set_tests_properties(uwb_qa_uwb_radio_capabilities.cc
+if(TEST uwb_qa_uwb_radio_capabilities)
+    set_tests_properties(uwb_qa_uwb_radio_capabilities
         PROPERTIES LABELS "radio_tx")
 endif()
-if(TEST uwb_qa_uwb_tx_rx_loopback.cc)
-    set_tests_properties(uwb_qa_uwb_tx_rx_loopback.cc PROPERTIES
+if(TEST uwb_qa_uwb_tx_rx_loopback)
+    set_tests_properties(uwb_qa_uwb_tx_rx_loopback PROPERTIES
         LABELS "radio_tx;rx_sic")
 endif()
-if(TEST uwb_qa_uwb_cir_sink.cc)
-    set_tests_properties(uwb_qa_uwb_cir_sink.cc PROPERTIES LABELS "sensing")
+if(TEST uwb_qa_uwb_cir_sink)
+    set_tests_properties(uwb_qa_uwb_cir_sink PROPERTIES LABELS "sensing")
 endif()
-if(TEST uwb_qa_uwb_monostatic_echo_pipeline.cc)
-    set_tests_properties(uwb_qa_uwb_monostatic_echo_pipeline.cc PROPERTIES LABELS "sensing")
+if(TEST uwb_qa_uwb_monostatic_echo_pipeline)
+    set_tests_properties(uwb_qa_uwb_monostatic_echo_pipeline PROPERTIES LABELS "sensing")
 endif()
-if(TEST uwb_qa_uwb_radar_control.cc)
-    set_tests_properties(uwb_qa_uwb_radar_control.cc PROPERTIES LABELS "sensing")
+if(TEST uwb_qa_uwb_radar_control)
+    set_tests_properties(uwb_qa_uwb_radar_control PROPERTIES LABELS "sensing")
 endif()
 
 if(Python3_Interpreter_FOUND)
@@ -817,6 +817,6 @@ if(Python3_Interpreter_FOUND AND TARGET openuwb_tx AND TARGET openuwb_rx)
         TIMEOUT 60 LABELS "core;radio_tx")
 endif()
 
-if(TEST uwb_qa_uwb_uhd_backend_device.cc)
-    set_tests_properties(uwb_qa_uwb_uhd_backend_device.cc PROPERTIES LABELS "radio_rx")
+if(TEST uwb_qa_uwb_uhd_backend_device)
+    set_tests_properties(uwb_qa_uwb_uhd_backend_device PROPERTIES LABELS "radio_rx")
 endif()

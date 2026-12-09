@@ -343,6 +343,9 @@ Sc16DotProduct uwb_sc16_conjugate_dot_product(
 {
     Sc16DotProduct result;
     size_t k = 0;
+#if !UWB_SIMD_HAVE_AVX2
+    (void)imag_taps;  // scalar tail uses taps only; AVX2 loop uses imag_taps
+#endif
 #if UWB_SIMD_HAVE_AVX2
     __m256i acc_real_lo = _mm256_setzero_si256();
     __m256i acc_real_hi = _mm256_setzero_si256();

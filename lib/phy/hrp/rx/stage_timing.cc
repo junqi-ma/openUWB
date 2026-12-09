@@ -562,14 +562,6 @@ SymSample single_symbol_sample(const std::complex<float>* rx,
     };
 }
 
-float single_symbol_metric(const std::complex<float>* rx,
-                           const PreparedTimingFilter& pf,
-                           size_t L,
-                           int64_t pos)
-{
-    return single_symbol_sample(rx, pf, L, pos).rho;
-}
-
 int64_t sfo_adjust_local_pos(const std::complex<float>* rx,
                              size_t n,
                              size_t L,
@@ -981,10 +973,10 @@ bool refine_anchors_robust(const std::complex<float>* rx,
         detail::LinearFit lf;
         for (size_t i = 0; i < count; ++i)
             lf.add(xs[i], ys[i]);
-        const double det = lf.determinant();
-        if (std::fabs(det) <= 1e-12)
+        const double det_lf = lf.determinant();
+        if (std::fabs(det_lf) <= 1e-12)
             return false;
-        slope_out = lf.slope(det);
+        slope_out = lf.slope(det_lf);
         intercept_out = lf.intercept(slope_out);
         return std::isfinite(slope_out) && std::isfinite(intercept_out);
     };

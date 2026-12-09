@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_decodes_complete_wire_psdu)
 {
     // Two production-experiment roles and a payload-length boundary. Existing
     // demod/mod golden QA owns the sample-level algorithm equivalence tests.
-    for (const auto spec : {std::pair<size_t, size_t>{32, 10}, {127, 9}}) {
+    for (const auto& spec : {std::pair<size_t, size_t>{32, 10}, {127, 9}}) {
         Packet packet(spec.first, spec.second);
         openuwb::hrp::rx::BurstDemodulator receiver(
             rx_config(spec.second), packet.iq.size());

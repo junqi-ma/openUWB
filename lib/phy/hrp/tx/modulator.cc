@@ -85,41 +85,6 @@ constexpr float kPulse48[kPulseTaps] = {
 // ---- public utility bodies ----
 namespace {
 
-const char* pulse_shape_name(PulseShape shape)
-{
-    switch (shape) {
-    case PulseShape::Gaussian:
-        return "gaussian";
-    case PulseShape::Blackman:
-        return "blackman";
-    case PulseShape::External:
-        return "external";
-    default:
-        return "legacy";
-    }
-}
-
-bool parse_pulse_shape(const std::string& name, PulseShape& out)
-{
-    if (name.empty() || name == "legacy" || name == "butter") {
-        out = PulseShape::Legacy;
-        return true;
-    }
-    if (name == "gaussian" || name == "gauss") {
-        out = PulseShape::Gaussian;
-        return true;
-    }
-    if (name == "blackman") {
-        out = PulseShape::Blackman;
-        return true;
-    }
-    if (name == "external" || name == "file") {
-        out = PulseShape::External;
-        return true;
-    }
-    return false;
-}
-
 size_t pulse_n_taps(const PulseSpec& spec)
 {
     switch (spec.shape) {
@@ -1049,7 +1014,7 @@ bool encode_hrp_packet(const uint8_t* psdu,
                               size_t psdu_len,
                               const ModConfig& cfg,
                               ModScratch& scratch,
-                              const int8_t* sfd,
+                              const int8_t* /*sfd*/,
                               size_t n_sfd,
                               CodedGeometry& g)
 {

@@ -353,7 +353,7 @@ void require_single_core_unallocated(const Core& core, const std::string& what)
 
 /** Capacity must be one coherent allocation of kScratchBytesPerEntry/entry. */
 void require_scratch_geometry(size_t entries, size_t bytes,
-                              const std::string& what)
+                              const std::string& /*what*/)
 {
     BOOST_CHECK_GT(entries, 0u);
     BOOST_CHECK_EQUAL(bytes, entries * kScratchBytesPerEntry);
@@ -926,7 +926,7 @@ void check_scenario(const std::vector<float>& taps,
 
 /** 10. Defaults, switch semantics and C1 table contents. */
 template <typename Core>
-void check_candidate_api(const std::vector<float>& taps, const std::string& tag)
+void check_candidate_api(const std::vector<float>& taps, const std::string& /*tag*/)
 {
     Core core(taps);
 

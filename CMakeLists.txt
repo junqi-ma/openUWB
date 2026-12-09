@@ -5,7 +5,9 @@ cmake_minimum_required(VERSION 3.20)
 # Phase 3: the repository root is the project.  `OpenUWB` is the package name
 # consumers find; targets keep the `openuwb_` prefix (see lib/CMakeLists.txt).
 project(OpenUWB VERSION 0.1.0 LANGUAGES CXX)
-enable_testing()
+# BUILD_TESTING (default ON) gates the tests/ subtree and the Boost.Test
+# dependency, so -DBUILD_TESTING=OFF builds the libraries/apps without Boost.
+include(CTest)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +28,9 @@ set(OPENUWB_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/OpenUWB)
 
 find_package(Volk REQUIRED)
 find_package(Threads REQUIRED)
-find_package(Boost REQUIRED COMPONENTS unit_test_framework)
+if(BUILD_TESTING)
+    find_package(Boost REQUIRED COMPONENTS unit_test_framework)
+endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 
 # Select the release build type by default to get optimization flags
@@ -39,9 +43,20 @@ set(CMAKE_BUILD_TYPE ${CMAKE_BUILD_TYPE} CACHE STRING "")
 option(UWB_BUILD_EXPERIMENTS
     "Build historical benchmark/diagnostic experiment apps" ON)
 option(UWB_ENABLE_WARNINGS
-    "Enable compiler warnings (-Wall -Wextra)" OFF)
+    "Enable compiler warnings (-Wall -Wextra -Wshadow -Wnon-virtual-dtor)" ON)
+# Default OFF on purpose: only CI passes -DUWB_WARNINGS_AS_ERRORS=ON, so a new
+# compiler diagnostic never breaks downstream users' plain builds.
+option(UWB_WARNINGS_AS_ERRORS
+    "Treat compiler warnings as errors (-Werror; CI enables this)" OFF)
 if(UWB_ENABLE_WARNINGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Wall -Wextra)
+    add_compile_options(-Wall -Wextra -Wshadow -Wnon-virtual-dtor)
+    # -Wpedantic deliberately NOT enabled: measured on GCC it is a no-op
+    # under -std=gnu++17 (zero warnings), while Clang's -pedantic stays active
+    # under gnu++17 and cannot be verified on machines without clang++; keep
+    # the gate on the warnings that behave identically on both compilers.
+    if(UWB_WARNINGS_AS_ERRORS)
+        add_compile_options(-Werror)
+    endif()
 endif()
 
 # Stage 1 (2026-11-21): build-base upgrades.  Generator selection moves to
@@ -248,9 +263,11 @@ configure_file(
     ${CMAKE_CURRENT_BINARY_DIR}/include/openuwb/support/timing_config.h
     @ONLY)
 
-# The generated header must be visible to every subdirectory (and to the
-# installed consumer, which gets the same file from the install rule).
-include_directories(${CMAKE_CURRENT_BINARY_DIR}/include)
+# The generated headers are exposed through openuwb_support's PUBLIC
+# $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include> include path (every other
+# library/app links support transitively); the installed consumer gets the
+# same files from the install rule in include/openuwb/CMakeLists.txt.  No
+# directory-level global include directive here.
 
 if(APPLE)
     if(NOT CMAKE_INSTALL_NAME_DIR)
@@ -338,7 +355,9 @@ add_subdirectory(apps)
 # Phase 1: the unit QA, benchmarks and integration harness live in tests/.
 # Registered last so it can reference the app targets it drives
 # (uwb_uhd_sc16_pipeline_runner).
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 include(CMakePackageConfigHelpers)
 # Primary package: find_package(OpenUWB CONFIG REQUIRED) + openuwb::* targets.

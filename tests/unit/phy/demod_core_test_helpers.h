@@ -66,13 +66,13 @@ inline std::string testdata_path(const std::string& rel)
 }
 
 // Path to the golden directory (repo-root/testdata/realtime_demod_golden).
-std::string golden_dir()
+inline std::string golden_dir()
 {
     return testdata_path("realtime_demod_golden");
 }
 
 // Load a raw float32 (f32) file.
-bool load_f32(const std::string& path, std::vector<float>& out)
+inline bool load_f32(const std::string& path, std::vector<float>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -88,7 +88,7 @@ bool load_f32(const std::string& path, std::vector<float>& out)
 }
 
 // Load a raw int8 file.
-bool load_i8(const std::string& path, std::vector<int8_t>& out)
+inline bool load_i8(const std::string& path, std::vector<int8_t>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -104,7 +104,7 @@ bool load_i8(const std::string& path, std::vector<int8_t>& out)
 }
 
 // Load a raw uint8 file.
-bool load_u8(const std::string& path, std::vector<uint8_t>& out)
+inline bool load_u8(const std::string& path, std::vector<uint8_t>& out)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -184,7 +184,7 @@ std::vector<gr_complex> apply_cfo_sfo_constraint(const std::vector<gr_complex>& 
 // Inject a carrier rotation of +f Hz (e^{+j2π f n/fs}) together with its
 // co-sourced crystal SFO (1 + f/fc) into the golden window and run the full
 // demod chain (IEEE SFD, seeded at the golden preamble).
-DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
+inline DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz)
 {
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
@@ -201,7 +201,7 @@ DemodResult demod_window_with_cfo(const std::vector<gr_complex>& iq, double f_hz
 // Shared R2 CIR/soft-chip driver (used by the timing and kernel-grid shards).
 // ---------------------------------------------------------------------------
 // Run timing + CFO + CIR/soft chips on `iq` and return the CIR + soft chips.
-static bool run_cir_softchips(const std::vector<gr_complex>& iq,
+inline bool run_cir_softchips(const std::vector<gr_complex>& iq,
                               DemodScratch& scratch,
                               openuwb::hrp::rx::DemodConfig& prof,
                               TimingResult& tr,

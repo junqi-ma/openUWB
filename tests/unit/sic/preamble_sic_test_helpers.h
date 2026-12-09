@@ -212,7 +212,7 @@ double nmse(const std::vector<cplx>& a, const std::vector<cplx>& b, size_t lo, s
     return (den > 0.0) ? num / den : 0.0;
 }
 
-double suppression_db(const std::vector<cplx>& a,
+inline double suppression_db(const std::vector<cplx>& a,
                       const std::vector<cplx>& b,
                       size_t lo,
                       size_t hi)
@@ -332,7 +332,7 @@ const char* state_name(SicState s)
 // ---------------------------------------------------------------------------
 // Minimal NPY / NPZ (zip, STORED) reader for the golden cross-check.
 // ---------------------------------------------------------------------------
-bool read_file(const std::string& path, std::vector<uint8_t>& bytes)
+inline bool read_file(const std::string& path, std::vector<uint8_t>& bytes)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -354,7 +354,7 @@ uint32_t le32(const uint8_t* p)
 }
 
 // Extract one entry (STORED only) from an npz buffer by name.
-bool npz_get(const std::vector<uint8_t>& z,
+inline bool npz_get(const std::vector<uint8_t>& z,
              const std::string& name,
              std::vector<uint8_t>& out)
 {
@@ -403,7 +403,7 @@ bool npz_get(const std::vector<uint8_t>& z,
 }
 
 // Parse a .npy buffer (complex64 / complex128, C order) into cplx.
-bool npy_complex(const std::vector<uint8_t>& np, std::vector<cplx>& out)
+inline bool npy_complex(const std::vector<uint8_t>& np, std::vector<cplx>& out)
 {
     if (np.size() < 10 || np[0] != 0x93 || np[1] != 'N' || np[2] != 'U' || np[3] != 'M' ||
         np[4] != 'P' || np[5] != 'Y')
@@ -464,7 +464,7 @@ bool npy_complex(const std::vector<uint8_t>& np, std::vector<cplx>& out)
 }
 
 // Naive flat-JSON scalar lookup ("key": number) / bool.
-bool json_number(const std::string& t, const std::string& key, double& v)
+inline bool json_number(const std::string& t, const std::string& key, double& v)
 {
     const std::string pat = "\"" + key + "\"";
     size_t p = t.find(pat);
@@ -486,7 +486,7 @@ bool json_number(const std::string& t, const std::string& key, double& v)
 }
 
 // Naive flat-JSON string lookup ("key": "value").
-bool json_string(const std::string& t, const std::string& key, std::string& v)
+inline bool json_string(const std::string& t, const std::string& key, std::string& v)
 {
     const std::string pat = "\"" + key + "\"";
     size_t p = t.find(pat);
@@ -508,7 +508,7 @@ bool json_string(const std::string& t, const std::string& key, std::string& v)
     return true;
 }
 
-bool json_bool(const std::string& t, const std::string& key, bool& v)
+inline bool json_bool(const std::string& t, const std::string& key, bool& v)
 {
     const std::string pat = "\"" + key + "\"";
     size_t p = t.find(pat);
@@ -534,7 +534,7 @@ bool json_bool(const std::string& t, const std::string& key, bool& v)
 // Used for the golden `expected.taus` cross-check (F1): the reference emits the
 // selected fractional delays there, so the C++ selection can be asserted
 // directly instead of only through an NMSE tolerance.
-bool json_number_array(const std::string& t,
+inline bool json_number_array(const std::string& t,
                        const std::string& key,
                        std::vector<double>& out)
 {
@@ -575,7 +575,7 @@ bool json_number_array(const std::string& t,
     return true;
 }
 
-std::string golden_root()
+inline std::string golden_root()
 {
     const char* e = std::getenv("UWB_SIC_GOLDEN_DIR");
     if (e && *e)
@@ -587,7 +587,7 @@ std::string golden_root()
 #endif
 }
 
-bool dir_exists(const std::string& p)
+inline bool dir_exists(const std::string& p)
 {
     struct stat st;
     return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
@@ -601,7 +601,7 @@ bool dir_exists(const std::string& p)
 // Compare EVERY frozen-model field (not just n_paths/valid) plus the terminal
 // state and the field hash: the data-dependency tests must prove the whole
 // model is independent of the tail, not just its size.
-static void
+inline void
 check_models_identical(const sic::SicModel& a, const sic::SicModel& b, const char* what)
 {
     BOOST_CHECK_MESSAGE(a.valid == b.valid, what << ": valid differs");
@@ -648,7 +648,7 @@ check_models_identical(const sic::SicModel& a, const sic::SicModel& b, const cha
 // energy(out - (y - i_true)) ) over [lo,hi).  This is the "real output"
 // metric -- it compares the delivered window against the ideal clean signal,
 // not against a reconstruction NMSE, so a bypass (out == y) scores 0 dB.
-static double actual_suppression_db(const std::vector<cplx>& i_true,
+inline double actual_suppression_db(const std::vector<cplx>& i_true,
                                     const std::vector<cplx>& y,
                                     const std::vector<cplx>& out,
                                     size_t lo,
@@ -662,7 +662,7 @@ static double actual_suppression_db(const std::vector<cplx>& i_true,
     return (er > 0.0) ? 10.0 * std::log10(ei / er) : 300.0;
 }
 
-static double region_energy(const std::vector<cplx>& v, size_t lo, size_t hi)
+inline double region_energy(const std::vector<cplx>& v, size_t lo, size_t hi)
 {
     double e = 0.0;
     for (size_t k = lo; k < hi && k < v.size(); ++k)
@@ -686,7 +686,7 @@ static SicModel estimate_model_checked(Fixture& f,
 }
 
 // Apply the frozen model to a tiling of [0, n) given as (offset, length) pairs.
-static void apply_chunks(Fixture& f,
+inline void apply_chunks(Fixture& f,
                          const SicModel& m,
                          const Signal& s,
                          const std::vector<std::pair<int64_t, size_t>>& chunks,

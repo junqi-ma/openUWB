@@ -41,7 +41,7 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
 
     # Self-checks of the tools/sic comparison scripts: they test the scripts,
     # not a moved source, so they stay next to the experiment targets.
-    if(Python3_Interpreter_FOUND)
+    if(BUILD_TESTING AND Python3_Interpreter_FOUND)
         add_test(NAME uwb_qa_fullpacket_compare_py
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sic/qa_fullpacket_compare.py)
         set_tests_properties(uwb_qa_fullpacket_compare_py PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE LABELS "legacy_diag")
@@ -132,7 +132,7 @@ target_link_libraries(openuwb_rx openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_rx)
 # The console contract of the installed receiver stays next to the binary it
 # pins; the script itself lives in tools/rx/ (unchanged in Phase 1).
-if(Python3_Interpreter_FOUND)
+if(BUILD_TESTING AND Python3_Interpreter_FOUND)
     add_test(NAME uwb_qa_dw3000_live_console
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/rx/qa_live_dw3000_console.py
                 $<TARGET_FILE:openuwb_rx>)

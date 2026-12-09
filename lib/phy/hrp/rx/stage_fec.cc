@@ -624,7 +624,7 @@ bool rescue_payload_soft(const float* llr0,
                          size_t psdu_bits,
                          const Cl3TrellisTrace& tr,
                          PayloadResult& out,
-                         PayloadSubTimers* sub)
+                         PayloadSubTimers* /*sub*/)
 {
     if (psdu_bits == 0 || (psdu_bits % 8) != 0)
         return false;

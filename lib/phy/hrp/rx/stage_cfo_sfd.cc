@@ -17,7 +17,7 @@
 namespace openuwb::hrp::rx {
 
 bool fit_cfo(const std::complex<float>* rx,
-             size_t n,
+             size_t /*n*/,
              const openuwb::hrp::rx::DemodConfig& profile,
              const TimingResult& timing,
              CfoResult& out,

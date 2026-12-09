@@ -678,7 +678,7 @@ BOOST_AUTO_TEST_CASE(phr_fused_decode_phr_decisions_secded)
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(phr_fused_pipeline_decodes_same_psdu)
 {
-    for (const auto spec : { std::pair<size_t, size_t>{ 32, 10 },
+    for (const auto& spec : { std::pair<size_t, size_t>{ 32, 10 },
                              std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
         openuwb::hrp::rx::BurstDemodulator legacy(

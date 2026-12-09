@@ -102,8 +102,6 @@ void build_rotation_table_split(int64_t start_index,
     const double s1 = std::sin(omega);
     const double c2 = c1 * c1 - s1 * s1;
     const double s2 = 2.0 * c1 * s1;
-    const double c3 = c2 * c1 - s2 * s1;
-    const double s3 = c2 * s1 + s2 * c1;
     const double c4 = c2 * c2 - s2 * s2;
     const double s4 = 2.0 * c2 * s2;
 

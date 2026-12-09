@@ -531,7 +531,7 @@ void check_kernels(const char* name, const std::vector<float>& taps)
  *    is rejected, proving the anti-image band-limit to the native Nyquist.
  */
 template <typename Core>
-void check_rates_and_alias(const char* name, uint32_t L, uint32_t M,
+void check_rates_and_alias(const char* name, uint32_t /*L*/, uint32_t /*M*/,
                            double fs_in, double fs_out,
                            const std::vector<float>& taps,
                            double stopband_hz /*0 = no TX stopband test*/)

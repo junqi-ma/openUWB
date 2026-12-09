@@ -154,7 +154,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_conversion_and_subtraction_overflow_bypass) {
     trial.m.cfo_hz=0;
     trial.m.gain[0]={std::numeric_limits<float>::max()*.8f,0};
     const auto peak=std::max_element(trial.wave.begin(),trial.wave.end(),
-        [](cf a,cf b){return a.real()<b.real();});
+        [](cf pa,cf pb){return pa.real()<pb.real();});
     trial.y[128+size_t(peak-trial.wave.begin())]={-std::numeric_limits<float>::max(),0};
     const auto b=trial.run();
     BOOST_CHECK(!b.committed);

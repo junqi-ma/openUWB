@@ -56,7 +56,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
     ```
     （仅跑受影响域：改 RX/SIC 只跑 `-L rx_sic`，Sensing/DSP 修改按需换用
     `-L sensing` / `-L dsp_extra`；日常不连带跑 `legacy_diag`、
-    `heavy` 或无关域，无真机/沙箱环境跳过 `uwb_qa_uwb_uhd_backend_device.cc`。
+    `heavy` 或无关域，无真机/沙箱环境跳过 `uwb_qa_uwb_uhd_backend_device`。
     重型低 SNR 网格扫描仅在改相关算法时用 `-L heavy` 显式运行。）
   - 单功能域开发可用 `UWB_DEV_SCOPE=rx|tx|radar` 对应预设
     `dev-rx` / `dev-tx` / `dev-radar`（独立 `build/dev-*` 目录，
@@ -66,7 +66,7 @@ SIC 接入 `openuwb_rx`（纯软件/回放，未上板）及 Ninja + PCH + 重�
     `UWB_LINKER=AUTO|lld|mold|gold|ld` 选择链接器（先探活再启用）。
   - 交付验收与跨预设门禁（**仅在最终合入/交付或用户要求时运行，日常修改不重复跑**）：
     运行 `native-avx2`、`no-uhd` 全量构建与全量 `ctest`（无硬件/沙箱可排除
-    `uwb_qa_uwb_uhd_backend_device.cc`），`native-avx512` 全量编译（无 AVX-512 机器仅编译并核验强符号），
+    `uwb_qa_uwb_uhd_backend_device`），`native-avx512` 全量编译（无 AVX-512 机器仅编译并核验强符号），
     以及 `scalar-debug`；改动公共头、安装规则或 CMake 包导出时，须以临时前缀
     （`-DUWB_NATIVE_INSTALL_PREFIX=...` 或 `tests/integration/install_consumer/run_native_install_consumer.sh`）
     实跑 `uwb_qa_native_install_consumer`。

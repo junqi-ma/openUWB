@@ -337,8 +337,8 @@ struct WindowSubmissionTracker {
                             Workers& workers,
                             std::function<bool()> stop)
         : cfg_(cfg), sink_(sink), stats_(stats), lock_(lock), workers_(workers),
-          stop_(std::move(stop)), pending_guard_(cfg.pre_guard),
-          tracked_gen_(lock.generation())
+          stop_(std::move(stop)), tracked_gen_(lock.generation()),
+          pending_guard_(cfg.pre_guard)
     {
     }
 
@@ -928,7 +928,6 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     failed_ = false;
 
     const double fs = cfg_.native_rate_hz;
-    const double work_fs = cfg_.work_rate_hz;
     const size_t block = cfg_.block_samples;
     const size_t window = cfg_.window_capacity;
     const size_t history_size = cfg_.history_size;

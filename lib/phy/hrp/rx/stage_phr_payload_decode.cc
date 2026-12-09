@@ -310,9 +310,9 @@ bool decode_phr_decisions_soft(const std::vector<float>& llr0,
 bool stage_phr(const std::vector<float>& soft_chips,
                const openuwb::hrp::rx::DemodConfig& profile,
                const NsSfdResult& ns_sfd,
-               size_t chips_per_symbol,
+               size_t /*chips_per_symbol*/,
                PhrResult& out,
-               DemodScratch& scratch)
+               DemodScratch& /*scratch*/)
 {
     out = PhrResult{};
     if (soft_chips.empty() || !ns_sfd.ok || ns_sfd.sfd_end_chip < 0)
@@ -613,9 +613,9 @@ bool stage_payload_fcs(const std::vector<float>& soft_chips,
                        const openuwb::hrp::rx::DemodConfig& profile,
                        const PhrResult& phr,
                        const NsSfdResult& ns_sfd,
-                       size_t chips_per_symbol,
+                       size_t /*chips_per_symbol*/,
                        PayloadResult& out,
-                       DemodScratch& scratch,
+                       DemodScratch& /*scratch*/,
                        PayloadSubTimers* sub)
 {
     // Diagnostic child timing of `stage_payload_us`.  `sub_guard` attributes the

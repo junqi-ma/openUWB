@@ -42,8 +42,6 @@ bool reconstruct_and_subtract_empirical_l1(
     std::complex<float>* i_hat,
     SicUnifiedResult& result)
 {
-    using cf = std::complex<float>;
-    using cd = std::complex<double>;
     constexpr size_t kSps = 1016;
     constexpr double kTwoPi = 6.283185307179586476925286766559;
 

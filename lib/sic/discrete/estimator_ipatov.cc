@@ -438,15 +438,6 @@ bool estimate_discrete_cir(const std::complex<float>* y,
             timings->estimate_total_us = elapsed_us_f(t_outer);
         return false;
     };
-    auto succeed = [&]() {
-        model.valid = true;
-        model.status = "model_ready";
-        model.reason = nullptr;
-        if (timings)
-            timings->estimate_total_us = elapsed_us_f(t_outer);
-        return true;
-    };
-
     // ---- 0. prepared identity and input domain ----------------------------
     if (!scratch.prepared)
         return finish("failed", "unprepared_scratch");

@@ -11,6 +11,9 @@ set(sources
     radar_cir_core.cc)
 
 add_library(openuwb_sensing ${UWB_LIBRARY_TYPE} ${sources})
+if(NOT TARGET openuwb::sensing)
+    add_library(openuwb::sensing ALIAS openuwb_sensing)
+endif()
 target_link_libraries(openuwb_sensing PUBLIC openuwb_phy_hrp)
 set_target_properties(openuwb_sensing PROPERTIES POSITION_INDEPENDENT_CODE ON)
 uwb_simd_apply(openuwb_sensing)

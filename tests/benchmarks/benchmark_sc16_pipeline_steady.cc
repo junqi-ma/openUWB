@@ -420,12 +420,12 @@ int main(int argc, char* argv[])
 
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        auto need = [&](int& i) -> const char* {
-            if (i + 1 >= argc) {
-                std::cerr << "Error: " << argv[i] << " requires a value\n";
+        auto need = [&](int& idx) -> const char* {
+            if (idx + 1 >= argc) {
+                std::cerr << "Error: " << argv[idx] << " requires a value\n";
                 std::exit(1);
             }
-            return argv[++i];
+            return argv[++idx];
         };
         if (a == "--help" || a == "-h") {
             print_help(argv[0]);

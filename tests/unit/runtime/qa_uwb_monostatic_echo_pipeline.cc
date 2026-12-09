@@ -82,14 +82,16 @@ public:
         if (cmd.tx_channel_count > 1 && cmd.tx_multi_fragments != nullptr) {
             for (size_t f = 0; f < cmd.fragment_count; ++f) {
                 const auto& frag = cmd.tx_multi_fragments[f];
-                std::memcpy(tx_buf.data() + tx_off, frag.tx_data[0],
+                std::memcpy(static_cast<void*>(tx_buf.data() + tx_off),
+                            static_cast<const void*>(frag.tx_data[0]),
                             frag.count * sizeof(std::complex<int16_t>));
                 tx_off += frag.count;
             }
         } else {
             for (size_t f = 0; f < cmd.fragment_count; ++f) {
                 const auto& frag = cmd.fragments[f];
-                std::memcpy(tx_buf.data() + tx_off, frag.tx_data,
+                std::memcpy(static_cast<void*>(tx_buf.data() + tx_off),
+                            static_cast<const void*>(frag.tx_data),
                             frag.count * sizeof(std::complex<int16_t>));
                 tx_off += frag.count;
             }

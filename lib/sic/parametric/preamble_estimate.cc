@@ -795,9 +795,9 @@ void estimate_impl(const cplx* y,
         scratch.train_rot_idx0 = rot_idx0;
         scratch.train_rot_count = Mfit;
         scratch.train_rot_w = w;
-        const size_t stride = scratch.work_len;
+        const size_t work_stride = scratch.work_len;
         const bool use_cache = scratch.opt_column_cache &&
-                               scratch.col_cache.size() >= nsel * stride;
+                               scratch.col_cache.size() >= nsel * work_stride;
         dcp* const cache = scratch.col_cache.data();
         {
             const auto ts = std::chrono::steady_clock::now();
@@ -808,7 +808,7 @@ void estimate_impl(const cplx* y,
                     // build_column into A.
                     build_column(scratch.col.data(), Mfit, up, plen, fit_lo,
                                  tau_abs[k], scratch.rot.data());
-                    std::memcpy(cache + k * stride, scratch.col.data(),
+                    std::memcpy(cache + k * work_stride, scratch.col.data(),
                                 Mfit * sizeof(dcp));
                     std::memcpy(scratch.A.data() + k * Mfit, scratch.col.data(),
                                 Mfit * sizeof(dcp));
@@ -961,13 +961,13 @@ void estimate_impl(const cplx* y,
                 if (!use_cache)
                     return;
                 if (Rtot) {
-                    const dcp* oldc = cache + k * stride;
+                    const dcp* oldc = cache + k * work_stride;
                     for (size_t m = 0; m < Mfit; ++m)
                         Rtot[m] += h[k] * oldc[m];
                 }
                 build_column(scratch.col.data(), Mfit, up, plen, fit_lo,
                              tau_abs[k], scratch.rot.data());
-                std::memcpy(cache + k * stride, scratch.col.data(),
+                std::memcpy(cache + k * work_stride, scratch.col.data(),
                             Mfit * sizeof(dcp));
                 ++r.timings.refine_rebuilds;
                 if (Rtot) {
@@ -986,7 +986,7 @@ void estimate_impl(const cplx* y,
                     for (size_t m = 0; m < Mfit; ++m)
                         Rtot[m] = dcp(y[fit_lo + static_cast<int64_t>(m)]);
                     for (size_t j = 0; j < nsel; ++j) {
-                        const dcp* col = cache + j * stride;
+                        const dcp* col = cache + j * work_stride;
                         for (size_t m = 0; m < Mfit; ++m)
                             Rtot[m] -= h[j] * col[m];
                     }
@@ -995,7 +995,7 @@ void estimate_impl(const cplx* y,
                 for (size_t k = 0; k < nsel; ++k) {
                     const auto ts = diag ? std::chrono::steady_clock::now()
                                          : t0;
-                    const dcp* colk = cache + k * stride;
+                    const dcp* colk = cache + k * work_stride;
                     for (size_t m = 0; m < Mfit; ++m)
                         scratch.resid[m] = Rtot[m] + h[k] * colk[m];
                     if (nsel > 0)
@@ -1015,7 +1015,7 @@ void estimate_impl(const cplx* y,
                         if (j == k)
                             continue;
                         if (use_cache) {
-                            const dcp* col = cache + j * stride;
+                            const dcp* col = cache + j * work_stride;
                             for (size_t m = 0; m < Mfit; ++m)
                                 scratch.resid[m] -= h[j] * col[m];
                             ++r.timings.refine_cache_hits;
@@ -1050,11 +1050,11 @@ void estimate_impl(const cplx* y,
                            scratch.train_rot_w == w;
         if (!reuse)
             fill_rot(scratch.rot.data(), Mfit, rot_idx0, w);
-        const size_t stride = scratch.work_len;
+        const size_t work_stride = scratch.work_len;
         for (size_t k = 0; k < nsel; ++k) {
             if (reuse) {
                 std::memcpy(scratch.A.data() + k * Mfit,
-                            scratch.col_cache.data() + k * stride,
+                            scratch.col_cache.data() + k * work_stride,
                             Mfit * sizeof(dcp));
                 ++r.timings.refine_cache_hits;
             } else {

@@ -13,18 +13,15 @@
 
 #include <openuwb/dsp/sc16_quantize.h>
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
-#include <openuwb/radio/fake_trx_echo_backend.h>
 #include <openuwb/runtime/core/resource_locator.h>
 #include <openuwb/runtime/rx/cir_sink.h>
-#if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
-#include <openuwb/radio/uhd_trx_echo_backend.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -127,33 +124,7 @@ bool run_monostatic_radar_session(
     if (echo_cfg.rx_window_samples < min_rx_window)
         echo_cfg.rx_window_samples = min_rx_window;
 
-    // 5. Backend: injected (QA) or owned (flattened backend_kind selection).
-    std::unique_ptr<radio::ITrxEchoBackend> owned_backend;
-    radio::ITrxEchoBackend* backend = custom_backend;
-    if (backend == nullptr) {
-        if (echo_cfg.backend_kind == RadarBackendKind::Fake) {
-            radio::FakeTrxEchoBackend::Config fcfg;
-            fcfg.device_time_start = 0;
-            fcfg.device_time_auto_advance =
-                (echo_cfg.fake_auto_advance_ticks > 0)
-                    ? echo_cfg.fake_auto_advance_ticks
-                    : echo_cfg.scheduler.pri_num;
-            owned_backend =
-                std::make_unique<radio::FakeTrxEchoBackend>(fcfg);
-        } else {
-#if defined(UWB_HAVE_UHD) && (UWB_HAVE_UHD)
-            owned_backend =
-                std::make_unique<radio::UhdTrxEchoBackend>(echo_cfg.uhd_cfg);
-#else
-            error = "UHD support is disabled in this build "
-                    "(use the fake backend or a replay file)";
-            return false;
-#endif
-        }
-        backend = owned_backend.get();
-    }
-
-    // 6. PeakAlign feed + sink fan-out (never mutate the caller's sink).
+    // 5. PeakAlign feed + sink fan-out (never mutate the caller's sink).
     PeakAlignController peak_align(
         cfg.peak_align, cfg.echo_cfg.cal_delay_native);
     runtime::rx::MultiCirSink fanout;
@@ -166,7 +137,7 @@ bool run_monostatic_radar_session(
         engine_sink = &fanout;
     }
 
-    // 7. Frequency plan controller (external when the app owns a manual loop).
+    // 6. Frequency plan controller (external when the app owns a manual loop).
     std::unique_ptr<FreqPlanController> owned_freq_ctrl;
     FreqPlanController* freq_ctrl = external_freq_ctrl;
     if (freq_ctrl == nullptr) {
@@ -175,11 +146,17 @@ bool run_monostatic_radar_session(
     }
     double tuned_center_freq_hz = echo_cfg.center_freq_hz;
 
-    // 8. Run with the joint boundary hook.
-    MonostaticRadarEngine engine(echo_cfg, *backend, engine_sink);
+    // 7. Run with the joint boundary hook (engine owns the backend unless
+    // custom_backend was injected for QA).
+    std::optional<MonostaticRadarEngine> engine;
+    if (custom_backend != nullptr) {
+        engine.emplace(echo_cfg, *custom_backend, engine_sink);
+    } else {
+        engine.emplace(echo_cfg, engine_sink);
+    }
     if (cfg.freq_plan.mode != "fixed" || cfg.jam_plan.enable ||
         cfg.peak_align.enable) {
-        engine.set_boundary_hook(
+        engine->set_boundary_hook(
             [&](uint64_t schedule_index,
                 radio::ITrxEchoBackend& bkend,
                 RadarBurstMeta& meta,
@@ -191,7 +168,7 @@ bool run_monostatic_radar_session(
                 if (cfg.freq_plan.mode != "fixed") {
                     double target_hz = tuned_center_freq_hz;
                     if (!freq_ctrl->target_for_pulse(schedule_index, target_hz)) {
-                        engine.request_stop();
+                        engine->request_stop();
                         return false;
                     }
                     if (std::abs(target_hz - tuned_center_freq_hz) > 0.5) {
@@ -211,7 +188,7 @@ bool run_monostatic_radar_session(
             });
     }
 
-    return engine.run(tx_wave, stats_out, error);
+    return engine->run(tx_wave, stats_out, error);
 }
 
 } } // namespace runtime::sensing

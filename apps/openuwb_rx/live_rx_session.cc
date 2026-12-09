@@ -15,6 +15,7 @@
 
 #include "console_reporter.h"
 #include "../bpm_ablation_env.h"
+#include "../common/app_exit.h"
 #include "../common/cli_parse.h"
 
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
@@ -356,7 +357,9 @@ int run_live_rx(const LiveRxConfig& o)
     if (cir_udp_sink)
         cir_udp_sink->close();
 
-    return engine.failed() ? 2 : 0;
+    return engine.failed()
+        ? static_cast<int>(AppExitCode::ConfigOrInitError)
+        : static_cast<int>(AppExitCode::Ok);
 }
 
 } // namespace apps

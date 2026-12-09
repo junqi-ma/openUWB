@@ -7,6 +7,8 @@
 
 #include "radar_session.h"
 
+#include "../common/app_exit.h"
+
 #include <openuwb/runtime/core/stop_token.h>
 #include <openuwb/runtime/rx/cir_sink.h>
 #include <openuwb/runtime/sensing/bistatic_radar_engine.h>
@@ -51,7 +53,7 @@ int print_radar_dry_run(const OpenUwbRadarOptions& opts)
               << "  \"cir_origin\": \"" << support::json_escape(cir_origin) << "\",\n"
               << "  \"pri_ticks\": " << opts.echo_cfg.scheduler.pri_num << "\n"
               << "}\n";
-    return 0;
+    return static_cast<int>(AppExitCode::Ok);
 }
 
 } // namespace
@@ -73,7 +75,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
             opts.udp_host, opts.udp_port);
         if (!udp_sink->open(err)) {
             std::cerr << "openuwb_radar UDP sink error: " << err << "\n";
-            return 2;
+            return static_cast<int>(AppExitCode::ConfigOrInitError);
         }
         multi_sink.add_sink(udp_sink.get());
     }
@@ -81,7 +83,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
         file_sink = std::make_unique<runtime::rx::FileCirSink>(opts.output_prefix);
         if (!file_sink->open(err)) {
             std::cerr << "openuwb_radar file sink error: " << err << "\n";
-            return 2;
+            return static_cast<int>(AppExitCode::ConfigOrInitError);
         }
         multi_sink.add_sink(file_sink.get());
     }
@@ -132,7 +134,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
 
         if (!ok) {
             std::cerr << "openuwb_radar bistatic failed: " << err << "\n";
-            return 3;
+            return static_cast<int>(AppExitCode::RuntimeError);
         }
 
         std::cout << std::fixed << std::setprecision(3)
@@ -150,7 +152,9 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
                   << " dropped=" << bstats.dropped_admission
                   << " elapsed_s=" << bstats.elapsed_s
                   << "\n";
-        return (bstats.windows_completed > 0 && bstats.cir_ok == 0) ? 4 : 0;
+        return (bstats.windows_completed > 0 && bstats.cir_ok == 0)
+            ? static_cast<int>(AppExitCode::PartialFailure)
+            : static_cast<int>(AppExitCode::Ok);
     }
 
     runtime::sensing::MonostaticRadarSessionConfig scfg;
@@ -247,7 +251,7 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
 
     if (!ok) {
         std::cerr << "openuwb_radar failed: " << err << "\n";
-        return 3;
+        return static_cast<int>(AppExitCode::RuntimeError);
     }
 
     std::cout << std::fixed << std::setprecision(3)
@@ -262,7 +266,9 @@ int run_openuwb_radar(const OpenUwbRadarOptions& opts)
               << " dropped=" << stats.dropped_admission
               << " elapsed_s=" << stats.elapsed_s
               << "\n";
-    return (stats.echo_fail == 0) ? 0 : 4;
+    return (stats.echo_fail == 0)
+        ? static_cast<int>(AppExitCode::Ok)
+        : static_cast<int>(AppExitCode::PartialFailure);
 }
 
 } // namespace apps

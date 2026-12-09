@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <openuwb/phy/hrp/rx/demod_diagnostics.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/common/sync_kernels.h>
@@ -286,8 +287,16 @@ struct DemodScratch {
     std::vector<std::complex<float>> corr;      // matched-filter output
     std::vector<float> soft_chips;              // soft-chip stream
     std::vector<float> cir_taps;                // CIR estimate
+    // Timing peak train (Stage B4: formerly TimingResult::peak_*).  These
+    // resident buffers are the pipeline-internal handoff to CFO fitting and
+    // the source for DemodDiagnostics export at finalize; capacities persist.
     std::vector<int64_t> peaks;                 // SYNC peak positions
-    std::vector<float> peak_values;             // per-peak complex correlation
+    std::vector<float> peak_values;             // per-peak correlation metric
+    std::vector<std::complex<float>> peak_corr; // per-peak complex correlation
+    // Resident timing experiment counters.  Maintained unconditionally by
+    // stage_timing (bounded_roi_samples feeds the locked drift gate) and
+    // exported into DemodDiagnostics only when a caller requests it.
+    TimingDiagnostics timing_diag;
     // On-demand soft-chip FIR output.  Kept separate from `corr` because the
     // extension call re-runs the (cheap) CIR estimate, which temporarily uses
     // `corr` for the coherent SYNC average while the prefix FIR values must

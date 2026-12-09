@@ -192,7 +192,8 @@ bool stage_sfd(const std::complex<float>* rx,
                const std::function<void(size_t, size_t)>& ensure_derotated)
 {
     out = SfdResult{};
-    if (sfd_sequence.empty() || timing.peak_samples.empty() ||
+    if (sfd_sequence.empty() ||
+        (scratch.peaks.empty() && timing.detected_peaks == 0) ||
         template_wf.empty())
         return false;
     const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;

@@ -23,6 +23,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 namespace openuwb {
@@ -59,67 +60,13 @@ struct TimingResult {
     size_t cir_grid_repetitions = 0;       // fitted SYNC grid extent for CIR (0: use detected_peaks)
     double fold_phase_per_symbol = 0.0;    // coarse CFO reference for sparse phase unwrap
     size_t expected_peaks = 0;             // from profile
-    std::vector<int64_t> peak_samples;    // absolute position of each SYNC peak
-    std::vector<float> peak_metrics;       // per-peak correlation metric
-    // Per-peak SYNC matched-filter complex value (phase = CFO-bearing carrier
-    // phase at that peak).  Same length as peak_samples; the CFO stage uses
-    // arg() of these rather than the raw rx[peak] sample.
-    std::vector<std::complex<float>> peak_corr;
-    // Initial seeded acquisition profile: stride-S coarse scan vs all other
-    // timing work (setup, local refine, grid probes and SYNC tracking).
-    uint64_t coarse_search_us = 0;
-    uint64_t fine_track_us = 0;
-    // Experimental narrow seed search (timing_seed_refine_radius != 0).
-    // seed_search_us is the first seeded refine (child of fine_track_us, not
-    // included in coarse_search_us).  Attempts/success/fallbacks count one
-    // seeded call each, not SYNC symbols.
-    uint64_t seed_search_us = 0;
-    uint32_t seed_refine_narrow_attempts = 0;
-    uint32_t seed_refine_narrow_success = 0;
-    uint32_t seed_refine_fallbacks = 0;
-    // Locked strategy diagnostics.  `bounded_legacy_scans` counts any
-    // escalation to the stride coarse scan / whole-SYNC grid probe / long
-    // backtrack; it MUST stay 0 under openuwb::hrp::rx::SyncStrategy::Locked, and a
-    // nonzero value is a contract violation, not a tuning result.
-    uint32_t bounded_attempts = 0;
-    uint32_t bounded_success = 0;
-    uint32_t bounded_failures = 0;
-    uint32_t bounded_legacy_scans = 0;
-    uint32_t bounded_inner_used = 0; // recovered from an inner SYNC, not SYNC #0
-    size_t bounded_roi_samples = 0;
-    uint32_t backtrack_symbols = 0;
-    // Locked grid tracking (sparse anchors + single-point correlation).
-    // `grid_anchor_hits` counts anchors that produced a real +/-radius peak;
-    // `grid_single_valid` counts SYNCs whose single-point metric cleared the
-    // tracking threshold (this is what feeds detected_peaks).  `grid_fallbacks`
-    // counts packets where the grid fit was rejected and the legacy per-symbol
-    // search ran instead -- a nonzero value is a diagnostic, not a failure.
-    uint32_t grid_anchor_attempts = 0;
-    uint32_t grid_anchor_hits = 0;
-    uint32_t grid_single_points = 0;
-    uint32_t grid_single_valid = 0;
-    uint32_t grid_fallbacks = 0;
-    // LockedBounded tail re-probe (failure path only): how many sparse tail
-    // anchors were tried, and which symbol index rescued the packet (-1 = none).
-    uint32_t tail_probe_attempts = 0;
-    uint32_t tail_probe_hits = 0;
-    int64_t tail_probe_k = -1;
-    // Best metric any tail probe saw (diagnostic: distinguishes "no clean tail
-    // at all" from "clean tail but the neighbour gate rejected it").
-    float tail_probe_best_metric = 0.0f;
-    // Raw window maxima seen by the two low-SNR probe stages, BEFORE the
-    // acceptance gate.  These are what decide whether escalating to a wide
-    // probe (or a full 256-SYMBOL train) can possibly succeed, so they are the
-    // tunable inputs of the early-stop gates in stage_timing.
-    float inner_probe_raw_max = 0.0f; // m = 0 inner-SYNC probe (+/-roi)
-    float tail_probe_raw_max = 0.0f;  // narrow tail sweep (+/-32)
-    // Timing buckets of the FIRST seeded search.  The SFD-anchored timing
-    // rebuild replaces `res.timing` and carries its own coarse_search_us /
-    // fine_track_us, so without these two the acquisition search's own split is
-    // lost.  Diagnostic only.
-    uint64_t initial_coarse_search_us = 0;
-    uint64_t initial_fine_track_us = 0;
+    // Stage B4: peak trains and experimental counters moved to
+    // TimingDiagnostics (demod_diagnostics.h); this production result is a
+    // compact trivially-copyable POD with no heap members.
 };
+
+static_assert(std::is_trivially_copyable_v<TimingResult>,
+              "TimingResult must stay a compact production POD");
 
 // ---------------------------------------------------------------------------
 // Stage 2 — CFO estimation + compensation.

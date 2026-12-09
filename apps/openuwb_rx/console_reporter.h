@@ -125,7 +125,13 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     void result(uint64_t id, int64_t seed, const std::string& state,
                 const openuwb::hrp::rx::DemodResult* r, double latency_ms, bool full_retry,
                 const runtime::rx::PacketCost* cost,
-                const std::string& tag) override {
+                const std::string& tag,
+                const openuwb::hrp::rx::DemodDiagnostics* diag = nullptr) override {
+        // Stage B4: experimental timing telemetry arrives via diag; a null
+        // diag prints the same keys with zero values (stdout contract kept).
+        static const openuwb::hrp::rx::TimingDiagnostics kEmptyTiming{};
+        const openuwb::hrp::rx::TimingDiagnostics& td =
+            diag ? diag->timing : kEmptyTiming;
         const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
         std::lock_guard<std::mutex> l(mutex);
@@ -147,32 +153,32 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                  << " crc=" << crc_ok(r->payload.bytes) << " latency_ms=" << latency_ms;
         if (r) s << " full_retry=" << full_retry;
         if (r) s << " sync_strategy=" << openuwb::hrp::rx::sync_strategy_name(r->sync_strategy)
-                 << " roi=" << r->timing.bounded_roi_samples
-                 << " bounded_ok=" << r->timing.bounded_success
-                 << " bounded_fail=" << r->timing.bounded_failures
-                 << " legacy_scans=" << r->timing.bounded_legacy_scans
-                 << " backtrack=" << r->timing.backtrack_symbols
-                 << " grid_anch=" << r->timing.grid_anchor_hits
-                 << " grid_anch_try=" << r->timing.grid_anchor_attempts
-                 << " grid_pts=" << r->timing.grid_single_points
-                 << " grid_valid=" << r->timing.grid_single_valid
-                 << " grid_fb=" << r->timing.grid_fallbacks
-                 << " tail_probe=" << r->timing.tail_probe_attempts
-                 << " tail_hit=" << r->timing.tail_probe_hits
-                 << " tail_k=" << r->timing.tail_probe_k
+                 << " roi=" << td.bounded_roi_samples
+                 << " bounded_ok=" << td.bounded_success
+                 << " bounded_fail=" << td.bounded_failures
+                 << " legacy_scans=" << td.bounded_legacy_scans
+                 << " backtrack=" << td.backtrack_symbols
+                 << " grid_anch=" << td.grid_anchor_hits
+                 << " grid_anch_try=" << td.grid_anchor_attempts
+                 << " grid_pts=" << td.grid_single_points
+                 << " grid_valid=" << td.grid_single_valid
+                 << " grid_fb=" << td.grid_fallbacks
+                 << " tail_probe=" << td.tail_probe_attempts
+                 << " tail_hit=" << td.tail_probe_hits
+                 << " tail_k=" << td.tail_probe_k
                  << std::fixed << std::setprecision(3)
-                 << " tail_best=" << r->timing.tail_probe_best_metric
-                 << " tail_raw=" << r->timing.tail_probe_raw_max
-                 << " inner_raw=" << r->timing.inner_probe_raw_max;
+                 << " tail_best=" << td.tail_probe_best_metric
+                 << " tail_raw=" << td.tail_probe_raw_max
+                 << " inner_raw=" << td.inner_probe_raw_max;
         // Per-stage decomposition of the demod.  Parents and children are never
         // summed together; `stage_total_us` is the authoritative total.
         if (r) s << " st_total=" << r->stage_total_us
                  << " st_timing=" << r->stage_timing_us
-                 << " timing_coarse=" << r->timing.coarse_search_us
-                 << " timing_fine=" << r->timing.fine_track_us
-                 << " timing_seed=" << r->timing.seed_search_us
-                 << " timing0_coarse=" << r->timing.initial_coarse_search_us
-                 << " timing0_fine=" << r->timing.initial_fine_track_us
+                 << " timing_coarse=" << td.coarse_search_us
+                 << " timing_fine=" << td.fine_track_us
+                 << " timing_seed=" << td.seed_search_us
+                 << " timing0_coarse=" << td.initial_coarse_search_us
+                 << " timing0_fine=" << td.initial_fine_track_us
                  << " st_cfo=" << r->stage_cfo_us
                  << " st_sfd=" << r->stage_sfd_us
                  << " st_cir=" << r->stage_cir_us

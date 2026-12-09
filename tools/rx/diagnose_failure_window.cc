@@ -86,10 +86,10 @@ int main(int argc,char**argv) try {
     const int64_t probe_seed=rel+std::llround((taps.size()-1)*0.5/48.0);
     openuwb::hrp::rx::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
     std::ofstream grid(out+".grid.csv");grid<<"symbol,position,metric,corr_re,corr_im\n";
-    for(size_t k=0;k<timing.peak_samples.size();++k)
-        grid<<k<<','<<timing.peak_samples[k]<<','<<timing.peak_metrics[k]<<','
-            <<timing.peak_corr[k].real()<<','<<timing.peak_corr[k].imag()<<'\n';
-    const auto &initial=scratch.initial_timing.peak_samples.empty()?r.timing:scratch.initial_timing;
+    for(size_t k=0;k<ps.peaks.size();++k)
+        grid<<k<<','<<ps.peaks[k]<<','<<ps.peak_values[k]<<','
+            <<ps.peak_corr[k].real()<<','<<ps.peak_corr[k].imag()<<'\n';
+    const auto &initial=scratch.initial_timing.detected_peaks==0?r.timing:scratch.initial_timing;
     std::cout<<std::setprecision(12)<<"{\"status\":"<<int(r.status)<<",\"sync\":"<<r.timing.detected_peaks
         <<",\"initial_sync\":"<<initial.detected_peaks<<",\"initial_period\":"<<initial.measured_period
         <<",\"initial_start\":"<<initial.preamble_start_sample

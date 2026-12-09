@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <openuwb/phy/hrp/rx/demod_diagnostics.h>
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
@@ -19,7 +20,7 @@ namespace openuwb::hrp::rx {
 DemodResult demodulate_burst(const std::complex<float>* rx, size_t n,
     const DemodConfig& cfg, uint64_t packet_id, int64_t predicted_start,
     int64_t window_start, const std::vector<std::complex<float>>& sync_template,
-    DemodScratch& scratch);
+    DemodScratch& scratch, DemodDiagnostics* diag = nullptr);
 
 } // namespace openuwb::hrp::rx
 
@@ -43,7 +44,8 @@ public:
 
     openuwb::hrp::rx::DemodResult run(const std::complex<float>* iq, size_t n,
                            uint64_t packet_id, int64_t seed,
-                           const std::vector<std::complex<float>>& sync)
+                           const std::vector<std::complex<float>>& sync,
+                           openuwb::hrp::rx::DemodDiagnostics* diag = nullptr)
     {
         if (!iq || n == 0 || n > capacity_ || seed < 0 ||
             seed >= static_cast<int64_t>(n) || sync.size() != 1016) {
@@ -56,7 +58,7 @@ public:
             return result;
         }
         return openuwb::hrp::rx::demodulate_burst(
-            iq, n, config_, packet_id, seed, 0, sync, scratch_);
+            iq, n, config_, packet_id, seed, 0, sync, scratch_, diag);
     }
 
     static constexpr bool avx2_enabled() { return UWB_SIMD_HAVE_AVX2 != 0; }

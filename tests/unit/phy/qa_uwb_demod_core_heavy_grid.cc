@@ -40,9 +40,6 @@ struct HeavyGridFixture {
         tr.preamble_start_sample = start;
         tr.measured_period = static_cast<double>(sym);
         tr.detected_peaks = reps;
-        tr.peak_samples.push_back(start + static_cast<int64_t>(sym - 1));
-        tr.peak_metrics.push_back(0.5f);
-        tr.peak_corr.push_back(std::complex<float>(1.0f, 0.0f));
         tr.ok = true;
         return tr;
     }

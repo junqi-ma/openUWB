@@ -110,8 +110,7 @@ try {
             openuwb::hrp::rx::TimingResult timing;
             const double delay = 0.5 * (static_cast<double>(taps.size()) - 1);
             timing.preamble_start_sample = std::llround((65.0 * pre + delay) / 48.0);
-            timing.peak_samples.push_back(
-                timing.preamble_start_sample + openuwb::hrp::kHrpSamplesPerSymbol - 1);
+            timing.detected_peaks = 1;
             timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
             openuwb::hrp::rx::SfdResult sfd;
             openuwb::hrp::rx::stage_sfd(y.data(), made, p, timing,

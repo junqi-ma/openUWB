@@ -26,6 +26,7 @@ void DemodScratch::reserve(size_t n)
     cir_taps.reserve(64);
     peaks.reserve(256);
     peak_values.reserve(256);
+    peak_corr.reserve(256);
     fold_buf.reserve(16384);
     fold_sup_buf.reserve(2048);
     timing_fold_cand_metrics.reserve(1024);
@@ -310,10 +311,11 @@ bool estimate_stage_cfo_ml(
     out.cfo_hz = ml.cfo_hz;
     out.peaks_used = ml.symbols_used;
     out.skipped_peaks = symbol_begin;
-    if (peak_ref.peak_samples.size() > symbol_begin)
-        out.fit_first_peak_sample = peak_ref.peak_samples[symbol_begin];
-    if (!peak_ref.peak_samples.empty())
-        out.fit_last_peak_sample = peak_ref.peak_samples.back();
+    (void)peak_ref;
+    if (scratch.peaks.size() > symbol_begin)
+        out.fit_first_peak_sample = scratch.peaks[symbol_begin];
+    if (!scratch.peaks.empty())
+        out.fit_last_peak_sample = scratch.peaks.back();
     out.fit_us = fit_us;
     return true;
 }
@@ -450,7 +452,8 @@ void build_sfd_anchored_timing(
     const SfdAnchorConfig& cfg,
     const TimingResult& prev_timing,
     const TimingResult& initial_timing,
-    TimingResult& cfo_timing)
+    TimingResult& cfo_timing,
+    DemodScratch& scratch)
 {
     // The SFD anchor gives the exact end of the last SYNC, so the complete
     // preamble grid is reconstructed from it.  No tail re-tracking runs any
@@ -459,32 +462,14 @@ void build_sfd_anchored_timing(
     const int64_t full_start = cfg.bootstrap_sfd_start -
         static_cast<int64_t>(std::llround(
             static_cast<double>(cfg.full_repetitions) * measured_period));
-    // The SFD-anchored grid replaces the seeded search result, but the
-    // synchronization-strategy diagnostics describe the FIRST seeded search
-    // (the only one the strategy controls), so carry them over.
-    cfo_timing.bounded_attempts = prev_timing.bounded_attempts;
-    cfo_timing.bounded_success = prev_timing.bounded_success;
-    cfo_timing.bounded_failures = prev_timing.bounded_failures;
-    cfo_timing.bounded_legacy_scans = prev_timing.bounded_legacy_scans;
-    cfo_timing.bounded_inner_used = prev_timing.bounded_inner_used;
-    cfo_timing.bounded_roi_samples = prev_timing.bounded_roi_samples;
-    cfo_timing.backtrack_symbols = prev_timing.backtrack_symbols;
-    // Diagnostic-only carry-over (no interval math): the locked-tracking
-    // diagnostics describe the FIRST seeded search, which is the only one
-    // the strategy controls, and res.timing is replaced below.
-    cfo_timing.grid_anchor_attempts = prev_timing.grid_anchor_attempts;
-    cfo_timing.grid_anchor_hits = prev_timing.grid_anchor_hits;
-    cfo_timing.grid_single_points = prev_timing.grid_single_points;
-    cfo_timing.grid_single_valid = prev_timing.grid_single_valid;
-    cfo_timing.grid_fallbacks = prev_timing.grid_fallbacks;
-    cfo_timing.tail_probe_attempts = prev_timing.tail_probe_attempts;
-    cfo_timing.tail_probe_hits = prev_timing.tail_probe_hits;
-    cfo_timing.tail_probe_k = prev_timing.tail_probe_k;
-    cfo_timing.tail_probe_best_metric = prev_timing.tail_probe_best_metric;
-    cfo_timing.tail_probe_raw_max = prev_timing.tail_probe_raw_max;
-    cfo_timing.inner_probe_raw_max = prev_timing.inner_probe_raw_max;
-    cfo_timing.initial_coarse_search_us = prev_timing.coarse_search_us;
-    cfo_timing.initial_fine_track_us = prev_timing.fine_track_us;
+    // Stage B4: the first-seeded-search diagnostics describe counters that
+    // now live in the resident scratch.timing_diag, which the anchored
+    // rebuild must not (and no longer needs to) overwrite.  Snapshot the
+    // initial-search buckets before the grid replaces the peak train.
+    scratch.timing_diag.initial_coarse_search_us =
+        scratch.timing_diag.coarse_search_us;
+    scratch.timing_diag.initial_fine_track_us =
+        scratch.timing_diag.fine_track_us;
     cfo_timing.ok = true;
     cfo_timing.preamble_start_sample = full_start;
     cfo_timing.preamble_start_uncropped = full_start;
@@ -494,20 +479,13 @@ void build_sfd_anchored_timing(
     cfo_timing.sync_peaks_folded = initial_timing.sync_peaks_folded;
     cfo_timing.cir_grid_repetitions = cfg.full_repetitions;
     cfo_timing.expected_peaks = cfg.full_repetitions;
-    cfo_timing.coarse_search_us = prev_timing.coarse_search_us;
-    cfo_timing.fine_track_us = prev_timing.fine_track_us;
-    cfo_timing.seed_search_us = prev_timing.seed_search_us;
-    cfo_timing.seed_refine_narrow_attempts =
-        prev_timing.seed_refine_narrow_attempts;
-    cfo_timing.seed_refine_narrow_success =
-        prev_timing.seed_refine_narrow_success;
-    cfo_timing.seed_refine_fallbacks = prev_timing.seed_refine_fallbacks;
-    cfo_timing.peak_samples.resize(cfg.full_repetitions);
-    cfo_timing.peak_metrics.assign(cfg.full_repetitions, 0.0f);
-    cfo_timing.peak_corr.assign(
+    (void)prev_timing;
+    scratch.peaks.resize(cfg.full_repetitions);
+    scratch.peak_values.assign(cfg.full_repetitions, 0.0f);
+    scratch.peak_corr.assign(
         cfg.full_repetitions, std::complex<float>(0.0f, 0.0f));
     for (size_t k = 0; k < cfg.full_repetitions; ++k) {
-        cfo_timing.peak_samples[k] = full_start +
+        scratch.peaks[k] = full_start +
             static_cast<int64_t>(std::llround(
                 static_cast<double>(k) * measured_period)) +
             static_cast<int64_t>(cfg.template_len - 1);
@@ -593,8 +571,8 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
                 ml_cfo.peaks_used, scratch.cfo_sym_z.size());
             for (size_t i = 0; i < used; ++i) {
                 const size_t dst = k_skip + i;
-                if (dst < cfo_timing.peak_corr.size())
-                    cfo_timing.peak_corr[dst] = scratch.cfo_sym_z[i];
+                if (dst < scratch.peak_corr.size())
+                    scratch.peak_corr[dst] = scratch.cfo_sym_z[i];
             }
         }
     }
@@ -707,7 +685,7 @@ bool anchor_and_verify_final_sfd(
 
     TimingResult cfo_timing;
     build_sfd_anchored_timing(cfg, res.timing, scratch.initial_timing,
-                              cfo_timing);
+                              cfo_timing, scratch);
     if (!refit_tail_cfo_and_rotate_anchored_prefix(
             rx, n, profile, template_wf, integer_grid_ok, cfg, scratch, res,
             sync_state, cfo_timing)) {
@@ -1263,7 +1241,8 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
                                   int64_t predicted_start,
                                   int64_t window_start,
                                   const std::vector<std::complex<float>>& template_wf,
-                                  DemodScratch& scratch)
+                                  DemodScratch& scratch,
+                                  DemodDiagnostics* diag)
 {
     DemodResult res;
     res.packet_id = packet_id;
@@ -1286,7 +1265,9 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // from `rebase()` so every exit path reports them without touching any
     // parent lap interval.
     PayloadSubTimers payload_sub;
-    auto rebase = [&]() { finalize_demod_result(res, payload_sub, window_start); };
+    auto rebase = [&]() {
+        finalize_demod_result(res, payload_sub, window_start, &scratch, diag);
+    };
 
     // Per-stage wall-clock timing.  `tick` advances a lap clock; each lap
     // records the elapsed µs into the stage field AND accumulates the running
@@ -1297,8 +1278,8 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     const bool t_ok = stage_timing(rx, n, profile, template_wf, rel_seed,
                                    res.timing, scratch);
     clock.lap(res.stage_timing_us, res.stage_total_us);
-    res.stage_timing_coarse_us = res.timing.coarse_search_us;
-    res.stage_timing_fine_track_us = res.timing.fine_track_us;
+    res.stage_timing_coarse_us = scratch.timing_diag.coarse_search_us;
+    res.stage_timing_fine_track_us = scratch.timing_diag.fine_track_us;
     if (!t_ok) {
         res.status = DemodStatus::TimingFailed;
         rebase();

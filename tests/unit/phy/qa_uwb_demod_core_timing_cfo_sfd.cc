@@ -92,8 +92,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_timing_matches_golden)
     BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, size_t(64));
     BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
     // First peak is symbol-END = start + L - 1 (golden: 10999).
-    if (!tr.peak_samples.empty())
-        BOOST_CHECK_CLOSE(static_cast<double>(tr.peak_samples.front()), 10999.0, 0.1);
+    if (!scratch.peaks.empty())
+        BOOST_CHECK_CLOSE(static_cast<double>(scratch.peaks.front()), 10999.0, 0.1);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
@@ -185,9 +185,9 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
                                static_cast<double>(legacy.preamble_start_sample)),
                       2.0);
     // Locked contract still holds: no backtrack, no legacy scan.
-    BOOST_CHECK_EQUAL(grid.backtrack_symbols, 0u);
-    BOOST_CHECK_EQUAL(grid.bounded_legacy_scans, 0u);
-    BOOST_CHECK_EQUAL(grid.bounded_success, 1u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.backtrack_symbols, 0u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_success, 1u);
 
     // End to end: the grid path must still decode the golden packet, including
     // the SFD-anchored tail re-track (which runs stage_timing a second time on
@@ -203,13 +203,15 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     s_grid.reserve(iq.size());
     auto r_legacy =
         demodulate_burst(iq.data(), iq.size(), p_legacy, 1, 9984, 0, tmpl, s_legacy);
+    DemodDiagnostics diag_grid;
     auto r_grid =
-        demodulate_burst(iq.data(), iq.size(), p_grid, 1, 9984, 0, tmpl, s_grid);
+        demodulate_burst(iq.data(), iq.size(), p_grid, 1, 9984, 0, tmpl, s_grid,
+                         &diag_grid);
     BOOST_CHECK(r_grid.status == DemodStatus::Success);
     BOOST_CHECK(r_legacy.status == r_grid.status);
     BOOST_CHECK(r_grid.payload.bytes == r_legacy.payload.bytes);
     BOOST_CHECK(r_grid.payload.fcs_pass == r_legacy.payload.fcs_pass);
-    BOOST_CHECK_EQUAL(r_grid.timing.grid_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(diag_grid.timing.grid_fallbacks, 0u);
     BOOST_CHECK_SMALL(
         std::abs(r_grid.timing.measured_period - r_legacy.timing.measured_period), 0.02);
     BOOST_CHECK_SMALL(std::abs(r_grid.cfo.cfo_hz - r_legacy.cfo.cfo_hz), 15.0);
@@ -260,7 +262,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     BOOST_REQUIRE(stage_timing(
         stretched.data(), stretched.size(), prof, tmpl, 9984, tr, scratch));
     BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
-    BOOST_CHECK_EQUAL(tr.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
     const double expected = 1016.0 / rate;
     BOOST_CHECK_SMALL(std::abs(tr.measured_period - expected), 0.05);
     // Not the nominal grid.
@@ -316,7 +318,7 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
     TimingResult res;
     BOOST_REQUIRE(
         stage_timing(hit.data(), hit.size(), prof, tmpl, kStart, res, scratch_b));
-    BOOST_CHECK_EQUAL(res.bounded_failures, 0u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_failures, 0u);
     BOOST_CHECK_EQUAL(res.cir_grid_repetitions, prof.frame.sync_repetitions);
     BOOST_CHECK_GE(res.detected_peaks, size_t(8));
     // The anchor fit extrapolates back to the true first SYNC start.
@@ -324,8 +326,8 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
                                static_cast<double>(kStart)),
                       4.0);
     BOOST_CHECK_SMALL(std::abs(res.measured_period - 1016.0), 0.05);
-    BOOST_CHECK_EQUAL(res.backtrack_symbols, 0u);
-    BOOST_CHECK_EQUAL(res.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.backtrack_symbols, 0u);
+    BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_legacy_scans, 0u);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
@@ -459,33 +461,33 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_skips_24_startup_syncs)
     constexpr double kCfoHz = 1900.0;
 
     TimingResult tr;
-    tr.peak_samples.reserve(kPeaks);
-    tr.peak_corr.reserve(kPeaks);
+    DemodScratch scratch;
+    scratch.peaks.reserve(kPeaks);
+    scratch.peak_corr.reserve(kPeaks);
     for (size_t k = 0; k < kPeaks; ++k) {
         const int64_t sample = 4096 + static_cast<int64_t>(k * openuwb::hrp::kHrpSamplesPerSymbol);
-        tr.peak_samples.push_back(sample);
+        scratch.peaks.push_back(sample);
         // Deliberately flat/invalid startup phase.  The clean segment starts
         // at zero phase so phase unwrap across the discarded boundary is safe.
         const double phase =
             k < kTransient
                 ? 0.0
                 : 2.0 * M_PI * kCfoHz *
-                      static_cast<double>(sample - tr.peak_samples[kTransient]) /
+                      static_cast<double>(sample - scratch.peaks[kTransient]) /
                       prof.sample_rate;
-        tr.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
+        scratch.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
                                   static_cast<float>(std::sin(phase)));
     }
 
-    std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+    std::vector<std::complex<float>> iq(static_cast<size_t>(scratch.peaks.back()) + 1,
                                std::complex<float>(0.0f, 0.0f));
-    DemodScratch scratch;
     scratch.reserve(iq.size());
     CfoResult cf;
     BOOST_REQUIRE(stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
     BOOST_CHECK_EQUAL(cf.peaks_used, kPeaks - kTransient);
     BOOST_CHECK_EQUAL(cf.skipped_peaks, kTransient);
-    BOOST_CHECK_EQUAL(cf.fit_first_peak_sample, tr.peak_samples[kTransient]);
-    BOOST_CHECK_EQUAL(cf.fit_last_peak_sample, tr.peak_samples.back());
+    BOOST_CHECK_EQUAL(cf.fit_first_peak_sample, scratch.peaks[kTransient]);
+    BOOST_CHECK_EQUAL(cf.fit_last_peak_sample, scratch.peaks.back());
     BOOST_CHECK_CLOSE(cf.cfo_hz, kCfoHz, 0.1);
 }
 
@@ -504,22 +506,22 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sparse_anchor_cfo)
 
     for (double cfo : { 1900.0, 4000.0, -2500.0 }) {
         TimingResult tr;
+        DemodScratch scratch;
         for (size_t g = 0; g < kAnchors; ++g) {
             const int64_t sample =
                 start + static_cast<int64_t>(g * kGroup) * openuwb::hrp::kHrpSamplesPerSymbol;
-            tr.peak_samples.push_back(sample);
+            scratch.peaks.push_back(sample);
             const double phase =
                 2.0 * M_PI * cfo * static_cast<double>(sample - start) / prof.sample_rate;
-            tr.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
+            scratch.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
                                       static_cast<float>(std::sin(phase)));
-            tr.peak_metrics.push_back(0.56f);
+            scratch.peak_values.push_back(0.56f);
         }
         tr.detected_peaks = prof.frame.sync_repetitions;
         tr.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
 
-        std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+        std::vector<std::complex<float>> iq(static_cast<size_t>(scratch.peaks.back()) + 1,
                                    std::complex<float>(0.0f, 0.0f));
-        DemodScratch scratch;
         scratch.reserve(iq.size());
         CfoResult cf;
         BOOST_REQUIRE(fit_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
@@ -533,23 +535,23 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sparse_anchor_cfo)
     {
         constexpr double kGapCfo = 18000.0;
         TimingResult tr;
+        DemodScratch scratch;
         for (size_t g = 0; g < kAnchors; ++g) {
             if (g == 5)
                 continue;
             const int64_t sample =
                 start + static_cast<int64_t>(g * kGroup) * openuwb::hrp::kHrpSamplesPerSymbol;
-            tr.peak_samples.push_back(sample);
+            scratch.peaks.push_back(sample);
             const double phase = 2.0 * M_PI * kGapCfo *
                                  static_cast<double>(sample - start) / prof.sample_rate;
-            tr.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
+            scratch.peak_corr.emplace_back(static_cast<float>(std::cos(phase)),
                                       static_cast<float>(std::sin(phase)));
-            tr.peak_metrics.push_back(0.56f);
+            scratch.peak_values.push_back(0.56f);
         }
         tr.detected_peaks = prof.frame.sync_repetitions;
         tr.measured_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
-        std::vector<std::complex<float>> iq(static_cast<size_t>(tr.peak_samples.back()) + 1,
+        std::vector<std::complex<float>> iq(static_cast<size_t>(scratch.peaks.back()) + 1,
                                    std::complex<float>(0.0f, 0.0f));
-        DemodScratch scratch;
         scratch.reserve(iq.size());
         CfoResult cf;
         BOOST_REQUIRE(fit_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
@@ -602,7 +604,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
 
@@ -631,10 +633,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
-    BOOST_REQUIRE_GE(tr.peak_samples.size(), size_t(8));
+    BOOST_REQUIRE_GE(scratch.peaks.size(), size_t(8));
     BOOST_REQUIRE_EQUAL(tr.cir_grid_repetitions, size_t(64));
 
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
@@ -659,7 +661,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
 
@@ -683,7 +685,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
 
@@ -707,7 +709,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
 
@@ -735,7 +737,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
     TimingResult tr;
     BOOST_REQUIRE(
         stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
-    for (auto& peak : tr.peak_samples)
+    for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
 
@@ -1082,15 +1084,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_full_pipeline_reaches_phr)
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
+    DemodDiagnostics diag;
     auto res =
-        demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+        demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch,
+                         &diag);
     BOOST_CHECK(res.status == DemodStatus::Success);
     // The complete path (including SFD-anchored CFO retracking) must keep
     // MATLAB's 24-SYNC startup exclusion and 40-point LS fit.
     BOOST_CHECK_EQUAL(res.cfo.skipped_peaks, size_t(24));
     BOOST_CHECK_EQUAL(res.cfo.peaks_used, size_t(40));
-    BOOST_CHECK_EQUAL(res.cfo.fit_first_peak_sample, res.timing.peak_samples[24]);
-    BOOST_CHECK_EQUAL(res.cfo.fit_last_peak_sample, res.timing.peak_samples.back());
+    BOOST_CHECK_EQUAL(res.cfo.fit_first_peak_sample, diag.timing.peak_samples[24]);
+    BOOST_CHECK_EQUAL(res.cfo.fit_last_peak_sample, diag.timing.peak_samples.back());
     BOOST_CHECK_EQUAL(res.ns_sfd.sfd_start_chip, int64_t(32512));
     BOOST_CHECK_EQUAL(res.phr.psdu_length, uint32_t(127));
     BOOST_CHECK(!res.phr.secded_uncorrectable);
@@ -1191,30 +1195,30 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
         2.0 * 3.14159265358979323846 * true_cfo_hz / prof.sample_rate;
 
     TimingResult tr;
+    DemodScratch scratch;
     tr.ok = true;
     // Place 10 anchors spaced by 6 and 7 symbols (24/28 groups? No, 8 and 12 symbols = 2 and 3 groups of 4*P).
     // 8 symbols > 4.5 symbols, so min_gap > 4.5*P triggers the sparse-train branch.
     // Mixed 8/12-symbol gaps (2 and 3 groups of 4P) keep gap_gcd = 1.
     int64_t pos = 1000;
     const int64_t gaps_syms[] = { 8, 12, 8, 12, 8, 12, 8, 12, 8 };
-    tr.peak_samples.push_back(pos);
+    scratch.peaks.push_back(pos);
     for (int64_t g : gaps_syms) {
         pos += g * static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
-        tr.peak_samples.push_back(pos);
+        scratch.peaks.push_back(pos);
     }
-    tr.peak_corr.resize(tr.peak_samples.size());
-    for (size_t i = 0; i < tr.peak_samples.size(); ++i) {
-        const double ph = omega * static_cast<double>(tr.peak_samples[i]) + 0.4;
-        tr.peak_corr[i] = std::complex<float>(static_cast<float>(std::cos(ph)),
+    scratch.peak_corr.resize(scratch.peaks.size());
+    for (size_t i = 0; i < scratch.peaks.size(); ++i) {
+        const double ph = omega * static_cast<double>(scratch.peaks[i]) + 0.4;
+        scratch.peak_corr[i] = std::complex<float>(static_cast<float>(std::cos(ph)),
                                      static_cast<float>(std::sin(ph)));
     }
-    tr.preamble_start_sample = tr.peak_samples.front();
-    tr.detected_peaks = tr.peak_samples.size();
+    tr.preamble_start_sample = scratch.peaks.front();
+    tr.detected_peaks = scratch.peaks.size();
 
     // Force skip = 2 > 0 with nfit = 8.
     prof.cfo.skip_initial_repetitions = 2;
     prof.cfo.min_fit_repetitions = 8;
-    DemodScratch scratch;
     scratch.reserve(static_cast<size_t>(pos + 2048));
     std::vector<std::complex<float>> rx(static_cast<size_t>(pos + 2048),
                                std::complex<float>(1.0f, 0.0f));

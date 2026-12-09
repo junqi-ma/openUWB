@@ -134,7 +134,7 @@ TimingRoi resolve_timing_roi(size_t n,
                              size_t L,
                              const openuwb::hrp::rx::DemodConfig& profile,
                              int64_t seed_start,
-                             TimingResult& out)
+                             TimingDiagnostics& out)
 {
     TimingRoi roi;
     roi.seed = seed_start;
@@ -1086,26 +1086,26 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     final_start = std::clamp<int64_t>(final_start, 0, max_start);
     if (roi.is_locked) {
         const int64_t max_drift =
-            static_cast<int64_t>(out.bounded_roi_samples) + 16;
+            static_cast<int64_t>(scratch.timing_diag.bounded_roi_samples) + 16;
         if (std::llabs(final_start - roi.seed) > max_drift) {
-            out.bounded_failures = 1;
+            scratch.timing_diag.bounded_failures = 1;
             return false;
         }
     }
 
-    out.peak_samples.clear();
-    out.peak_metrics.clear();
-    out.peak_corr.clear();
-    out.peak_samples.reserve(n_kept);
-    out.peak_metrics.reserve(n_kept);
-    out.peak_corr.reserve(n_kept);
+    scratch.peaks.clear();
+    scratch.peak_values.clear();
+    scratch.peak_corr.clear();
+    scratch.peaks.reserve(n_kept);
+    scratch.peak_values.reserve(n_kept);
+    scratch.peak_corr.reserve(n_kept);
 
     std::array<float, kMaxAnchorCount> met_sort{};
     for (size_t i = 0; i < n_kept; ++i) {
         const int64_t sym_start =
             kept[i].sym_end - static_cast<int64_t>(L) + 1;
         // Re-evaluate final kept anchors (<=16 single-point dots) with pf.filter
-        // so out.metric/peak_corr keep exact shaped/dense golden calibration.
+        // so out.metric and the scratch peak_corr keep exact shaped/dense golden calibration.
         float met = kept[i].metric;
         std::complex<float> corr = kept[i].corr;
         if (pf.shaped && met >= 0.30f && sym_start >= 0 &&
@@ -1114,9 +1114,9 @@ bool refine_anchors_robust(const std::complex<float>* rx,
             corr = pf.filter.dot(rx + sym_start);
             met = detail::normalized_correlation_power(corr, pw, pf.Et);
         }
-        out.peak_samples.push_back(kept[i].sym_end);
-        out.peak_metrics.push_back(met);
-        out.peak_corr.push_back(corr);
+        scratch.peaks.push_back(kept[i].sym_end);
+        scratch.peak_values.push_back(met);
+        scratch.peak_corr.push_back(corr);
         met_sort[i] = met;
     }
     std::nth_element(met_sort.begin(), met_sort.begin() + n_kept / 2,
@@ -1140,12 +1140,12 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     out.preamble_start_sample = final_start;
     out.measured_period = final_period;
     out.metric = met_sort[n_kept / 2];
-    out.detected_peaks = out.peak_samples.size();
+    out.detected_peaks = scratch.peaks.size();
     out.expected_peaks = n_rep;
     out.cir_grid_repetitions = n_rep;
     out.sync_peaks_folded = (k_a_used > 1);
-    out.bounded_success = roi.is_locked ? 1u : 0u;
-    out.bounded_legacy_scans = 0u;
+    scratch.timing_diag.bounded_success = roi.is_locked ? 1u : 0u;
+    scratch.timing_diag.bounded_legacy_scans = 0u;
     return true;
 }
 
@@ -1160,6 +1160,7 @@ bool stage_timing(const std::complex<float>* rx,
                   DemodScratch& scratch)
 {
     out = TimingResult{};
+    scratch.timing_diag.reset();
     if (!rx || template_wf.empty() || n < template_wf.size())
         return false;
 
@@ -1168,7 +1169,8 @@ bool stage_timing(const std::complex<float>* rx,
     const PreparedTimingFilter pf =
         prepare_timing_filter(profile, template_wf, scratch);
 
-    const TimingRoi roi = resolve_timing_roi(n, L, profile, seed_start, out);
+    const TimingRoi roi =
+        resolve_timing_roi(n, L, profile, seed_start, scratch.timing_diag);
     if (!roi.ok)
         return false;
 
@@ -1259,14 +1261,14 @@ bool stage_timing(const std::complex<float>* rx,
     }
 
     const auto t_step1_end = std::chrono::steady_clock::now();
-    out.coarse_search_us = static_cast<uint64_t>(
+    scratch.timing_diag.coarse_search_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             t_step1_end - t_step1_begin)
             .count());
 
     if (!det.ok) {
         if (roi.is_locked)
-            out.bounded_failures = 1;
+            scratch.timing_diag.bounded_failures = 1;
         return false;
     }
 
@@ -1277,7 +1279,7 @@ bool stage_timing(const std::complex<float>* rx,
     const bool ok = refine_anchors_robust(rx, n, L, n_rep, pf, roi, det,
                                           start_cand, profile, out, scratch);
     const auto t_step23_end = std::chrono::steady_clock::now();
-    out.fine_track_us = static_cast<uint64_t>(
+    scratch.timing_diag.fine_track_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             t_step23_end - t_step23_begin)
             .count());

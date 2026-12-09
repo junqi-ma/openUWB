@@ -103,13 +103,13 @@ openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin, bool sparse)
     return p;
 }
 
-float median_peak_metric(const TimingResult& tr)
+float median_peak_metric(const std::vector<float>& peak_metrics)
 {
-    if (tr.peak_metrics.empty())
+    if (peak_metrics.empty())
         return 0.0f;
     std::array<float, 32> buf{};
-    const size_t n = std::min(tr.peak_metrics.size(), buf.size());
-    std::copy_n(tr.peak_metrics.begin(), n, buf.begin());
+    const size_t n = std::min(peak_metrics.size(), buf.size());
+    std::copy_n(peak_metrics.begin(), n, buf.begin());
     std::nth_element(buf.begin(), buf.begin() + n / 2, buf.begin() + n);
     return buf[n / 2];
 }
@@ -137,16 +137,16 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
                         static_cast<long long>(tr.preamble_start_sample -
                                                frame.start),
                         static_cast<double>(tr.metric), tr.detected_peaks,
-                        static_cast<double>(median_peak_metric(tr)),
-                        static_cast<unsigned long long>(tr.coarse_search_us));
-            BOOST_CHECK_EQUAL(tr.bounded_legacy_scans, 0u);
+                        static_cast<double>(median_peak_metric(scratch.peak_values)),
+                        static_cast<unsigned long long>(scratch.timing_diag.coarse_search_us));
+            BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
             BOOST_CHECK(tr.sync_peaks_folded);
-            BOOST_CHECK_EQUAL(tr.detected_peaks, tr.peak_samples.size());
+            BOOST_CHECK_EQUAL(tr.detected_peaks, scratch.peaks.size());
             BOOST_CHECK_LE(tr.detected_peaks, size_t(16));
             BOOST_CHECK_GE(tr.detected_peaks, size_t(4));
             BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
                            int64_t(2));
-            BOOST_CHECK_GE(median_peak_metric(tr),
+            BOOST_CHECK_GE(median_peak_metric(scratch.peak_values),
                            snr <= -13.0 ? 0.018f : 0.028f);
             BOOST_CHECK_EQUAL(tr.expected_peaks, kReps);
             BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, kReps);
@@ -222,11 +222,11 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_rejects_late_seed_boundary)
     if (ok) {
         std::printf("k4 late-seed: ok=%d coarse=%llu start_err=%lld peaks=%zu\n",
                     int(ok),
-                    static_cast<unsigned long long>(tr.coarse_search_us),
+                    static_cast<unsigned long long>(scratch.timing_diag.coarse_search_us),
                     static_cast<long long>(tr.preamble_start_sample -
                                            frame.start),
                     tr.detected_peaks);
-        if (tr.coarse_search_us == 0) {
+        if (scratch.timing_diag.coarse_search_us == 0) {
             // Fast path accepted: it must have found the real leading edge.
             BOOST_CHECK_LE(
                 std::llabs(tr.preamble_start_sample - frame.start), int64_t(2));
@@ -305,14 +305,14 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
                                  tr, scratch);
     std::printf("locked pure noise: ok=%d attempts=%u narrow=%zu failures=%u "
                 "hits=%u folding=%d\n",
-                int(ok), tr.tail_probe_attempts, expected_narrow,
-                tr.bounded_failures, tr.tail_probe_hits,
+                int(ok), scratch.timing_diag.tail_probe_attempts, expected_narrow,
+                scratch.timing_diag.bounded_failures, scratch.timing_diag.tail_probe_hits,
                 int(tr.sync_peaks_folded));
     BOOST_CHECK(!ok);
-    BOOST_CHECK_EQUAL(tr.bounded_attempts, 1u);
-    BOOST_CHECK_EQUAL(tr.bounded_failures, 1u);
-    BOOST_CHECK_EQUAL(tr.bounded_legacy_scans, 0u);
-    BOOST_CHECK_EQUAL(tr.tail_probe_hits, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_failures, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.tail_probe_hits, 0u);
 }
 
 BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
@@ -407,7 +407,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
             BOOST_CHECK_LE(
                 std::llabs(tr_lck.preamble_start_sample - frame.start),
                 int64_t(2));
-            BOOST_CHECK_EQUAL(tr_lck.bounded_legacy_scans, 0u);
+            BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
         }
     }
 }
@@ -464,7 +464,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
         BOOST_CHECK_LE(
             std::llabs(tr_lck.preamble_start_sample - frame.start),
             int64_t(4));
-        BOOST_CHECK_EQUAL(tr_lck.bounded_legacy_scans, 0u);
+        BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
     }
 }
 
@@ -561,5 +561,5 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
                                frame.start + 12, tr, scratch));
     BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
                    int64_t(2));
-    BOOST_CHECK_EQUAL(tr.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
 }

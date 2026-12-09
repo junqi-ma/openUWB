@@ -363,11 +363,11 @@ BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
         std::printf("low-snr PAR: snr=%.0f dB ok=%d metric=%.4f narrow=%u/%u "
                     "start_err=%lld peaks=%zu ps=%zu\n",
                     snr, ok ? 1 : 0, static_cast<double>(tr.metric),
-                    tr.seed_refine_narrow_success,
-                    tr.seed_refine_narrow_attempts,
+                    scratch.timing_diag.seed_refine_narrow_success,
+                    scratch.timing_diag.seed_refine_narrow_attempts,
                     static_cast<long long>(tr.preamble_start_sample -
                                            frame.start),
-                    tr.detected_peaks, tr.peak_samples.size());
+                    tr.detected_peaks, scratch.peaks.size());
         BOOST_REQUIRE_MESSAGE(ok, "stage_timing failed at " << snr
                                                             << " dB in-band");
         // The accepted peak is BELOW the absolute threshold: the PAR gate, not
@@ -414,7 +414,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_acquires_at_minus_12_and_14_db)
                               frame.start + off, tr, scratch))
                 continue;
             BOOST_CHECK(tr.sync_peaks_folded);
-            BOOST_CHECK_EQUAL(tr.detected_peaks, tr.peak_samples.size());
+            BOOST_CHECK_EQUAL(tr.detected_peaks, scratch.peaks.size());
             BOOST_CHECK_LE(tr.detected_peaks, 16u);
             BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, kLowSnrSyncReps);
             const int64_t err =
@@ -514,10 +514,10 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_not_used_at_high_snr)
     BOOST_CHECK_EQUAL(tr.preamble_start_sample, frame.start);
     BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, kLowSnrSyncReps);
     BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
-    BOOST_CHECK_EQUAL(tr.detected_peaks, tr.peak_samples.size());
+    BOOST_CHECK_EQUAL(tr.detected_peaks, scratch.peaks.size());
     BOOST_CHECK_SMALL(std::abs(tr.measured_period - 1016.0), 0.05);
     BOOST_CHECK_GE(tr.metric, 0.9f);
-    BOOST_CHECK_EQUAL(tr.backtrack_symbols, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.backtrack_symbols, 0u);
 }
 
 BOOST_AUTO_TEST_CASE(test_radar_timing_nominal_arithmetic)

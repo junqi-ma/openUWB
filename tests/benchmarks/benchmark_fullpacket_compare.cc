@@ -79,18 +79,21 @@ uint64_t tap_hash(const sic::DiscreteCirModel& m){
  mix(m.active_lags.data(),m.active_count*sizeof(int16_t));
  return h;
 }
-void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r){
+void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r,
+ const openuwb::hrp::rx::DemodDiagnostics* diag=nullptr){
+ static const openuwb::hrp::rx::DemodDiagnostics kEmpty{};
+ const auto& td=diag?diag->timing:kEmpty.timing;
  r.sfd_bootstrap_us=d.stage_sfd_bootstrap_us;
  r.sfd_cfo_refit_us=d.stage_sfd_cfo_refit_us;r.sfd_final_us=d.stage_sfd_final_us;
  r.sfd_other_us=d.stage_sfd_anchor_other_us;r.cfo_fit_us=d.stage_cfo_fit_us;r.cfo_rotate_us=d.stage_cfo_rotate_us;
  r.soft_fir_first_chip=d.cir.soft_fir_first_chip;r.soft_fir_computed_chips=d.cir.soft_fir_computed_chips;r.sync_phase_us=d.cir.sync_phase_us;
  r.cir_est_us=d.cir.cir_estimate_us;r.soft_fir_us=d.cir.soft_fir_us;r.post_us=d.cir.postprocess_us;
- r.soft_extend_us=d.cir.soft_extend_us;r.seed_search_us=d.timing.seed_search_us;
+ r.soft_extend_us=d.cir.soft_extend_us;r.seed_search_us=td.seed_search_us;
  r.rotation_kernels=d.stage_cfo_rotation_kernels;r.softchip_initial=d.cir.initial_chip_count;
  r.softchip_final=d.cir.extended_chip_count?d.cir.extended_chip_count:d.cir.soft_chip_count;
  r.softchip_fallbacks=d.stage_softchip_fallbacks;
- r.seed_narrow_attempts=d.timing.seed_refine_narrow_attempts;r.seed_narrow_success=d.timing.seed_refine_narrow_success;
- r.seed_fallbacks=d.timing.seed_refine_fallbacks;r.spc=d.cir.samples_per_chip;
+ r.seed_narrow_attempts=td.seed_refine_narrow_attempts;r.seed_narrow_success=td.seed_refine_narrow_success;
+ r.seed_fallbacks=td.seed_refine_fallbacks;r.spc=d.cir.samples_per_chip;
  r.fused_attempts=d.stage_fused_attempts;r.fused_fallbacks=d.stage_fused_fallbacks;
  r.fused_symbols=d.stage_fused_symbols;
  r.fused_template_us=d.stage_fused_template_us;r.fused_correlate_us=d.stage_fused_correlate_us;
@@ -225,6 +228,7 @@ struct Engine {
  sic::DiscreteCirConfig dcfg; sic::DiscreteCirScratch dscratch; sic::DiscreteCirTemplates dtempl;
  std::vector<C> sync,pre,ssync,out,ihat;
  std::unique_ptr<openuwb::hrp::rx::BurstDemodulator> comm_rx,sensing_rx;
+ openuwb::hrp::rx::DemodDiagnostics comm_diag;
  sensing::RadarCirConfig rc;sensing::RadarCirCoreScratch rs;
  int64_t sense_seed;size_t n;double fsamp=998400000.;bool cached_prefix=false;
  bool discrete=false,old_ready=false;
@@ -313,8 +317,8 @@ struct Engine {
     r.lo=0;r.hi=0;r.first=us(epoch,Clock::now());
    } else {
     wait_sample(n);t=Clock::now();openuwb::hrp::rx::DemodResult decoded;
-    decoded=comm_rx->run(y.data(),n,id,dm.q,sync);
-    r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx);
+    decoded=comm_rx->run(y.data(),n,id,dm.q,sync,&comm_diag);
+    r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx,&comm_diag);
     r.comm_stages={double(decoded.stage_timing_us),double(decoded.stage_cfo_us),double(decoded.stage_sfd_us),double(decoded.stage_cir_us),double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us)};
     r.comm_status=int(decoded.status);r.comm_fcs=decoded.payload.fcs_pass;r.comm_hex=hex(decoded.payload.bytes);r.phr_length=decoded.phr.psdu_length;
     r.phr_secded_corrected=decoded.phr.secded_corrected;r.phr_secded_uncorrectable=decoded.phr.secded_uncorrectable;
@@ -346,9 +350,9 @@ struct Engine {
    r.lo=model.valid?model.sub_lo:0;r.hi=model.valid?model.sub_hi:0;
   } else {
    wait_sample(n);t=Clock::now();openuwb::hrp::rx::DemodResult decoded;
-   if(model.valid)decoded=comm_rx->run(y.data(),n,id,model.origin,sync);
+   if(model.valid)decoded=comm_rx->run(y.data(),n,id,model.origin,sync,&comm_diag);
    else decoded.status=openuwb::hrp::rx::DemodStatus::InvalidInput;
-   r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx);
+   r.comm=us(t,Clock::now());fill_rx_diag(decoded,r.rx,&comm_diag);
    r.comm_stages={double(decoded.stage_timing_us),double(decoded.stage_cfo_us),double(decoded.stage_sfd_us),double(decoded.stage_cir_us),double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us)};
    r.comm_status=int(decoded.status);r.comm_fcs=model.valid&&decoded.payload.fcs_pass;r.comm_hex=hex(decoded.payload.bytes);r.phr_length=decoded.phr.psdu_length;
    r.phr_secded_corrected=decoded.phr.secded_corrected;r.phr_secded_uncorrectable=decoded.phr.secded_uncorrectable;

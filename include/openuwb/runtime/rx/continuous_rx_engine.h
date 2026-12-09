@@ -28,6 +28,7 @@
 #include <openuwb/support/api.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/demod_diagnostics.h>
 #include <openuwb/phy/hrp/rx/demod_result.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/radio/rx_stream_source.h>
@@ -113,7 +114,8 @@ public:
     virtual void result(uint64_t id, int64_t seed, const std::string& state,
                         const openuwb::hrp::rx::DemodResult* r, double latency_ms,
                         bool full_retry, const PacketCost* cost,
-                        const std::string& tag) = 0;
+                        const std::string& tag,
+                        const openuwb::hrp::rx::DemodDiagnostics* diag = nullptr) = 0;
 
     virtual void snapshot(const runtime::rx::FixedToneCancelStats& st,
                           uint64_t gap_count, size_t backlog) = 0;

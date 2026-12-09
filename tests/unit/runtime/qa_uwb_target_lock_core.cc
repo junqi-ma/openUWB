@@ -349,13 +349,13 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     // Seed 200 samples off the true origin: inside the ±256 ROI.
     BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 200, ok, scratch));
-    BOOST_CHECK_EQUAL(ok.bounded_attempts, 1u);
-    BOOST_CHECK_EQUAL(ok.bounded_success, 1u);
-    BOOST_CHECK_EQUAL(ok.bounded_failures, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_success, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_failures, 0u);
     // The contract: no legacy scan, no backtrack, and the ROI is bounded.
-    BOOST_CHECK_EQUAL(ok.bounded_legacy_scans, 0u);
-    BOOST_CHECK_EQUAL(ok.backtrack_symbols, 0u);
-    BOOST_CHECK_EQUAL(ok.bounded_roi_samples, 256u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.backtrack_symbols, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_roi_samples, 256u);
     BOOST_CHECK_LE(std::abs(ok.preamble_start_sample - int64_t(start)), 2);
 
     // Seed half a SYNC symbol away: no SYNC start lies inside the ±256 ROI, so
@@ -363,10 +363,10 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     openuwb::hrp::rx::TimingResult miss;
     BOOST_CHECK(!openuwb::hrp::rx::stage_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 508, miss, scratch));
-    BOOST_CHECK_EQUAL(miss.bounded_attempts, 1u);
-    BOOST_CHECK_EQUAL(miss.bounded_success, 0u);
-    BOOST_CHECK_EQUAL(miss.bounded_failures, 1u);
-    BOOST_CHECK_EQUAL(miss.bounded_legacy_scans, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_success, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_failures, 1u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
 
     // The same far seed DOES succeed under the legacy acquisition strategy,
     // which proves the bounded path is genuinely more restrictive rather than
@@ -378,7 +378,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     openuwb::hrp::rx::TimingResult acq;
     BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
         rx.data(), n, legacy, tmpl, int64_t(start) + 508, acq, scratch));
-    BOOST_CHECK_EQUAL(acq.bounded_attempts, 0u);
+    BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 0u);
     BOOST_CHECK_LE(std::abs(acq.preamble_start_sample - int64_t(start)), 2);
 }
 

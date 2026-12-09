@@ -689,8 +689,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     auto prof_reuse = openuwb::hrp::rx::DemodConfig::Default();
     prof_reuse.frame.sfd_mode = "ieee";
     prof_reuse.timing.seed_refine_tail = true;
+    DemodDiagnostics diag_reuse;
     auto res_reuse = demodulate_burst(
-        iq.data(), iq.size(), prof_reuse, 1, 9984, 0, tmpl, scratch_reuse);
+        iq.data(), iq.size(), prof_reuse, 1, 9984, 0, tmpl, scratch_reuse,
+        &diag_reuse);
     BOOST_CHECK(res_reuse.status == DemodStatus::Success);
 
     // 2. Explicit full re-search reference run: set rx_seed_refine_tail = false
@@ -701,19 +703,21 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
     auto prof_legacy = openuwb::hrp::rx::DemodConfig::Default();
     prof_legacy.frame.sfd_mode = "ieee";
     prof_legacy.timing.seed_refine_tail = false;
+    DemodDiagnostics diag_legacy;
     auto res_legacy = demodulate_burst(
-        iq.data(), iq.size(), prof_legacy, 1, 9984, 0, tmpl, scratch_legacy);
+        iq.data(), iq.size(), prof_legacy, 1, 9984, 0, tmpl, scratch_legacy,
+        &diag_legacy);
     BOOST_CHECK(res_legacy.status == DemodStatus::Success);
 
     // Equivalence checks between reuse and explicit re-search
     BOOST_CHECK_EQUAL(res_reuse.timing.detected_peaks, res_legacy.timing.detected_peaks);
-    BOOST_CHECK_EQUAL(res_reuse.timing.peak_samples.size(),
-                      res_legacy.timing.peak_samples.size());
-    BOOST_REQUIRE_GE(res_reuse.timing.peak_samples.size(), size_t(64));
+    BOOST_CHECK_EQUAL(diag_reuse.timing.peak_samples.size(),
+                      diag_legacy.timing.peak_samples.size());
+    BOOST_REQUIRE_GE(diag_reuse.timing.peak_samples.size(), size_t(64));
     // Verify that the tail 40 peaks in reuse exactly match the explicit tracking
     for (size_t k = 24; k < 64; ++k) {
-        BOOST_CHECK_EQUAL(res_reuse.timing.peak_samples[k],
-                          res_legacy.timing.peak_samples[k]);
+        BOOST_CHECK_EQUAL(diag_reuse.timing.peak_samples[k],
+                          diag_legacy.timing.peak_samples[k]);
     }
     // Estimated CFO must match closely (within < 15 Hz)
     BOOST_CHECK_SMALL(std::abs(res_reuse.cfo.cfo_hz - res_legacy.cfo.cfo_hz), 15.0);
@@ -789,8 +793,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                     p.frame.sfd_mode = "ieee";
                     p.timing.seed_refine_tail = reuse;
                     DemodScratch scratch;
+                    DemodDiagnostics diag;
                     auto r = demodulate_burst(
-                        rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch);
+                        rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch,
+                        &diag);
                     BOOST_REQUIRE(r.status == DemodStatus::Success);
                     BOOST_REQUIRE(r.payload.fcs_pass);
                     BOOST_CHECK_EQUAL(r.payload.received_fcs, uint16_t(0x584b));
@@ -806,14 +812,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                     BOOST_CHECK_EQUAL(r.cfo.peaks_used, measured);
                     BOOST_CHECK_EQUAL(r.cfo.skipped_peaks, first);
                     BOOST_CHECK_EQUAL(r.cfo.fit_first_peak_sample,
-                                      r.timing.peak_samples[first]);
+                                      diag.timing.peak_samples[first]);
                     BOOST_CHECK_EQUAL(r.cfo.fit_last_peak_sample,
-                                      r.timing.peak_samples.back());
+                                      diag.timing.peak_samples.back());
                     BOOST_CHECK_SMALL(r.cfo.cfo_hz - hz, 50.0);
                     for (size_t k = 0; k < first; ++k)
-                        BOOST_CHECK_EQUAL(std::abs(r.timing.peak_corr[k]), 0.0f);
+                        BOOST_CHECK_EQUAL(std::abs(diag.timing.peak_corr[k]), 0.0f);
                     for (size_t k = first; k < reps; ++k)
-                        BOOST_CHECK_GT(std::abs(r.timing.peak_corr[k]), 0.0f);
+                        BOOST_CHECK_GT(std::abs(diag.timing.peak_corr[k]), 0.0f);
                 }
             }
         }

@@ -135,14 +135,15 @@ PacketProcessingResult RxBurstProcessor::process(
     }
 
     out.decoded = openuwb::hrp::rx::demodulate_burst(demod_in, made, profile,
-        request.id, request.predicted_rel_work, 0, template_, scratch_);
+        request.id, request.predicted_rel_work, 0, template_, scratch_, &diag_);
+    out.diagnostics = &diag_;
     out.retried = should_retry_full_cir(out.decoded, profile, auto_cir);
     out.demod_end = std::chrono::steady_clock::now();
     if (out.retried) {
         auto full = profile;
         full.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
         out.decoded = openuwb::hrp::rx::demodulate_burst(demod_in, made, full,
-            request.id, request.predicted_rel_work, 0, template_, scratch_);
+            request.id, request.predicted_rel_work, 0, template_, scratch_, &diag_);
     }
     out.compute_end = std::chrono::steady_clock::now();
     return out;

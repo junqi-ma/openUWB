@@ -274,7 +274,7 @@ private:
             tag << format_request_tag(job, true, obs.residual);
             sink_.result(job.id, job.seed, rx_status_name(r.status), &r,
                          timing::elapsed_us_f(job.ready, compute_end) / 1000,
-                         retry, &cost, tag.str());
+                         retry, &cost, tag.str(), processed.diagnostics);
             if (cfg_.rx_cir_sink && r.cir.ok) {
                 const auto cir_rec = openuwb::hrp::rx::make_rx_cir_record(
                     r, job.id, cfg_.cir_center_freq_hz, job.window_start);

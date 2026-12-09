@@ -628,7 +628,8 @@ bool BistaticRadarEngine::run(
         void info(std::string) override {}
         void result(uint64_t, int64_t, const std::string&,
                     const openuwb::hrp::rx::DemodResult*, double, bool,
-                    const PacketCost*, const std::string&) override {}
+                    const PacketCost*, const std::string&,
+                    const openuwb::hrp::rx::DemodDiagnostics* = nullptr) override {}
         void snapshot(const runtime::rx::FixedToneCancelStats&, uint64_t,
                       size_t) override {}
         void finish(const RxSubmissionSummary&) override {}

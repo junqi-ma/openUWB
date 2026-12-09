@@ -19,13 +19,13 @@ namespace openuwb::hrp::rx {
 bool fit_cfo(const std::complex<float>* rx,
              size_t /*n*/,
              const openuwb::hrp::rx::DemodConfig& profile,
-             const TimingResult& timing,
+             const TimingResult& /*timing*/, // peaks now via scratch (Stage B4)
              CfoResult& out,
              DemodScratch& scratch)
 {
     out = CfoResult{};
-    const std::vector<int64_t>& ps = timing.peak_samples;
-    const std::vector<std::complex<float>>& pc = timing.peak_corr;
+    const std::vector<int64_t>& ps = scratch.peaks;
+    const std::vector<std::complex<float>>& pc = scratch.peak_corr;
     const size_t np = ps.size();
     if (np < 4)
         return false;

@@ -53,6 +53,7 @@ install(FILES
 # --- phy/hrp/rx (5 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_config.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_diagnostics.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_result.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demod_scratch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/demodulator.h

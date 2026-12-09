@@ -69,6 +69,10 @@ inline bool should_retry_full_cir(const openuwb::hrp::rx::DemodResult& decoded,
 
 struct PacketProcessingResult {
     openuwb::hrp::rx::DemodResult decoded;
+    // Points at the owning RxBurstProcessor's reused DemodDiagnostics
+    // (valid until that processor handles its next packet).  Null when the
+    // producing path did not run the demodulator.
+    const openuwb::hrp::rx::DemodDiagnostics* diagnostics = nullptr;
     bool retried = false;
     // SIC stage telemetry.  `sic_end == resample_end` and `sic_executed ==
     // false` when `--sic off`, so callers can keep the pre-SIC cost split.
@@ -119,6 +123,9 @@ private:
     std::vector<std::complex<float>> work_;
     size_t last_work_len_ = 0;
     openuwb::hrp::rx::DemodScratch scratch_;
+    // Reused per-worker diagnostics export (Stage B4); passed to every
+    // demodulate_burst call so the console sink can print timing telemetry.
+    openuwb::hrp::rx::DemodDiagnostics diag_;
     PacketSicOptions sic_;
     sic::SicUnifiedScratch sic_scratch_;
     bool sic_prepared_ = false;

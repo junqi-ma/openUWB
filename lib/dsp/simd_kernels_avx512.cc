@@ -18,6 +18,7 @@
 
 #include <openuwb/dsp/simd_kernels_avx512.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include <immintrin.h>
@@ -386,7 +387,7 @@ UWB_DS_AVX512_TARGET void fold_periodic_weighted_window(const std::complex<float
         have_out = true;
     }
     if (!have_out)
-        std::memset(out, 0, fold_len * sizeof(std::complex<float>));
+        std::fill(out, out + fold_len, std::complex<float>(0.f, 0.f));
 }
 
 } // namespace avx512

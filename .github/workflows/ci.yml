@@ -37,7 +37,7 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             libvolk2-dev libboost-test-dev python3 ccache lld
       - name: Configure (no-uhd + warnings)
-        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_ENABLE_WARNINGS=ON -DUWB_BUILD_EXPERIMENTS=OFF
+        run: env -u LD_LIBRARY_PATH cmake --preset no-uhd -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
         run: |
           ccache -z
@@ -68,7 +68,7 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             libvolk2-dev libboost-test-dev python3 ccache lld
       - name: Configure (scalar-debug)
-        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
+        run: env -u LD_LIBRARY_PATH cmake --preset scalar-debug -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF -DUWB_WARNINGS_AS_ERRORS=ON -DCMAKE_CXX_FLAGS_DEBUG="-Og -g"
       - name: Build
         run: |
           ccache -z
@@ -110,8 +110,18 @@ jobs:
       - name: Test out-of-tree
         run: |
           env -u LD_LIBRARY_PATH ctest --test-dir /tmp/openuwb-oot \
-            -R "^(uwb_qa_uwb_demod_core_timing_cfo_sfd\.cc|uwb_qa_uwb_rational_resampler_core\.cc|uwb_qa_uwb_tx_rx_loopback\.cc|uwb_qa_tx_rx_loopback)$" \
+            -R "^(uwb_qa_uwb_demod_core_timing_cfo_sfd|uwb_qa_uwb_rational_resampler_core|uwb_qa_uwb_tx_rx_loopback|uwb_qa_tx_rx_loopback)$" \
             --output-on-failure -j"$(nproc)"
+      - name: Configure out-of-tree (BUILD_TESTING=OFF, no Boost lookup)
+        run: |
+          env -u LD_LIBRARY_PATH cmake -S . -B /tmp/openuwb-oot-noboost -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF \
+            -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build user binaries without tests/Boost
+        run: |
+          env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot-noboost --target \
+            openuwb_rx openuwb_tx openuwb_radar openuwb_capture -j"$(nproc)"
 
   python-tests:
     runs-on: ubuntu-22.04
@@ -127,3 +137,101 @@ jobs:
             tools/radar/test_cir_udp_format.py \
             tools/radar/test_freq_plan.py \
             tools/radar/test_echo_cir_jam_plan.py
+
+  lint-and-boundaries:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Architecture boundary gate
+        run: python3 tools/check_layer_boundaries.py
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format
+      - name: Incremental clang-format check (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          files="$(git diff --name-only --diff-filter=ACM "origin/${{ github.base_ref }}...HEAD" -- '*.h' '*.hpp' '*.cc' '*.cpp')"
+          if [ -n "$files" ]; then
+            echo "$files" | xargs clang-format --dry-run --Werror
+          else
+            echo "no C/C++ files changed; skipping clang-format"
+          fi
+
+  build-clang:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3
+      - name: Configure (clang, no-uhd, warnings-as-errors)
+        run: |
+          env -u LD_LIBRARY_PATH CXX=clang++ CC=clang cmake --preset no-uhd \
+            -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
+      - name: Test (non-heavy, non-legacy)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/no-uhd -LE "heavy|legacy_diag" --output-on-failure -j"$(nproc)"
+
+  asan-ubsan:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3
+      - name: Configure (asan-ubsan)
+        run: env -u LD_LIBRARY_PATH cmake --preset asan-ubsan -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset asan-ubsan -j"$(nproc)"
+      - name: Test (core/rx_sic/sensing, non-heavy)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan-ubsan -L "core|rx_sic|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
+
+  tsan-runtime:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libvolk2-dev libboost-test-dev python3
+      - name: Configure (tsan)
+        run: env -u LD_LIBRARY_PATH cmake --preset tsan -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: env -u LD_LIBRARY_PATH cmake --build --preset tsan -j"$(nproc)"
+      - name: Test (multithreaded runtime QA under TSan)
+        run: |
+          env -u LD_LIBRARY_PATH ctest --test-dir build/tsan \
+            -R "^(uwb_qa_uwb_uhd_sc16_pipeline|uwb_qa_uwb_live_packet_processor_sic|uwb_qa_uwb_monostatic_echo_pipeline|uwb_qa_uwb_tx_pipeline_realtime|uwb_qa_uwb_runtime_contract|uwb_qa_uwb_radar_control)$" \
+            --timeout 900 --output-on-failure -j"$(nproc)"
+
+  avx512-compile-and-isolation:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config binutils \
+            libvolk2-dev libboost-test-dev python3
+      - name: Configure (native-avx512, no UHD, no experiments)
+        run: |
+          env -u LD_LIBRARY_PATH cmake --preset native-avx512 \
+            -DENABLE_UHD_BACKEND=OFF -DUWB_BUILD_EXPERIMENTS=OFF \
+            -DUWB_WARNINGS_AS_ERRORS=ON
+      - name: Build (compile only; runner may lack AVX-512)
+        run: env -u LD_LIBRARY_PATH cmake --build --preset native-avx512 -j"$(nproc)"
+      - name: AVX-512 zmm isolation check
+        run: python3 tools/check_avx512_isolation.py --build-dir build/native-avx512

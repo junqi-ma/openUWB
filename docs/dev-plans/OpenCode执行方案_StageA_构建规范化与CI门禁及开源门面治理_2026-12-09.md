@@ -1,5 +1,14 @@
 # OpenCode 执行方案：Stage A 构建规范化与 CI 门禁及开源门面治理（2026-12-09）
 
+> 执行记录（2026-12-09）：按方案在 `refactor/stage-a-build-ci-hygiene` 分支完成
+> A1→A3→A2，未 push。两点与方案字面有出入：(1) §2.3 验收 grep 的
+> `uwb_qa_.*\.cc` 会命中保留的 PCH 原型源文件路径 `openuwb_qa_pch_proto.cc`
+>（方案同时要求保留该行），其余目标名已清零；(2) 本地 TSan 触发既有
+> `ScheduledRxEngine`/`BoundedSlotPool` 数据竞争报告且
+> `tx_pipeline_realtime` 在 TSan 下不可行地慢，`tsan-runtime` Job 已加
+> `--timeout 900` 并如实待修（详见开发状态 Stage A 记录）。本地无 clang++，
+> Clang Job 未经本地验证。
+
 ## 1. 文档信息与重构目标
 
 - **前置基线**：`main` 分支 `221040f`（已完成单向分层 DAG、Layer-1A 纯化、多 USRP Radio 解耦、Runtime 调用契约统一、TWR 原型归档、DSP/PHY SIMD 门禁统一、`apps/` 根目录收敛与 `support/log.h` 收敛）。建议基于最新 `main` 切出独立工作分支 `refactor/stage-a-build-ci-hygiene`；**未经用户明确指令，不自动执行 `git push`**。

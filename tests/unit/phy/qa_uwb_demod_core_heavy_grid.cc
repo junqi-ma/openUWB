@@ -165,6 +165,8 @@ void run_noise_sweep(bool fast_sfd)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(demod_core_heavy_grid)
+
 BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sfd_discrete_grid_m10db)
 {
     run_snr_sweep(-10.0, false);
@@ -189,3 +191,5 @@ BOOST_AUTO_TEST_CASE(test_demod_core_low_snr_sfd_discrete_grid_noise_fast)
 {
     run_noise_sweep(true);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

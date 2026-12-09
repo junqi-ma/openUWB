@@ -97,6 +97,8 @@ double l2_norm(const cf* v, size_t n)
 // so that tilde[k] = (1-2*g1[k])*pol*z = A*exp(j*(bias + w*k*S)) and the
 // correct production rotation at the payload is exp(-j*(bias + w*payload)).
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(rx_phase_sfo)
+
 BOOST_AUTO_TEST_CASE(phr_phase_refine_accuracy)
 {
     const double bias_rad = 35.0 / kRadToDeg;
@@ -794,3 +796,5 @@ BOOST_AUTO_TEST_CASE(sfo_tail_correlation_fractional_bank)
         BOOST_CHECK_GT(c.ratio_int, 0.80);
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

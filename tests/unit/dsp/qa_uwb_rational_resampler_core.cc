@@ -252,6 +252,8 @@ void check_golden(const char* name)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(rational_resampler_core)
+
 BOOST_AUTO_TEST_CASE(test_core_expected_length_formula)
 {
     const auto& taps = quality_taps();
@@ -644,3 +646,5 @@ BOOST_AUTO_TEST_CASE(test_core_process_sc16_precision_and_chunking)
         }
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

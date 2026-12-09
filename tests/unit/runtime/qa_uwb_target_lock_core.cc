@@ -11,7 +11,6 @@
  *   - LockedBounded really does not fall back to a wide scan
  *   - holdover widening, reacquire, interference classification
  */
-#define BOOST_TEST_MODULE qa_uwb_target_lock_core
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
@@ -143,6 +142,8 @@ std::vector<std::complex<float>> make_preamble_window(
 // ===========================================================================
 // 1. Non-integer period + long-horizon drift
 // ===========================================================================
+BOOST_AUTO_TEST_SUITE(target_lock_core)
+
 BOOST_AUTO_TEST_CASE(non_integer_period_learns_and_does_not_drift)
 {
     auto cfg = make_config();
@@ -816,3 +817,5 @@ BOOST_AUTO_TEST_CASE(verify_poisoned_seed_recovers_via_reacquire)
     // true_origin(10) corresponds to slot 6.
     BOOST_CHECK_LE(std::abs(lock.predicted(6) - true_origin(10)), 2);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -219,7 +219,8 @@ void compare_complex_cfo(uint32_t tap_count, uint32_t seed)
 
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(uwb_sparse_pulse_kernels)
+
+BOOST_AUTO_TEST_SUITE(sparse_pulse_kernels)
 
 BOOST_AUTO_TEST_CASE(event_qr_exact)
 {

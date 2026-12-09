@@ -21,6 +21,8 @@
 
 using namespace openuwb;
 
+BOOST_AUTO_TEST_SUITE(tx_pipeline)
+
 BOOST_AUTO_TEST_CASE(tx_waveform_builder_737_and_491)
 {
     for (double rate : {support::kNativeRate737p28MHz, support::kNativeRate491p52MHz}) {
@@ -138,3 +140,5 @@ BOOST_AUTO_TEST_CASE(file_tx_sink_writes_continuous_sc16)
     std::remove(path.c_str());
     std::remove((path + ".json").c_str());
 }
+
+BOOST_AUTO_TEST_SUITE_END()

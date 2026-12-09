@@ -3,6 +3,8 @@
 // equivalence, Task A1/A2 numerics and the Wave-1 joint-ML Viterbi cases.
 #include "demod_core_test_helpers.h"
 
+BOOST_AUTO_TEST_SUITE(demod_core_fec_joint_ml)
+
 BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
 {
     // Task A1 direct numerical QA:
@@ -2980,3 +2982,5 @@ BOOST_AUTO_TEST_CASE(test_w4_payload_low_snr_deterministic_regression_guard)
     BOOST_CHECK_LE(ms, 500.0);
     BOOST_CHECK_GE(passes, kBaselinePasses);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

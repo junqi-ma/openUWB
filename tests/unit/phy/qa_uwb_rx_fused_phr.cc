@@ -185,6 +185,8 @@ struct Packet {
 // ---------------------------------------------------------------------------
 // 1. Kernel vs the double-precision two-level sum.
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(rx_fused_phr)
+
 BOOST_AUTO_TEST_CASE(phr_fused_kernel_matches_double_double_sum)
 {
     double worst = 0.0;
@@ -1171,3 +1173,5 @@ BOOST_AUTO_TEST_CASE(fused_payload_bad_packet_skips_four_candidate_replay)
     // Exactly the primary known-hop correlation; no four-candidate replay pass.
     BOOST_CHECK_EQUAL(sub.fused_metric_passes, 1u);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

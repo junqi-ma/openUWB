@@ -26,6 +26,8 @@
 
 using namespace openuwb;
 
+BOOST_AUTO_TEST_SUITE(radio_capabilities)
+
 BOOST_AUTO_TEST_CASE(radio_device_model_detection)
 {
     BOOST_CHECK(radio::detect_radio_device_model("X410") ==
@@ -197,3 +199,5 @@ BOOST_AUTO_TEST_CASE(fake_backends_report_capabilities)
     BOOST_CHECK_EQUAL(tcaps.actual_tx_rate_hz, 200.0e6);
     BOOST_CHECK_EQUAL(tcaps.master_clock_rate_hz, 200.0e6);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

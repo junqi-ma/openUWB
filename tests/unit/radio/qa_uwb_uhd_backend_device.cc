@@ -32,7 +32,6 @@
 using namespace openuwb::radio;
 namespace uhd_cfg = openuwb::radio;
 
-BOOST_AUTO_TEST_SUITE(uhd_backend_device)
 
 namespace {
 
@@ -60,6 +59,8 @@ bool devices_present(const std::string& args)
 } // namespace
 
 // The unprepared backend is inert and never throws across the interface.
+BOOST_AUTO_TEST_SUITE(uhd_backend_device)
+
 BOOST_AUTO_TEST_CASE(test_uhd_backend_unprepared_is_inert)
 {
     uhd_cfg::UhdTrxEchoBackend backend(radar_config());

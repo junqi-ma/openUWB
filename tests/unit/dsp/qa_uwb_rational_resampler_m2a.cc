@@ -595,6 +595,8 @@ void check_rates_and_alias(const char* name, uint32_t /*L*/, uint32_t /*M*/,
 // Test cases
 // ---------------------------------------------------------------------------
 
+BOOST_AUTO_TEST_SUITE(rational_resampler_m2a)
+
 BOOST_AUTO_TEST_CASE(test_m2a_alias_rates)
 {
     // The two new aliases must carry the correct L/M.
@@ -722,3 +724,5 @@ BOOST_AUTO_TEST_CASE(test_m2a_n0_core_contract)
         BOOST_CHECK_EQUAL(y.size(), frozen_len(0, 65, 48, c.tap_count()));
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

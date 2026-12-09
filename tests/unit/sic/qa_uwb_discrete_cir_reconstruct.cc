@@ -324,6 +324,8 @@ struct SparseRig {
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(discrete_cir_reconstruct)
+
 BOOST_AUTO_TEST_CASE(discrete_apply_matches_independent_direct_convolution)
 {
     Packet pkt(32, 11);
@@ -1604,3 +1606,5 @@ BOOST_AUTO_TEST_CASE(reconstruct_and_apply_packet_inplace_nan_fails_closed)
     BOOST_CHECK_EQUAL(std::string(r.reason), "nonfinite_input");
     BOOST_CHECK_EQUAL(std::memcmp(tr.y.data(), y_orig.data(), tr.n * sizeof(cf)), 0);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

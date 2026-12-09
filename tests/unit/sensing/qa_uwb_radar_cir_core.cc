@@ -316,6 +316,8 @@ void assert_failed_stage_indices(const RadarCirResult& out, bool sfd_ok,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(radar_cir_core)
+
 BOOST_AUTO_TEST_CASE(test_radar_cir_invalid_input)
 {
     const auto sync = load_sync_pulse();
@@ -1044,3 +1046,5 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_complete_packets_32_64_128)
                                 " norm L2=" + std::to_string(e_nrm));
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

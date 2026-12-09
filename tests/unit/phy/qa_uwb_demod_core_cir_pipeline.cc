@@ -43,6 +43,8 @@ CfoRefitRun run_cfo_refit_case(const std::vector<std::complex<float>>& iq,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(demod_core_cir_pipeline)
+
 BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
 {
     std::vector<std::complex<float>> iq;
@@ -559,3 +561,5 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
 // golden soft-chip / CIR tolerances, and a small microbench of the three
 // candidates (a=MultiAcc8, b=vec_ops, c=AVX2 fixed-38).
 // ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE_END()

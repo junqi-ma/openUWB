@@ -10,7 +10,6 @@
  *   - hardware alignment expansion, bounded lookahead, bounded request queue
  *   - absolute tone phase under a merged physical RX interval
  */
-#define BOOST_TEST_MODULE qa_uwb_timed_rx_plan
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/core/timed_rx_plan.h>
@@ -75,6 +74,8 @@ void feed_all(TimedRxPlanCore& plan, int64_t start, size_t n)
 // ===========================================================================
 // 1. Hardware alignment expansion
 // ===========================================================================
+BOOST_AUTO_TEST_SUITE(timed_rx_plan)
+
 BOOST_AUTO_TEST_CASE(alignment_expands_outward)
 {
     TimedRxPlanCore plan(make_config());
@@ -394,3 +395,5 @@ BOOST_AUTO_TEST_CASE(tone_and_target_windows_merge)
         }
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

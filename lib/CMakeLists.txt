@@ -109,33 +109,7 @@ install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
 ########################################################################
 # UHD backend dry-run CLI (Radar Step 11)
 #
-# Pure-contract printer: includes no UHD header and opens no device. Registered
-# in CTest in both build configurations (UHD ON and OFF) when the radar scope
-# is configured.
+# Pure-contract printer: includes no UHD header and opens no device.  The
+# executable and its two CTest cases now live in tests/CMakeLists.txt
+# (single test truth source, Test Architecture v2); links no UHD.
 ########################################################################
-if(BUILD_TESTING AND UWB_ENABLE_RADAR)
-add_executable(uwb_uhd_burst_dry_run ../tools/uwb_uhd_dry_run.cc)
-target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
-# Stage B3: echo_multitx/uhd_config implementations live in openuwb_radio
-# (no longer header-inline); the tool still opens no device and links no UHD.
-target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_radio)
-
-add_test(NAME uwb_uhd_burst_dry_run
-    COMMAND uwb_uhd_burst_dry_run
-        --device-args addr=192.168.10.2
-        --rate 737280000
-        --tx-channel 0 --rx-channel 1
-        --clock-source internal --time-source internal
-        --pri-num 3686400 --pri-den 1
-        --pre-guard-ticks 1475
-        --tx-samples 140982 --rx-samples 55591
-        --max-fragment-size 65536
-        --t0-ticks 36864000
-        --schedule-index 0)
-set_tests_properties(uwb_uhd_burst_dry_run PROPERTIES LABELS "radio_tx")
-
-add_test(NAME uwb_uhd_burst_dry_run_rejects_invalid_config
-    COMMAND uwb_uhd_burst_dry_run --pri-num 0)
-set_tests_properties(uwb_uhd_burst_dry_run_rejects_invalid_config
-    PROPERTIES WILL_FAIL TRUE LABELS "radio_tx")
-endif()

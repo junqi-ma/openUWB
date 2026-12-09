@@ -37,11 +37,12 @@
     {
       "name": "scalar-debug",
       "displayName": "Scalar debug",
-      "description": "Debug build with the self-written SIMD kernels disabled, for reference/step-through QA.",
+      "description": "Debug build with the self-written SIMD kernels disabled, for reference/step-through QA. -Og keeps Debug introspection without -O0 DSP cost (Test Architecture v2).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g",
         "UWB_SIMD": "SCALAR",
         "ENABLE_UHD_BACKEND": "AUTO",
         "UWB_BUILD_EXPERIMENTS": "ON",
@@ -123,34 +124,34 @@
     },
     {
       "name": "asan-ubsan",
-      "displayName": "ASan + UBSan (Debug, no UHD)",
-      "description": "Debug build with AddressSanitizer and UndefinedBehaviorSanitizer enabled, scalar SIMD and UHD disabled.",
+      "displayName": "ASan + UBSan (-O1, no UHD)",
+      "description": "AddressSanitizer + UndefinedBehaviorSanitizer at -O1 (never -O0 for DSP loops), AUTO SIMD, UHD disabled (Test Architecture v2).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "UWB_SIMD": "SCALAR",
+        "UWB_SIMD": "AUTO",
         "ENABLE_UHD_BACKEND": "OFF",
         "UWB_BUILD_EXPERIMENTS": "OFF",
         "UWB_DEV_SCOPE": "all",
-        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
     },
     {
       "name": "tsan",
-      "displayName": "ThreadSanitizer (Debug, no UHD)",
-      "description": "Debug build with ThreadSanitizer enabled, scalar SIMD and UHD disabled.",
+      "displayName": "ThreadSanitizer (-O1, no UHD)",
+      "description": "ThreadSanitizer at -O1 (never -O0), AUTO SIMD, UHD disabled (Test Architecture v2).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "UWB_SIMD": "SCALAR",
+        "UWB_SIMD": "AUTO",
         "ENABLE_UHD_BACKEND": "OFF",
         "UWB_BUILD_EXPERIMENTS": "OFF",
         "UWB_DEV_SCOPE": "all",
-        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-O1 -g -fno-omit-frame-pointer -fsanitize=thread",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
       }
@@ -202,6 +203,14 @@
     {
       "name": "native-avx2",
       "configurePreset": "native-avx2",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -209,6 +218,14 @@
     {
       "name": "native-avx512",
       "configurePreset": "native-avx512",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -216,6 +233,14 @@
     {
       "name": "scalar-debug",
       "configurePreset": "scalar-debug",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -223,6 +248,14 @@
     {
       "name": "no-uhd",
       "configurePreset": "no-uhd",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -230,6 +263,14 @@
     {
       "name": "dev-avx2",
       "configurePreset": "dev-avx2",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -237,6 +278,14 @@
     {
       "name": "dev-rx",
       "configurePreset": "dev-rx",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -244,6 +293,14 @@
     {
       "name": "dev-tx",
       "configurePreset": "dev-tx",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -251,6 +308,14 @@
     {
       "name": "dev-radar",
       "configurePreset": "dev-radar",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -258,6 +323,14 @@
     {
       "name": "asan-ubsan",
       "configurePreset": "asan-ubsan",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -265,6 +338,59 @@
     {
       "name": "tsan",
       "configurePreset": "tsan",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(tier:mc|tier:legacy|tier:device)$"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "fast",
+      "configurePreset": "dev-avx2",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "include": {
+          "label": "^tier:unit$"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "pr",
+      "configurePreset": "dev-avx2",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "include": {
+          "label": "^(tier:unit|tier:integration)$"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mc",
+      "configurePreset": "dev-avx2",
+      "execution": {
+        "jobs": 8
+      },
+      "filter": {
+        "include": {
+          "label": "^tier:mc$"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }

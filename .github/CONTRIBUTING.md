@@ -24,13 +24,13 @@ Always run `cmake` / `ctest` with `env -u LD_LIBRARY_PATH` to avoid picking up s
 # Hardware-free build (recommended for most contributors & CI)
 env -u LD_LIBRARY_PATH cmake --preset no-uhd
 env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j
-env -u LD_LIBRARY_PATH ctest --preset no-uhd -LE "heavy|legacy_diag" --output-on-failure -j
+env -u LD_LIBRARY_PATH ctest --preset pr --output-on-failure -j
 ```
 
 Other useful presets in `CMakePresets.json`:
-- `dev-avx2` — Daily development with AVX2/FMA and experiments disabled (`-L rx_sic`).
+- `dev-avx2` — Daily development with AVX2/FMA and experiments disabled (`ctest --preset fast`, `tier:unit` only).
 - `scalar-debug` — Debug build with hand-written SIMD disabled for step-through debugging.
-- `asan-ubsan` — Debug build with AddressSanitizer + UndefinedBehaviorSanitizer.
+- `asan-ubsan` — `-O1` build with AddressSanitizer + UndefinedBehaviorSanitizer.
 - `dev-rx`, `dev-tx`, `dev-radar` — Single-domain shared-library presets for fast edit/relink loops.
 
 ## Architecture & Coding Conventions

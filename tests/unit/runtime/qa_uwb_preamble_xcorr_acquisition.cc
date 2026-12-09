@@ -37,8 +37,11 @@
  *
  * SNR is in-band, as in qa_uwb_cfo_ml: mean signal power over the preamble
  * span versus complex AWGN power (noise added over the whole stream).
+ *
+ * Test Architecture v2 tier split: items 1-2 run in full in the
+ * preamble_xcorr_acquisition_mc suite (tier:mc); the tier:unit suite runs
+ * deterministic small-sample smoke points of the same scans plus items 3-6.
  */
-#define BOOST_TEST_MODULE qa_uwb_preamble_xcorr_acquisition
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
@@ -351,153 +354,7 @@ constexpr int64_t kWrapProbe = 150000;
 constexpr int64_t kWrapFoldStart = 196517;
 constexpr int64_t kWrapBoundary = 3 * 65536;
 
-BOOST_AUTO_TEST_CASE(test_noise_and_tones_no_false_alarm)
-{
-    // >= 50 ms at 737.28 MS/s.
-    const size_t total = static_cast<size_t>(0.05 * kFs);
-    BOOST_TEST_MESSAGE("noise scan: " << total << " samples ("
-                                      << (total / static_cast<size_t>(kHopSamples))
-                                      << " ~hop windows)");
-
-    struct Scenario {
-        const char* name;
-        std::vector<double> tones_hz;
-        double tone_amp;
-    };
-    const std::vector<Scenario> cases = {
-        { "awgn", {}, 0.0 },
-        { "-232.96 MHz CW", { -232.96e6 }, 8000.0 },
-        { "-124.4 MHz CW", { -124.4e6 }, 8000.0 },
-        { "multi-tone", { -232.96e6, -124.4e6, 40e6 }, 5000.0 },
-    };
-
-    const float sigma = 1000.0f; // per component, 1 sigma
-    for (const Scenario& sc : cases) {
-        FoldedPreambleAcquirer acq;
-        acq.reset(0);
-        const int64_t req = acq.required_window_samples();
-
-        std::vector<sc16> ring(kRingNoise, sc16(0, 0));
-        const size_t mask = kRingNoise - 1;
-        std::mt19937 rng(4242u + static_cast<uint32_t>(sc.tones_hz.size()));
-        std::normal_distribution<float> gauss(0.0f, sigma);
-
-        std::vector<cf> rot(sc.tones_hz.size(), cf(1.0f, 0.0f));
-        std::vector<cf> step(sc.tones_hz.size(), cf(1.0f, 0.0f));
-        for (size_t j = 0; j < sc.tones_hz.size(); ++j) {
-            const double w = 2.0 * kPi * sc.tones_hz[j] / kFs;
-            step[j] = cf(static_cast<float>(std::cos(w)),
-                         static_cast<float>(std::sin(w)));
-        }
-
-        int64_t end = 0;
-        while (end < static_cast<int64_t>(total)) {
-            const size_t n = static_cast<size_t>(std::min<int64_t>(
-                static_cast<int64_t>(kBlock),
-                static_cast<int64_t>(total) - end));
-            for (size_t i = 0; i < n; ++i) {
-                float re = gauss(rng);
-                float im = gauss(rng);
-                for (size_t j = 0; j < rot.size(); ++j) {
-                    re += static_cast<float>(sc.tone_amp * rot[j].real());
-                    im += static_cast<float>(sc.tone_amp * rot[j].imag());
-                    rot[j] *= step[j];
-                }
-                ring[static_cast<size_t>(end + static_cast<int64_t>(i)) & mask] =
-                    sc16(sat_sc16(re), sat_sc16(im));
-            }
-            end += static_cast<int64_t>(n);
-            const int64_t valid_begin =
-                std::max<int64_t>(0, end - static_cast<int64_t>(kRingNoise));
-            while (acq.probe() + req <= end) {
-                const int64_t before = acq.probe();
-                const int64_t seed = acq.scan(ring, valid_begin);
-                BOOST_CHECK_MESSAGE(seed < 0, "false seed " << seed << " on "
-                                                            << sc.name);
-                if (acq.probe() <= before)
-                    break;
-            }
-        }
-
-        BOOST_TEST_MESSAGE(sc.name << ": windows=" << acq.stats().windows_scanned
-                                   << " stage2=" << acq.stats().stage2_promoted
-                                   << " seeds=" << acq.stats().seeds_emitted);
-        BOOST_TEST(acq.stats().seeds_emitted == 0u);
-        BOOST_TEST(acq.stats().windows_scanned > 300u);
-    }
-}
-
-BOOST_AUTO_TEST_CASE(test_cfo_sensitivity)
-{
-    const std::vector<cf> sym = native_symbol(
-        "reference_preamble_code10_998p4.cf32");
-    const std::vector<cf> pre = build_preamble(sym, kPreambleReps);
-    const size_t lead = 20000;
-    const size_t tail = 80000;
-    const std::vector<cf> base = embed(pre, lead, tail);
-    const double gain = 4000.0 / symbol_peak(sym);
-
-    const std::array<double, 5> cfos = { 0.0, 50000.0, -50000.0, 100000.0,
-                                         -100000.0 };
-    const std::array<double, 2> snrs = { -12.0, -14.0 };
-    constexpr int kTrials = 10;
-
-    for (double snr : snrs) {
-        for (double cfo : cfos) {
-            double par_min = 1e30;
-            double par_sum = 0.0;
-            int64_t err_max = 0;
-            int detected = 0;
-            std::array<double, kTrials> ratio{};
-            for (int tr = 0; tr < kTrials; ++tr) {
-                std::vector<cf> rx = base;
-                add_awgn_inband(rx, lead, pre.size(), snr,
-                                1000u + static_cast<uint32_t>(tr));
-                mix_cfo(rx, cfo);
-                const std::vector<sc16> data = quantize(rx, gain);
-
-                FoldedPreambleAcquirer acq;
-                acq.reset(0);
-                const ScanOutcome out = stream_scan(acq, data, kRingSignal);
-
-                BOOST_REQUIRE_MESSAGE(
-                    out.seeds.size() == 1,
-                    "snr=" << snr << " dB cfo=" << cfo / 1e3
-                           << " kHz trial=" << tr
-                           << " seeds=" << out.seeds.size());
-                BOOST_CHECK_EQUAL(out.stats.seeds_emitted, 1u);
-                BOOST_CHECK_GE(static_cast<int64_t>(out.stats.stage2_promoted),
-                               1);
-                BOOST_CHECK_EQUAL(out.stats.code_rejected, 0u);
-                par_min = std::min(par_min, out.metrics[0]);
-                par_sum += out.metrics[0];
-                const int64_t err =
-                    out.seeds[0] - static_cast<int64_t>(lead);
-                err_max = std::max<int64_t>(
-                    err_max, err < 0 ? -err : err);
-
-                // The scan commits at the first probe inside the preamble.  The
-                // default Stage-2 gate is the relative code PAR ratio
-                // (code_par_ratio_min = 2.0); the absolute code_rho_min gate is
-                // off by default and only reported.
-                const std::vector<sc16> ring = make_ring(data, kRingSignal);
-                const WindowDiag diag = window_diag(acq, ring, kHopSamples);
-                BOOST_CHECK_GE(diag.code_par_ratio, 2.0);
-                ratio[static_cast<size_t>(tr)] = diag.code_par_ratio;
-                ++detected;
-            }
-            std::sort(ratio.begin(), ratio.end());
-            BOOST_TEST_MESSAGE("snr=" << snr << " dB cfo=" << cfo / 1e3
-                                      << " kHz: detected=" << detected << "/"
-                                      << kTrials << " par[med/min]="
-                                      << par_sum / kTrials << "/" << par_min
-                                      << " code_par_ratio[med/min]="
-                                      << ratio[kTrials / 2] << "/" << ratio[0]
-                                      << " max|seed-true|=" << err_max);
-            BOOST_TEST(detected == kTrials);
-        }
-    }
-}
+BOOST_AUTO_TEST_SUITE(preamble_xcorr_acquisition)
 
 BOOST_AUTO_TEST_CASE(test_front_edge_alignment)
 {
@@ -803,3 +660,249 @@ BOOST_AUTO_TEST_CASE(test_avx2_scalar_consistency)
 }
 
 } // namespace
+
+
+// ---------------------------------------------------------------------------
+// tier:unit smoke scans (Test Architecture v2).  The full 50 ms noise/tone
+// scan and the 2 SNR x 5 CFO x 10-trial sensitivity grid live unchanged in
+// the preamble_xcorr_acquisition_mc suite at the end of this file; these
+// deterministic small-sample cases keep the tier:unit loop fast while
+// exercising the identical acquirer paths, seeds and gates on their first
+// windows/trial.
+// ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE(test_noise_no_false_alarm_smoke)
+{
+    // One AWGN scenario of the full scan (same seed/sigma/streaming drive),
+    // truncated to 3,000,000 samples (~30 hop windows -- the full scan
+    // asserts windows_scanned > 300 over 50 ms).
+    const size_t total = 3000000;
+    FoldedPreambleAcquirer acq;
+    acq.reset(0);
+    const int64_t req = acq.required_window_samples();
+
+    std::vector<sc16> ring(kRingNoise, sc16(0, 0));
+    const size_t mask = kRingNoise - 1;
+    std::mt19937 rng(4242u);
+    std::normal_distribution<float> gauss(0.0f, 1000.0f);
+
+    int64_t end = 0;
+    while (end < static_cast<int64_t>(total)) {
+        const size_t n = static_cast<size_t>(std::min<int64_t>(
+            static_cast<int64_t>(kBlock),
+            static_cast<int64_t>(total) - end));
+        for (size_t i = 0; i < n; ++i) {
+            ring[static_cast<size_t>(end + static_cast<int64_t>(i)) & mask] =
+                sc16(sat_sc16(gauss(rng)), sat_sc16(gauss(rng)));
+        }
+        end += static_cast<int64_t>(n);
+        const int64_t valid_begin =
+            std::max<int64_t>(0, end - static_cast<int64_t>(kRingNoise));
+        while (acq.probe() + req <= end) {
+            const int64_t before = acq.probe();
+            const int64_t seed = acq.scan(ring, valid_begin);
+            BOOST_CHECK_MESSAGE(seed < 0, "false seed " << seed << " on awgn");
+            if (acq.probe() <= before)
+                break;
+        }
+    }
+
+    BOOST_TEST_MESSAGE("awgn smoke: windows=" << acq.stats().windows_scanned
+                                               << " seeds="
+                                               << acq.stats().seeds_emitted);
+    BOOST_TEST(acq.stats().seeds_emitted == 0u);
+    BOOST_TEST(acq.stats().windows_scanned > 10u);
+}
+
+BOOST_AUTO_TEST_CASE(test_cfo_sensitivity_smoke)
+{
+    // Single (SNR, CFO, trial) point of the full grid: -12 dB, +100 kHz,
+    // trial 0 (seed 1000), with the full grid's seed/par-ratio gates.
+    const std::vector<cf> sym = native_symbol(
+        "reference_preamble_code10_998p4.cf32");
+    const std::vector<cf> pre = build_preamble(sym, kPreambleReps);
+    const size_t lead = 20000;
+    const std::vector<cf> base = embed(pre, lead, 80000);
+    const double gain = 4000.0 / symbol_peak(sym);
+
+    std::vector<cf> rx = base;
+    add_awgn_inband(rx, lead, pre.size(), -12.0, 1000u);
+    mix_cfo(rx, 100000.0);
+    const std::vector<sc16> data = quantize(rx, gain);
+
+    FoldedPreambleAcquirer acq;
+    acq.reset(0);
+    const ScanOutcome out = stream_scan(acq, data, kRingSignal);
+    BOOST_REQUIRE_MESSAGE(out.seeds.size() == 1,
+                          "seeds=" << out.seeds.size());
+    BOOST_CHECK_EQUAL(out.stats.seeds_emitted, 1u);
+    BOOST_CHECK_GE(static_cast<int64_t>(out.stats.stage2_promoted), 1);
+    BOOST_CHECK_EQUAL(out.stats.code_rejected, 0u);
+    const std::vector<sc16> ring = make_ring(data, kRingSignal);
+    const WindowDiag diag = window_diag(acq, ring, kHopSamples);
+    BOOST_CHECK_GE(diag.code_par_ratio, 2.0);
+    // Leading-edge accuracy is gated by test_front_edge_alignment above;
+    // the full CFO grid asserts no seed-position bound, so neither does
+    // this smoke point.
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// ---------------------------------------------------------------------------
+// tier:mc -- the full statistical scans, byte-for-byte the original cases
+// (50 ms AWGN/tone false-alarm scan; 2 SNR x 5 CFO x 10 trials sensitivity
+// grid).  Identical seeds, thresholds and assertions; only the tier label
+// differs from the former single binary.
+// ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(preamble_xcorr_acquisition_mc)
+
+BOOST_AUTO_TEST_CASE(test_noise_and_tones_no_false_alarm)
+{
+    // >= 50 ms at 737.28 MS/s.
+    const size_t total = static_cast<size_t>(0.05 * kFs);
+    BOOST_TEST_MESSAGE("noise scan: " << total << " samples ("
+                                      << (total / static_cast<size_t>(kHopSamples))
+                                      << " ~hop windows)");
+
+    struct Scenario {
+        const char* name;
+        std::vector<double> tones_hz;
+        double tone_amp;
+    };
+    const std::vector<Scenario> cases = {
+        { "awgn", {}, 0.0 },
+        { "-232.96 MHz CW", { -232.96e6 }, 8000.0 },
+        { "-124.4 MHz CW", { -124.4e6 }, 8000.0 },
+        { "multi-tone", { -232.96e6, -124.4e6, 40e6 }, 5000.0 },
+    };
+
+    const float sigma = 1000.0f; // per component, 1 sigma
+    for (const Scenario& sc : cases) {
+        FoldedPreambleAcquirer acq;
+        acq.reset(0);
+        const int64_t req = acq.required_window_samples();
+
+        std::vector<sc16> ring(kRingNoise, sc16(0, 0));
+        const size_t mask = kRingNoise - 1;
+        std::mt19937 rng(4242u + static_cast<uint32_t>(sc.tones_hz.size()));
+        std::normal_distribution<float> gauss(0.0f, sigma);
+
+        std::vector<cf> rot(sc.tones_hz.size(), cf(1.0f, 0.0f));
+        std::vector<cf> step(sc.tones_hz.size(), cf(1.0f, 0.0f));
+        for (size_t j = 0; j < sc.tones_hz.size(); ++j) {
+            const double w = 2.0 * kPi * sc.tones_hz[j] / kFs;
+            step[j] = cf(static_cast<float>(std::cos(w)),
+                         static_cast<float>(std::sin(w)));
+        }
+
+        int64_t end = 0;
+        while (end < static_cast<int64_t>(total)) {
+            const size_t n = static_cast<size_t>(std::min<int64_t>(
+                static_cast<int64_t>(kBlock),
+                static_cast<int64_t>(total) - end));
+            for (size_t i = 0; i < n; ++i) {
+                float re = gauss(rng);
+                float im = gauss(rng);
+                for (size_t j = 0; j < rot.size(); ++j) {
+                    re += static_cast<float>(sc.tone_amp * rot[j].real());
+                    im += static_cast<float>(sc.tone_amp * rot[j].imag());
+                    rot[j] *= step[j];
+                }
+                ring[static_cast<size_t>(end + static_cast<int64_t>(i)) & mask] =
+                    sc16(sat_sc16(re), sat_sc16(im));
+            }
+            end += static_cast<int64_t>(n);
+            const int64_t valid_begin =
+                std::max<int64_t>(0, end - static_cast<int64_t>(kRingNoise));
+            while (acq.probe() + req <= end) {
+                const int64_t before = acq.probe();
+                const int64_t seed = acq.scan(ring, valid_begin);
+                BOOST_CHECK_MESSAGE(seed < 0, "false seed " << seed << " on "
+                                                            << sc.name);
+                if (acq.probe() <= before)
+                    break;
+            }
+        }
+
+        BOOST_TEST_MESSAGE(sc.name << ": windows=" << acq.stats().windows_scanned
+                                   << " stage2=" << acq.stats().stage2_promoted
+                                   << " seeds=" << acq.stats().seeds_emitted);
+        BOOST_TEST(acq.stats().seeds_emitted == 0u);
+        BOOST_TEST(acq.stats().windows_scanned > 300u);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(test_cfo_sensitivity)
+{
+    const std::vector<cf> sym = native_symbol(
+        "reference_preamble_code10_998p4.cf32");
+    const std::vector<cf> pre = build_preamble(sym, kPreambleReps);
+    const size_t lead = 20000;
+    const size_t tail = 80000;
+    const std::vector<cf> base = embed(pre, lead, tail);
+    const double gain = 4000.0 / symbol_peak(sym);
+
+    const std::array<double, 5> cfos = { 0.0, 50000.0, -50000.0, 100000.0,
+                                         -100000.0 };
+    const std::array<double, 2> snrs = { -12.0, -14.0 };
+    constexpr int kTrials = 10;
+
+    for (double snr : snrs) {
+        for (double cfo : cfos) {
+            double par_min = 1e30;
+            double par_sum = 0.0;
+            int64_t err_max = 0;
+            int detected = 0;
+            std::array<double, kTrials> ratio{};
+            for (int tr = 0; tr < kTrials; ++tr) {
+                std::vector<cf> rx = base;
+                add_awgn_inband(rx, lead, pre.size(), snr,
+                                1000u + static_cast<uint32_t>(tr));
+                mix_cfo(rx, cfo);
+                const std::vector<sc16> data = quantize(rx, gain);
+
+                FoldedPreambleAcquirer acq;
+                acq.reset(0);
+                const ScanOutcome out = stream_scan(acq, data, kRingSignal);
+
+                BOOST_REQUIRE_MESSAGE(
+                    out.seeds.size() == 1,
+                    "snr=" << snr << " dB cfo=" << cfo / 1e3
+                           << " kHz trial=" << tr
+                           << " seeds=" << out.seeds.size());
+                BOOST_CHECK_EQUAL(out.stats.seeds_emitted, 1u);
+                BOOST_CHECK_GE(static_cast<int64_t>(out.stats.stage2_promoted),
+                               1);
+                BOOST_CHECK_EQUAL(out.stats.code_rejected, 0u);
+                par_min = std::min(par_min, out.metrics[0]);
+                par_sum += out.metrics[0];
+                const int64_t err =
+                    out.seeds[0] - static_cast<int64_t>(lead);
+                err_max = std::max<int64_t>(
+                    err_max, err < 0 ? -err : err);
+
+                // The scan commits at the first probe inside the preamble.  The
+                // default Stage-2 gate is the relative code PAR ratio
+                // (code_par_ratio_min = 2.0); the absolute code_rho_min gate is
+                // off by default and only reported.
+                const std::vector<sc16> ring = make_ring(data, kRingSignal);
+                const WindowDiag diag = window_diag(acq, ring, kHopSamples);
+                BOOST_CHECK_GE(diag.code_par_ratio, 2.0);
+                ratio[static_cast<size_t>(tr)] = diag.code_par_ratio;
+                ++detected;
+            }
+            std::sort(ratio.begin(), ratio.end());
+            BOOST_TEST_MESSAGE("snr=" << snr << " dB cfo=" << cfo / 1e3
+                                      << " kHz: detected=" << detected << "/"
+                                      << kTrials << " par[med/min]="
+                                      << par_sum / kTrials << "/" << par_min
+                                      << " code_par_ratio[med/min]="
+                                      << ratio[kTrials / 2] << "/" << ratio[0]
+                                      << " max|seed-true|=" << err_max);
+            BOOST_TEST(detected == kTrials);
+        }
+    }
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()

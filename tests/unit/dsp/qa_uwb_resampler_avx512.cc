@@ -47,7 +47,6 @@
  * sequence for BOTH directions, and the one-shot comparison for RX only.
  */
 
-#define BOOST_TEST_MODULE qa_uwb_resampler_avx512
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/support/simd_config.h>
@@ -748,6 +747,8 @@ void check_window_entry_identity(const char* core_name)
 
 // --------------------------------------------------------------- cases -----
 
+BOOST_AUTO_TEST_SUITE(resampler_avx512)
+
 BOOST_AUTO_TEST_CASE(test_avx512_backend_report)
 {
     BOOST_TEST_MESSAGE("UWB_SIMD=" << UWB_SIMD_NAME
@@ -1049,3 +1050,5 @@ BOOST_AUTO_TEST_CASE(test_avx512_window_entry_bit_identity)
 }
 
 } // namespace
+
+BOOST_AUTO_TEST_SUITE_END()

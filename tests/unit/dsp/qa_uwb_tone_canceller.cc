@@ -75,6 +75,8 @@ std::vector<std::complex<double>> tone_vec(size_t n, double fs, double f,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(tone_canceller)
+
 BOOST_AUTO_TEST_CASE(test_estimate_known_cw)
 {
     const size_t n = 16384;
@@ -198,3 +200,5 @@ BOOST_AUTO_TEST_CASE(test_map_formula)
         static_cast<int64_t>(std::llround((p * 65.0 + d) / 48.0));
     BOOST_CHECK_EQUAL(got, expect);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -19,6 +19,8 @@
 
 using namespace openuwb;
 
+BOOST_AUTO_TEST_SUITE(sync_cir_core)
+
 BOOST_AUTO_TEST_CASE(shared_sync_cir_matches_radar_cir_and_preserves_phase)
 {
     const size_t code_idx = 9;
@@ -253,3 +255,5 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     BOOST_CHECK_CLOSE(sc_cfo.raw_l2_norm, sc_zero.raw_l2_norm, 1e-2);
 }
 #endif
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -16,7 +16,7 @@ env -u LD_LIBRARY_PATH ctest --preset native-avx2 --output-on-failure
 | 预设 | 用途 |
 | --- | --- |
 | `native-avx2` | Release + AVX2/FMA 基线，UHD 自动探测;日常开发与验收默认档 |
-| `dev-avx2` | Release + AVX2/FMA，实验目标关闭（`UWB_BUILD_EXPERIMENTS=OFF`），日常编译 + `ctest -L rx_sic` 闭环的变体 |
+| `dev-avx2` | Release + AVX2/FMA，实验目标关闭（`UWB_BUILD_EXPERIMENTS=OFF`），日常编译 + `ctest --preset fast`（`tier:unit`）闭环的变体 |
 | `dev-rx` | 仅 RX/SIC/radio/runtime 域（`UWB_DEV_SCOPE=rx`），独立 `build/dev-rx` |
 | `dev-tx` | 仅 TX/PHY 调制域（`UWB_DEV_SCOPE=tx`），含 HRP 调制 QA 与 benchmark |
 | `dev-radar` | 仅 radar/sensing 域（`UWB_DEV_SCOPE=radar`），含 sensing/radio QA 与 pipeline runner |
@@ -77,8 +77,7 @@ env -u LD_LIBRARY_PATH cmake -S . -B build/dev-rx-shared \
   -DUWB_DEV_SHARED_LIBS=ON
 ```
 
-QA 组：`-L rx_sic` 为日常快闭环（已排除 `heavy`），`-L heavy` 显式运行重型
-低 SNR 网格扫描，`-L sensing/dsp_extra` 按域运行。
+QA 组（Test Architecture v2，正交标签 `tier:*` × `domain:*`）：`ctest --preset fast`（仅 `tier:unit`）为日常快闭环，`ctest --preset pr` 跑 unit+integration，`ctest --preset mc` 显式运行重型低 SNR 网格/蒙特卡洛扫描，`-L "domain:sensing"` 等按域运行。聚合测试二进制为 `openuwb_test_<domain>`，单 suite 以 `--run_test=<suite>` 精确运行。
 
 ### 宿主机缓存与快速链接器（可用户级安装）
 

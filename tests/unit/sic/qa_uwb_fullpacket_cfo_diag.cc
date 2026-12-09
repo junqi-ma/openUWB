@@ -80,6 +80,8 @@ struct Fixture {
 };
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(fullpacket_cfo_diag)
+
 BOOST_AUTO_TEST_CASE(cfo_diagnostic_variants_match_absolute_grid_reference)
 {
     Fixture f;
@@ -162,3 +164,5 @@ BOOST_AUTO_TEST_CASE(cfo_diagnostic_rejects_invalid_parameters_and_capacity)
                           f.scratch, times));
     BOOST_REQUIRE(f.run(diag::Variant::FusedChecked));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

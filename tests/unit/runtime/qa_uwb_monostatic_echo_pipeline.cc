@@ -268,6 +268,8 @@ size_t run_loopback_case(double native_rate_hz,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(monostatic_echo_pipeline)
+
 BOOST_AUTO_TEST_CASE(monostatic_echo_737_and_491_delay_and_phase_recovery)
 {
     float ph0 = 0.0f, ph1 = 0.0f;
@@ -1074,3 +1076,5 @@ BOOST_AUTO_TEST_CASE(monostatic_first_path_origin_with_payload_decode)
         BOOST_CHECK_EQUAL(item.cir_axis_origin, item.detected_sync_origin);
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

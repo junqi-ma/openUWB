@@ -155,11 +155,12 @@ void check_sub3_energy_close(double got, double ref, const char* what, size_t n,
 
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(uwb_demod_sic_avx512_suite)
 
 // ---------------------------------------------------------------------------
 // Backend selector
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(demod_sic_avx512)
+
 BOOST_AUTO_TEST_CASE(backend_names_round_trip)
 {
     BOOST_CHECK_EQUAL(std::string(simd::kernel_group_name(simd::KernelGroup::Sync)),

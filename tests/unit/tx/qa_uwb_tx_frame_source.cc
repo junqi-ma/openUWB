@@ -192,6 +192,8 @@ struct StubSource : public openuwb::runtime::tx::ITxFrameSource {
 // estimate_native_tx_samples
 // ---------------------------------------------------------------------------
 
+BOOST_AUTO_TEST_SUITE(tx_frame_source)
+
 BOOST_AUTO_TEST_CASE(tx_frame_source_estimate_native_samples)
 {
     openuwb::hrp::tx::ModConfig cfg = base_mod_cfg();
@@ -1045,3 +1047,5 @@ BOOST_AUTO_TEST_CASE(tx_frame_source_schedule_preserves_base_gain_and_cfo)
     BOOST_CHECK_CLOSE(out.synth.nominal_peak, 0.75f, 1e-6f);
     BOOST_CHECK_CLOSE(out.synth.digital_cfo_hz, 12500.0, 1e-9);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

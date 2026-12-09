@@ -99,6 +99,8 @@ void run_external_live_template_demod(const std::string& rel_path,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(hrp_mod_rx_loopback)
+
 BOOST_AUTO_TEST_CASE(test_hrp_mod_gaussian_live_template_demod)
 {
     auto bytes = openuwb::hrp::tx::make_random_psdu(8, 4242u, true);
@@ -290,3 +292,5 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_code10_ieee_fcs)
                               std::to_string(static_cast<int>(res.status)));
     BOOST_CHECK(res.payload.fcs_pass);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

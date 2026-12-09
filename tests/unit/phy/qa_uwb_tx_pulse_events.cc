@@ -179,6 +179,8 @@ void check_split_equals_combined(const openuwb::hrp::tx::SplitPulseEvents& split
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(tx_pulse_events)
+
 BOOST_AUTO_TEST_CASE(test_tx_pulse_events_matrix)
 {
     const size_t codes[] = { 9, 10, 11, 12 };
@@ -780,3 +782,5 @@ BOOST_AUTO_TEST_CASE(test_pn_and_prefix_cache_code_cycle)
         BOOST_CHECK_EQUAL(scratch.pn_slots[i].spread.capacity(),
                           slot_caps[i]);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

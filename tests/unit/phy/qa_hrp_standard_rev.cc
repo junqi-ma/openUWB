@@ -19,6 +19,8 @@ using openuwb::phy::hrp::HrpStandardRev;
 using openuwb::phy::hrp::is_known;
 using openuwb::phy::hrp::standard_info;
 
+BOOST_AUTO_TEST_SUITE(hrp_standard_rev)
+
 BOOST_AUTO_TEST_CASE(test_hrp_revisions_are_distinct)
 {
     BOOST_CHECK(HrpStandardRev::Unknown != HrpStandardRev::Rev4a);
@@ -57,3 +59,5 @@ BOOST_AUTO_TEST_CASE(test_hrp_unknown_is_explicit)
     BOOST_CHECK(!info.uses_sts);
     BOOST_CHECK(!is_known(HrpStandardRev::Unknown));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

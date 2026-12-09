@@ -13,6 +13,8 @@
 
 #include <cmath>
 
+BOOST_AUTO_TEST_SUITE(defaults)
+
 BOOST_AUTO_TEST_CASE(test_defaults_production_values)
 {
     // Keep the numeric production contract explicit in one place.
@@ -83,3 +85,5 @@ BOOST_AUTO_TEST_CASE(test_defaults_production_values)
             openuwb::defaults::kNativeInterferencePostGuardS * 737.28e6)),
         openuwb::defaults::kNativeInterferencePostGuard);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

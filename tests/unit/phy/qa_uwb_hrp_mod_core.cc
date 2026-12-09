@@ -44,6 +44,8 @@ using openuwb::hrp::tx::PulseSpec;
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(hrp_mod_core)
+
 BOOST_AUTO_TEST_CASE(test_hrp_mod_packet_length_p1)
 {
     BOOST_CHECK_EQUAL(packet_samples_998p4(64, 8, 127), size_t(249280));
@@ -588,3 +590,5 @@ BOOST_AUTO_TEST_CASE(test_hrp_mod_pn_cache_lifecycle)
     scratch.invalidate_pn();
     BOOST_CHECK(!scratch.pn_valid);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

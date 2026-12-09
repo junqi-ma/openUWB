@@ -35,6 +35,8 @@ using openuwb::dsp::WindowCropGeom;
 using openuwb::runtime::write_json_object;
 using openuwb::runtime::write_sc16_window;
 
+BOOST_AUTO_TEST_SUITE(scheduled_dump_io)
+
 BOOST_AUTO_TEST_CASE(test_parse_writer_style_jsonl)
 {
     const char* line =
@@ -140,3 +142,5 @@ BOOST_AUTO_TEST_CASE(test_crop_plan_matches_defaults)
     BOOST_CHECK_EQUAL(plan.out_count, 7373 + 140083 + 3023);
     BOOST_CHECK_EQUAL(plan.window_start, 1000000 - 7373);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

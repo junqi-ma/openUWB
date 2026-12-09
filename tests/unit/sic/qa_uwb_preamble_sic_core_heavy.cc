@@ -3,6 +3,8 @@
 // Keeps the original assertions; tagged `heavy` (not `rx_sic`).
 #include "preamble_sic_test_helpers.h"
 
+BOOST_AUTO_TEST_SUITE(preamble_sic_core_heavy)
+
 BOOST_AUTO_TEST_CASE(test_sic_s1_preamble_boundary)
 {
     for (int64_t off : { -3, -1, 0, 1, 3 }) {
@@ -112,3 +114,5 @@ BOOST_AUTO_TEST_CASE(test_sic_s1_preamble_boundary)
 // S1-7. Extrapolation mismatch: the model must NOT just "commit"; the
 // over-subtraction and the target damage must be MEASURED.
 // ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE_END()

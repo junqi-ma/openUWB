@@ -46,6 +46,8 @@ struct Fixture {
 };
 }
 
+BOOST_AUTO_TEST_SUITE(fullpacket_sic_core)
+
 BOOST_AUTO_TEST_CASE(fullpacket_integer_cfo_scale_and_length_edges) {
     for(size_t length:{size_t(16),size_t(127)}) {
         Fixture f(length);
@@ -161,3 +163,5 @@ BOOST_AUTO_TEST_CASE(fullpacket_conversion_and_subtraction_overflow_bypass) {
     BOOST_CHECK_EQUAL(std::string(b.reason),"nonfinite_reconstruction");
     trial.exact_bypass();
 }
+
+BOOST_AUTO_TEST_SUITE_END()

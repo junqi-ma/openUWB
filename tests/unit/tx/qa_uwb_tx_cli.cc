@@ -35,6 +35,8 @@ bool parse(std::initializer_list<const char*> args,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(tx_cli)
+
 BOOST_AUTO_TEST_CASE(tx_cli_backward_compatible_static)
 {
     OpenUwbTxOptions o;
@@ -172,3 +174,5 @@ BOOST_AUTO_TEST_CASE(tx_cli_help)
     BOOST_REQUIRE(parse({"--help"}, o, err));
     BOOST_CHECK(o.show_help);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

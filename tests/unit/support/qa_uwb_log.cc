@@ -85,6 +85,8 @@ void capture_into(const std::shared_ptr<Captured>& sink)
 
 // Runs first on purpose: the logger must have picked up the environment on its
 // very first use, without any init() call and before any set_level() here.
+BOOST_AUTO_TEST_SUITE(support_log)
+
 BOOST_AUTO_TEST_CASE(test_initial_level_from_environment)
 {
     const Level initial = ulog::get_level();
@@ -394,3 +396,5 @@ BOOST_AUTO_TEST_CASE(test_thread_safety)
     }
     BOOST_CHECK_EQUAL(seen.size(), std::size_t(kThreads * kPerThread));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -56,6 +56,8 @@ void spin_for_ns(ut::Clock::time_point t0, uint64_t target_ns)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(support_timing)
+
 BOOST_AUTO_TEST_CASE(test_elapsed_ns_exact_truncation)
 {
     // Pure arithmetic on constructed points: deterministic, no clock.
@@ -194,3 +196,5 @@ BOOST_AUTO_TEST_CASE(test_scoped_true_subintervals_within_outer)
         BOOST_CHECK_GE(b.load(), uint64_t(50000));
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

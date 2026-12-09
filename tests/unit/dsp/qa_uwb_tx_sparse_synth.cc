@@ -430,6 +430,8 @@ void parity_case(const char* name,
 // Tests
 // ---------------------------------------------------------------------------
 
+BOOST_AUTO_TEST_SUITE(tx_sparse_synth)
+
 BOOST_AUTO_TEST_CASE(tx_sparse_reference_l48_pulses)
 {
     reference_case("L48/Legacy48/5000", 48, legacy_taps(48), 5000);
@@ -1102,4 +1104,4 @@ BOOST_AUTO_TEST_CASE(tx_sparse_prefix_boundary_same_q_no_double_count)
     BOOST_CHECK(same_sc16(pref_out, ref_out));
 }
 
-
+BOOST_AUTO_TEST_SUITE_END()

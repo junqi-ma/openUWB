@@ -242,6 +242,8 @@ bool estimate_ok(const Packet& p,
 // Known integer FIR: the peak groups must find the three integer paths and the
 // active LS must recover them exactly.
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(discrete_cir_estimator)
+
 BOOST_AUTO_TEST_CASE(discrete_cir_integer_fir_peak_groups)
 {
     Packet p(10);
@@ -1250,3 +1252,5 @@ BOOST_AUTO_TEST_CASE(test_discrete_cir_ipatov_fit_skip_reps_excludes_transient)
     BOOST_CHECK(!sic::prepare_discrete_cir(bad, tmpl, s, &err));
     BOOST_CHECK_EQUAL(err, "fit_skip_reps >= fit_reps");
 }
+
+BOOST_AUTO_TEST_SUITE_END()

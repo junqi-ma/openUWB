@@ -62,6 +62,8 @@ struct Packet {
 };
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(fullpacket_fast_rx)
+
 BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_decodes_complete_wire_psdu)
 {
     // Two production-experiment roles and a payload-length boundary. Existing
@@ -213,3 +215,5 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
                        << " legacy_chips=" << a.cir.soft_chip_count);
     BOOST_CHECK_LT(max_err, 1e-5);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

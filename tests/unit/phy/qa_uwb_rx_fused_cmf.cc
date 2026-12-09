@@ -96,6 +96,8 @@ cd reference_metric(const RandomInput& in, size_t s, size_t p, int8_t pol)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(rx_fused_cmf)
+
 BOOST_AUTO_TEST_CASE(fused_cmf_matches_double_double_sum)
 {
     RandomInput in;
@@ -2255,3 +2257,5 @@ BOOST_AUTO_TEST_CASE(cir_denoise_fail_open_boundaries)
         BOOST_CHECK(out == big);
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

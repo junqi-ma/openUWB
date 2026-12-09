@@ -16,6 +16,8 @@
 
 using namespace openuwb::dsp;
 
+BOOST_AUTO_TEST_SUITE(sc16_quantize)
+
 BOOST_AUTO_TEST_CASE(auto_scale_and_saturation_counts)
 {
     std::vector<std::complex<float>> in = {
@@ -75,3 +77,5 @@ BOOST_AUTO_TEST_CASE(large_positive_saturates_to_positive_max)
     BOOST_CHECK_EQUAL(out[1].imag(), -32768);
     BOOST_CHECK_EQUAL(st.saturated, 4u);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

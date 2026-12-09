@@ -23,6 +23,8 @@
 
 using namespace openuwb;
 
+BOOST_AUTO_TEST_SUITE(cir_sink)
+
 BOOST_AUTO_TEST_CASE(ucr5_encode_preserves_complex_taps_and_header)
 {
     std::vector<std::complex<float>> raw = {
@@ -168,3 +170,5 @@ BOOST_AUTO_TEST_CASE(file_cir_sink_flush_persists_before_close)
     std::remove((prefix + ".ucr4").c_str());
     std::remove((prefix + ".jsonl").c_str());
 }
+
+BOOST_AUTO_TEST_SUITE_END()

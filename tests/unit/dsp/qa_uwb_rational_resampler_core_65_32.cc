@@ -139,6 +139,8 @@ void check_golden(const char* name)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(rational_resampler_core_65_32)
+
 BOOST_AUTO_TEST_CASE(test_65_32_expected_length)
 {
     const auto& taps = minorder_taps();
@@ -180,3 +182,5 @@ BOOST_AUTO_TEST_CASE(test_65_32_scalar_matches_default)
     auto yb = run_core_full(b, x);
     BOOST_CHECK_LE(max_abs_diff(ya, yb), kTolAbs);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

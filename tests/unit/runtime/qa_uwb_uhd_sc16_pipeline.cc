@@ -7,7 +7,6 @@
  * QA Test Suite for UHD SC16 Direct RX and Multi-Core Stream Pipeline.
  */
 
-#define BOOST_TEST_MODULE qa_uwb_uhd_sc16_pipeline
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/rx/replay_rx_stream_source.h>
@@ -34,11 +33,12 @@
 using namespace openuwb::runtime::rx;
 using namespace openuwb::radio;
 
-BOOST_AUTO_TEST_SUITE(qa_uwb_uhd_sc16_pipeline)
 
 // ---------------------------------------------------------------------------
 // Test Case 1: test_sc16_to_cf32_conversion_precision
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(uhd_sc16_pipeline)
+
 BOOST_AUTO_TEST_CASE(test_sc16_to_cf32_conversion_precision)
 {
     const std::vector<size_t> test_sizes = {

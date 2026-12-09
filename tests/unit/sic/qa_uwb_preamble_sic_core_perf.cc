@@ -110,6 +110,8 @@ const std::vector<Path> kPerfPaths4 = {
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(preamble_sic_core_perf)
+
 BOOST_AUTO_TEST_CASE(test_sic_perf_e0_cache_matches_uncached)
 {
     const std::vector<Path> paths = { { 0.35, cplx(1.f, 0.f) },
@@ -923,3 +925,5 @@ BOOST_AUTO_TEST_CASE(test_sic_core_energy_prefix_fallback)
 // must not change ANY frozen-model field (and ASan/guard-page-wise, no read may
 // touch it).
 // ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE_END()

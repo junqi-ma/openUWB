@@ -22,6 +22,8 @@ std::complex<float> cir_fir_serial_ref(const std::complex<float>* rx_win,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(demod_core_kernel_grid)
+
 BOOST_AUTO_TEST_CASE(test_demod_core_timing_vec_dot_agrees_with_scalar)
 {
     constexpr size_t N = 1016;
@@ -744,3 +746,5 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_robust_collision_representative)
                                                     << " fcs=" << res.payload.fcs_pass
                                                     << " latency_ms=" << ms);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

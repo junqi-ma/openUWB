@@ -13,11 +13,11 @@
 // grid plus white AWGN scaled to an in-band SNR over the 500 MHz UWB channel
 // inside the 998.4 MHz work band, the same convention as
 // qa_uwb_demod_core_heavy_grid.cc.
+#include "common/test_fixtures.h"
 #include "demod_core_test_helpers.h"
 
 #include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 #include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +51,9 @@ struct SfdFixture {
     explicit SfdFixture(const char* mode, size_t reps_ = 64)
         : reps(reps_)
     {
-        BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), sync));
+        // Process-wide cached SYNC (Test Architecture v2): identical bytes
+        // to the former per-case load_cf32() disk read.
+        sync = openuwb::test_common::reference_preamble();
         BOOST_REQUIRE_EQUAL(sync.size(), sym);
         sfd_seq = openuwb::hrp::GetSfdSequence(mode);
         BOOST_REQUIRE_GT(sfd_seq.size(), 0u);
@@ -174,6 +176,8 @@ CapSnapshot capacities(const DemodScratch& s)
 // At -12 dB the centre-window metric sits in the 0.008..0.08 soft-polarity
 // band, so the rescue really exercises check_sfd_polarity_soft().
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(sfd_soft_polarity)
+
 BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
 {
     const SfdFixture fix("4z2", 64);
@@ -207,7 +211,10 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
 
 // ---------------------------------------------------------------------------
 // S1: shifted-SFD hypotheses must never lock to a wrong sample, and pure noise
-// must stay at 0 false alarms over 200 windows.
+// must stay at 0 false alarms.  This unit case runs an 8-window deterministic
+// smoke scan (single DemodScratch reused outside the loop); the full
+// 200-window scan lives in the sfd_soft_polarity_mc suite below with the
+// identical seeds and the identical false_alarms == 0 gate.
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
 {
@@ -240,23 +247,23 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
         }
     }
 
-    // 200 pure-noise windows: zero false alarms.
+    // 8-window deterministic pure-noise smoke: zero false alarms.  The
+    // scratch and the noise buffer are allocated/reserved once, outside the
+    // loop (the full 200-window tier:mc scan below does the same).
     int false_alarms = 0;
-    for (int w = 0; w < 200; ++w) {
-        std::vector<std::complex<float>> noise(fix.n, std::complex<float>(0.0f, 0.0f));
-        std::mt19937 rng(90000u + static_cast<uint32_t>(w));
-        std::normal_distribution<float> g(0.0f, 1.0f);
-        for (auto& v : noise)
-            v = std::complex<float>(g(rng), g(rng));
-        DemodScratch scratch;
-        scratch.reserve(noise.size());
+    std::vector<std::complex<float>> noise(fix.n);
+    DemodScratch scratch;
+    scratch.reserve(noise.size());
+    for (int w = 0; w < 8; ++w) {
+        openuwb::test_common::fill_awgn(
+            noise, 90000u + static_cast<uint32_t>(w));
         SfdResult sr;
         if (stage_sfd(noise.data(), noise.size(), prof,
                             fix.make_tr(fix.true_start), sfd_seq, fix.sync,
                             sr, scratch))
             ++false_alarms;
     }
-    BOOST_TEST_MESSAGE("sfd refactor noise false alarms=" << false_alarms);
+    BOOST_TEST_MESSAGE("sfd refactor noise smoke false alarms=" << false_alarms);
     BOOST_CHECK_EQUAL(false_alarms, 0);
 }
 
@@ -441,3 +448,40 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_s
                                  fix.make_tr(fix.true_start), sfd_seq,
                                  fix.sync, sr, scratch));
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// ---------------------------------------------------------------------------
+// tier:mc -- the original 200-window pure-noise false-alarm scan, unchanged:
+// same per-window seeds (90000+w), same unit-variance AWGN draw order, same
+// false_alarms == 0 gate.  Only the DemodScratch and the noise buffer are
+// hoisted outside the loop (reserved once), which is exactly the long tail
+// that made this case cost ~90 s under scalar-debug / ~109 s under ASan+UBSan
+// while buying no additional statistics.
+// ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(sfd_soft_polarity_mc)
+
+BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_mc_noise_200_windows)
+{
+    const SfdFixture fix("4z2", 32);
+    const openuwb::hrp::rx::DemodConfig prof = make_profile(fix, "4z2");
+    const auto sfd_seq = fix.sfd_seq;
+
+    int false_alarms = 0;
+    std::vector<std::complex<float>> noise(fix.n);
+    DemodScratch scratch;
+    scratch.reserve(noise.size());
+    for (int w = 0; w < 200; ++w) {
+        openuwb::test_common::fill_awgn(
+            noise, 90000u + static_cast<uint32_t>(w));
+        SfdResult sr;
+        if (stage_sfd(noise.data(), noise.size(), prof,
+                            fix.make_tr(fix.true_start), sfd_seq, fix.sync,
+                            sr, scratch))
+            ++false_alarms;
+    }
+    BOOST_TEST_MESSAGE("sfd refactor noise false alarms=" << false_alarms);
+    BOOST_CHECK_EQUAL(false_alarms, 0);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

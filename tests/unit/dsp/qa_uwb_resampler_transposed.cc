@@ -35,7 +35,6 @@
  *     compared bit-for-bit with the standalone kernel.
  */
 
-#define BOOST_TEST_MODULE qa_uwb_resampler_transposed
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/dsp/rational_resampler.h>
@@ -376,6 +375,8 @@ bool backend_ready(const char* what)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(resampler_transposed)
+
 BOOST_AUTO_TEST_CASE(test_transposed_65_48_all_profiles)
 {
     if (!backend_ready("65/48 transposed"))
@@ -446,3 +447,5 @@ BOOST_AUTO_TEST_CASE(test_transposed_core_integration)
     check_core_integration<RationalResampler65_32Core, 65, 32>(
         real_taps("resampler_65_32/taps_realtime_minorder.txt"), "65/32 rt");
 }
+
+BOOST_AUTO_TEST_SUITE_END()

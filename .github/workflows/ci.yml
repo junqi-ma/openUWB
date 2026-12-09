@@ -43,8 +43,8 @@ jobs:
           ccache -z
           env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
           ccache -s
-      - name: Test (non-heavy)
-        run: env -u LD_LIBRARY_PATH ctest --preset no-uhd -LE "heavy|legacy_diag" --output-on-failure -j"$(nproc)"
+      - name: Test (unit + integration)
+        run: env -u LD_LIBRARY_PATH ctest --preset no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
       - name: Install & run install_consumer
         run: |
           env -u LD_LIBRARY_PATH cmake --install build/no-uhd --prefix /tmp/openuwb-install
@@ -75,7 +75,7 @@ jobs:
           env -u LD_LIBRARY_PATH cmake --build --preset scalar-debug -j"$(nproc)"
           ccache -s
       - name: Test
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "core|rx_sic|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/scalar-debug -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
 
   out-of-tree-check:
     runs-on: ubuntu-22.04
@@ -103,14 +103,14 @@ jobs:
           ccache -z
           env -u LD_LIBRARY_PATH cmake --build /tmp/openuwb-oot --target \
             openuwb_tx openuwb_rx \
-            uwb_qa_uwb_demod_core_timing_cfo_sfd \
-            uwb_qa_uwb_rational_resampler_core \
-            uwb_qa_uwb_tx_rx_loopback -j"$(nproc)"
+            openuwb_test_phy \
+            openuwb_test_dsp \
+            openuwb_test_runtime -j"$(nproc)"
           ccache -s
       - name: Test out-of-tree
         run: |
           env -u LD_LIBRARY_PATH ctest --test-dir /tmp/openuwb-oot \
-            -R "^(uwb_qa_uwb_demod_core_timing_cfo_sfd|uwb_qa_uwb_rational_resampler_core|uwb_qa_uwb_tx_rx_loopback|uwb_qa_tx_rx_loopback)$" \
+            -R "^(phy\.demod_core_timing_cfo_sfd|dsp\.rational_resampler_core|runtime\.tx_rx_loopback|runtime\.tx_rx_loopback_py)$" \
             --output-on-failure -j"$(nproc)"
       - name: Configure out-of-tree (BUILD_TESTING=OFF, no Boost lookup)
         run: |
@@ -138,6 +138,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-numpy
+      # The radar Python unit tests are registered in CTest
+      # (sensing.test_cir_udp_format / .test_freq_plan /
+      # .test_echo_cir_jam_plan, tier:unit;domain:sensing) via
+      # tests/CMakeLists.txt; exercise them through CTest when a build
+      # tree is present, and keep this dependency-light fallback so a
+      # bare checkout still checks them.
       - name: Run Python unit tests
         run: |
           python3 -m unittest \
@@ -183,8 +189,8 @@ jobs:
             -DUWB_WARNINGS_AS_ERRORS=ON -DUWB_BUILD_EXPERIMENTS=OFF
       - name: Build
         run: env -u LD_LIBRARY_PATH cmake --build --preset no-uhd -j"$(nproc)"
-      - name: Test (non-heavy, non-legacy)
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/no-uhd -LE "heavy|legacy_diag" --output-on-failure -j"$(nproc)"
+      - name: Test (unit + integration)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/no-uhd -L "tier:unit|tier:integration" --output-on-failure -j"$(nproc)"
 
   asan-ubsan:
     runs-on: ubuntu-22.04
@@ -200,8 +206,8 @@ jobs:
         run: env -u LD_LIBRARY_PATH cmake --preset asan-ubsan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: env -u LD_LIBRARY_PATH cmake --build --preset asan-ubsan -j"$(nproc)"
-      - name: Test (core/rx_sic/sensing, non-heavy)
-        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan-ubsan -L "core|rx_sic|sensing" -LE "heavy" --output-on-failure -j"$(nproc)"
+      - name: Test (unit)
+        run: env -u LD_LIBRARY_PATH ctest --test-dir build/asan-ubsan -L "tier:unit" --output-on-failure -j"$(nproc)"
 
   tsan-runtime:
     runs-on: ubuntu-22.04
@@ -217,17 +223,17 @@ jobs:
         run: env -u LD_LIBRARY_PATH cmake --preset tsan -DUWB_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: env -u LD_LIBRARY_PATH cmake --build --preset tsan -j"$(nproc)"
-      # Currently gates the 3 TSan-clean multithreaded runtime QAs under
+      # Currently gates the 3 TSan-clean multithreaded runtime suites under
       # setarch -R (avoids TSan ASLR mmap fatal on newer Linux kernels).
       # Deferred until pre-existing ScheduledRxEngine/BoundedSlotPool data
       # races and TSan timeouts are fixed in a dedicated concurrency task:
-      #   uwb_qa_uwb_uhd_sc16_pipeline
-      #   uwb_qa_uwb_monostatic_echo_pipeline
-      #   uwb_qa_uwb_tx_pipeline_realtime
+      #   runtime.uhd_sc16_pipeline
+      #   runtime.monostatic_echo_pipeline
+      #   runtime.tx_pipeline_realtime
       - name: Test (TSan-clean multithreaded runtime QA)
         run: |
           setarch "$(uname -m)" -R env -u LD_LIBRARY_PATH ctest --test-dir build/tsan \
-            -R "^(uwb_qa_uwb_live_packet_processor_sic|uwb_qa_uwb_runtime_contract|uwb_qa_uwb_radar_control)$" \
+            -R "^(runtime\.live_packet_processor_sic|runtime\.runtime_contract|runtime\.radar_control)$" \
             --timeout 300 --output-on-failure -j"$(nproc)"
 
   avx512-compile-and-isolation:

@@ -11,7 +11,6 @@
  *
  * All expectations are exact integers; no fixtures and no floating point.
  */
-#define BOOST_TEST_MODULE qa_uwb_autocorr_gate
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/rx/scan_gate.h>
@@ -59,6 +58,8 @@ void check_suspended_action(const ScanGate::Action& action, int64_t end)
 
 // 1. enabled=false: always scan, never reset, never count, across mixed
 //    scheduled/unscheduled blocks and different block sizes.
+BOOST_AUTO_TEST_SUITE(autocorr_gate)
+
 BOOST_AUTO_TEST_CASE(disabled_gate_always_scans)
 {
     ScanGate gate = make_gate(false);
@@ -340,3 +341,5 @@ BOOST_AUTO_TEST_CASE(action_invariants)
 }
 
 } // namespace
+
+BOOST_AUTO_TEST_SUITE_END()

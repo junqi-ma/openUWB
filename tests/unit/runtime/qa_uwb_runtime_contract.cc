@@ -12,7 +12,6 @@
  *   - validate_live_rx_geometry() acquire/locked window bounds.
  */
 
-#define BOOST_TEST_MODULE qa_uwb_runtime_contract
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -114,6 +113,8 @@ openuwb::runtime::sensing::MonostaticRadarConfig make_radar_config()
 // ---------------------------------------------------------------------------
 // StopToken / SignalStopGuard
 // ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE(runtime_contract)
 
 BOOST_AUTO_TEST_CASE(stop_token_semantics)
 {
@@ -336,3 +337,5 @@ BOOST_AUTO_TEST_CASE(live_rx_geometry_bounds)
             36864, 8192, /*post_guard=*/400000, 450000, 256, 1039),
         std::runtime_error);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -35,6 +35,8 @@ namespace sup = ::openuwb::support;
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(support_utils)
+
 BOOST_AUTO_TEST_CASE(test_fnv1a64_known_vectors)
 {
     const uint64_t off = sup::kFnv1a64Offset;
@@ -291,3 +293,5 @@ BOOST_AUTO_TEST_CASE(test_json_escape)
 
     BOOST_CHECK_EQUAL(sup::json_escape("plain"), "plain");
 }
+
+BOOST_AUTO_TEST_SUITE_END()

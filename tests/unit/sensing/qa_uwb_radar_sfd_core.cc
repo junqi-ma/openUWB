@@ -258,6 +258,8 @@ void assert_exhaustive_offsets(const std::vector<std::complex<float>>& rx,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(radar_sfd_core)
+
 BOOST_AUTO_TEST_CASE(test_radar_sfd_noiseless_hit)
 {
     const auto sync = load_sync_template();
@@ -709,3 +711,5 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_canonical_matlab_golden)
 
     assert_exhaustive_offsets(rx, truth, kMargin, kSfdThreshold, scratch);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

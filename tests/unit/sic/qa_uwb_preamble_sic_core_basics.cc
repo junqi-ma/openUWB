@@ -6,6 +6,8 @@
 // ---------------------------------------------------------------------------
 // 1. integer single path
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(preamble_sic_core_basics)
+
 BOOST_AUTO_TEST_CASE(test_sic_core_integer_single_path)
 {
     Fixture f =
@@ -1355,3 +1357,5 @@ BOOST_AUTO_TEST_CASE(test_sic_s1_chunk_invariance)
 // S1-6. Preamble boundary: start +/- offsets, fractional delay, finite template
 // tail and window clipping; and the nominal-vs-measured support distinction.
 // ---------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_SUITE_END()

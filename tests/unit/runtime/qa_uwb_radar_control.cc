@@ -30,6 +30,8 @@ static void attach_tx_taps(openuwb::hrp::tx::SynthConfig& cfg)
         err);
 }
 
+BOOST_AUTO_TEST_SUITE(radar_control)
+
 BOOST_AUTO_TEST_CASE(freq_plan_controller_scan_and_manual)
 {
     runtime::sensing::FreqPlanConfig fcfg;
@@ -208,3 +210,5 @@ BOOST_AUTO_TEST_CASE(freq_plan_manual_f_prefix_and_scan_grid_cap)
     BOOST_CHECK_CLOSE(f, 6000.0e6, 1e-6);
     BOOST_CHECK(!scan.target_for_pulse(100001, f));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

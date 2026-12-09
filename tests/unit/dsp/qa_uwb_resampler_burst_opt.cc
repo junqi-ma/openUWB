@@ -50,7 +50,6 @@
  * into a pass.
  */
 
-#define BOOST_TEST_MODULE qa_uwb_resampler_burst_opt
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/dsp/rational_resampler.h>
@@ -1251,6 +1250,8 @@ void check_window_entry(const std::vector<float>& taps, const std::string& tag)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(resampler_burst_opt)
+
 BOOST_AUTO_TEST_CASE(test_candidate_api_and_geometry)
 {
     check_candidate_api<RationalResampler65_48Core>(taps_65_48_realtime(),
@@ -1385,3 +1386,5 @@ BOOST_AUTO_TEST_CASE(test_process_window_zero_copy_bit_identity)
                                                    "65/32 q");
     check_window_entry<RationalResampler48_65Core>(taps_48_65_tx(), "48/65 tx");
 }
+
+BOOST_AUTO_TEST_SUITE_END()

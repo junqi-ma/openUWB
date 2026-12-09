@@ -221,6 +221,8 @@ void train_and_require_ok(FixedToneCancelCore& core,
 // ---------------------------------------------------------------------------
 // Configuration / period resolution
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(fixed_tone_cancel_core)
+
 BOOST_AUTO_TEST_CASE(test_prepare_resolves_validated_configuration)
 {
     FixedToneCancelCore core;
@@ -722,3 +724,5 @@ BOOST_AUTO_TEST_CASE(test_invalidate_and_reset_force_pass_through)
     train_and_require_ok(core, 0, make_tone_samples(288, 7000.0, 0.0, omega, 51, 0), 288);
     BOOST_CHECK(core.has_model());
 }
+
+BOOST_AUTO_TEST_SUITE_END()

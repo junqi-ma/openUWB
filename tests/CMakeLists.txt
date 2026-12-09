@@ -2,21 +2,29 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ########################################################################
-# Phase 1 tests tree.
+# Test Architecture v2 (2026-12-09) -- aggregated domain test binaries.
 #
-# The unit QA used to sit inside lib/ and the benchmarks/integration harness
-# inside apps/, so a "library" directory was half tests and an "apps" directory
-# was half measurement rigs.  They live here now (still under gr-uwb/ during
-# Phase 1; Phase 3 lifts this subtree to <repo>/tests/).
+# The former 70+ per-file QA executables (uwb_register_qa) are replaced by
+# nine aggregated Boost.Test binaries, at most seven of which exist in any
+# one configure:
 #
-# Registration stays next to the code it exercises: lib/ keeps the UHD dry-run
-# CLI case, apps/ keeps the installed-binary console contract and the tools/sic
-# script self-checks, because those sources did not move.
+#   openuwb_test_support   openuwb_test_dsp      openuwb_test_phy
+#   openuwb_test_sic       openuwb_test_sensing  openuwb_test_radio
+#   openuwb_test_runtime   openuwb_test_uhd_device (UHD only)
+#   openuwb_test_legacy    (UWB_BUILD_EXPERIMENTS only)
 #
-# Target names are load-bearing.  uwb_register_qa() names each executable (and
-# therefore each CTest case) "uwb_<file-without-.cc>"; several uwb_simd_apply()
-# and target_compile_definitions() calls address those names, and tools/
-# scripts match them.  Keep target names suffix-free (NAME_WE).
+# Every .cc wraps its cases in BOOST_AUTO_TEST_SUITE(<suite>) so CTest can
+# address one file's cases with --run_test=<suite> and run suites from the
+# same binary in parallel.  Boost.Test stays the only framework
+# (BOOST_CHECK_CLOSE keeps its percentage-tolerance semantics); the single
+# TU that may define BOOST_TEST_MODULE is tests/common/test_main.cc,
+# compiled per binary as a tiny OBJECT library.
+#
+# CTest registration is centralized here (the single test truth source):
+# suite tests are named <domain>.<suite> and carry orthogonal labels
+# tier:{unit,integration,mc,device,legacy} x
+# domain:{support,dsp,phy,sic,sensing,radio,runtime,infra}.
+# Register through openuwb_register_suite(); do not add_test() elsewhere.
 ########################################################################
 
 set(UWB_UNIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/unit)
@@ -24,36 +32,20 @@ set(UWB_BENCH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
 set(UWB_INTEGRATION_DIR ${CMAKE_CURRENT_SOURCE_DIR}/integration)
 set(UWB_APPS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../apps)
 
-# QA fixtures resolve via the compile-time UWB_TESTDATA_DIR macro defined below,
-# so both in-tree preset builds and arbitrary out-of-tree builds locate
-# testdata/ reliably.  The working directory build/<preset>/qa_work is kept as a
-# clean scratch area for test outputs.
 set(UWB_QA_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/qa_work")
 file(MAKE_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
 
-# Define UWB_TESTDATA_DIR and UWB_SOURCE_DATA_DIR at directory scope BEFORE the
-# PCH prototypes so GCC validates identical -D macros across PCH and all QA
-# translation units.
+# QA fixtures resolve via the compile-time UWB_TESTDATA_DIR macro defined
+# below, so both in-tree preset builds and arbitrary out-of-tree builds locate
+# testdata/ reliably.
 add_compile_definitions(
     "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\""
     "UWB_SOURCE_DATA_DIR=\"${CMAKE_SOURCE_DIR}/data\"")
 
 ########################################################################
-# Stage 1: precompiled headers for the QA executables.
-#
-# 63+ QA executables are all Boost.Test frontends over the same header
-# set; PCH removes the repeated frontend parse of <boost/test/unit_test.hpp>,
-# the STL headers and the HRP profile header.  Two prototype PCH targets
-# carry the shared header set:
-#   uwb_qa_pch_plain : bound to the plain QA targets (no explicit ISA
-#                      flags; GCC/Clang require the PCH and the consuming
-#                      TU to carry the same -D macros and -m flags per the
-#                      UwbSimd.cmake compatibility rule).
-#   uwb_qa_pch_simd  : bound to the targets that call uwb_simd_apply();
-#                      it is compiled with the production ISA flags.
-# The REUSE_FROM bindings happen after the uwb_simd_apply() calls (the
-# SIMD target set is not known before then), so uwb_register_qa() binds
-# the plain PCH first and the SIMD rebinding runs right after.
+# PCH prototypes.  Only BOOST_TEST_DYN_LINK is carried now -- never
+# BOOST_TEST_MAIN/BOOST_TEST_MODULE, which the per-binary test_main TU
+# owns (a PCH built with a different macro set is rejected by GCC).
 ########################################################################
 set(UWB_QA_PCH_PUBLIC_HEADERS
     <boost/test/unit_test.hpp>
@@ -63,21 +55,12 @@ set(UWB_QA_PCH_PUBLIC_HEADERS
     <openuwb/phy/hrp/rx/demod_config.h>)
 
 if(UWB_ENABLE_PCH)
-    # The two PCH prototype targets need at least one source file
-    # (add_library(STATIC) without sources is rejected); this shared empty
-    # TU carries no code, the PCH comes from the header lists below.
     set(OPENUWB_QA_PCH_PROTO_TU
         ${CMAKE_CURRENT_SOURCE_DIR}/unit/openuwb_qa_pch_proto.cc)
     add_library(uwb_qa_pch_plain STATIC ${OPENUWB_QA_PCH_PROTO_TU})
     target_include_directories(uwb_qa_pch_plain PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_BINARY_DIR}/include)
-    # GCC validates a PCH against the consuming TU's macro set and -m flags.
-    # The QA executables define the two Boost.Test macros and (through the
-    # library interface, and now explicitly) the production ISA flags, so the
-    # prototype must carry exactly the same values or every include silently
-    # falls back to a plain parse (-Winvalid-pch).
-    target_compile_definitions(uwb_qa_pch_plain PUBLIC
-        BOOST_TEST_DYN_LINK BOOST_TEST_MAIN)
+    target_compile_definitions(uwb_qa_pch_plain PUBLIC BOOST_TEST_DYN_LINK)
     target_link_libraries(uwb_qa_pch_plain PRIVATE Boost::unit_test_framework)
     target_precompile_headers(uwb_qa_pch_plain
         PUBLIC ${UWB_QA_PCH_PUBLIC_HEADERS})
@@ -86,418 +69,583 @@ if(UWB_ENABLE_PCH)
     add_library(uwb_qa_pch_simd STATIC ${OPENUWB_QA_PCH_PROTO_TU})
     target_include_directories(uwb_qa_pch_simd PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_BINARY_DIR}/include)
-    target_compile_definitions(uwb_qa_pch_simd PUBLIC
-        BOOST_TEST_DYN_LINK BOOST_TEST_MAIN)
+    target_compile_definitions(uwb_qa_pch_simd PUBLIC BOOST_TEST_DYN_LINK)
     target_link_libraries(uwb_qa_pch_simd PRIVATE Boost::unit_test_framework)
     target_precompile_headers(uwb_qa_pch_simd
         PUBLIC ${UWB_QA_PCH_PUBLIC_HEADERS} <immintrin.h>)
     uwb_simd_apply(uwb_qa_pch_simd)
-
-    # Filled after the uwb_simd_apply() calls below: the names of the QA
-    # targets compiled through the production ISA chain.
-    set(UWB_QA_PCH_SIMD_TARGETS "")
 endif()
 
-# ---------------------------------------------------------------------------
-# Stage 2: per-domain link libraries.
+########################################################################
+# Shared test infrastructure: cached fixtures + AWGN helper.
+########################################################################
+add_library(openuwb_test_common STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/test_fixtures.cc)
+target_include_directories(openuwb_test_common PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(openuwb_test_common PROPERTIES
+    POSITION_INDEPENDENT_CODE ON)
+
+########################################################################
+# Binary factory + suite registration.
 #
-# Historically every unit QA linked a single combined archive, which bound 65
-# executables to dsp/phy_hrp and made a one-line DSP edit relink the whole
-# tree.  The table below links the smallest archive that owns the symbols the
-# file actually uses.  A per-file override covers the few targets that reach
-# across the default domain boundary.
-# ---------------------------------------------------------------------------
-set(UWB_QA_LINK_OVERRIDES
-    # support/: uwb_defaults also includes the radar-meta vocabulary.
-    qa_uwb_defaults.cc=openuwb_phy_hrp
-    # dsp/: the AVX-512 SIC kernel QA includes the PHY matched-filter headers.
-    qa_uwb_demod_sic_avx512.cc=openuwb_phy_hrp
-    # dsp/: sparse pulse kernels now live in the PHY TX baseband.
-    qa_uwb_sparse_pulse_kernels.cc=openuwb_dsp+openuwb_phy_hrp+openuwb_sic
-    # phy/: the pure HRP modulator QA also exercises the header-only radar SFD core.
-    qa_uwb_hrp_mod_core.cc=openuwb_phy_hrp+openuwb_sensing
-    # phy/: shared complex CIR QA
-    qa_uwb_sync_cir_core.cc=openuwb_phy_hrp+openuwb_sensing
-    # radio/: pure TX pipeline QA
-    qa_uwb_tx_pipeline.cc=openuwb_runtime_tx+openuwb_runtime_core
-    # phy/: full-TX sparse pulse events
-    qa_uwb_tx_pulse_events.cc=openuwb_phy_hrp
-    qa_uwb_tx_sparse_synth.cc=openuwb_phy_hrp
-    # tx/: frame sources, real-time pipeline and CLI
-    qa_uwb_tx_frame_source.cc=openuwb_runtime_tx
-    qa_uwb_tx_pipeline_realtime.cc=openuwb_runtime_tx
-    qa_uwb_tx_rx_loopback.cc=openuwb_runtime_tx
-    qa_uwb_tx_cli.cc=uwb_tx_cli
-    # phy/: TX->RX demodulator loopback QA runs whenever RX is enabled.
-    qa_uwb_hrp_mod_rx_loopback.cc=openuwb_phy_hrp
-    # phy/: the refactor contract walks the live packet processor (runtime).
-    qa_uwb_refactor_contracts.cc=openuwb_runtime_rx
-    # phy/: the fused CMF/PHR QAs drive the fullpacket pipeline (runtime + sic).
-    qa_uwb_rx_fused_cmf.cc=openuwb_runtime_rx
-    qa_uwb_rx_fused_phr.cc=openuwb_runtime_rx
-    # radio/: the tone-source decorator QA feeds the SC16 pipeline.
-    qa_uwb_fixed_tone_cancel_source.cc=openuwb_runtime_rx
-    # runtime/: core-only QAs
-    qa_openuwb_runtime_config.cc=openuwb_runtime_core
-    qa_uwb_scheduled_dump_io.cc=openuwb_runtime_core
-    qa_uwb_timed_rx_plan.cc=openuwb_runtime_core
-    # runtime/: monostatic echo pipeline also links runtime_tx for TxWaveformBuilder
-    qa_uwb_monostatic_echo_pipeline.cc=openuwb_runtime_sensing
-    qa_uwb_radar_control.cc=openuwb_runtime_sensing
-    # runtime/: the unified call-contract QA exercises TX owned backends and
-    # the radar session assembly (needs both runtime_tx and runtime_sensing).
-    qa_uwb_runtime_contract.cc=openuwb_runtime_sensing+openuwb_runtime_tx
-)
-
-# Map a QA source path to its minimal library set.
-function(uwb_qa_link_libs_for qa_source out_var)
-    get_filename_component(_name "${qa_source}" NAME)
-    foreach(_entry IN LISTS UWB_QA_LINK_OVERRIDES)
-        string(FIND "${_entry}" "=" _eq)
-        string(SUBSTRING "${_entry}" 0 ${_eq} _key)
-        math(EXPR _val_start "${_eq} + 1")
-        string(SUBSTRING "${_entry}" ${_val_start} -1 _value)
-        if(_key STREQUAL _name)
-            string(REPLACE "+" ";" _value "${_value}")
-            set(${out_var} ${_value} PARENT_SCOPE)
-            return()
-        endif()
-    endforeach()
-
-    get_filename_component(_dir "${qa_source}" DIRECTORY)
-    get_filename_component(_dir "${_dir}" NAME)
-    if(_dir STREQUAL "support")
-        set(_libs openuwb_support)
-    elseif(_dir STREQUAL "dsp")
-        set(_libs openuwb_dsp)
-    elseif(_dir STREQUAL "phy")
-        set(_libs openuwb_phy_hrp)
-    elseif(_dir STREQUAL "sic")
-        set(_libs openuwb_sic)
-    elseif(_dir STREQUAL "sensing")
-        set(_libs openuwb_sensing)
-    elseif(_dir STREQUAL "runtime")
-        set(_libs openuwb_runtime_rx)
-    elseif(_dir STREQUAL "radio")
-        set(_libs openuwb_radio)
-    elseif(_dir STREQUAL "tx")
-        set(_libs openuwb_runtime_tx)
-    else()
-        set(_libs openuwb_phy_hrp)
+# openuwb_create_test_binary(<target> [PCH plain|simd])
+#   Wires BOOST_TEST_DYN_LINK, uwb_simd_apply(), the chosen PCH prototype
+#   and the per-binary test_main OBJECT library (the only TU defining
+#   BOOST_TEST_MODULE, value = the target name).  The OBJECT library never
+#   reuses a PCH.
+#
+# openuwb_register_suite(<target> <suite>
+#     TIER <unit|mc|integration|device|legacy>
+#     DOMAIN <support|dsp|phy|sic|sensing|radio|runtime|infra>
+#     [COST <n>] [TIMEOUT <sec>] [RUN_SERIAL] [RUN_TEST <expr>]
+#     [NAME_SUFFIX <suffix>])
+#   Registers CTest "<domain>.<suite><suffix>" running
+#   $<TARGET_FILE>:--run_test=<expr or suite> with tier/domain labels.
+########################################################################
+function(openuwb_create_test_binary target)
+    cmake_parse_arguments(ARG "" "PCH" "" ${ARGN})
+    if(NOT ARG_PCH)
+        set(ARG_PCH plain)
     endif()
-    set(${out_var} "${_libs}" PARENT_SCOPE)
+    target_compile_definitions(${target} PRIVATE BOOST_TEST_DYN_LINK)
+    uwb_simd_apply(${target})
+
+    add_library(openuwb_test_main_${target} OBJECT
+        ${CMAKE_CURRENT_SOURCE_DIR}/common/test_main.cc)
+    # BOOST_TEST_DYN_LINK is defined by test_main.cc itself, before the
+    # include, so it is not repeated on the command line (that would be a
+    # macro redefinition under -Werror).
+    target_compile_definitions(openuwb_test_main_${target} PRIVATE
+        "BOOST_TEST_MODULE=${target}")
+    target_link_libraries(${target} PRIVATE
+        openuwb_test_main_${target} Boost::unit_test_framework)
+
+    if(UWB_ENABLE_PCH)
+        if(ARG_PCH STREQUAL "simd" AND TARGET uwb_qa_pch_simd)
+            target_precompile_headers(${target} REUSE_FROM uwb_qa_pch_simd)
+        elseif(TARGET uwb_qa_pch_plain)
+            target_precompile_headers(${target} REUSE_FROM uwb_qa_pch_plain)
+        endif()
+    endif()
 endfunction()
 
-# Which unit QA belongs to the current UWB_DEV_SCOPE.
-function(uwb_qa_in_scope qa_source out_var)
-    get_filename_component(_name "${qa_source}" NAME)
-    get_filename_component(_dir "${qa_source}" DIRECTORY)
-    get_filename_component(_dir "${_dir}" NAME)
-    if(UWB_DEV_SCOPE STREQUAL "all")
-        # Honor the fine-grained switches even in the all scope.
-        set(_in_scope TRUE)
-        if(_dir STREQUAL "sic" AND NOT UWB_ENABLE_SIC)
-            set(_in_scope FALSE)
-        elseif(_dir STREQUAL "sensing" AND NOT UWB_ENABLE_RADAR)
-            set(_in_scope FALSE)
-        elseif((_dir STREQUAL "runtime" OR _dir STREQUAL "radio")
-               AND NOT UWB_ENABLE_RUNTIME)
-            set(_in_scope FALSE)
-        endif()
-        set(${out_var} ${_in_scope} PARENT_SCOPE)
-        return()
+function(openuwb_register_suite target suite)
+    cmake_parse_arguments(ARG "RUN_SERIAL"
+        "TIER;DOMAIN;COST;TIMEOUT;RUN_TEST;NAME_SUFFIX" "" ${ARGN})
+    if(NOT ARG_RUN_TEST)
+        set(ARG_RUN_TEST "${suite}")
     endif()
-    set(_in_scope FALSE)
-    if(UWB_DEV_SCOPE STREQUAL "rx")
-        if(_dir STREQUAL "support" OR _dir STREQUAL "dsp" OR _dir STREQUAL "phy"
-           OR _dir STREQUAL "sic" OR _dir STREQUAL "runtime"
-           OR _dir STREQUAL "radio")
-            set(_in_scope TRUE)
-        endif()
-        if(_name STREQUAL "qa_uwb_tx_pipeline.cc" OR
-           _name STREQUAL "qa_uwb_monostatic_echo_pipeline.cc" OR
-           _name STREQUAL "qa_uwb_runtime_contract.cc" OR
-           _name STREQUAL "qa_uwb_radar_control.cc")
-            set(_in_scope FALSE)
-        endif()
-    elseif(UWB_DEV_SCOPE STREQUAL "tx")
-        if(_dir STREQUAL "tx")
-            set(_in_scope TRUE)
-        endif()
-        # The RX loopback needs the demod pipeline, which the tx-only preset
-        # does not build.
-        if(_name STREQUAL "qa_uwb_tx_rx_loopback.cc")
-            set(_in_scope FALSE)
-        endif()
-        if(_name STREQUAL "qa_uwb_hrp_mod_core.cc" OR
-           _name STREQUAL "qa_uwb_rational_resampler_m2a.cc" OR
-           _name STREQUAL "qa_uwb_sc16_quantize.cc" OR
-           _name STREQUAL "qa_uwb_tx_pipeline.cc" OR
-           _name STREQUAL "qa_uwb_tx_pulse_events.cc" OR
-           _name STREQUAL "qa_uwb_tx_sparse_synth.cc" OR
-           _name STREQUAL "qa_uwb_sync_cir_core.cc")
-            set(_in_scope TRUE)
-        endif()
-    elseif(UWB_DEV_SCOPE STREQUAL "radar")
-        if(_dir STREQUAL "sensing" OR _dir STREQUAL "runtime"
-           OR _dir STREQUAL "radio")
-            set(_in_scope TRUE)
-        endif()
-        # qa_uwb_tx_pipeline.cc lives under radio/ but links the TX runtime,
-        # which the radar-only preset does not build.
-        if(_name STREQUAL "qa_uwb_tx_pipeline.cc")
-            set(_in_scope FALSE)
-        endif()
-        # The unified contract QA also needs runtime_tx.
-        if(_name STREQUAL "qa_uwb_runtime_contract.cc")
-            set(_in_scope FALSE)
-        endif()
+    set(_name "${ARG_DOMAIN}.${suite}${ARG_NAME_SUFFIX}")
+    add_test(NAME "${_name}"
+        COMMAND $<TARGET_FILE:${target}> "--run_test=${ARG_RUN_TEST}"
+        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
+    set(_props "")
+    if(ARG_COST)
+        list(APPEND _props COST "${ARG_COST}")
     endif()
-    set(${out_var} ${_in_scope} PARENT_SCOPE)
+    if(ARG_TIMEOUT)
+        list(APPEND _props TIMEOUT "${ARG_TIMEOUT}")
+    endif()
+    if(ARG_RUN_SERIAL)
+        list(APPEND _props RUN_SERIAL TRUE)
+    endif()
+    # Keep the semicolon label list a single quoted argument: expanding it
+    # through a list variable would split it into two property values.
+    set_tests_properties("${_name}" PROPERTIES ${_props}
+        LABELS "tier:${ARG_TIER};domain:${ARG_DOMAIN}")
 endfunction()
 
-function(uwb_register_qa qa_name qa_source)
-    cmake_parse_arguments(ARG "NO_DEFAULT_TEST" "" "LINK_LIBS" ${ARGN})
-    if(NOT ARG_LINK_LIBS)
-        uwb_qa_link_libs_for("${qa_source}" ARG_LINK_LIBS)
-    endif()
-    add_executable("uwb_${qa_name}" "${qa_source}")
-    target_link_libraries("uwb_${qa_name}"
-        PRIVATE ${ARG_LINK_LIBS} Boost::unit_test_framework)
-    set_target_properties("uwb_${qa_name}" PROPERTIES
-        COMPILE_DEFINITIONS "BOOST_TEST_DYN_LINK;BOOST_TEST_MAIN")
-    # Keep the PCH prototype's -m/-O flags identical to the consuming TU.
-    uwb_simd_apply("uwb_${qa_name}")
-    if(UWB_ENABLE_PCH AND TARGET uwb_qa_pch_plain)
-        target_precompile_headers("uwb_${qa_name}" REUSE_FROM uwb_qa_pch_plain)
-    endif()
-    if(NOT ARG_NO_DEFAULT_TEST)
-        add_test(NAME "uwb_${qa_name}" COMMAND "uwb_${qa_name}"
-            WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    endif()
+# Canonical suite name for a QA source file: strip the historical
+# qa_uwb_/qa_/test_/uwb_ prefix.  Registration loops over the *compiled*
+# source list through this helper, so a scope-filtered source can never
+# leave a dangling CTest entry for a suite that was not compiled.
+function(openuwb_suite_name_for_source qa_source out_var)
+    get_filename_component(_stem "${qa_source}" NAME_WE)
+    string(REGEX REPLACE "^qa_uwb_" "" _stem "${_stem}")
+    string(REGEX REPLACE "^qa_" "" _stem "${_stem}")
+    string(REGEX REPLACE "^test_" "" _stem "${_stem}")
+    string(REGEX REPLACE "^uwb_" "" _stem "${_stem}")
+    set(${out_var} "${_stem}" PARENT_SCOPE)
 endfunction()
 
 ########################################################################
-# Native unit QA.
-#
-# The list keeps the historical registration order (it was the order of the
-# old uwb_core_qa_sources list) so a `ctest -N` diff against the Phase 0
-# baseline only shows the tree move, never a reshuffle.
+# openuwb_test_support -- always configured.
 ########################################################################
-set(UWB_UNIT_QA_SOURCES
+add_executable(openuwb_test_support
+    ${UWB_UNIT_DIR}/support/qa_uwb_log.cc
+    ${UWB_UNIT_DIR}/support/qa_uwb_support_utils.cc
+    ${UWB_UNIT_DIR}/support/qa_uwb_timing.cc)
+target_link_libraries(openuwb_test_support PRIVATE openuwb_support)
+openuwb_create_test_binary(openuwb_test_support)
+# Suites are named support_* (not log/timing): bare log/timing would
+# collide with the openuwb::log / openuwb::timing namespaces the files use.
+openuwb_register_suite(openuwb_test_support support_log
+    TIER unit DOMAIN support)
+openuwb_register_suite(openuwb_test_support support_utils
+    TIER unit DOMAIN support)
+openuwb_register_suite(openuwb_test_support support_timing
+    TIER unit DOMAIN support)
+
+########################################################################
+# openuwb_test_dsp -- pure DSP kernels/resamplers.  Cross-layer files that
+# need PHY (sparse pulse kernels, TX sparse synth, demod SIC AVX-512) live
+# in the phy/legacy binaries, so this target links only openuwb_dsp.
+# Scope: all/rx full set; tx keeps the two TX-consumed resampler files;
+# radar configures no DSP QA (as before).
+########################################################################
+set(_uwb_dsp_sources
     ${UWB_UNIT_DIR}/dsp/qa_uwb_autocorr_gate.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_derotate.cc
-    ${UWB_UNIT_DIR}/support/qa_uwb_defaults.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_timing_cfo_sfd.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_cir_pipeline.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_ml.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_kernel_grid.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_fec_joint_ml.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_heavy_grid.cc
-    ${UWB_UNIT_DIR}/dsp/qa_uwb_demod_sic_avx512.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_discrete_cir_estimator.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_discrete_cir_reconstruct.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_fixed_tone_cancel_core.cc
-    ${UWB_UNIT_DIR}/radio/qa_uwb_fixed_tone_cancel_source.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_cfo_diag.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_fullpacket_fast_rx.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_payload_cache.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_sic_core.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_hrp_mod_core.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_hrp_mod_rx_loopback.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_refactor_contracts.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_basics.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_model.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_perf.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_heavy.cc
-    ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_cir_core.cc
-    ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_cir_estimator.cc
-    ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_sfd_core.cc
-    ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_timing_core.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_core.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_core_65_32.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_m2a.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_avx512.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_burst_opt.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_transposed.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_cmf.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_phr.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_rx_phase_sfo.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_scheduled_dump_io.cc
-    ${UWB_UNIT_DIR}/sic/qa_uwb_sic_unified.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_target_lock_core.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_timed_rx_plan.cc
-    ${UWB_UNIT_DIR}/dsp/qa_uwb_tone_canceller.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_uhd_sc16_pipeline.cc
-    # Phase 1 (1C): the header-only diagnostic logger. Appended last so the
-    # historical test numbering above is untouched.
-    ${UWB_UNIT_DIR}/support/qa_uwb_log.cc
-    # Phase 2: the reserved HRP revision vocabulary and the runtime config
-    # placeholders.
-    ${UWB_UNIT_DIR}/phy/qa_hrp_standard_rev.cc
-    ${UWB_UNIT_DIR}/runtime/qa_openuwb_runtime_config.cc
-    # SIC live processor QA. Appended last so the historical test numbering
-    # above is untouched.
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_live_packet_processor_sic.cc
-    # Timing refactor (2026-11-21): the support-layer wall-clock primitives.
-    # Appended after the historical numbering for the same reason.
-    ${UWB_UNIT_DIR}/support/qa_uwb_timing.cc
-    # Timing Stage-1 refactor (2026-11-24): K=4 fold fast path, strict gates,
-    # K=64 fallback and the warm-path zero-alloc contract. Appended last.
-    ${UWB_UNIT_DIR}/phy/qa_uwb_timing_refactor.cc
-    # SFD Stage-3 refactor (2026-11-24): soft polarity rescue, 0.008 low
-    # floor, incremental derotation and the zero-alloc discrete grid.
-    ${UWB_UNIT_DIR}/phy/qa_uwb_sfd_refactor.cc
-    # Acquire folded-preamble xcorr frontend (2026-11-24): noise/tone false
-    # alarms, +-100 kHz CFO sensitivity, leading-edge accuracy, wrong-code
-    # rejection, ring wrap/holdoff/reset and AVX2/scalar parity. Appended last
-    # so the historical test order above is untouched.
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_preamble_xcorr_acquisition.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_sync_cir_core.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_sc16_quantize.cc
-    ${UWB_UNIT_DIR}/dsp/qa_uwb_sparse_pulse_kernels.cc
-    ${UWB_UNIT_DIR}/radio/qa_uwb_tx_pipeline.cc
-    ${UWB_UNIT_DIR}/radio/qa_uwb_radio_capabilities.cc
-    ${UWB_UNIT_DIR}/phy/qa_uwb_tx_pulse_events.cc
-    ${UWB_UNIT_DIR}/dsp/qa_uwb_tx_sparse_synth.cc
-    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_frame_source.cc
-    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_pipeline_realtime.cc
-    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_rx_loopback.cc
-    ${UWB_UNIT_DIR}/tx/qa_uwb_tx_cli.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_monostatic_echo_pipeline.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_radar_control.cc
-    ${UWB_UNIT_DIR}/runtime/qa_uwb_runtime_contract.cc
-    # Support cleanup (2026-12-08): hash / checked-math / parse pure helpers.
-    # Appended last so the historical test order above is untouched.
-    ${UWB_UNIT_DIR}/support/qa_uwb_support_utils.cc
-)
-
-set(UWB_SHARDED_QA_BINARIES
-    qa_uwb_demod_core_heavy_grid.cc
-    qa_uwb_preamble_sic_core_basics.cc
-    qa_uwb_preamble_sic_core_model.cc
-    qa_uwb_preamble_sic_core_perf.cc)
-
-foreach(qa_source IN LISTS UWB_UNIT_QA_SOURCES)
-    # NAME_WE drops the ".cc" suffix: test/binary names are suffix-free.
-    get_filename_component(qa_name "${qa_source}" NAME_WE)
-    uwb_qa_in_scope("${qa_source}" _in_scope)
-    if(_in_scope)
-        if("${qa_name}" IN_LIST UWB_SHARDED_QA_BINARIES)
-            uwb_register_qa("${qa_name}" "${qa_source}" NO_DEFAULT_TEST)
-        else()
-            uwb_register_qa("${qa_name}" "${qa_source}")
-        endif()
-    endif()
-endforeach()
-
-# UHD-gated runtime QA: only compiled when UHD is available; verifies the
-# device-unavailable contract without any USRP (skips when one exists).
-# This is the only test that disappears in the no-uhd preset.
-if(UWB_HAVE_UHD AND UWB_ENABLE_RADIO)
-    uwb_register_qa(qa_uwb_uhd_backend_device.cc
-        ${UWB_UNIT_DIR}/radio/qa_uwb_uhd_backend_device.cc)
-    # Device discovery can take several seconds on transport timeouts.
-    set_tests_properties(uwb_qa_uwb_uhd_backend_device PROPERTIES
-        TIMEOUT 300)
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_tone_canceller.cc)
+if(UWB_DEV_SCOPE STREQUAL "tx")
+    set(_uwb_dsp_sources
+        ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_m2a.cc
+        ${UWB_UNIT_DIR}/dsp/qa_uwb_sc16_quantize.cc)
+elseif(UWB_DEV_SCOPE STREQUAL "radar")
+    set(_uwb_dsp_sources "")
 endif()
-
-########################################################################
-# Fixture roots.  UWB_TESTDATA_DIR must stay a *quoted string literal*:
-# qa_uwb_uhd_sc16_pipeline.cc concatenates it with adjacent literals.
-########################################################################
-function(uwb_qa_set_testdata_dir target)
-    if(TARGET ${target})
-        target_compile_definitions(${target} PRIVATE
-            "UWB_TESTDATA_DIR=\"${CMAKE_SOURCE_DIR}/testdata\"")
-    endif()
-endfunction()
-
-# Radar QAs and the SC16 pipeline read generated fixtures.
-foreach(_t IN ITEMS
-        uwb_qa_uwb_radar_sfd_core
-        uwb_qa_uwb_radar_cir_estimator
-        uwb_qa_uwb_uhd_sc16_pipeline
-        uwb_qa_uwb_radar_timing_core
-        uwb_qa_uwb_radar_cir_core
-        uwb_qa_uwb_rational_resampler_core_65_32
-        uwb_qa_uwb_rational_resampler_m2a
-        uwb_qa_uwb_live_packet_processor_sic
-        uwb_qa_uwb_resampler_transposed
-        uwb_qa_uwb_hrp_mod_core
-        uwb_qa_uwb_hrp_mod_rx_loopback
-        uwb_qa_uwb_tx_pulse_events
-        uwb_qa_uwb_tx_sparse_synth
-        uwb_qa_uwb_tx_frame_source
-        uwb_qa_uwb_tx_pipeline_realtime
-        uwb_qa_uwb_tx_rx_loopback
-        uwb_qa_uwb_tx_cli
-        uwb_qa_uwb_preamble_sic_core_basics
-        uwb_qa_uwb_preamble_sic_core_model
-        uwb_qa_uwb_preamble_sic_core_perf
-        # Reads testdata/reference_preamble_code10_998p4.cf32 and
-        # testdata/reference_preamble.bin.
-        uwb_qa_uwb_preamble_xcorr_acquisition)
-    uwb_qa_set_testdata_dir(${_t})
-endforeach()
-
-# Every QA target now receives the production ISA flags inside
-# uwb_register_qa().  This list only selects the PCH prototype that also
-# precompiles <immintrin.h>.
-set(UWB_QA_PCH_SIMD_TARGETS
-    uwb_qa_uwb_fullpacket_fast_rx
-    uwb_qa_uwb_live_packet_processor_sic
-    uwb_qa_uwb_rx_fused_cmf
-    uwb_qa_uwb_rx_fused_phr
-    uwb_qa_uwb_uhd_sc16_pipeline
-    uwb_qa_uwb_rational_resampler_core
-    uwb_qa_uwb_resampler_burst_opt
-    uwb_qa_uwb_resampler_transposed
-    uwb_qa_uwb_rational_resampler_core_65_32
-    uwb_qa_uwb_cfo_ml)
-
-# Stage 1: SIMD-chain rebinding.  The nine QA targets above were first
-# bound to the plain PCH by uwb_register_qa(); they are compiled through
-# the production ISA chain, so rebind them to the SIMD PCH.
-if(UWB_ENABLE_PCH AND TARGET uwb_qa_pch_simd)
-    foreach(_t IN LISTS UWB_QA_PCH_SIMD_TARGETS)
-        if(TARGET ${_t})
-            target_precompile_headers(${_t} REUSE_FROM uwb_qa_pch_simd)
+if(_uwb_dsp_sources)
+    add_executable(openuwb_test_dsp ${_uwb_dsp_sources})
+    target_link_libraries(openuwb_test_dsp PRIVATE openuwb_dsp)
+    openuwb_create_test_binary(openuwb_test_dsp PCH simd)
+    foreach(_src IN LISTS _uwb_dsp_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        # COST marks the heavier resampler suites for early scheduling.
+        set(_cost "")
+        if(_suite MATCHES "resampler|tone_canceller")
+            set(_cost 25)
+        endif()
+        if(_cost)
+            openuwb_register_suite(openuwb_test_dsp ${_suite}
+                TIER unit DOMAIN dsp COST ${_cost})
+        else()
+            openuwb_register_suite(openuwb_test_dsp ${_suite}
+                TIER unit DOMAIN dsp)
         endif()
     endforeach()
 endif()
 
 ########################################################################
-# Integration tests.
-#
-# install_consumer/ proves an installed prefix links and runs with no source
-# tree, no build tree and no GNU Radio/PMT dependency.  The shell case pins the
-# pipeline runner's exit status contract.
+# openuwb_test_phy -- HRP demod/modulator core.  Also hosts the support
+# defaults vocabulary QA and the two PHY-owned sparse-pulse files.
+# Scope: all/rx full set; tx keeps {hrp_mod_core, sync_cir_core,
+# tx_pulse_events, tx_sparse_synth}; radar configures no PHY QA (as
+# before).  sparse_pulse_kernels additionally needs openuwb_sic and is
+# dropped when SIC is not configured.
+########################################################################
+set(_uwb_phy_sources
+    ${UWB_UNIT_DIR}/phy/qa_hrp_standard_rev.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_derotate.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_cfo_ml.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_cir_pipeline.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_fec_joint_ml.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_heavy_grid.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_kernel_grid.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_timing_cfo_sfd.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_hrp_mod_core.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_hrp_mod_rx_loopback.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_rx_phase_sfo.cc
+    ${UWB_UNIT_DIR}/phy/test_sfd_soft_polarity.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_sync_cir_core.cc
+    ${UWB_UNIT_DIR}/phy/test_timing_fastpath.cc
+    ${UWB_UNIT_DIR}/phy/qa_uwb_tx_pulse_events.cc
+    ${UWB_UNIT_DIR}/support/qa_uwb_defaults.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_sparse_pulse_kernels.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_tx_sparse_synth.cc)
+if(UWB_DEV_SCOPE STREQUAL "radar")
+    set(_uwb_phy_sources "")
+elseif(UWB_DEV_SCOPE STREQUAL "tx")
+    set(_uwb_phy_sources
+        ${UWB_UNIT_DIR}/phy/qa_uwb_hrp_mod_core.cc
+        ${UWB_UNIT_DIR}/phy/qa_uwb_sync_cir_core.cc
+        ${UWB_UNIT_DIR}/phy/qa_uwb_tx_pulse_events.cc
+        ${UWB_UNIT_DIR}/dsp/qa_uwb_tx_sparse_synth.cc)
+endif()
+if(NOT TARGET openuwb_sic)
+    # sparse_pulse_kernels links the SIC matched-filter headers.
+    list(REMOVE_ITEM _uwb_phy_sources
+        ${UWB_UNIT_DIR}/dsp/qa_uwb_sparse_pulse_kernels.cc)
+endif()
+if(_uwb_phy_sources)
+    add_executable(openuwb_test_phy ${_uwb_phy_sources})
+    target_link_libraries(openuwb_test_phy PRIVATE
+        openuwb_phy_hrp openuwb_test_common)
+    if(TARGET openuwb_sic)
+        target_link_libraries(openuwb_test_phy PRIVATE openuwb_sic)
+    endif()
+    if(TARGET openuwb_sensing)
+        target_link_libraries(openuwb_test_phy PRIVATE openuwb_sensing)
+    endif()
+    if(UWB_ENABLE_RX)
+        target_compile_definitions(openuwb_test_phy PRIVATE
+            UWB_TEST_WITH_RX_DEMOD=1)
+    endif()
+    openuwb_create_test_binary(openuwb_test_phy PCH simd)
+    foreach(_src IN LISTS _uwb_phy_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        if(_suite STREQUAL "demod_core_heavy_grid")
+            continue() # registered as tier:mc shards below
+        endif()
+        set(_cost "")
+        if(_suite MATCHES "demod_core|cfo_ml|hrp_mod_rx_loopback|sfd_soft_polarity")
+            set(_cost 50)
+        endif()
+        if(_cost)
+            openuwb_register_suite(openuwb_test_phy ${_suite}
+                TIER unit DOMAIN phy COST ${_cost})
+        else()
+            openuwb_register_suite(openuwb_test_phy ${_suite}
+                TIER unit DOMAIN phy)
+        endif()
+        if(_suite STREQUAL "sfd_soft_polarity")
+            openuwb_register_suite(openuwb_test_phy sfd_soft_polarity_mc
+                TIER mc DOMAIN phy COST 100)
+        endif()
+    endforeach()
+    # Low-SNR heavy grid: registered only as five tier:mc shards, exactly
+    # the former sharded cases -- the whole-binary run that used to
+    # duplicate them is gone.
+    set(_heavy_grid_src ${UWB_UNIT_DIR}/phy/qa_uwb_demod_core_heavy_grid.cc)
+    if(_heavy_grid_src IN_LIST _uwb_phy_sources)
+        foreach(_snr IN ITEMS m10db m12db m14db noise_scalar noise_fast)
+            openuwb_register_suite(openuwb_test_phy demod_core_heavy_grid
+                TIER mc DOMAIN phy COST 100 NAME_SUFFIX "_${_snr}"
+                RUN_TEST "demod_core_heavy_grid/test_demod_core_low_snr_sfd_discrete_grid_${_snr}")
+        endforeach()
+    endif()
+endif()
+
+########################################################################
+# openuwb_test_sic -- preamble/fullpacket SIC core (not the historical
+# fullpacket diagnostics, which are in openuwb_test_legacy).
+########################################################################
+if(TARGET openuwb_sic)
+    set(_uwb_sic_sources
+        ${UWB_UNIT_DIR}/sic/qa_uwb_discrete_cir_estimator.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_discrete_cir_reconstruct.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_sic_core.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_basics.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_heavy.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_model.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_preamble_sic_core_perf.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_sic_unified.cc)
+    add_executable(openuwb_test_sic ${_uwb_sic_sources})
+    target_link_libraries(openuwb_test_sic PRIVATE openuwb_sic)
+    openuwb_create_test_binary(openuwb_test_sic)
+    foreach(_src IN LISTS _uwb_sic_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        set(_tier unit)
+        set(_cost "")
+        if(_suite STREQUAL "preamble_sic_core_heavy")
+            set(_tier mc)
+            set(_cost 100)
+        elseif(_suite MATCHES "preamble_sic_core")
+            set(_cost 75)
+        elseif(_suite MATCHES "fullpacket_sic_core|sic_unified")
+            set(_cost 50)
+        elseif(_suite MATCHES "discrete_cir")
+            set(_cost 25)
+        endif()
+        if(_cost)
+            openuwb_register_suite(openuwb_test_sic ${_suite}
+                TIER ${_tier} DOMAIN sic COST ${_cost})
+        else()
+            openuwb_register_suite(openuwb_test_sic ${_suite}
+                TIER ${_tier} DOMAIN sic)
+        endif()
+    endforeach()
+endif()
+
+########################################################################
+# openuwb_test_sensing -- monostatic radar CIR/SFD/timing cores.
+########################################################################
+if(UWB_ENABLE_RADAR AND TARGET openuwb_sensing)
+    set(_uwb_sensing_sources
+        ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_cir_core.cc
+        ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_cir_estimator.cc
+        ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_sfd_core.cc
+        ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_timing_core.cc)
+    add_executable(openuwb_test_sensing ${_uwb_sensing_sources})
+    target_link_libraries(openuwb_test_sensing PRIVATE openuwb_sensing)
+    openuwb_create_test_binary(openuwb_test_sensing)
+    foreach(_src IN LISTS _uwb_sensing_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        if(_suite STREQUAL "radar_timing_core")
+            openuwb_register_suite(openuwb_test_sensing ${_suite}
+                TIER unit DOMAIN sensing COST 50)
+        else()
+            openuwb_register_suite(openuwb_test_sensing ${_suite}
+                TIER unit DOMAIN sensing)
+        endif()
+    endforeach()
+endif()
+
+########################################################################
+# openuwb_test_radio -- pure radio capability contracts (device backend
+# contract is the separate tier:device binary below).
+########################################################################
+if(TARGET openuwb_radio AND NOT UWB_DEV_SCOPE STREQUAL "tx")
+    add_executable(openuwb_test_radio
+        ${UWB_UNIT_DIR}/radio/qa_uwb_radio_capabilities.cc)
+    target_link_libraries(openuwb_test_radio PRIVATE openuwb_radio)
+    openuwb_create_test_binary(openuwb_test_radio)
+    openuwb_register_suite(openuwb_test_radio radio_capabilities
+        TIER unit DOMAIN radio)
+endif()
+
+########################################################################
+# openuwb_test_runtime -- runtime/tx/radio-source/contract suites.
+# Only currently-configured runtime libraries are linked, and sources are
+# filtered by scope exactly as the former per-file registration was:
+#   all:   everything (incl. tx_rx_loopback and runtime_contract)
+#   rx:    runtime+radio-source+fused/refactor contracts minus the
+#          TX/sensing-owned pipeline/contract suites
+#   tx:    tx frame/cli/realtime + tx_pipeline only
+#   radar: runtime+sensing suites minus runtime_contract/tx_pipeline
+########################################################################
+set(_uwb_runtime_sources "")
+if(NOT UWB_DEV_SCOPE STREQUAL "tx")
+    list(APPEND _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/runtime/qa_openuwb_runtime_config.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_live_packet_processor_sic.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_preamble_xcorr_acquisition.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_scheduled_dump_io.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_target_lock_core.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_timed_rx_plan.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_uhd_sc16_pipeline.cc
+        ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_cmf.cc
+        ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_phr.cc
+        ${UWB_UNIT_DIR}/radio/qa_uwb_fixed_tone_cancel_source.cc)
+endif()
+if(UWB_DEV_SCOPE STREQUAL "all" OR UWB_DEV_SCOPE STREQUAL "radar")
+    list(APPEND _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_monostatic_echo_pipeline.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_radar_control.cc)
+endif()
+if(UWB_DEV_SCOPE STREQUAL "all")
+    list(APPEND _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_runtime_contract.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_frame_source.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_pipeline_realtime.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_rx_loopback.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_cli.cc
+        ${UWB_UNIT_DIR}/radio/qa_uwb_tx_pipeline.cc
+        ${UWB_UNIT_DIR}/phy/test_demod_contracts.cc)
+elseif(UWB_DEV_SCOPE STREQUAL "rx")
+    list(APPEND _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/phy/test_demod_contracts.cc)
+elseif(UWB_DEV_SCOPE STREQUAL "tx")
+    list(APPEND _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_frame_source.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_pipeline_realtime.cc
+        ${UWB_UNIT_DIR}/tx/qa_uwb_tx_cli.cc
+        ${UWB_UNIT_DIR}/radio/qa_uwb_tx_pipeline.cc)
+elseif(UWB_DEV_SCOPE STREQUAL "radar")
+    # fused CMF/PHR and demod contracts are PHY-scope suites; the radar
+    # preset never configured them.
+    list(REMOVE_ITEM _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_cmf.cc
+        ${UWB_UNIT_DIR}/phy/qa_uwb_rx_fused_phr.cc)
+endif()
+if(UWB_DEV_SCOPE STREQUAL "all" AND
+   NOT (TARGET openuwb_runtime_tx AND TARGET openuwb_sensing))
+    list(REMOVE_ITEM _uwb_runtime_sources
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_runtime_contract.cc)
+endif()
+if(_uwb_runtime_sources)
+    add_executable(openuwb_test_runtime ${_uwb_runtime_sources})
+    foreach(_lib IN ITEMS openuwb_runtime_core openuwb_runtime_tx
+            openuwb_runtime_rx openuwb_runtime_sensing uwb_tx_cli)
+        if(TARGET ${_lib})
+            target_link_libraries(openuwb_test_runtime PRIVATE ${_lib})
+        endif()
+    endforeach()
+    openuwb_create_test_binary(openuwb_test_runtime PCH simd)
+    foreach(_src IN LISTS _uwb_runtime_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        set(_cost "")
+        if(_suite STREQUAL "uhd_sc16_pipeline")
+            set(_cost 100)
+        elseif(_suite MATCHES "live_packet_processor|preamble_xcorr|monostatic_echo|rx_fused|runtime_contract")
+            set(_cost 50)
+        elseif(_suite STREQUAL "tx_pipeline_realtime")
+            set(_cost 25)
+        endif()
+        if(_cost)
+            openuwb_register_suite(openuwb_test_runtime ${_suite}
+                TIER unit DOMAIN runtime COST ${_cost})
+        else()
+            openuwb_register_suite(openuwb_test_runtime ${_suite}
+                TIER unit DOMAIN runtime)
+        endif()
+        if(_suite STREQUAL "preamble_xcorr_acquisition")
+            openuwb_register_suite(openuwb_test_runtime
+                preamble_xcorr_acquisition_mc
+                TIER mc DOMAIN runtime COST 100)
+        endif()
+    endforeach()
+endif()
+
+########################################################################
+# openuwb_test_uhd_device -- UHD-gated device contract (no USRP needed;
+# skips/short-circuits when one exists).  Only test that disappears in
+# the no-uhd preset.
+########################################################################
+if(UWB_HAVE_UHD AND TARGET openuwb_radio)
+    add_executable(openuwb_test_uhd_device
+        ${UWB_UNIT_DIR}/radio/qa_uwb_uhd_backend_device.cc)
+    target_link_libraries(openuwb_test_uhd_device PRIVATE openuwb_radio)
+    openuwb_create_test_binary(openuwb_test_uhd_device)
+    openuwb_register_suite(openuwb_test_uhd_device uhd_backend_device
+        TIER device DOMAIN radio TIMEOUT 300)
+endif()
+
+########################################################################
+# openuwb_test_legacy -- historical diagnostic suites, experiments only.
+########################################################################
+if(UWB_BUILD_EXPERIMENTS AND TARGET openuwb_runtime_rx AND TARGET openuwb_sic)
+    set(_uwb_legacy_sources
+        ${UWB_UNIT_DIR}/dsp/qa_uwb_demod_sic_avx512.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_fullpacket_fast_rx.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_cfo_diag.cc
+        ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_payload_cache.cc)
+    add_executable(openuwb_test_legacy ${_uwb_legacy_sources})
+    target_link_libraries(openuwb_test_legacy PRIVATE
+        openuwb_runtime_rx openuwb_phy_hrp openuwb_sic)
+    openuwb_create_test_binary(openuwb_test_legacy PCH simd)
+    foreach(_src IN LISTS _uwb_legacy_sources)
+        openuwb_suite_name_for_source(${_src} _suite)
+        set(_domain sic)
+        if(_suite STREQUAL "fullpacket_fast_rx")
+            set(_domain runtime)
+        endif()
+        if(_suite STREQUAL "fullpacket_fast_rx")
+            openuwb_register_suite(openuwb_test_legacy ${_suite}
+                TIER legacy DOMAIN ${_domain} COST 50)
+        else()
+            openuwb_register_suite(openuwb_test_legacy ${_suite}
+                TIER legacy DOMAIN ${_domain})
+        endif()
+    endforeach()
+endif()
+
+########################################################################
+# Integration tests (all registered here -- the single truth source).
 ########################################################################
 set(UWB_NATIVE_INSTALL_PREFIX "" CACHE PATH
     "Installed UWB prefix for the consumer test (empty skips the test)")
 
 if(UNIX AND UWB_DEV_SCOPE STREQUAL "all")
-    add_test(NAME uwb_qa_native_install_consumer
+    add_test(NAME infra.native_install_consumer
         COMMAND ${UWB_INTEGRATION_DIR}/install_consumer/run_native_install_consumer.sh
                 --prefix "${UWB_NATIVE_INSTALL_PREFIX}"
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(uwb_qa_native_install_consumer PROPERTIES
+    set_tests_properties(infra.native_install_consumer PROPERTIES
         TIMEOUT 300
         SKIP_RETURN_CODE 77
-        RUN_SERIAL TRUE)
-    message(STATUS "UWB CTest: registered uwb_qa_native_install_consumer "
+        RUN_SERIAL TRUE
+        LABELS "tier:integration;domain:infra")
+    message(STATUS "UWB CTest: registered infra.native_install_consumer "
                    "(prefix='${UWB_NATIVE_INSTALL_PREFIX}'; empty => SKIP)")
 endif()
 
 if(TARGET openuwb_pipeline_runner)
-    add_test(NAME uwb_qa_sc16_pipeline_runner_exit
+    add_test(NAME runtime.sc16_pipeline_runner_exit
         COMMAND sh ${UWB_INTEGRATION_DIR}/qa_uwb_uhd_sc16_pipeline_runner_exit.sh
                 --runner $<TARGET_FILE:openuwb_pipeline_runner>
                 --fixture ${CMAKE_SOURCE_DIR}/testdata/uhd_sc16/sim_preamble_sc16_737m28_rate.bin
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(uwb_qa_sc16_pipeline_runner_exit PROPERTIES TIMEOUT 120)
+    set_tests_properties(runtime.sc16_pipeline_runner_exit PROPERTIES
+        TIMEOUT 120 LABELS "tier:integration;domain:runtime")
+endif()
+
+# Installed-receiver console contract (was apps/CMakeLists.txt).
+if(TARGET openuwb_rx AND Python3_Interpreter_FOUND)
+    add_test(NAME runtime.dw3000_live_console
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/rx/qa_live_dw3000_console.py
+                $<TARGET_FILE:openuwb_rx>)
+    set_tests_properties(runtime.dw3000_live_console PROPERTIES
+        TIMEOUT 90 LABELS "tier:integration;domain:runtime")
+endif()
+
+# tools/sic script self-checks (were apps/CMakeLists.txt).
+if(UWB_BUILD_EXPERIMENTS AND Python3_Interpreter_FOUND)
+    add_test(NAME sic.fullpacket_compare_py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sic/qa_fullpacket_compare.py)
+    set_tests_properties(sic.fullpacket_compare_py PROPERTIES
+        TIMEOUT 60 RUN_SERIAL TRUE LABELS "tier:legacy;domain:sic")
+
+    add_test(NAME sic.discrete_cir_compare_py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sic/verify_discrete_cir_compare.py --self-test)
+    set_tests_properties(sic.discrete_cir_compare_py PROPERTIES
+        TIMEOUT 60 RUN_SERIAL TRUE LABELS "tier:legacy;domain:sic")
+endif()
+
+# UHD burst dry-run CLI + contract (executable and tests were in
+# lib/CMakeLists.txt; the tool itself opens no device and links no UHD).
+if(UWB_ENABLE_RADAR AND TARGET openuwb_radio)
+    add_executable(uwb_uhd_burst_dry_run ../tools/uwb_uhd_dry_run.cc)
+    target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
+    target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_radio)
+
+    add_test(NAME radio.uhd_burst_dry_run
+        COMMAND uwb_uhd_burst_dry_run
+            --device-args addr=192.168.10.2
+            --rate 737280000
+            --tx-channel 0 --rx-channel 1
+            --clock-source internal --time-source internal
+            --pri-num 3686400 --pri-den 1
+            --pre-guard-ticks 1475
+            --tx-samples 140982 --rx-samples 55591
+            --max-fragment-size 65536
+            --t0-ticks 36864000
+            --schedule-index 0)
+    set_tests_properties(radio.uhd_burst_dry_run PROPERTIES
+        LABELS "tier:integration;domain:radio")
+
+    add_test(NAME radio.uhd_burst_dry_run_rejects_invalid_config
+        COMMAND uwb_uhd_burst_dry_run --pri-num 0)
+    set_tests_properties(radio.uhd_burst_dry_run_rejects_invalid_config
+        PROPERTIES WILL_FAIL TRUE LABELS "tier:integration;domain:radio")
+endif()
+
+if(Python3_Interpreter_FOUND)
+    add_test(NAME infra.layer_boundaries
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_layer_boundaries.py
+                --root ${CMAKE_SOURCE_DIR})
+    set_tests_properties(infra.layer_boundaries PROPERTIES
+        LABELS "tier:unit;domain:infra")
+endif()
+
+if(Python3_Interpreter_FOUND AND TARGET openuwb_tx AND TARGET openuwb_rx)
+    add_test(NAME runtime.tx_rx_loopback_py
+        COMMAND ${Python3_EXECUTABLE}
+                ${UWB_INTEGRATION_DIR}/tx_rx_loopback/qa_tx_rx_loopback.py
+                $<TARGET_FILE:openuwb_tx>
+                $<TARGET_FILE:openuwb_rx>)
+    set_tests_properties(runtime.tx_rx_loopback_py PROPERTIES
+        TIMEOUT 60 LABELS "tier:integration;domain:runtime")
+endif()
+
+# Python radar unit tests (were run by hand in ci.yml's python-tests job).
+if(Python3_Interpreter_FOUND)
+    foreach(_py IN ITEMS test_cir_udp_format test_freq_plan
+            test_echo_cir_jam_plan)
+        add_test(NAME "sensing.${_py}"
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tools/radar/${_py}.py)
+        set_tests_properties("sensing.${_py}" PROPERTIES
+            LABELS "tier:unit;domain:sensing")
+    endforeach()
 endif()
 
 ########################################################################
@@ -512,9 +660,10 @@ add_executable(benchmark_hrp_mod ${UWB_BENCH_DIR}/benchmark_hrp_mod.cc)
 target_link_libraries(benchmark_hrp_mod
     openuwb_phy_hrp
 )
-add_test(NAME uwb_benchmark_hrp_mod
+add_test(NAME infra.benchmark_hrp_mod
     COMMAND benchmark_hrp_mod 4 32)
-set_tests_properties(uwb_benchmark_hrp_mod PROPERTIES TIMEOUT 120)
+set_tests_properties(infra.benchmark_hrp_mod PROPERTIES
+    TIMEOUT 120 LABELS "tier:integration;domain:infra")
 endif()
 
 if(UWB_ENABLE_BENCHMARKS)
@@ -588,10 +737,10 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
         ${UWB_BENCH_DIR}/fullpacket_segment_diagnostics.cc)
     target_link_libraries(benchmark_fullpacket_segment_diag openuwb_runtime_rx)
     target_compile_options(benchmark_fullpacket_segment_diag PRIVATE -fPIC)
-    add_test(NAME uwb_qa_fullpacket_segment_diag
+    add_test(NAME sic.fullpacket_segment_diag
         COMMAND benchmark_fullpacket_segment_diag --self-test)
-    set_tests_properties(uwb_qa_fullpacket_segment_diag PROPERTIES
-        TIMEOUT 60 RUN_SERIAL TRUE)
+    set_tests_properties(sic.fullpacket_segment_diag PROPERTIES
+        TIMEOUT 60 RUN_SERIAL TRUE LABELS "tier:legacy;domain:sic")
 
     # Controlled tap-count sweep using the unchanged production discrete
     # backend.
@@ -612,210 +761,4 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
         ${UWB_BENCH_DIR}/bench_demod_sic_kernels.cc)
     target_link_libraries(bench_demod_sic_kernels openuwb_runtime_rx)
     uwb_simd_apply(bench_demod_sic_kernels)
-endif()
-
-########################################################################
-# Sharded CTest registrations (one compiled binary, parallel Boost cases).
-# Registered BEFORE the label foreach() below so labels apply cleanly.
-########################################################################
-if(TARGET uwb_qa_uwb_demod_core_heavy_grid)
-    foreach(_snr IN ITEMS m10db m12db m14db noise_scalar noise_fast)
-        add_test(NAME "uwb_qa_uwb_demod_core_heavy_grid_${_snr}"
-            COMMAND uwb_qa_uwb_demod_core_heavy_grid
-                    "--run_test=test_demod_core_low_snr_sfd_discrete_grid_${_snr}"
-            WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-        set_tests_properties("uwb_qa_uwb_demod_core_heavy_grid_${_snr}" PROPERTIES
-            LABELS "heavy")
-    endforeach()
-endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_basics)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_basics
-                "--run_test=test_sic_core_integer_single_path,test_sic_core_integer_four_path,test_sic_core_fractional,test_sic_core_cfo,test_sic_core_roi_narrow_vs_wide,test_sic_core_comm_outside_sensing_roi_bypasses,test_sic_core_wrong_code_no_commit,test_sic_core_bypass_bit_exact,test_sic_core_oracle_truth_isolation,test_sic_core_timings_no_double_count,test_sic_core_gain_condition_semantics,test_sic_core_fractional_selection_differential"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_basics_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_basics
-                "--run_test=test_sic_core_gain_fit_ill_conditioned,test_sic_core_adjacent_path_conditioning,test_sic_core_union_low_edge_negative_delay,test_sic_s1_prefix_isolation,test_sic_s1_cfo_isolation,test_sic_s1_full_support_and_tail,test_sic_s1_chunk_invariance"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_model)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_model_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_model
-                "--run_test=test_sic_s1_extrapolation_mismatch,test_sic_s1_bypass_untrusted_model,test_sic_s1_degenerate_nonfinite_model_bypass,test_sic_s1_prefix_guard_page"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_model_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_model
-                "--run_test=test_sic_core_golden_crosscheck,test_sic_core_k_sweep,test_sic_core_noise_bypass_is_clean"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-endif()
-if(TARGET uwb_qa_uwb_preamble_sic_core_perf)
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf_1
-        COMMAND uwb_qa_uwb_preamble_sic_core_perf
-                "--run_test=test_sic_perf_e0_cache_matches_uncached,test_sic_perf_e0_k_and_flags,test_sic_perf_recon_cache_and_diag"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-    add_test(NAME uwb_qa_uwb_preamble_sic_core_perf_2
-        COMMAND uwb_qa_uwb_preamble_sic_core_perf
-                "--run_test=test_sic_perf_r01_self_energy_geometry,test_sic_core_fit_reps_sweep,test_sic_core_energy_prefix_fallback"
-        WORKING_DIRECTORY "${UWB_QA_WORKING_DIRECTORY}")
-endif()
-
-########################################################################
-# CTest grouping labels (non-destructive: keeps all targets and order).
-#   core / rx_sic : essential openuwb_rx, SIC, PHY, runtime & resampler QA
-#   sensing       : monostatic radar CIR/SFD/timing QA
-#   dsp_extra     : secondary resampler & tone-cancellation QA
-#   legacy_diag   : historical diagnostics & experiment self-tests
-#   infra         : contract/config/log/install/benchmark smoke QA
-########################################################################
-foreach(_t IN ITEMS
-    uwb_qa_uwb_live_packet_processor_sic
-    uwb_qa_uwb_uhd_sc16_pipeline
-    uwb_qa_sc16_pipeline_runner_exit
-    uwb_qa_uwb_sic_unified
-    uwb_qa_uwb_discrete_cir_estimator
-    uwb_qa_uwb_discrete_cir_reconstruct
-    uwb_qa_uwb_fullpacket_sic_core
-    uwb_qa_uwb_preamble_sic_core_basics_1
-    uwb_qa_uwb_preamble_sic_core_basics_2
-    uwb_qa_uwb_preamble_sic_core_model_1
-    uwb_qa_uwb_preamble_sic_core_model_2
-    uwb_qa_uwb_preamble_sic_core_perf_1
-    uwb_qa_uwb_preamble_sic_core_perf_2
-    uwb_qa_uwb_demod_core_timing_cfo_sfd
-    uwb_qa_uwb_demod_core_cir_pipeline
-    uwb_qa_uwb_cfo_ml
-    uwb_qa_uwb_demod_core_kernel_grid
-    uwb_qa_uwb_demod_core_fec_joint_ml
-    uwb_qa_uwb_hrp_mod_core
-    uwb_qa_uwb_hrp_mod_rx_loopback
-    uwb_qa_uwb_rx_fused_cmf
-    uwb_qa_uwb_rx_fused_phr
-    uwb_qa_uwb_rx_phase_sfo
-    uwb_qa_uwb_cfo_derotate
-    uwb_qa_uwb_target_lock_core
-    uwb_qa_uwb_timed_rx_plan
-    uwb_qa_uwb_autocorr_gate
-    uwb_qa_uwb_runtime_contract
-    uwb_qa_uwb_rational_resampler_core
-    uwb_qa_uwb_resampler_transposed
-    uwb_qa_uwb_timing_refactor
-    uwb_qa_uwb_sfd_refactor
-    uwb_qa_uwb_preamble_xcorr_acquisition
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "core;rx_sic")
-    endif()
-endforeach()
-
-# Heavy low-SNR grid scans: compile/run in full and explicit Sweep runs, but
-# stay out of the `rx_sic` fast loop.  `ctest -L heavy` opts in.
-if(TEST uwb_qa_uwb_preamble_sic_core_heavy)
-    set_tests_properties(uwb_qa_uwb_preamble_sic_core_heavy PROPERTIES
-        LABELS "heavy")
-endif()
-
-foreach(_t IN ITEMS
-    uwb_qa_uwb_radar_cir_core
-    uwb_qa_uwb_radar_cir_estimator
-    uwb_qa_uwb_radar_sfd_core
-    uwb_qa_uwb_radar_timing_core
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "sensing")
-    endif()
-endforeach()
-
-foreach(_t IN ITEMS
-    uwb_qa_uwb_rational_resampler_core_65_32
-    uwb_qa_uwb_rational_resampler_m2a
-    uwb_qa_uwb_resampler_avx512
-    uwb_qa_uwb_resampler_burst_opt
-    uwb_qa_uwb_fixed_tone_cancel_core
-    uwb_qa_uwb_fixed_tone_cancel_source
-    uwb_qa_uwb_tone_canceller
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "dsp_extra")
-    endif()
-endforeach()
-
-foreach(_t IN ITEMS
-    uwb_qa_uwb_fullpacket_cfo_diag
-    uwb_qa_uwb_fullpacket_fast_rx
-    uwb_qa_uwb_fullpacket_payload_cache
-    uwb_qa_fullpacket_segment_diag
-    uwb_qa_uwb_demod_sic_avx512
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "legacy_diag")
-    endif()
-endforeach()
-
-foreach(_t IN ITEMS
-    uwb_qa_uwb_defaults
-    uwb_qa_uwb_refactor_contracts
-    uwb_qa_uwb_log
-    uwb_qa_hrp_standard_rev
-    uwb_qa_openuwb_runtime_config
-    uwb_qa_uwb_scheduled_dump_io
-    uwb_benchmark_hrp_mod
-    uwb_qa_native_install_consumer
-)
-    if(TEST ${_t})
-        set_tests_properties(${_t} PROPERTIES LABELS "infra")
-    endif()
-endforeach()
-
-if(TEST uwb_qa_uwb_sync_cir_core)
-    if(UWB_ENABLE_RX)
-        target_compile_definitions(uwb_qa_uwb_sync_cir_core PRIVATE UWB_TEST_WITH_RX_DEMOD=1)
-    endif()
-    set_tests_properties(uwb_qa_uwb_sync_cir_core PROPERTIES LABELS "core;rx_sic;sensing")
-endif()
-if(TEST uwb_qa_uwb_sc16_quantize)
-    set_tests_properties(uwb_qa_uwb_sc16_quantize PROPERTIES LABELS "dsp_extra")
-endif()
-if(TEST uwb_qa_uwb_sparse_pulse_kernels)
-    set_tests_properties(uwb_qa_uwb_sparse_pulse_kernels PROPERTIES LABELS "dsp_extra")
-endif()
-if(TEST uwb_qa_uwb_tx_pipeline)
-    set_tests_properties(uwb_qa_uwb_tx_pipeline PROPERTIES LABELS "radio_tx")
-endif()
-if(TEST uwb_qa_uwb_radio_capabilities)
-    set_tests_properties(uwb_qa_uwb_radio_capabilities
-        PROPERTIES LABELS "radio_tx")
-endif()
-if(TEST uwb_qa_uwb_tx_rx_loopback)
-    set_tests_properties(uwb_qa_uwb_tx_rx_loopback PROPERTIES
-        LABELS "radio_tx;rx_sic")
-endif()
-if(TEST uwb_qa_uwb_cir_sink)
-    set_tests_properties(uwb_qa_uwb_cir_sink PROPERTIES LABELS "sensing")
-endif()
-if(TEST uwb_qa_uwb_monostatic_echo_pipeline)
-    set_tests_properties(uwb_qa_uwb_monostatic_echo_pipeline PROPERTIES LABELS "sensing")
-endif()
-if(TEST uwb_qa_uwb_radar_control)
-    set_tests_properties(uwb_qa_uwb_radar_control PROPERTIES LABELS "sensing")
-endif()
-
-if(Python3_Interpreter_FOUND)
-    add_test(NAME openuwb_layer_boundaries
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_layer_boundaries.py
-                --root ${CMAKE_SOURCE_DIR})
-    set_tests_properties(openuwb_layer_boundaries PROPERTIES LABELS "arch;rx_sic")
-endif()
-
-if(Python3_Interpreter_FOUND AND TARGET openuwb_tx AND TARGET openuwb_rx)
-    add_test(NAME uwb_qa_tx_rx_loopback
-        COMMAND ${Python3_EXECUTABLE}
-                ${UWB_INTEGRATION_DIR}/tx_rx_loopback/qa_tx_rx_loopback.py
-                $<TARGET_FILE:openuwb_tx>
-                $<TARGET_FILE:openuwb_rx>)
-    set_tests_properties(uwb_qa_tx_rx_loopback PROPERTIES
-        TIMEOUT 60 LABELS "core;radio_tx")
-endif()
-
-if(TEST uwb_qa_uwb_uhd_backend_device)
-    set_tests_properties(uwb_qa_uwb_uhd_backend_device PROPERTIES LABELS "radio_rx")
 endif()

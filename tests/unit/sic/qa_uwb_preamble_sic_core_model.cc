@@ -45,6 +45,8 @@ ExtrapMetrics measure_extrap(const Signal& s,
 }
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(preamble_sic_core_model)
+
 BOOST_AUTO_TEST_CASE(test_sic_s1_extrapolation_mismatch)
 {
     const size_t reps = 64;
@@ -744,3 +746,5 @@ BOOST_AUTO_TEST_CASE(test_sic_core_noise_bypass_is_clean)
 // ceiling; the solve must still produce a committed, model-matching
 // reconstruction.  A single fitted column is the sharpest pin: R is 1x1, so
 // cond2(A) == 1 exactly.
+
+BOOST_AUTO_TEST_SUITE_END()

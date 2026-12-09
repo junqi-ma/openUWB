@@ -30,7 +30,6 @@
  * Nothing here is a performance test: the micro-benchmark numbers live in the
  * development report, not in CTest.
  */
-#define BOOST_TEST_MODULE qa_uwb_cfo_derotate
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/common/frame_params.h>
@@ -158,6 +157,8 @@ DiffStats diff_stats(const std::vector<std::complex<float>>& a,
 // ---------------------------------------------------------------------------
 // 1. Error contract: fused (new) vs two-pass (frozen legacy) on 500k samples.
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(cfo_derotate)
+
 BOOST_AUTO_TEST_CASE(test_cfo_derotate_error_contract_vs_legacy_two_pass)
 {
     const size_t n = 500000;
@@ -396,3 +397,5 @@ BOOST_AUTO_TEST_CASE(test_cfo_derotate_legacy_recurrence_unchanged)
         BOOST_CHECK_LE(st.max_abs, kMaxAbsVsDoubleRef);
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

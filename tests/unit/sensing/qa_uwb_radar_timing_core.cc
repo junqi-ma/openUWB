@@ -337,6 +337,8 @@ std::vector<std::complex<float>> load_normalized_sync()
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(radar_timing_core)
+
 BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
 {
     // Task 1: the two NARROW legacy seed searches accept a sub-threshold SYNC
@@ -1054,3 +1056,5 @@ BOOST_AUTO_TEST_CASE(test_fold_acquire_window_is_clamped_to_half_a_period)
     BOOST_CHECK_LE(far.window_lags, static_cast<size_t>(period + 1));
     BOOST_CHECK_EQUAL((far.start - frame.start) % period, 0);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

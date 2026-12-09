@@ -116,6 +116,8 @@ float median_peak_metric(const std::vector<float>& peak_metrics)
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(timing_fastpath)
+
 BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
 {
     const auto sync = load_normalized_sync();
@@ -563,3 +565,5 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
                    int64_t(2));
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -303,6 +303,8 @@ double coherent_amplitude(const std::vector<std::complex<int16_t>>& x,
 // ---------------------------------------------------------------------------
 // Continuous stream: model updates, cancellation and sample conservation
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(fixed_tone_cancel_source)
+
 BOOST_AUTO_TEST_CASE(test_stage_cancels_every_period_and_conserves_samples)
 {
     FakeOptions opts;
@@ -943,3 +945,5 @@ BOOST_AUTO_TEST_CASE(test_skip_samples_refuses_to_cross_a_gap)
     BOOST_CHECK_EQUAL(s.skipped_samples, uint64_t(skipped));
     BOOST_CHECK_EQUAL(rest.gaps.size(), size_t(0));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

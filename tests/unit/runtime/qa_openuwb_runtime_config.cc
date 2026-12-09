@@ -22,6 +22,8 @@ using openuwb::support::RxConfig;
 using openuwb::support::TwrConfig;
 using openuwb::support::TxConfig;
 
+BOOST_AUTO_TEST_SUITE(openuwb_runtime_config)
+
 BOOST_AUTO_TEST_CASE(test_config_kind_names)
 {
     BOOST_CHECK_EQUAL(std::string(config_kind_name(ConfigKind::Rx)), "rx");
@@ -39,3 +41,5 @@ BOOST_AUTO_TEST_CASE(test_default_configs_report_their_domain)
     // "Empty profile" means "domain default", never a guessed name.
     BOOST_CHECK(RxConfig{}.common.profile.empty());
 }
+
+BOOST_AUTO_TEST_SUITE_END()

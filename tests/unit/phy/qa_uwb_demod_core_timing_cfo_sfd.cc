@@ -11,6 +11,8 @@
 // hardware: a 27 ppm clock must still be rejected, a sub-ppm clock accepted,
 // and the boundary must sit at the documented drift budget.
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(demod_core_timing_cfo_sfd)
+
 BOOST_AUTO_TEST_CASE(integer_chip_grid_tolerance_matches_the_drift_budget)
 {
     using namespace openuwb::hrp::rx;
@@ -1231,3 +1233,5 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
 
 // ---------------------------------------------------------------------------
 // SFD-anchored CFO refit policy (single-pass rotation).
+
+BOOST_AUTO_TEST_SUITE_END()

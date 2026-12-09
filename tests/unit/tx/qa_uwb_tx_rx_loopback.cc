@@ -192,6 +192,8 @@ LoopbackResult decode_frame(const std::vector<std::complex<int16_t>>& sc16,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(tx_rx_loopback)
+
 BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
 {
     const std::string root = data_root();
@@ -269,3 +271,5 @@ BOOST_AUTO_TEST_CASE(tx_realtime_rx_loopback_matrix)
         }
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

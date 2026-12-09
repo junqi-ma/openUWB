@@ -88,7 +88,8 @@ std::vector<cf> make_noise_window(size_t n, uint32_t seed)
 
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(qa_uwb_sic_unified)
+
+BOOST_AUTO_TEST_SUITE(sic_unified)
 
 BOOST_AUTO_TEST_CASE(test_unified_enums_and_bitmasks)
 {

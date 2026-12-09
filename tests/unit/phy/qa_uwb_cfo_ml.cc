@@ -291,6 +291,8 @@ hrp_rx::CfoMlConfig make_cfg(size_t symbol_begin,
 // frame by a few Hz.  Keeping 5 Hz there would pin the bootstrap design, not
 // the estimator.
 // ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE(cfo_ml)
+
 BOOST_AUTO_TEST_CASE(test_cfo_ml_wide_frequency_sweep_no_cycle_slip)
 {
     const std::vector<float> wf = make_sync_waveform();
@@ -905,3 +907,5 @@ BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
         BOOST_CHECK_EQUAL(res.symbols_used, z.size());
     }
 }
+
+BOOST_AUTO_TEST_SUITE_END()

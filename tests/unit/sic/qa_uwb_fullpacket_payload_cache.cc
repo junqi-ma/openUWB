@@ -120,6 +120,8 @@ struct CacheFixture {
 };
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(fullpacket_payload_cache)
+
 BOOST_AUTO_TEST_CASE(payload_cache_exact_cold_warm_and_distinct_payloads)
 {
     CacheFixture f;
@@ -233,3 +235,5 @@ BOOST_AUTO_TEST_CASE(payload_cache_failure_is_exact_bypass_then_valid_reuse)
     const auto resumed = f.compare();
     BOOST_REQUIRE_MESSAGE(resumed.committed, resumed.reason);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -18,6 +18,8 @@
 
 using namespace openuwb;
 
+BOOST_AUTO_TEST_SUITE(demod_contracts)
+
 BOOST_AUTO_TEST_CASE(shared_codec_known_crc_and_field_inverse)
 {
     const uint8_t bytes[] = {'1','2','3','4','5','6','7','8','9'};
@@ -462,3 +464,5 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     BOOST_CHECK_EQUAL(cir_res.cir.cir_raw_taps.size(), 272u);
     BOOST_CHECK(!scratch.cir_avg_tail_valid);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

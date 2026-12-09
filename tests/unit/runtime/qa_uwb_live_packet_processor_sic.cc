@@ -365,7 +365,8 @@ void require_same_decode(const openuwb::hrp::rx::DemodResult& a,
 
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(qa_uwb_live_packet_processor_sic)
+
+BOOST_AUTO_TEST_SUITE(live_packet_processor_sic)
 
 BOOST_AUTO_TEST_CASE(disabled_sic_is_packet_equivalent)
 {

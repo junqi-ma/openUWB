@@ -318,6 +318,8 @@ shift_scale(const std::vector<std::complex<float>>& rx, int64_t delay, std::comp
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(radar_cir_estimator)
+
 BOOST_AUTO_TEST_CASE(test_radar_cir_prepare_code9)
 {
     RadarCirScratch scratch;
@@ -995,3 +997,5 @@ BOOST_AUTO_TEST_CASE(test_radar_cir_pre0_post1_and_prepare_bound)
     BOOST_CHECK(too_wide.status == CirStatus::InvalidInput);
     BOOST_CHECK_EQUAL(too_wide.tap_count, size_t(0));
 }
+
+BOOST_AUTO_TEST_SUITE_END()

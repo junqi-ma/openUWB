@@ -39,17 +39,8 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     target_link_libraries(benchmark_chain_workers openuwb_runtime_rx)
     uwb_simd_apply(benchmark_chain_workers)
 
-    # Self-checks of the tools/sic comparison scripts: they test the scripts,
-    # not a moved source, so they stay next to the experiment targets.
-    if(BUILD_TESTING AND Python3_Interpreter_FOUND)
-        add_test(NAME uwb_qa_fullpacket_compare_py
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sic/qa_fullpacket_compare.py)
-        set_tests_properties(uwb_qa_fullpacket_compare_py PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE LABELS "legacy_diag")
-
-        add_test(NAME uwb_qa_discrete_cir_compare_py
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sic/verify_discrete_cir_compare.py --self-test)
-        set_tests_properties(uwb_qa_discrete_cir_compare_py PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE LABELS "legacy_diag")
-    endif()
+    # Self-checks of the tools/sic comparison scripts are registered in
+    # tests/CMakeLists.txt (single test truth source, Test Architecture v2).
 else()
     message(STATUS "UWB_BUILD_EXPERIMENTS=OFF: skipping historical benchmark/"
                    "diagnostic experiment apps")
@@ -130,14 +121,9 @@ add_executable(openuwb_rx
 )
 target_link_libraries(openuwb_rx openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(openuwb_rx)
-# The console contract of the installed receiver stays next to the binary it
-# pins; the script itself lives in tools/rx/ (unchanged in Phase 1).
-if(BUILD_TESTING AND Python3_Interpreter_FOUND)
-    add_test(NAME uwb_qa_dw3000_live_console
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/rx/qa_live_dw3000_console.py
-                $<TARGET_FILE:openuwb_rx>)
-    set_tests_properties(uwb_qa_dw3000_live_console PROPERTIES TIMEOUT 90 LABELS "core;rx_sic")
-endif()
+# The console contract of the installed receiver is registered in
+# tests/CMakeLists.txt (single test truth source, Test Architecture v2);
+# the script itself lives in tools/rx/ (unchanged in Phase 1).
 endif()
 
 ########################################################################

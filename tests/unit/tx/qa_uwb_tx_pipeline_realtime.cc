@@ -82,6 +82,8 @@ private:
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE(tx_pipeline_realtime)
+
 BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_schedule_varying_frames)
 {
     openuwb::runtime::tx::TxScheduleConfig sc;
@@ -937,3 +939,5 @@ BOOST_AUTO_TEST_CASE(tx_pipeline_realtime_retune_recomputes_tx_ticks)
     BOOST_REQUIRE_EQUAL(backend.sent_ticks_.size(), 2u);
     BOOST_CHECK_GT(backend.sent_ticks_[1], backend.post_tune_ticks_[1]);
 }
+
+BOOST_AUTO_TEST_SUITE_END()

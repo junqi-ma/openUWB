@@ -116,7 +116,9 @@ install(EXPORT uwb-export FILE OpenUWBTargets.cmake NAMESPACE openuwb::
 if(BUILD_TESTING AND UWB_ENABLE_RADAR)
 add_executable(uwb_uhd_burst_dry_run ../tools/uwb_uhd_dry_run.cc)
 target_compile_definitions(uwb_uhd_burst_dry_run PRIVATE UWB_NO_UHD_LINK=1)
-target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_support)
+# Stage B3: echo_multitx/uhd_config implementations live in openuwb_radio
+# (no longer header-inline); the tool still opens no device and links no UHD.
+target_link_libraries(uwb_uhd_burst_dry_run PRIVATE openuwb_radio)
 
 add_test(NAME uwb_uhd_burst_dry_run
     COMMAND uwb_uhd_burst_dry_run

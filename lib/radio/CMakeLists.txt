@@ -3,7 +3,8 @@
 # out of the install tree) but their bodies live in openuwb_radio so every QA
 # TU that includes the declarations does not recompile the full implementation.
 set(sources uhd_rx_stream_source.cc file_tx_burst_sink.cc
-            fake_trx_echo_backend.cc fake_tx_burst_sink.cc)
+            fake_trx_echo_backend.cc fake_tx_burst_sink.cc
+            echo_multitx.cc uhd_config.cc)
 if(UWB_HAVE_UHD)
     list(APPEND sources uhd_trx_echo_backend.cc uhd_tx_burst_sink.cc
          uhd/uhd_device_session.cc uhd/uhd_tx_async_monitor.cc)

@@ -13,7 +13,10 @@ set(_uwb_phy_hrp_sources
     common/sync_cir_core.cc
     common/sync_kernels.cc
     tx/modulator.cc
+    tx/modulator_encode.cc
+    tx/modulator_symbols.cc
     tx/sparse_synth.cc
+    tx/sparse_synth_plan.cc
     tx/waveform_synthesizer.cc
     tx/sparse_kernels.cc)
 if(UWB_ENABLE_RX)
@@ -23,6 +26,8 @@ if(UWB_ENABLE_RX)
         rx/periodic_lock_tracker.cc
         rx/folded_preamble_acquirer.cc
         rx/demodulator.cc
+        rx/demodulator_plan.cc
+        rx/demodulator_diag.cc
         rx/stage_simd_utils.cc
         rx/stage_timing.cc
         rx/stage_timing_fold.cc
@@ -30,9 +35,12 @@ if(UWB_ENABLE_RX)
         rx/stage_sfd.cc
         rx/stage_cfo_sampler.cc
         rx/stage_cfo_ml.cc
+        rx/stage_cmf_prepare.cc
         rx/stage_cmf_softchips.cc
         rx/stage_phr_payload_decode.cc
-        rx/stage_fec.cc)
+        rx/stage_fec_secded.cc
+        rx/stage_fec_viterbi.cc
+        rx/stage_fec_rs.cc)
 endif()
 
 add_library(openuwb_phy_hrp ${UWB_LIBRARY_TYPE} ${_uwb_phy_hrp_sources})

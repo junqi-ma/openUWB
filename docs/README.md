@@ -37,6 +37,7 @@
   - [Runtime 架构设计原理与开发规范](design/Runtime架构设计原理与开发规范.md)
   - [解调与窗口执行代码边界](design/架构_解调与窗口执行.md)
   - [统一日志与调试接口开发建议](design/开发建议_统一日志与调试接口_2026-11-20.md)
+  - [开源工程化审视与后续重构路线图（2026-12-09）](design/开源工程化审视与后续重构路线图_2026-12-09.md)
 - **近期架构重构设计方案（2026-12）**
   - [TX/RX Baseband 与 Runtime 统一重构方案（2026-12-07）](design/TX_RX_Baseband与Runtime统一重构方案_2026-12-07.md)
   - [Radio 层架构设计与多 USRP 重构方案（2026-12-07）](design/Radio层架构设计与多USRP重构方案_2026-12-07.md)
@@ -64,6 +65,7 @@
   - [Runtime 调用契约统一与 APP 层重构执行方案（2026-12-08）](dev-plans/OpenCode执行方案_Runtime调用契约统一与APP层重构_2026-12-08.md)
   - [SIMD 门禁统一与 APP 工具及日志收敛执行方案（2026-12-09）](dev-plans/OpenCode执行方案_SIMD门禁统一与APP工具及日志收敛_2026-12-09.md)
   - [TWR 归档至独立分支与 Main 轻占位清理执行方案（2026-12-09）](dev-plans/OpenCode执行方案_TWR归档至独立分支与Main轻占位清理_2026-12-09.md)
+  - [Stage A：构建规范化与 CI 门禁及开源门面治理执行方案（2026-12-09）](dev-plans/OpenCode执行方案_StageA_构建规范化与CI门禁及开源门面治理_2026-12-09.md)
 - **2026-11 全仓库迁移与解调链路重构方案**
   - [openUWB 全仓库架构重构执行方案（2026-11-20）](dev-plans/OpenCode执行方案_openUWB全仓库架构重构_2026-11-20.md) · [Phase 2/3/4 Prompt](dev-plans/openuwb_refactor/phase2_prompt.md)
   - [原生接收与解调重构执行方案](dev-plans/原生接收与解调重构执行方案.md)

@@ -295,11 +295,11 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
     profile.frame.sfd_mode = "4z2";
     profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
-    profile.cfo.refit_mode = openuwb::hrp::rx::CfoRefitMode::Always;
+    profile.cfo.refit_skip_rad = 0.0;
     BOOST_CHECK(compute_predicted_single_pass_range(
                     n, profile, timing, narrow_sfd).empty());
 
-    profile.cfo.refit_mode = openuwb::hrp::rx::CfoRefitMode::Auto;
+    profile.cfo.refit_skip_rad = 0.1;
     const SampleRange predicted = compute_predicted_single_pass_range(
         n, profile, timing, narrow_sfd);
     BOOST_CHECK(!predicted.empty());

@@ -85,7 +85,6 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--tone-period-ms") o.tone_period_ms=cli_require_double(key, value().c_str());
         else if (key=="--tone-training-ms") o.tone_training_ms=cli_require_double(key, value().c_str());
         else if (key=="--fused") o.fused=(value()!="off");
-        else if (key=="--sfo-from-cfo") o.sfo_from_cfo=(value()!="off");
         else if (key=="--fused-gate-ppm") o.fused_gate_ppm=cli_require_double(key, value().c_str());
         else if (key=="--ondemand") o.ondemand=value();
         else if (key=="--cfo-refit") o.cfo_refit=value();
@@ -154,8 +153,8 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("invalid --tone-period-ms/--tone-training-ms");
     if (o.ondemand!="auto" && o.ondemand!="on" && o.ondemand!="off")
         throw std::runtime_error("--ondemand must be auto, on or off");
-    if (o.cfo_refit!="legacy" && o.cfo_refit!="auto" && o.cfo_refit!="skip")
-        throw std::runtime_error("--cfo-refit must be legacy, auto or skip");
+    if (o.cfo_refit!="legacy" && o.cfo_refit!="auto" && o.cfo_refit!="always")
+        throw std::runtime_error("--cfo-refit must be auto or always (legacy = always)");
     if (!(o.cfo_refit_skip_rad > 0.0) || !std::isfinite(o.cfo_refit_skip_rad))
         throw std::runtime_error("--cfo-refit-skip-rad must be finite and > 0");
     if (o.acq_step == 0 || o.acq_span < o.acq_step || (o.acq_span % o.acq_step) != 0)

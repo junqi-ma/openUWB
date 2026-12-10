@@ -544,7 +544,6 @@ bool sic_process_unified(
     if (cfg.sync_reps > demod_prof.cir.skip_initial_repetitions)
         demod_prof.cir.repetitions = cfg.sync_reps - demod_prof.cir.skip_initial_repetitions;
     demod_prof.frame.sfd_mode = cfg.sfd_mode ? cfg.sfd_mode : "4z2";
-    demod_prof.cfo.fast_cfo_rotation = cfg.rx_fast_cfo;
     demod_prof.decode.cmf_path = cfg.rx_fused_phr_cmf
         ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload
         : cfg.rx_fused_payload_cmf
@@ -552,8 +551,6 @@ bool sic_process_unified(
             : cfg.rx_softchip_on_demand
                 ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix
                 : openuwb::hrp::rx::CmfPathMode::LegacyDense;
-    demod_prof.cfo.refit_mode =
-        static_cast<openuwb::hrp::rx::CfoRefitMode>(cfg.cfo_refit_mode);
 
     SicUnifiedChannel channel;
 

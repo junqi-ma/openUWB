@@ -266,13 +266,9 @@ struct SicUnifiedConfig {
     bool enable_cfo = true;
 
     // Receiver (Comm Demod) Optimization Options
-    bool rx_fast_cfo = true;
     bool rx_softchip_on_demand = true;
     bool rx_fused_payload_cmf = true;
     bool rx_fused_phr_cmf = true;
-
-    // CFO kernel selection forwarded to openuwb::hrp::rx::DemodConfig.
-    int cfo_refit_mode = 0;
 
     // Kernel SIMD controls
     bool enable_b3_simd = true;

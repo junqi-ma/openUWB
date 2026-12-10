@@ -172,7 +172,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
 
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-            prof.cfo.fast_cfo_rotation = true;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
@@ -208,7 +207,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.cfo.fast_cfo_rotation = false; // test recurrence path
 
     DemodScratch scratch;
     scratch.reserve(rx.size());
@@ -216,7 +214,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
         rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
     BOOST_CHECK(res.status == DemodStatus::Success);
     BOOST_CHECK(res.payload.fcs_pass);
-    BOOST_CHECK_EQUAL(res.cfo.rotation_kernel, 0u);
+    BOOST_CHECK_EQUAL(res.cfo.rotation_kernel, 1u);
     BOOST_CHECK_CLOSE(res.cfo.cfo_hz, cfo_hz, 200.0);
     BOOST_CHECK_GT(res.stage_cfo_rotated_samples, 0u);
 }
@@ -238,7 +236,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.cfo.fast_cfo_rotation = true;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
@@ -314,7 +311,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
     {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-            prof.cfo.fast_cfo_rotation = true;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         DemodScratch scratch;
@@ -785,6 +781,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                     p.frame.sync_repetitions = reps;
                     p.cir.repetitions = reps - p.cir.skip_initial_repetitions;
                     p.frame.sfd_mode = "ieee";
+                    p.cfo.refit_skip_rad = 0.0; // exercise the full refit
                     DemodScratch scratch;
                     DemodDiagnostics diag;
                     auto r = demodulate_burst(

@@ -24,7 +24,7 @@ struct CfoRefitRun {
 
 CfoRefitRun run_cfo_refit_case(const std::vector<std::complex<float>>& iq,
                                const std::vector<std::complex<float>>& tmpl,
-                               int mode,
+                               bool force_refit,
                                double skip_rad,
                                size_t min_peaks)
 {
@@ -32,8 +32,7 @@ CfoRefitRun run_cfo_refit_case(const std::vector<std::complex<float>>& iq,
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.cfo.refit_mode = static_cast<openuwb::hrp::rx::CfoRefitMode>(mode);
-    prof.cfo.refit_skip_rad = skip_rad;
+    prof.cfo.refit_skip_rad = force_refit ? 0.0 : skip_rad;
     prof.cfo.refit_min_peaks = min_peaks;
     CfoRefitRun out;
     out.res = demodulate_burst(iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
@@ -54,7 +53,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
 
     // Legacy: both fits, both rotations.  The Stage-2 fit is published, the
     // refit replaces it, and the second rotation covers the whole window.
-    const auto legacy = run_cfo_refit_case(iq, tmpl, 0, 0.10, 64);
+    const auto legacy = run_cfo_refit_case(iq, tmpl, true, 0.10, 64);
     BOOST_REQUIRE(legacy.res.status == DemodStatus::Success);
     BOOST_CHECK(legacy.res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(legacy.res.cfo_refit_action, uint32_t(0));
@@ -65,12 +64,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
     BOOST_CHECK_EQUAL(legacy.res.cfo.cfo_hz, legacy.res.cfo_refit_hz);
     BOOST_CHECK(std::abs(legacy.res.cfo_initial_hz - legacy.res.cfo_refit_hz) < 1e4);
 
-    // Forced skip: the Stage-2 estimate survives, one rotation pass is gone,
+    // Auto skip: the Stage-2 estimate survives, one rotation pass is gone,
     // and the payload/FCS verdict is identical.
-    const auto skipped = run_cfo_refit_case(iq, tmpl, 2, 0.10, 64);
+    const auto skipped = run_cfo_refit_case(iq, tmpl, false, 1e9, 1);
     BOOST_REQUIRE(skipped.res.status == DemodStatus::Success);
     BOOST_CHECK(skipped.res.payload.fcs_pass);
-    BOOST_CHECK_EQUAL(skipped.res.cfo_refit_action, uint32_t(2));
+    BOOST_CHECK_EQUAL(skipped.res.cfo_refit_action, uint32_t(1));
     BOOST_CHECK_EQUAL(skipped.res.stage_cfo_rotation_passes, uint32_t(1));
     BOOST_CHECK_EQUAL(skipped.res.cfo.cfo_hz, skipped.res.cfo_initial_hz);
     BOOST_CHECK_EQUAL(skipped.res.cfo_refit_rotate_us, uint64_t(0));
@@ -98,7 +97,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_auto_falls_back_on_drift)
 
     // A zero drift budget can never be met, so auto must keep the legacy path
     // and report the fallback instead of silently skipping.
-    const auto strict = run_cfo_refit_case(iq, tmpl, 1, 1e-12, 64);
+    const auto strict = run_cfo_refit_case(iq, tmpl, false, 1e-12, 64);
     BOOST_REQUIRE(strict.res.status == DemodStatus::Success);
     BOOST_CHECK(strict.res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(strict.res.cfo_refit_action, uint32_t(3));
@@ -107,13 +106,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_auto_falls_back_on_drift)
 
     // A peak-count requirement the Stage-2 fit cannot satisfy must also fall
     // back (the fit only sees preamble_repetitions - 24 peaks).
-    const auto too_few = run_cfo_refit_case(iq, tmpl, 1, 1e9, 100000);
+    const auto too_few = run_cfo_refit_case(iq, tmpl, false, 1e9, 100000);
     BOOST_REQUIRE(too_few.res.status == DemodStatus::Success);
     BOOST_CHECK_EQUAL(too_few.res.cfo_refit_action, uint32_t(3));
     BOOST_CHECK_EQUAL(too_few.res.stage_cfo_rotation_passes, uint32_t(2));
 
     // A generous budget and a reachable peak count must skip.
-    const auto loose = run_cfo_refit_case(iq, tmpl, 1, 1e9, 1);
+    const auto loose = run_cfo_refit_case(iq, tmpl, false, 1e9, 1);
     BOOST_REQUIRE(loose.res.status == DemodStatus::Success);
     BOOST_CHECK(loose.res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(loose.res.cfo_refit_action, uint32_t(1));
@@ -124,20 +123,25 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_auto_falls_back_on_drift)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_legacy_default_is_unchanged)
 {
-    // The default profile must keep the pre-existing two-fit / two-rotation
-    // behaviour so every historical measurement stays comparable.
+    // The default profile is now auto (skip when the anchored fit agrees);
+    // forced refit keeps the historical two-fit / two-rotation behaviour.
     std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
 
-    const auto dflt = run_cfo_refit_case(iq, tmpl, 0, 0.10, 64);
+    const auto forced = run_cfo_refit_case(iq, tmpl, true, 0.10, 64);
+    BOOST_REQUIRE(forced.res.status == DemodStatus::Success);
+    BOOST_CHECK_EQUAL(forced.res.cfo.skipped_peaks, size_t(24));
+    BOOST_CHECK_EQUAL(forced.res.cfo.peaks_used, size_t(40));
+    BOOST_CHECK_EQUAL(forced.res.cfo_refit_action, uint32_t(0));
+    BOOST_CHECK_EQUAL(forced.res.stage_cfo_rotation_passes, uint32_t(2));
+    BOOST_CHECK(forced.res.cfo_refit_rotate_us <= forced.res.stage_sfd_cfo_refit_us);
+
+    const auto dflt = run_cfo_refit_case(iq, tmpl, false, 1e9, 1);
     BOOST_REQUIRE(dflt.res.status == DemodStatus::Success);
-    BOOST_CHECK_EQUAL(dflt.res.cfo.skipped_peaks, size_t(24));
-    BOOST_CHECK_EQUAL(dflt.res.cfo.peaks_used, size_t(40));
-    BOOST_CHECK_EQUAL(dflt.res.cfo_refit_action, uint32_t(0));
-    BOOST_CHECK_EQUAL(dflt.res.stage_cfo_rotation_passes, uint32_t(2));
-    BOOST_CHECK(dflt.res.cfo_refit_rotate_us <= dflt.res.stage_sfd_cfo_refit_us);
+    BOOST_CHECK_EQUAL(dflt.res.cfo_refit_action, uint32_t(1));
+    BOOST_CHECK_EQUAL(dflt.res.stage_cfo_rotation_passes, uint32_t(1));
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
@@ -154,7 +158,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.cfo.fast_cfo_rotation = true;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
@@ -182,29 +185,29 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
     const auto tmpl = load_reference_template();
     BOOST_REQUIRE(!tmpl.empty());
 
-    auto make = [&](int mode) {
+    auto make = [&](bool force_refit) {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-            prof.cfo.fast_cfo_rotation = true;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
-        prof.cfo.refit_mode = static_cast<openuwb::hrp::rx::CfoRefitMode>(mode);
+        prof.cfo.refit_skip_rad = force_refit ? 0.0 : 1e9;
+        prof.cfo.refit_min_peaks = 1;
         return prof;
     };
-    auto run = [&](int mode) {
+    auto run = [&](bool force_refit) {
         DemodScratch scratch;
         scratch.reserve(iq.size());
         return demodulate_burst(
-            iq.data(), iq.size(), make(mode), 1, 9984, 0, tmpl, scratch);
+            iq.data(), iq.size(), make(force_refit), 1, 9984, 0, tmpl, scratch);
     };
 
-    const auto legacy = run(0);
-    const auto single = run(2);
+    const auto legacy = run(true);
+    const auto single = run(false);
     BOOST_REQUIRE(legacy.status == DemodStatus::Success);
     BOOST_REQUIRE(single.status == DemodStatus::Success);
     BOOST_CHECK(legacy.payload.fcs_pass);
     BOOST_CHECK(single.payload.fcs_pass);
     BOOST_CHECK(single.payload.bytes == legacy.payload.bytes);
-    BOOST_CHECK_EQUAL(single.cfo_refit_action, uint32_t(2));
+    BOOST_CHECK_EQUAL(single.cfo_refit_action, uint32_t(1));
     BOOST_CHECK_EQUAL(single.stage_cfo_rotation_passes + 1,
                       legacy.stage_cfo_rotation_passes);
     BOOST_CHECK_LT(single.stage_cfo_rotated_samples, legacy.stage_cfo_rotated_samples);
@@ -396,10 +399,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p0_cfo_sweep_awgn)
     }
 }
 
-BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
+BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_coupled_default)
 {
     const auto def = openuwb::hrp::rx::DemodConfig::Default();
-    BOOST_CHECK(def.cfo.sfo_from_cfo);
     BOOST_CHECK_CLOSE(def.cfo.carrier_freq_hz, 6489.6e6, 1e-12);
 
     std::vector<std::complex<float>> iq;
@@ -422,18 +424,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_default_and_override)
                                    (1.0 + res_on.cfo.cfo_hz / p_on.cfo.carrier_freq_hz);
     BOOST_CHECK_CLOSE(res_on.timing.measured_period, expected_period, 1e-9);
 
-    // Explicit opt-out: decoupled CFO-only signal (0 ppm SFO) decodes cleanly
-    // when rx_sfo_from_cfo = false, using Stage-1 timing OLS period (~1016).
-    auto decoupled = apply_cfo_sfo_constraint(iq, kCfoHz, def.sample_rate, 0.0);
-    auto p_off = p_on;
-    p_off.cfo.sfo_from_cfo = false;
-    const auto res_off = demodulate_burst(
-        decoupled.data(), decoupled.size(), p_off, 2, 9984, 0, tmpl, scratch);
-    BOOST_CHECK(res_off.status == DemodStatus::Success);
-    BOOST_CHECK(res_off.payload.fcs_pass);
-    BOOST_CHECK_SMALL(std::abs(res_off.timing.measured_period -
-                               static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol)),
-                      0.05);
 }
 
 // ---------------------------------------------------------------------------

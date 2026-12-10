@@ -179,7 +179,7 @@ bool estimate_stage_cfo_ml(
     cfg.period_hint = peak_ref.measured_period;
     cfg.cfo_hint_hz = cfo_hint_hz;
     cfg.has_cfo_hint = has_cfo_hint;
-    cfg.sfo_from_cfo = profile.cfo.sfo_from_cfo;
+    cfg.sfo_from_cfo = true;
     cfg.carrier_freq_hz = profile.cfo.carrier_freq_hz;
     cfg.sample_rate_hz = profile.sample_rate;
     cfg.max_abs_cfo_hz = 0.0;
@@ -367,28 +367,22 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         static_cast<double>(refit_span) / profile.sample_rate);
     res.cfo_refit_span_samples = refit_span;
     res.cfo_refit_phase_drift_rad = refit_drift_rad;
-    bool want_skip = false;
-    uint32_t skip_action = 0;
-    if (profile.cfo.refit_mode == CfoRefitMode::Skip) {
-        want_skip = true;
-        skip_action = 2;
-    } else if (profile.cfo.refit_mode == CfoRefitMode::Auto) {
-        want_skip =
-            sync_state.stage2_cfo.peaks_used >= profile.cfo.refit_min_peaks &&
-            refit_drift_rad <= profile.cfo.refit_skip_rad;
-        skip_action = 1;
-    }
+    const bool force_refit = profile.cfo.refit_skip_rad <= 0.0;
+    const bool want_skip =
+        !force_refit &&
+        sync_state.stage2_cfo.peaks_used >= profile.cfo.refit_min_peaks &&
+        refit_drift_rad <= profile.cfo.refit_skip_rad;
     if (want_skip &&
         sync_state.predicted_span.covers_with_cfo(
             sec_range, sync_state.stage2_cfo.cfo_hz, 0)) {
         // Keep the Stage-2 estimate: pass 1 already applied it to the whole
         // predicted span, which provably contains [sec_range.lo, sec_range.hi).
         res.cfo = sync_state.stage2_cfo;
-        res.cfo_refit_action = skip_action;
+        res.cfo_refit_action = 1;
         sync_state.derotated_span = sync_state.predicted_span;
         return true;
     }
-    if (profile.cfo.refit_mode != CfoRefitMode::Always)
+    if (!force_refit)
         res.cfo_refit_action = 3; // requested skip, fell back (fail-closed)
     const RotationStepResult rot2 = rotate_window_range(
         rx, n, profile, res.cfo.cfo_hz, sec_range, 2u, scratch, res);
@@ -438,7 +432,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
         const size_t margin = (n_rep >= 16) ? std::min<size_t>(32, n_rep / 8) : 0;
         size_t ml_begin = margin;
         size_t ml_end = n_rep - margin;
-        if (profile.cfo.refit_mode == CfoRefitMode::Always && n_rep >= 64 && ml_end > ml_begin) {
+        if (profile.cfo.refit_skip_rad <= 0.0 && n_rep >= 64 && ml_end > ml_begin) {
             const size_t interior = ml_end - ml_begin;
             const size_t window = std::min<size_t>(64, interior);
             ml_begin += (interior - window) / 2;
@@ -457,8 +451,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
             res.status = DemodStatus::CfoFailed;
             return false;
         }
-        if (profile.cfo.sfo_from_cfo &&
-            profile.cfo.carrier_freq_hz > 0.0 &&
+        if (profile.cfo.carrier_freq_hz > 0.0 &&
             std::isfinite(profile.cfo.carrier_freq_hz) &&
             std::isfinite(res.cfo.cfo_hz)) {
             const double nominal_period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
@@ -626,7 +619,7 @@ bool anchor_and_verify_final_sfd(
     // coupled crystal SFO = -CFO/fc, so this period is exact to the CFO
     // accuracy and is far better conditioned than the Stage-1 OLS period
     // (which the old 40-symbol tail fit could not improve).
-    if (profile.cfo.sfo_from_cfo && profile.cfo.carrier_freq_hz > 0.0 &&
+    if (profile.cfo.carrier_freq_hz > 0.0 &&
         std::isfinite(profile.cfo.carrier_freq_hz) && res.cfo.ok &&
         std::isfinite(res.cfo.cfo_hz)) {
         const double denom = 1.0 + res.cfo.cfo_hz / profile.cfo.carrier_freq_hz;

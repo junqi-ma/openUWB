@@ -75,13 +75,6 @@ inline bool cmf_uses_fused_phr(CmfPathMode m)
     return m == CmfPathMode::FusedPhrAndPayload;
 }
 
-/// SFD-anchored CFO refit policy.
-enum class CfoRefitMode : int {
-    Always = 0, // Legacy: always refit and run the second derotation
-    Auto = 1,   // Skip second derotation when Stage-2 fit agrees within refit_skip_rad
-    Skip = 2    // Skip second derotation (range containment check still enforced)
-};
-
 struct TimingConfig {
     SyncStrategy sync_strategy = SyncStrategy::Acquire;
     double period_tolerance_pct = 2.0; // SYNC period deviation tolerance
@@ -105,11 +98,11 @@ struct TimingConfig {
 struct CfoConfig {
     size_t skip_initial_repetitions = 24;
     size_t min_fit_repetitions = 32;
-    bool fast_cfo_rotation = false;
-    CfoRefitMode refit_mode = CfoRefitMode::Always;
+    // Auto refit/skip budget.  <= 0 forces the SFD-anchored refit + second
+    // derotation; > 0 skips the second pass when the Stage-2 fit agrees within
+    // this residual phase budget.
     double refit_skip_rad = 0.10;
     size_t refit_min_peaks = 64;
-    bool sfo_from_cfo = true;
     double carrier_freq_hz = 6489.6e6; // IEEE 802.15.4a/z CH5 default (Hz)
     bool locked_zero = false;          // monostatic slow-time phase lock
 };
@@ -175,9 +168,6 @@ struct DemodConfig {
         cfg.frame = std::move(frame_params);
         cfg.realtime_kernels = true;
         cfg.decode.cmf_path = CmfPathMode::FusedPhrAndPayload;
-        cfg.cfo.fast_cfo_rotation = true;
-        cfg.cfo.sfo_from_cfo = true;
-        cfg.cfo.refit_mode = CfoRefitMode::Auto;
         return cfg;
     }
 };

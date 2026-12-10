@@ -257,17 +257,11 @@ void derotate_cfo_range(const std::complex<float>* rx,
             std::memcpy(scratch.derotated.data() + lo,
                         rx + lo,
                         (hi - lo) * sizeof(std::complex<float>));
-            rotation_kernel = profile.cfo.fast_cfo_rotation ? 1 : 0;
-        } else if (profile.cfo.fast_cfo_rotation) {
-            derotate_range_block(scratch.derotated.data(), rx, n, lo, hi, w);
-            rotation_kernel = 1;
         } else {
-            derotate_range_recurrence(scratch.derotated.data(), rx, n, lo, hi, w);
-            rotation_kernel = 0;
+            derotate_range_block(scratch.derotated.data(), rx, n, lo, hi, w);
         }
-    } else {
-        rotation_kernel = profile.cfo.fast_cfo_rotation ? 1 : 0;
     }
+    rotation_kernel = 1;
     rotate_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - cfo_rotate_begin).count());

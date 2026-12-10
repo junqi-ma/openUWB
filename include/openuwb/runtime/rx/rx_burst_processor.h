@@ -22,7 +22,6 @@ namespace openuwb::runtime::rx {
 
 inline void apply_realtime_sic_fast_defaults(sic::SicUnifiedConfig& sc)
 {
-    sc.cfo_refit_mode = 1; // auto
 }
 
 // Identity and coordinates carried from planning through completion. Native

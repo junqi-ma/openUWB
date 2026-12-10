@@ -47,7 +47,6 @@ try {
         ? p.frame.sync_repetitions - p.cir.skip_initial_repetitions : p.frame.sync_repetitions;
     p.frame.sfd_mode = argv[6];
     p.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    p.cfo.fast_cfo_rotation = true;
     p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     bool sfd_probe = false;
     if (par_experiment) {

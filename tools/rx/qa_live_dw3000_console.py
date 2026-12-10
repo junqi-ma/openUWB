@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     count = round(737.28e6 * .006)
     iq = array('i', [0]) * count
     start = round(737.28e6 * .001)
-    add_preamble(iq, start, 160)
+    add_preamble(iq, start, 200)
     with path.open('wb') as f:
         iq.tofile(f)
     command = [binary, '--replay', str(path), '--summary', '1']
@@ -416,7 +416,7 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     ov_iq = array('i', [0]) * ov_count
     for k in range(10):
         b_start = round(737.28e6 * (0.001 + k * 0.0011))
-        add_preamble(ov_iq, b_start, 160)
+        add_preamble(ov_iq, b_start, 200)
     with overload_path.open('wb') as f:
         ov_iq.tofile(f)
 

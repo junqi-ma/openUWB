@@ -124,7 +124,6 @@ struct LiveRxConfig {
     double tone_period_ms = 20.0;   // model update cadence (diagnostic sweep)
     double tone_training_ms = 0.5;  // training window at each period start
     bool fused = true;       // fused payload + PHR CMF/despread (`off` is deprecated)
-    bool sfo_from_cfo = true; // derive chip/symbol period from Stage-2 CFO (-cfo/freq)
     // Integer chip-grid admission tolerance in ppm.  Defaults to the physical
     // ceiling (1 sample of drift over the 127 B payload); see
     // openuwb::hrp::rx::DemodConfig::fused_gate_ppm for why a tighter gate is counterproductive.
@@ -135,10 +134,9 @@ struct LiveRxConfig {
     // and fell back to the full stream, costing +7.3% demod for nothing.
     std::string ondemand = "auto";
     bool ondemand_resolved = false; // set from --ondemand/--fused in main
-    // SFD-anchored CFO refit policy: legacy | auto | skip.  See
-    // openuwb::hrp::rx::DemodConfig::cfo_refit_mode.  Default legacy keeps the pre-existing
-    // two-pass behaviour bit-identical.
-    std::string cfo_refit = "legacy";
+    // SFD-anchored CFO refit policy: auto | always (legacy = always).  Auto
+    // reuses pass 1 when the anchored fit agrees within this radian budget.
+    std::string cfo_refit = "auto";
     double cfo_refit_skip_rad = 0.10;
     size_t cfo_refit_min_peaks = 64;
     // Streaming autocorrelation acquisition window & thresholds.

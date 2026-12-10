@@ -249,7 +249,6 @@ openuwb::hrp::rx::DemodConfig make_profile(size_t reps)
     openuwb::hrp::rx::DemodConfig prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.code_index = 9;
     prof.frame.sync_repetitions = reps;
-    prof.cfo.sfo_from_cfo = true; // coupled CFO/SFO is the default physical model
     return prof;
 }
 
@@ -531,7 +530,6 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_multipath_no_tap_hopping)
     // ---- 4a: exact integer grid (no SFO) --------------------------------
     {
         openuwb::hrp::rx::DemodConfig prof = make_profile(kRefitPreamble);
-        prof.cfo.sfo_from_cfo = false;
         const double period = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
         double max_err = 0.0;
         for (size_t run = 0; run < kRuns; ++run) {
@@ -663,7 +661,6 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
     // --- Decoupled ---------------------------------------------------------
     {
         openuwb::hrp::rx::DemodConfig prof = make_profile(kRefitPreamble);
-        prof.cfo.sfo_from_cfo = false;
         constexpr int64_t kOrigin = 512;
         constexpr double kCfo = 30000.0;
         constexpr double kSfoPpm = 200.0; // symbol-period relative deviation

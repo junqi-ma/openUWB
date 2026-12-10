@@ -115,14 +115,12 @@ int run_live_rx(const LiveRxConfig& o)
         : (o.ondemand_resolved
             ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix
             : openuwb::hrp::rx::CmfPathMode::LegacyDense);
-    acq.cfo.sfo_from_cfo = o.sfo_from_cfo;
     acq.cfo.carrier_freq_hz = o.freq;
     apps::apply_bpm_ablation(acq, true);
     acq.decode.fused_gate_ppm = o.fused_gate_ppm;
-    acq.cfo.refit_mode = (o.cfo_refit == "auto") ? openuwb::hrp::rx::CfoRefitMode::Auto
-                       : (o.cfo_refit == "skip") ? openuwb::hrp::rx::CfoRefitMode::Skip
-                                                 : openuwb::hrp::rx::CfoRefitMode::Always;
-    acq.cfo.refit_skip_rad = o.cfo_refit_skip_rad;
+    acq.cfo.refit_skip_rad = (o.cfo_refit == "always" || o.cfo_refit == "legacy")
+        ? 0.0
+        : o.cfo_refit_skip_rad;
     acq.cfo.refit_min_peaks = o.cfo_refit_min_peaks;
     acq.decode.stop_after_sfd = (o.stop_after_sfd == "on");
     acq.decode.stop_after_cir = (o.stop_after_cir == "on");
@@ -248,8 +246,6 @@ int run_live_rx(const LiveRxConfig& o)
         sc.sub_roi_hi = 0;
         sc.observed_end_sample = 0;
         openuwb::runtime::rx::apply_realtime_sic_fast_defaults(sc);
-        sc.cfo_refit_mode = (o.cfo_refit == "auto") ? 1
-                          : (o.cfo_refit == "skip") ? 2 : 0;
     }
 
     // ---- optional CIR UDP export ----------------------------------------

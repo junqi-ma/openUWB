@@ -149,8 +149,7 @@ void derotate_range_scalar(std::complex<float>* dst,
                            double w);
 
 // dst[i] = src[i] * exp(-j*w*i) for absolute i, w in rad/sample.
-// Replaces the legacy scalar four-chain rotation in stage_cfo when
-// profile.cfo.fast_cfo_rotation is enabled.  dst may not alias src.
+// The production CFO derotation kernel.  dst may not alias src.
 void derotate_block(std::vector<std::complex<float>>& dst,
                     const std::complex<float>* src,
                     std::size_t n,

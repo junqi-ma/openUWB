@@ -234,7 +234,7 @@ SampleRange compute_predicted_single_pass_range(
     const TimingResult& initial_timing,
     const SampleRange& sfd1_range)
 {
-    if (profile.cfo.refit_mode == CfoRefitMode::Always)
+    if (profile.cfo.refit_skip_rad <= 0.0)
         return SampleRange{};
     if (profile.decode.stop_after_sfd || profile.decode.stop_after_cir) {
         const int64_t slack =

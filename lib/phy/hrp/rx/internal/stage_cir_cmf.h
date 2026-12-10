@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
+#include "stage_sfd.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -346,7 +346,7 @@ inline void rescale_prefix(std::vector<float>& chips,
 
 
 
-#include <openuwb/phy/hrp/rx/detail/cir_fir_simd.h>
+#include "cir_fir_simd.h"
 
 #include <chrono>
 #include <limits>

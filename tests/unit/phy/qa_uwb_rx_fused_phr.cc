@@ -1,4 +1,4 @@
-#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
+#include "internal/stage_decode.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Independent QA for the experimental fused PHR CMF/PN-despread path.
@@ -25,9 +25,9 @@
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include "internal/stage_cir_cmf.h"
 
-#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
+#include "internal/stage_decode.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
 
 #include <algorithm>

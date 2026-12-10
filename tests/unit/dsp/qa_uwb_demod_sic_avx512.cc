@@ -27,8 +27,8 @@
 
 #include <openuwb/dsp/simd_kernels_avx512.h>
 #include <openuwb/support/kernel_backend.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include "internal/stage_cir_cmf.h"
+#include "internal/stage_timing.h"
 #include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>
 

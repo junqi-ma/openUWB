@@ -217,6 +217,8 @@ elseif(UWB_DEV_SCOPE STREQUAL "radar")
 endif()
 if(_uwb_dsp_sources)
     add_executable(openuwb_test_dsp ${_uwb_dsp_sources})
+    target_include_directories(openuwb_test_dsp PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     target_link_libraries(openuwb_test_dsp PRIVATE openuwb_dsp)
     openuwb_create_test_binary(openuwb_test_dsp PCH simd)
     foreach(_src IN LISTS _uwb_dsp_sources)
@@ -278,6 +280,8 @@ if(NOT TARGET openuwb_sic)
 endif()
 if(_uwb_phy_sources)
     add_executable(openuwb_test_phy ${_uwb_phy_sources})
+    target_include_directories(openuwb_test_phy PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     target_link_libraries(openuwb_test_phy PRIVATE
         openuwb_phy_hrp openuwb_test_common)
     if(TARGET openuwb_sic)
@@ -376,6 +380,8 @@ if(UWB_ENABLE_RADAR AND TARGET openuwb_sensing)
         ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_sfd_core.cc
         ${UWB_UNIT_DIR}/sensing/qa_uwb_radar_timing_core.cc)
     add_executable(openuwb_test_sensing ${_uwb_sensing_sources})
+    target_include_directories(openuwb_test_sensing PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     target_link_libraries(openuwb_test_sensing PRIVATE openuwb_sensing)
     openuwb_create_test_binary(openuwb_test_sensing)
     foreach(_src IN LISTS _uwb_sensing_sources)
@@ -464,6 +470,8 @@ if(UWB_DEV_SCOPE STREQUAL "all" AND
 endif()
 if(_uwb_runtime_sources)
     add_executable(openuwb_test_runtime ${_uwb_runtime_sources})
+    target_include_directories(openuwb_test_runtime PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     foreach(_lib IN ITEMS openuwb_runtime_core openuwb_runtime_tx
             openuwb_runtime_rx openuwb_runtime_sensing uwb_tx_cli)
         if(TARGET ${_lib})
@@ -520,6 +528,8 @@ if(UWB_BUILD_EXPERIMENTS AND TARGET openuwb_runtime_rx AND TARGET openuwb_sic)
         ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_cfo_diag.cc
         ${UWB_UNIT_DIR}/sic/qa_uwb_fullpacket_payload_cache.cc)
     add_executable(openuwb_test_legacy ${_uwb_legacy_sources})
+    target_include_directories(openuwb_test_legacy PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     target_link_libraries(openuwb_test_legacy PRIVATE
         openuwb_runtime_rx openuwb_phy_hrp openuwb_sic)
     openuwb_create_test_binary(openuwb_test_legacy PCH simd)
@@ -763,6 +773,8 @@ if(UWB_BUILD_EXPERIMENTS AND UWB_ENABLE_BENCHMARKS)
     # bit-identity gate against the AVX2 reference for every AVX-512 candidate.
     add_executable(bench_demod_sic_kernels
         ${UWB_BENCH_DIR}/bench_demod_sic_kernels.cc)
+    target_include_directories(bench_demod_sic_kernels PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
     target_link_libraries(bench_demod_sic_kernels openuwb_runtime_rx)
     uwb_simd_apply(bench_demod_sic_kernels)
 endif()

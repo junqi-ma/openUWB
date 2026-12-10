@@ -50,7 +50,7 @@ FIXED_SOURCES = (
     "include/openuwb/sic/discrete_cir_sic.h",
     "lib/sic/uwb_preamble_sic_core.cc",
     "include/openuwb/phy/hrp/tx/modulator.h",
-    "include/openuwb/phy/hrp/rx/detail/stage_aggregate.h",
+    "lib/phy/hrp/rx/internal/stage_aggregate.h",
 )
 DISCOVERED_SOURCES = ("lib/*/*discrete*.cc", "lib/*discrete*.cc",
                       "include/openuwb/*/*discrete*.h",

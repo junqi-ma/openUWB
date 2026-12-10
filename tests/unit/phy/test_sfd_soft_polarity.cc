@@ -16,8 +16,8 @@
 #include "common/test_fixtures.h"
 #include "demod_core_test_helpers.h"
 
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
-#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
+#include "internal/stage_cfo.h"
+#include "internal/stage_sfd.h"
 
 #include <algorithm>
 #include <cmath>

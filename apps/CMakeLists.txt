@@ -111,6 +111,7 @@ uwb_simd_apply(fixed_tone_cancel_replay)
 # so an installed binary never depends on a source checkout / old build tree.
 # Offline decoder shares the compiled packet entry point and ISA configuration.
 add_executable(uwb_dw3000_decode ${CMAKE_SOURCE_DIR}/tools/rx/decode_dw3000_packets.cc)
+target_include_directories(uwb_dw3000_decode PRIVATE ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
 target_link_libraries(uwb_dw3000_decode openuwb_phy_hrp Threads::Threads)
 uwb_simd_apply(uwb_dw3000_decode)
 

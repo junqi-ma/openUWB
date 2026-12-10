@@ -86,6 +86,7 @@ if grep -rnE '#[[:space:]]*include[[:space:]]*[<"][^>"]*(immintrin|x86intrin|mmi
     exit 1
 fi
 for h in openuwb/radio/fake_trx_echo_backend.h openuwb/radio/fake_tx_burst_sink.h \
+         openuwb/phy/hrp/rx/detail \
          openuwb/phy/hrp/rx/detail/stage_cir_cmf.h \
          openuwb/dsp/cir_fir_simd.h openuwb/phy/hrp/rx/detail/cir_fir_simd.h; do
     if [ -e "$INCDIR/$h" ]; then

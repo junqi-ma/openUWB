@@ -1,7 +1,7 @@
 // Offline DW3000 SC16 windows -> existing 65/48 resampler -> full C++ demod.
 // No UHD device, GNU Radio scheduler, or CFO skip workaround.
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
+#include "internal/stage_sfd.h"
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <fstream>

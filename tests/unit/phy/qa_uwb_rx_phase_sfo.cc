@@ -1,4 +1,4 @@
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include "internal/stage_cfo.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Independent QA for the PHR pilot phase/CFO refinement and the 8-phase

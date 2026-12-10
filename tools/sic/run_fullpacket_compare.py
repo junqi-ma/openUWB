@@ -106,7 +106,7 @@ def provenance(binary, build, env, rx_pipeline, reconstruction):
         "lib/sic/uwb_fullpacket_sic_core.cc",
         "lib/sic/uwb_preamble_sic_core.cc",
         "include/openuwb/phy/hrp/tx/modulator.h",
-        "include/openuwb/phy/hrp/rx/detail/stage_aggregate.h")]
+        "lib/phy/hrp/rx/internal/stage_aggregate.h")]
     sources.extend([VERIFIER, Path(__file__).resolve()])
     return dict(schema="fullpacket-experiment-provenance/1",
                 created_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),

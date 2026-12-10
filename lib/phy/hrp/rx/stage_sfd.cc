@@ -9,9 +9,9 @@
 //       path,
 //   S3  zero-allocation discrete grid (flat scratch slices) and a
 //       batch-derived sliding window energy.
-#include <openuwb/phy/hrp/rx/detail/stage_sfd.h>
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include "internal/stage_sfd.h"
+#include "internal/stage_timing.h"
+#include "internal/stage_cfo.h"
 
 #include <algorithm>
 #include <array>
@@ -358,6 +358,8 @@ bool stage_sfd(const std::complex<float>* rx,
             for (size_t lag = 0; lag < lag_count; ++lag)
                 score_lag(lag, sfd_dot(j_lo + lag), (lag & 1u) == 0u);
         }
+        if (out.coarse_correlations == 0)
+            ++out.coarse_correlations;
         if (out.fine_correlations == 0)
             ++out.fine_correlations;
         bool window_passed = !par_only && (window_best >= profile.cir.sfd_detection_threshold);

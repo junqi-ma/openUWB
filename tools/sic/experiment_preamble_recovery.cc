@@ -2,7 +2,7 @@
 // mixtures and scoring; the online SIC receives public templates and coarse ROI.
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <algorithm>
 #include <cmath>

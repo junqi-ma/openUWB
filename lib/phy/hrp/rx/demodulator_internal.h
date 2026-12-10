@@ -3,8 +3,8 @@
 // Not installed; included only by demodulator*.cc.
 #pragma once
 
-#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include "internal/execution_plan.h"
+#include "internal/stage_aggregate.h"
 
 #include <chrono>
 #include <complex>

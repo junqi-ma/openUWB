@@ -3,7 +3,7 @@
 // and the SIMD kernel-equivalence/microbench cases.
 #include "demod_core_test_helpers.h"
 
-#include <openuwb/phy/hrp/rx/detail/cir_fir_simd.h>
+#include "internal/cir_fir_simd.h"
 #include <chrono>
 #include <iostream>
 

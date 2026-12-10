@@ -37,7 +37,7 @@ std::string quote(const std::string& s) { std::ostringstream o;o<<'"';for(char c
 struct Options {fs::path input,out; size_t repeat=0,warmup=0; double rate=0,seconds=10;std::string mode="both",reconstruction="full";bool dump=false;
  double lambda=1e-6,peak_floor=0.15;int64_t lag_lo=-8;size_t tap_count=64,peak_min_spacing=5,active_radius=1;
  bool tap_count_set=false;
-rx_diagnose_fir_segments=false;
+ bool rx_diagnose_fir_segments=false;
  bool sparse_pulse_reconstruct=false;};
 struct RxDiag {
  uint64_t sfd_bootstrap_us=0,sfd_cfo_refit_us=0,sfd_final_us=0,sfd_other_us=0;

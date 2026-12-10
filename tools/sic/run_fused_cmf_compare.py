@@ -313,10 +313,10 @@ def main() -> int:
                     for path in [
                         ROOT / "tests/benchmarks/benchmark_fullpacket_compare.cc",
                         ROOT / "include/openuwb/phy/hrp/rx/demodulator.h",
-                        ROOT / "include/openuwb/phy/hrp/rx/detail/stage_aggregate.h",
+                        ROOT / "lib/phy/hrp/rx/internal/stage_aggregate.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_config.h",
-                        ROOT / "include/openuwb/phy/hrp/rx/detail/stage_cir_cmf.h",
+                        ROOT / "lib/phy/hrp/rx/internal/stage_cir_cmf.h",
                         ROOT / "tests/unit/phy/qa_uwb_rx_fused_cmf.cc",
                         Path(__file__).resolve(),
                     ] if path.is_file()},

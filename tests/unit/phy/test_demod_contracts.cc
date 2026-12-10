@@ -3,8 +3,8 @@
 #include <boost/test/unit_test.hpp>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
-#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include "internal/execution_plan.h"
+#include "internal/stage_aggregate.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>

@@ -13,7 +13,8 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
+#include "internal/stage_decode.h"
 #include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>

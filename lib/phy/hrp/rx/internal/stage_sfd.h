@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
+#include "stage_timing.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <cmath>

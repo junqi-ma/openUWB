@@ -97,10 +97,16 @@ BASEBAND_IO_RE = re.compile(
     r"\bstd::getenv\b|\bgetenv\s*\(|\bfopen\s*\(|\bstd::filesystem\b"
 )
 
-# Internal RX stage headers are private to the PHY implementation and its
-# single-stage QA; no other domain or installed consumer may include them.
+# Internal RX stage headers now live under lib/phy/hrp/rx/internal/ and are
+# private to the PHY RX implementation and white-box tests; include/openuwb/phy/hrp/rx/detail/
+# must not exist and no code anywhere may include openuwb/phy/hrp/rx/detail/*.
 DETAIL_INC_RE = re.compile(
     r'#\s*include\s+[<"]openuwb/phy/hrp/rx/detail/[^>"]+[>"]'
+)
+RX_INTERNAL_INC_RE = re.compile(
+    r'#\s*include\s+[<"](?:lib/phy/hrp/rx/internal/[^>"]+|'
+    r'internal/(?:cir_fir_simd|execution_plan|stage_aggregate|stage_cfo|'
+    r'stage_cir_cmf|stage_decode|stage_sfd|stage_timing)\.h)[>"]'
 )
 
 # TX internal implementation headers are private to phy/hrp/tx and dedicated
@@ -398,17 +404,29 @@ def check_repo(root: Path) -> list[str]:
                     f"{line.strip()}"
                 )
 
-    # 4d. Private RX detail headers must not leak across domains/apps.
-    for rel, path in iter_cpp_files(root, ("include", "lib", "apps")):
-        if rel.startswith("include/openuwb/phy/hrp/rx/") or rel.startswith(
-            "lib/phy/hrp/rx/"
-        ) or (rel.startswith("lib/phy/hrp/uwb_demod_")):
-            continue
+    # 4d. Retired include/openuwb/phy/hrp/rx/detail/ must not exist, and
+    # private lib/phy/hrp/rx/internal/ headers must not leak across domains/apps.
+    if (root / "include/openuwb/phy/hrp/rx/detail").exists():
+        errors.append(
+            "[DETAIL] include/openuwb/phy/hrp/rx/detail/ must not exist "
+            "(RX internal headers live in lib/phy/hrp/rx/internal/)"
+        )
+    for rel, path in iter_cpp_files(root, ("include", "lib", "apps", "tests")):
         text = path.read_text(encoding="utf-8", errors="ignore")
         for lineno, line in enumerate(text.splitlines(), 1):
             if DETAIL_INC_RE.search(line):
                 errors.append(
-                    f"[DETAIL] {rel}:{lineno}: private RX detail include outside PHY RX: "
+                    f"[DETAIL] {rel}:{lineno}: retired RX detail include: "
+                    f"{line.strip()}"
+                )
+    for rel, path in iter_cpp_files(root, ("include", "lib", "apps")):
+        if rel.startswith("lib/phy/hrp/rx/"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if RX_INTERNAL_INC_RE.search(line):
+                errors.append(
+                    f"[DETAIL] {rel}:{lineno}: private RX internal include outside PHY RX: "
                     f"{line.strip()}"
                 )
 

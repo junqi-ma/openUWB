@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
-#include <openuwb/phy/hrp/rx/detail/stage_decode.h>
+#include "stage_cfo.h"
+#include "stage_decode.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>

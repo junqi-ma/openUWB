@@ -2,7 +2,7 @@
 #pragma once
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include "execution_plan.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <openuwb/phy/hrp/rx/demod_result.h>

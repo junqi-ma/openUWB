@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
-#include <openuwb/phy/hrp/rx/detail/execution_plan.h>
+#include "internal/stage_aggregate.h"
+#include "internal/stage_cir_cmf.h"
+#include "internal/execution_plan.h"
 
 #include <algorithm>
 #include <chrono>

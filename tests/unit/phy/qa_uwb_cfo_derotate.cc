@@ -34,7 +34,7 @@
 
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cfo.h>
+#include "internal/stage_cfo.h"
 
 #include "openuwb/dsp/vec_ops.h"
 

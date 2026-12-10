@@ -8,7 +8,7 @@
 #include <complex>
 #include <cmath>
 #include "window_diag_state.h"
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/dsp/fixed_tone_canceller.h>

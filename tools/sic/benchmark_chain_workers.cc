@@ -3,7 +3,7 @@
 #include <openuwb/sic/sic_unified.h>
 #include <openuwb/sensing/radar_cir_core.h>
 #include <openuwb/dsp/rational_resampler.h>
-#include <openuwb/phy/hrp/rx/detail/stage_aggregate.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>

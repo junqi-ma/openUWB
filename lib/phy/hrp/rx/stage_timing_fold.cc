@@ -5,8 +5,8 @@
 // changed and tested without rebuilding the Stage-1 orchestration unit.
 // Every buffer used on the hot path is caller-owned (DemodScratch) so a warm
 // packet performs no heap allocation.
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include "internal/stage_timing.h"
+#include "internal/stage_cir_cmf.h"
 
 #include <algorithm>
 #include <array>

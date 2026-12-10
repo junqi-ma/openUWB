@@ -5,8 +5,8 @@
 // uwb_demod_timing.cc but are shared by the whole RX pipeline, so they get
 // their own translation unit.  ISA dispatch (AVX2 / AVX-512 / scalar) and the
 // compile-time ISA selection are unchanged bit-for-bit.
-#include <openuwb/phy/hrp/rx/detail/stage_timing.h>
-#include <openuwb/phy/hrp/rx/detail/stage_cir_cmf.h>
+#include "internal/stage_timing.h"
+#include "internal/stage_cir_cmf.h"
 #include <openuwb/support/hash.h>
 #include <openuwb/support/simd_config.h>
 

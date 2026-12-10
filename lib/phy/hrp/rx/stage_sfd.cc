@@ -120,15 +120,15 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
         detail::prepare_sparse_sync_template(profile, sym, scratch);
     if (!sparse_tmpl && template_wf.size() < sym)
         return false;
-    const bool fast = profile.realtime_kernels;
-    if (!sparse_tmpl && fast &&
+    constexpr bool fast = true;
+    if (!sparse_tmpl &&
         (!scratch.real_sync_template.is_real ||
          scratch.real_sync_template.length != sym)) {
         build_real_sync_template(template_wf, scratch.real_sync_template);
     }
     const bool use_real_sfd_fast =
-        sparse_tmpl || (fast && scratch.real_sync_template.is_real);
-    if (sparse_tmpl || fast) {
+        sparse_tmpl || scratch.real_sync_template.is_real;
+    {
         float sfd_norm_sq = 0.0f;
         for (int8_t s : sfd_sequence)
             sfd_norm_sq += static_cast<float>(s * s);
@@ -140,25 +140,20 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
     }
 
     if (!use_real_sfd_fast) {
-        if (fast) {
-            const uint64_t key = sfd_template_key(template_wf, sfd_sequence);
-            if (key != scratch.sfd_template_key ||
-                scratch.sfd_template.size() != len * sym) {
-                build_sfd_template(template_wf, sfd_sequence,
-                                          scratch.sfd_template);
-                scratch.sfd_template_key =
-                    (scratch.sfd_template.size() == len * sym) ? key : 0;
-            }
-            sfd_tmpl = scratch.sfd_template.data();
-            sfd_len = scratch.sfd_template.size();
-        } else {
-            build_sfd_template(template_wf, sfd_sequence, scratch.corr);
-            sfd_tmpl = scratch.corr.data();
-            sfd_len = scratch.corr.size();
+        const uint64_t key = sfd_template_key(template_wf, sfd_sequence);
+        if (key != scratch.sfd_template_key ||
+            scratch.sfd_template.size() != len * sym) {
+            build_sfd_template(template_wf, sfd_sequence,
+                                      scratch.sfd_template);
+            scratch.sfd_template_key =
+                (scratch.sfd_template.size() == len * sym) ? key : 0;
         }
+        sfd_tmpl = scratch.sfd_template.data();
+        sfd_len = scratch.sfd_template.size();
         if (sfd_len == 0)
             return false;
     }
+    (void)fast;
 
     out.sfd_tmpl = sfd_tmpl;
     out.sfd_len = sfd_len;
@@ -205,9 +200,7 @@ bool stage_sfd(const std::complex<float>* rx,
     // The fallback uses the full complex SFD template. The fast search
     // correlates a folded window against a single SYNC symbol instead.
     auto sfd_dot = [&](size_t j) {
-        return profile.realtime_kernels
-            ? conjugate_dot(rx + j, sfd_tmpl, sfd_len)
-            : detail::conjugate_dot_scalar(rx + j, sfd_tmpl, sfd_len);
+        return conjugate_dot(rx + j, sfd_tmpl, sfd_len);
     };
 
     // MATLAB strategy (refineTimingWithNsSfd): SFD start = preamble start +

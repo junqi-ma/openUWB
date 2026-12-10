@@ -47,7 +47,6 @@ try {
         ? p.frame.sync_repetitions - p.cir.skip_initial_repetitions : p.frame.sync_repetitions;
     p.frame.sfd_mode = argv[6];
     p.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     bool sfd_probe = false;
     if (par_experiment) {
         const std::string par = argv[9];
@@ -57,7 +56,6 @@ try {
             (strategy != "acquire" && strategy != "locked" && strategy != "sfd-probe"))
             throw std::runtime_error("Invalid PAR mode or synchronization strategy");
         // Use the same detection and decode settings as the live replay.
-        p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         (void)par;
         sfd_probe = strategy == "sfd-probe";
         if (strategy == "locked") {

@@ -85,7 +85,6 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--tone-period-ms") o.tone_period_ms=cli_require_double(key, value().c_str());
         else if (key=="--tone-training-ms") o.tone_training_ms=cli_require_double(key, value().c_str());
         else if (key=="--fused") o.fused=(value()!="off");
-        else if (key=="--fused-gate-ppm") o.fused_gate_ppm=cli_require_double(key, value().c_str());
         else if (key=="--ondemand") o.ondemand=value();
         else if (key=="--cfo-refit") o.cfo_refit=value();
         else if (key=="--cfo-refit-skip-rad") o.cfo_refit_skip_rad=cli_require_double(key, value().c_str());
@@ -215,13 +214,6 @@ void validate_live_rx_config(LiveRxConfig& o)
     if (o.tone_when_locked == "window" && o.mode == "timed")
         throw std::runtime_error(
             "--tone-when-locked window is not supported with --mode timed");
-    // The gate is a drift budget: above the physical ceiling (1 sample over the
-    // 127 B payload = 6.5 ppm) the integer grid cannot stay on the correlation
-    // peak, so accepting it would produce silently wrong soft chips.
-    if (!(o.fused_gate_ppm > 0.0) || !std::isfinite(o.fused_gate_ppm) ||
-        o.fused_gate_ppm > openuwb::hrp::rx::kIntegerGridCeilingPpm)
-        throw std::runtime_error("--fused-gate-ppm must be in (0, 6.468] "
-                                 "(1 sample of drift over the 127 B payload)");
     if (!o.fused) {
         UWB_LOG_WARN("openuwb_rx",
                      "Warning: --fused off is deprecated; --fused on is the "

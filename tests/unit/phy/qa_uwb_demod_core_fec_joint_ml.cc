@@ -172,8 +172,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_a2_full_pipeline_range_cfo)
 
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
         DemodScratch scratch;
         scratch.reserve(rx.size());
@@ -236,8 +234,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
     DemodScratch scratch;
     scratch.reserve(rx.size());
@@ -292,27 +288,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
         }
     };
 
-    // Legacy payload backend.
+    // Fused CMF payload backend (the sole unified path).
     {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-            prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
-        DemodScratch scratch;
-        scratch.reserve(iq.size());
-        auto res = demodulate_burst(
-            iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
-        check_partition(res, "legacy");
-        BOOST_CHECK_GE(res.stage_payload_legacy_calls, 1u);
-        BOOST_CHECK_EQUAL(res.stage_payload_fused_calls, 0u);
-    }
-
-    // Fused CMF payload backend (the live default).
-    {
-        auto prof = openuwb::hrp::rx::DemodConfig::Default();
-        prof.frame.sfd_mode = "ieee";
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         DemodScratch scratch;
         scratch.reserve(iq.size());
         auto res = demodulate_burst(

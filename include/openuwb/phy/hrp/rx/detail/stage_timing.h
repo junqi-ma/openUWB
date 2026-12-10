@@ -246,8 +246,7 @@ inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input
 inline const SparseCirTemplate* prepare_sparse_sync_template(
     const openuwb::hrp::rx::DemodConfig& profile, size_t length, DemodScratch& scratch)
 {
-    if (!profile.realtime_kernels ||
-        length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
+    if (length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
         return nullptr;
     if (scratch.cached_seq.code_index != profile.frame.code_index ||
         scratch.cached_seq.pcode.empty())

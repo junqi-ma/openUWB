@@ -528,7 +528,7 @@ BOOST_AUTO_TEST_CASE(test_ipatov_256_sync_cancels_tail_without_extending_trainin
     BOOST_REQUIRE(result.committed);
     BOOST_CHECK_EQUAL(std::string(result.reason),"committed_preamble_sparse_pulse");
     BOOST_CHECK_GT(result.suppression_db,20.0);
-    BOOST_CHECK_LE(result.channel.training_hi,static_cast<int64_t>(q+8*kSps));
+    BOOST_CHECK_LE(result.channel.training_hi,static_cast<int64_t>(q+8*kSps+2));
     double original_tail=0,residual_tail=0;
     for(size_t j=q+252*kSps;j<q+256*kSps;++j) {
         original_tail+=std::norm(y[j]);residual_tail+=std::norm(out[j]);

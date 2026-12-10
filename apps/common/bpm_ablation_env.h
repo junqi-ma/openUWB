@@ -59,15 +59,12 @@ inline void apply_bpm_ablation(openuwb::hrp::rx::DemodConfig& p, bool fused_base
     const bool level_explicit = bpm_ablation_level_explicit();
     const int level = bpm_ablation_level();
     if (fused_baseline && level_explicit) {
-        p.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     }
     p.decode.bpm_known_hop = level >= 1;
     p.decode.bpm_joint_ml = level >= 2;
     p.decode.bpm_terminated_viterbi = level >= 2;
     p.decode.bpm_ddpll = false;
     p.decode.phr_phase_refine = level_explicit && level >= 3;
-    p.decode.fused_sfo_track = level >= 4;
-    p.cir.tap_denoise = env_flag("UWB_BPM_CIR_DENOISE", false);
     p.decode.bpm_known_hop = env_flag("UWB_BPM_KNOWN_HOP", p.decode.bpm_known_hop);
     p.decode.bpm_joint_ml = env_flag("UWB_BPM_JOINT_ML", p.decode.bpm_joint_ml);
     p.decode.bpm_terminated_viterbi =
@@ -75,7 +72,6 @@ inline void apply_bpm_ablation(openuwb::hrp::rx::DemodConfig& p, bool fused_base
     p.decode.bpm_ddpll = env_flag("UWB_BPM_DDPLL", p.decode.bpm_ddpll);
     p.decode.phr_phase_refine =
         env_flag("UWB_BPM_PHR_REFINE", p.decode.phr_phase_refine);
-    p.decode.fused_sfo_track = env_flag("UWB_BPM_SFO", p.decode.fused_sfo_track);
     if (const char* g = std::getenv("UWB_BPM_REFINE_PROD"); g && *g)
         p.decode.bpm_refine_prod_gate = std::atof(g);
     if (const char* g = std::getenv("UWB_BPM_REFINE_PHASE_PROD"); g && *g)

@@ -266,9 +266,6 @@ struct SicUnifiedConfig {
     bool enable_cfo = true;
 
     // Receiver (Comm Demod) Optimization Options
-    bool rx_softchip_on_demand = true;
-    bool rx_fused_payload_cmf = true;
-    bool rx_fused_phr_cmf = true;
 
     // Kernel SIMD controls
     bool enable_b3_simd = true;

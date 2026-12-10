@@ -29,10 +29,8 @@ inline constexpr double kIntegerGridCeilingPpm =
     1.0 / kMaxFramePayloadSamples * 1e6;
 
 enum class CirSoftChipMode : uint8_t {
-    Auto = 0,   // full for K=0, sparse RAKE for K>0 (legacy behavior)
-    Full = 1,   // complete CIR matched filter
-    Rake = 2,   // sparse Top-K coherent combining
-    Bypass = 3, // strongest-path chip sampling, no channel matched filter
+    Full = 0,   // complete CIR matched filter (default)
+    Bypass = 1, // strongest-path chip sampling, no channel matched filter
 };
 
 enum class SyncStrategy : int {
@@ -50,29 +48,6 @@ inline const char* sync_strategy_name(SyncStrategy s)
         return "locked";
     }
     return "unknown";
-}
-
-/// Orthogonal CMF/soft-chip execution path selector (replaces overlapping bools).
-enum class CmfPathMode : uint8_t {
-    LegacyDense = 0,       // full-stream soft-chip CMF
-    OnDemandPrefix = 1,    // prefix soft-chips + PHR-length extend
-    FusedPayload = 2,      // on-demand PHR + fused payload CMF
-    FusedPhrAndPayload = 3 // fused PHR + fused payload CMF
-};
-
-inline bool cmf_uses_on_demand(CmfPathMode m)
-{
-    return m != CmfPathMode::LegacyDense;
-}
-
-inline bool cmf_uses_fused_payload(CmfPathMode m)
-{
-    return m == CmfPathMode::FusedPayload || m == CmfPathMode::FusedPhrAndPayload;
-}
-
-inline bool cmf_uses_fused_phr(CmfPathMode m)
-{
-    return m == CmfPathMode::FusedPhrAndPayload;
 }
 
 struct TimingConfig {
@@ -112,16 +87,13 @@ struct CirConfig {
     size_t post_samples = 30;
     size_t skip_initial_repetitions = 10;
     size_t repetitions = 54;
-    size_t rake_top_k = 0;
-    CirSoftChipMode soft_chip_mode = CirSoftChipMode::Auto;
+    CirSoftChipMode soft_chip_mode = CirSoftChipMode::Full;
     float detection_threshold = 0.3f;
     float sfd_detection_threshold = 0.3f;
     float radar_verification_threshold = 0.25f;
-    bool tap_denoise = false;
 };
 
 struct DecodeConfig {
-    CmfPathMode cmf_path = CmfPathMode::LegacyDense;
     bool bpm_known_hop = false;
     bool bpm_joint_ml = false;
     bool bpm_terminated_viterbi = false;
@@ -129,8 +101,6 @@ struct DecodeConfig {
     bool phr_phase_refine = false;
     double bpm_refine_prod_gate = 0.997;
     double bpm_refine_phase_gate = 0.90;
-    bool fused_sfo_track = false;
-    double fused_gate_ppm = 6.468;
     bool stop_after_sfd = false;
     bool stop_after_cir = false;
 };
@@ -144,12 +114,6 @@ struct DemodConfig {
     CfoConfig cfo{};
     CirConfig cir{};
     DecodeConfig decode{};
-
-    // Internal kernel profile bit.  Default() preserves the dense MATLAB
-    // golden-vector numerics used by the QA suite; RealtimeFastDefault()
-    // selects the production sparse-timing + fast-SFD kernels.  This is not a
-    // user-facing ablation switch (no CLI/SIC plumbing).
-    bool realtime_kernels = false;
 
     static DemodConfig Default() { return DemodConfig{}; }
 
@@ -166,8 +130,6 @@ struct DemodConfig {
     {
         DemodConfig cfg;
         cfg.frame = std::move(frame_params);
-        cfg.realtime_kernels = true;
-        cfg.decode.cmf_path = CmfPathMode::FusedPhrAndPayload;
         return cfg;
     }
 };

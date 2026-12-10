@@ -16,14 +16,12 @@ using cf = std::complex<float>;
 openuwb::hrp::rx::DemodConfig rx_config(
     size_t code, bool /*fast_sfd*/ = false, bool /*fast_cfo*/ = false,
     bool /*seed_tail*/ = false,
-    openuwb::hrp::rx::CmfPathMode path =
-        openuwb::hrp::rx::CmfPathMode::LegacyDense)
+    int /*path*/ = 0)
 {
     auto cfg = openuwb::hrp::rx::DemodConfig::Default();
     cfg.frame.code_index = code;
     cfg.timing.search_margin = 256;
     cfg.timing.coarse_stride = 1;
-    cfg.decode.cmf_path = path;
     return cfg;
 }
 
@@ -108,7 +106,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
             rx_config(spec.second), packet.iq.size());
         openuwb::hrp::rx::BurstDemodulator fast(
             rx_config(spec.second, true, true, true,
-                      openuwb::hrp::rx::CmfPathMode::OnDemandPrefix),
+                      0),
             packet.iq.size());
         const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                                   11, Packet::seed, packet.sync);
@@ -145,7 +143,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
         rx_config(9), packet.iq.size());
     openuwb::hrp::rx::BurstDemodulator fast(
         rx_config(9, true, true, true,
-                  openuwb::hrp::rx::CmfPathMode::OnDemandPrefix),
+                  0),
         packet.iq.size());
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                               21, Packet::seed, packet.sync);
@@ -180,7 +178,6 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     const auto a = openuwb::hrp::rx::demodulate_burst(
         iq.data(), n, profile, 31, Packet::seed, 0, packet.sync, legacy_scratch);
     auto fast_profile = profile;
-    fast_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     const auto b = openuwb::hrp::rx::demodulate_burst(
         iq.data(), n, fast_profile, 32, Packet::seed, 0, packet.sync,
         fast_scratch);

@@ -389,20 +389,16 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         return false;
     if (tap_count != profile.cir.pre_samples + profile.cir.post_samples)
         return false;
-    // Optional CIR-tap denoise: the original taps stay untouched for the
-    // diagnostics and the legacy fallback; the fused kernel reads `taps`.
-    std::complex<float> denoised_taps[rxfusion::kMaxTapCount];
+    // The fused SFO tracker admits both integer and fractional chip grids.
+    // Bypass is a 1-tap strongest-path CMF specialization.
+    std::complex<float> bypass_taps[rxfusion::kMaxTapCount];
     const std::complex<float>* taps = cir.cir_filter_taps.data();
-    if (profile.cir.tap_denoise) {
-        rxfusion::denoise_cir_taps(cir.cir_filter_taps.data(), tap_count,
-                                   denoised_taps);
-        taps = denoised_taps;
+    if (profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass) {
+        std::fill(bypass_taps, bypass_taps + tap_count, std::complex<float>{});
+        const size_t peak = (cir.peak_tap < tap_count) ? cir.peak_tap : 0;
+        bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
+        taps = bypass_taps;
     }
-    if (!profile.decode.fused_sfo_track &&
-        !integer_chip_grid_at(cir.samples_per_chip,
-                              rxfusion::kSamplesPerChip,
-                              profile.decode.fused_gate_ppm * 1e-6))
-        return false;
     if (profile.cir.pre_samples > tap_count)
         return false;
     if (!scratch.softchip.prepared || !std::isfinite(scratch.softchip.rot.real()) ||
@@ -418,7 +414,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     // drift; the residual (< 0.5 sample) is well inside the 64-chip PHR burst
     // tolerance.  The payload uses the exact fractional bank instead.
     int64_t phr_chip_start = chip_start;
-    if (profile.decode.fused_sfo_track && cir.samples_per_chip > 0.0) {
+    if (cir.samples_per_chip > 0.0) {
         const double drift =
             static_cast<double>(phr_start) * (cir.samples_per_chip - 2.0);
         phr_chip_start += static_cast<int64_t>(std::llround(drift));
@@ -852,30 +848,24 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
         return false;
     if (tap_count != profile.cir.pre_samples + profile.cir.post_samples)
         return false;
-    // Optional CIR-tap denoise: the original taps stay untouched for the
-    // diagnostics and the safety-net fallback; every fused kernel below reads
-    // `taps` with the unchanged `tap_count` (so the fixed 38-tap fast path is
-    // still selected).
-    std::complex<float> denoised_taps[rxfusion::kMaxTapCount];
+    // Every fused kernel below reads the estimated taps with the unchanged
+    // `tap_count` (so the fixed 38-tap fast path is still selected).
+    // Bypass is a 1-tap strongest-path CMF specialization.
+    std::complex<float> bypass_taps[rxfusion::kMaxTapCount];
     const std::complex<float>* taps = cir.cir_filter_taps.data();
-    if (profile.cir.tap_denoise) {
-        rxfusion::denoise_cir_taps(cir.cir_filter_taps.data(), tap_count,
-                                   denoised_taps);
-        taps = denoised_taps;
+    if (profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass) {
+        std::fill(bypass_taps, bypass_taps + tap_count, std::complex<float>{});
+        const size_t peak = (cir.peak_tap < tap_count) ? cir.peak_tap : 0;
+        bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
+        taps = bypass_taps;
     }
     const bool known_hop = profile.decode.bpm_known_hop;
     const bool joint_ml = profile.decode.bpm_joint_ml;
     const bool terminated = profile.decode.bpm_terminated_viterbi;
     const bool sfo_track =
-        profile.decode.fused_sfo_track &&
         !integer_chip_grid_at(cir.samples_per_chip,
                               rxfusion::kSamplesPerChip,
-                              profile.decode.fused_gate_ppm * 1e-6);
-    if (!sfo_track &&
-        !integer_chip_grid_at(cir.samples_per_chip,
-                              rxfusion::kSamplesPerChip,
-                              profile.decode.fused_gate_ppm * 1e-6))
-        return false;
+                              kIntegerGridCeilingPpm * 1e-6);
     // The fractional-phase path is implemented by the 2-candidate kernel only.
     if (sfo_track && !known_hop)
         return false;

@@ -193,8 +193,6 @@ BOOST_AUTO_TEST_CASE(rx_demod_cfo_locked_zero_and_cfo_folded_sync_cir)
     prof.frame.sfd_mode = "4z2";
     prof.cfo.locked_zero = true;
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
     openuwb::hrp::rx::DemodScratch demod_scratch;
     demod_scratch.reserve(rx.size());

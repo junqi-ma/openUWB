@@ -34,9 +34,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
                               size_t max_chips,
                               size_t begin_chip)
 {
-    const bool on_demand =
-        cmf_uses_on_demand(profile.decode.cmf_path) &&
-        max_chips != 0;
+    const bool on_demand = max_chips != 0;
     const bool extending = on_demand && begin_chip != 0;
     if (extending && !scratch.softchip.prepared)
         return false;
@@ -81,9 +79,9 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // back to the full stream.  The extension path reuses the prefix and must
     // not be rejected for starting inside the fractional stream.
     const bool fractional_grid =
-        !integer_chip_grid(spc, profile.decode.fused_gate_ppm * 1e-6);
+        !integer_chip_grid(spc, kIntegerGridCeilingPpm * 1e-6);
     // Only a genuinely fractional grid needs the SFO-specific phase path.
-    const bool sfo_active = profile.decode.fused_sfo_track && fractional_grid;
+    const bool sfo_active = fractional_grid;
     const size_t num_chips =
         static_cast<size_t>(std::floor(
             static_cast<double>(last_pos - chip_start) / spc)) + 1;
@@ -135,6 +133,16 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
             peak_idx = q;
         }
     }
+    const bool bypass_filter =
+        profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass;
+    if (bypass_filter) {
+        // 1-tap strongest-path CMF: keeps phase alignment (including
+        // sync_phase_gain_from_tail) consistent with single-tap sampling.
+        std::fill(h_conj, h_conj + tap_count, std::complex<float>{});
+        std::fill(values_nat, values_nat + tap_count, std::complex<float>{});
+        h_conj[peak_idx] = std::complex<float>(1.0f, 0.0f);
+        values_nat[peak_idx] = std::complex<float>(1.0f, 0.0f);
+    }
     if (scratch.cached_seq.code_index != profile.frame.code_index ||
         scratch.cached_seq.sampled_pcode.empty()) {
         scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
@@ -146,15 +154,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // weights retain their estimated complex phases for coherent combining.
     alignas(32) uint8_t rake_indices[64];
     alignas(32) std::complex<float> rake_weights[64];
-    const bool bypass_filter =
-        profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    const bool use_rake =
-        profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Rake ||
-        (profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Auto &&
-         profile.cir.rake_top_k > 0);
-    const size_t rake_k = use_rake
-        ? std::min(profile.cir.rake_top_k, tap_count)
-        : size_t(0);
+    const size_t rake_k = 0;
     if (rake_k > 0 && rake_k < tap_count) {
         std::array<uint8_t, 64> order{};
         for (size_t q = 0; q < tap_count; ++q)
@@ -173,15 +173,12 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // The on-demand experiment is limited to the production integer-grid,
     // full-tap kernel.  The fused SFO path explicitly admits the fractional
     // grid because its payload decoder has a fractional-phase CIR bank.
-    if (on_demand &&
-        ((fractional_grid && !sfo_active) ||
-         bypass_filter || rake_k > 0))
+    if (on_demand && ((fractional_grid && !sfo_active) || rake_k > 0))
         return false;
 
     // Only NS-SFD still consumes a soft-chip stream on the fused PHR path.
     // Keep its -8-chip search halo, not a filtered copy of every SYNC.
-    const bool skip_sync_fir = on_demand && !extending &&
-        cmf_uses_fused_phr(profile.decode.cmf_path) && spc_i == 2;
+    const bool skip_sync_fir = on_demand && !extending && spc_i == 2;
     const size_t sync_end = profile.frame.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
     // Phase alignment reads the last min(32, preamble) SYNCs.  The plain
     // integer path can restore that gain from estimate_cir's tail average;
@@ -229,7 +226,10 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
             }
             return clipped_chip(p);
         };
-        for (size_t i = skip_sync_fir ? fir_first : 0; i < num_chips; ++i) {
+        const size_t frac_begin =
+            extending ? std::min(num_chips, begin_chip)
+                      : (skip_sync_fir ? fir_first : 0);
+        for (size_t i = frac_begin; i < num_chips; ++i) {
             const double pd = static_cast<double>(chip_start) +
                               static_cast<double>(i) * spc;
             const int64_t p0 = static_cast<int64_t>(std::floor(pd));
@@ -238,19 +238,20 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
             const std::complex<float> y1 = dot_at(p0 + 1);
             fir_out[i] = y0 + frac * (y1 - y0);
         }
-        checked = extending ? std::min(num_chips, begin_chip) : num_chips;
-        // The fractional loop writes the whole requested range; when this is
-        // an extension the prefix is already normalized and only the new tail
-        // is consumed below.
+        checked = num_chips;
+        // The fractional loop already computed the full requested range
+        // [frac_begin, num_chips); skip the integer-grid main body below.
     } else if (chip_start < fwd) {
         const int64_t gap = fwd - chip_start;
         checked = std::min(num_chips,
                            static_cast<size_t>((gap + spc_i - 1) / spc_i));
     }
-    if (extending && begin_chip < checked)
-        return false; // [begin_chip, checked) would never be generated
-    if (extending)
-        checked = std::min(num_chips, begin_chip);
+    if (!fractional_grid) {
+        if (extending && begin_chip < checked)
+            return false; // [begin_chip, checked) would never be generated
+        if (extending)
+            checked = std::min(num_chips, begin_chip);
+    }
     // Edge chips: FIR window may clip below sample 0 (bounds-checked scalar).
     // A prefix call handles them once; an extension starts after them.
     for (size_t i = extending ? checked : 0;

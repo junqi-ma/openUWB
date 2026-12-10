@@ -51,24 +51,18 @@ BOOST_AUTO_TEST_CASE(one_grid_admission_controls_effective_path)
 {
     openuwb::hrp::rx::DemodConfig profile;
     profile.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     openuwb::hrp::rx::TimingResult timing;
     timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
     auto plan = openuwb::hrp::rx::plan_packet_execution(profile, timing);
     BOOST_CHECK(plan.integer_grid_ok);
     BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
-    BOOST_CHECK(openuwb::hrp::rx::cmf_uses_fused_payload(plan.effective_profile.decode.cmf_path));
     timing.measured_period *= (1.0 - 27e-6);
     plan = openuwb::hrp::rx::plan_packet_execution(profile, timing);
-    BOOST_CHECK(!plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
-    BOOST_CHECK(!openuwb::hrp::rx::cmf_uses_fused_payload(plan.effective_profile.decode.cmf_path));
-    BOOST_CHECK(!openuwb::hrp::rx::cmf_uses_fused_phr(plan.effective_profile.decode.cmf_path));
-    BOOST_CHECK(!openuwb::hrp::rx::cmf_uses_on_demand(plan.effective_profile.decode.cmf_path));
-    BOOST_CHECK(profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
-    profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
-    plan = openuwb::hrp::rx::plan_packet_execution(profile, timing);
+    // A fractional grid is admitted by the fused SFO tracker and never
+    // downgrades the execution plan.
     BOOST_CHECK(plan.integer_grid_ok);
+    BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
+    BOOST_CHECK(profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
     BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
 }
 
@@ -293,8 +287,6 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
     profile.frame.sync_repetitions = 256;
     profile.cir.repetitions = 246;
     profile.frame.sfd_mode = "4z2";
-    profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     profile.cfo.refit_skip_rad = 0.0;
     BOOST_CHECK(compute_predicted_single_pass_range(
                     n, profile, timing, narrow_sfd).empty());
@@ -372,9 +364,8 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     openuwb::hrp::rx::DemodScratch scratch;
     scratch.reserve(iq.size());
 
-    // 1. Fused fast path vs primary full-stream path.
+    // The fused PHR + payload CMF is the only execution path.
     auto fused_profile = base_profile;
-    fused_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     const auto fused_res = openuwb::hrp::rx::demodulate_burst(
         iq.data(), iq.size(), fused_profile, 101, kSeed, 0, sync, scratch);
     BOOST_REQUIRE_EQUAL(static_cast<int>(fused_res.status),
@@ -384,58 +375,6 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     BOOST_CHECK_EQUAL(fused_res.stage_fused_attempts, 1u);
     BOOST_CHECK_EQUAL(fused_res.stage_phr_fused_attempts, 1u);
     BOOST_CHECK_EQUAL(fused_res.stage_softchip_fallbacks, 0u);
-
-    auto full_profile = base_profile;
-    full_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
-    const auto full_res = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), iq.size(), full_profile, 102, kSeed, 0, sync, scratch);
-    BOOST_REQUIRE_EQUAL(static_cast<int>(full_res.status),
-                        static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
-    BOOST_CHECK(full_res.payload.fcs_pass);
-    BOOST_CHECK(full_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(full_res.stage_fused_attempts, 0u);
-    BOOST_CHECK_EQUAL(full_res.stage_phr_fused_attempts, 0u);
-    BOOST_CHECK_EQUAL(full_res.stage_softchip_fallbacks, 0u);
-
-    // 2. On-demand extension path (without fused CMF).
-    auto ondemand_profile = base_profile;
-    ondemand_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    const auto ondemand_res = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), iq.size(), ondemand_profile, 103, kSeed, 0, sync, scratch);
-    BOOST_REQUIRE_EQUAL(static_cast<int>(ondemand_res.status),
-                        static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
-    BOOST_CHECK(ondemand_res.payload.fcs_pass);
-    BOOST_CHECK(ondemand_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(ondemand_res.stage_fused_attempts, 0u);
-    BOOST_CHECK_EQUAL(ondemand_res.stage_softchip_fallbacks, 0u);
-    BOOST_CHECK_GT(ondemand_res.cir.on_demand_extended, 0u);
-
-    // 3. Full-stream fallback publication when RAKE rejects on-demand prefix.
-    auto fallback_profile = fused_profile;
-    fallback_profile.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Rake;
-    fallback_profile.cir.rake_top_k = 4;
-    const auto fb_res = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), iq.size(), fallback_profile, 104, kSeed, 0, sync, scratch);
-    BOOST_REQUIRE_EQUAL(static_cast<int>(fb_res.status),
-                        static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
-    BOOST_CHECK(fb_res.payload.fcs_pass);
-    BOOST_CHECK(fb_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(fb_res.stage_fused_attempts, 0u);
-    BOOST_CHECK_EQUAL(fb_res.stage_softchip_fallbacks, 0u);
-    BOOST_CHECK_EQUAL(fb_res.cir.on_demand_fallbacks, 0u);
-
-    // 4. Fractional-grid rejection forces primary full-stream decode.
-    auto frac_profile = fused_profile;
-    frac_profile.decode.fused_gate_ppm = -1.0;
-    const auto frac_res = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), iq.size(), frac_profile, 105, kSeed, 0, sync, scratch);
-    BOOST_REQUIRE_EQUAL(static_cast<int>(frac_res.status),
-                        static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
-    BOOST_CHECK(frac_res.payload.fcs_pass);
-    BOOST_CHECK(frac_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(frac_res.stage_grid_rejects, 1u);
-    BOOST_CHECK_EQUAL(frac_res.stage_fused_attempts, 0u);
-    BOOST_CHECK_EQUAL(frac_res.stage_softchip_fallbacks, 0u);
 
     // 5. SFD-only early exit.
     auto sfd_only_profile = fused_profile;

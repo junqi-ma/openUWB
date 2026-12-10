@@ -100,102 +100,8 @@ using SyncBootstrapState = demodulator_detail::SyncBootstrapState;
 
 namespace {
 
-struct FullSoftchipDecodeOutputs {
-    CirResult& cir;
-    NsSfdResult& ns_sfd;
-    PhrResult& phr;
-    PayloadResult& payload;
-};
-
-bool run_full_softchip_decode_stages(
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& cir_profile,
-    const openuwb::hrp::rx::DemodConfig& decode_profile,
-    const TimingResult& timing,
-    const std::vector<int8_t>& pcode,
-    const std::vector<int8_t>& nsfd_seq,
-    StageClock* clock,
-    PayloadSubTimers* payload_sub,
-    DemodScratch& scratch,
-    FullSoftchipDecodeOutputs out,
-    DemodResult& res,
-    DemodStatus& status_out)
-{
-    const auto lap_if = [&](uint64_t& dst) {
-        if (clock != nullptr)
-            clock->lap(dst, res.stage_total_us);
-    };
-
-    if (out.cir.ok) {
-        if (!stage_softchips_from_cir(scratch.derotated.data(), n, cir_profile,
-                                      timing, out.cir, scratch)) {
-            if (clock != nullptr)
-                clock->add_elapsed(res.stage_cir_us, res.stage_total_us);
-            status_out = DemodStatus::CirFailed;
-            return false;
-        }
-        if (clock != nullptr)
-            clock->add_elapsed(res.stage_cir_us, res.stage_total_us);
-    } else if (!stage_cir_softchips(scratch.derotated.data(), n, cir_profile,
-                                    timing, pcode, out.cir, scratch)) {
-        lap_if(res.stage_cir_us);
-        status_out = DemodStatus::CirFailed;
-        return false;
-    } else {
-        lap_if(res.stage_cir_us);
-    }
-
-    if (!stage_ns_sfd(scratch.soft_chips, decode_profile, nsfd_seq,
-                      openuwb::hrp::kHrpChipsPerSymbol, out.ns_sfd, scratch)) {
-        lap_if(res.stage_ns_sfd_us);
-        status_out = DemodStatus::SfdFailed;
-        return false;
-    }
-    lap_if(res.stage_ns_sfd_us);
-
-    if (!stage_phr(scratch.soft_chips, decode_profile, out.ns_sfd,
-                   openuwb::hrp::kHrpChipsPerSymbol, out.phr, scratch)) {
-        lap_if(res.stage_phr_us);
-        status_out = DemodStatus::PhrFailed;
-        return false;
-    }
-    lap_if(res.stage_phr_us);
-
-    if (!stage_payload_fcs(scratch.soft_chips, decode_profile, out.phr,
-                           out.ns_sfd, openuwb::hrp::kHrpChipsPerSymbol, out.payload,
-                           scratch, payload_sub)) {
-        lap_if(res.stage_payload_us);
-        status_out = DemodStatus::PayloadFailed;
-        return false;
-    }
-    lap_if(res.stage_payload_us);
-
-    status_out = (out.payload.ok && out.payload.fcs_pass)
-                     ? DemodStatus::Success
-                     : DemodStatus::FcsFailed;
-    return true;
-}
-
-void run_primary_full_stream_decode(
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const openuwb::hrp::rx::DemodConfig& eff,
-    StageClock& clock,
-    PayloadSubTimers& payload_sub,
-    DemodScratch& scratch,
-    DemodResult& res)
-{
-    FullSoftchipDecodeOutputs out{res.cir, res.ns_sfd, res.phr, res.payload};
-    if (run_full_softchip_decode_stages(
-            n, eff, profile, res.timing,
-            scratch.cached_seq.pcode, scratch.cached_seq.sfd_seq,
-            &clock, &payload_sub, scratch, out, res, res.status)) {
-        demodulator_detail::maybe_diagnose_fir(profile, n, scratch, res);
-    }
-}
-
-// `run_full_stream_fallback` retired: fused / on-demand decode fails directly
-// without re-rotating the entire stream or re-running full-stream softchips.
+// Full-stream legacy decode retired: both Full and Bypass (1-tap CMF) use the
+// unified fused PHR + payload path below.
 
 uint64_t rotate_uncovered_tail_range(
     const std::complex<float>* rx,
@@ -242,13 +148,10 @@ bool run_prefix_cir_ns_sfd_and_phr(
     DemodResult& res,
     PrefixPhrAttempt& out)
 {
+    (void)integer_grid_ok;
     const std::vector<int8_t>& nsfd_seq = scratch.cached_seq.sfd_seq;
-    const bool phr_fusion_requested = cmf_uses_fused_phr(profile.decode.cmf_path);
-    const bool phr_fusion_cfg_supported =
-        cmf_uses_fused_payload(profile.decode.cmf_path) &&
-        profile.cir.rake_top_k == 0 &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass;
+    constexpr bool phr_fusion_requested = true;
+    constexpr bool phr_fusion_cfg_supported = true;
     const size_t prefix_budget =
         phr_fusion_requested ? fused_phr_prefix_budget(profile)
                              : initial_chip_budget(profile);
@@ -264,14 +167,10 @@ bool run_prefix_cir_ns_sfd_and_phr(
     }
     out.phr_fused_used = false;
     if (ok) {
-        if (phr_fusion_requested && integer_grid_ok) {
+        if (phr_fusion_requested) {
             const bool supported =
                 phr_fusion_cfg_supported &&
                 !res.cir.cir_filter_taps.empty() &&
-                (profile.decode.fused_sfo_track ||
-                 integer_chip_grid_at(res.cir.samples_per_chip,
-                                      rxfusion::kSamplesPerChip,
-                                      profile.decode.fused_gate_ppm * 1e-6)) &&
                 scratch.softchip.prepared;
             if (supported) {
                 ++res.stage_phr_fused_attempts;
@@ -292,10 +191,7 @@ bool run_prefix_cir_ns_sfd_and_phr(
                 res.stage_phr_fused_symbols =
                     static_cast<uint32_t>(phr_symbols);
                 clock.lap(res.stage_phr_us, res.stage_total_us);
-                // A SECDED correction needs the full-stream tail-energy
-                // guard.  The reduced prefix cannot reproduce it, so keep
-                // the existing conservative full-stream retry.
-                if (fused_ok && res.phr.ok && !res.phr.secded_corrected) {
+                if (fused_ok && res.phr.ok) {
                     out.phr_fused_used = true;
                 } else {
                     ++res.stage_phr_fused_fallbacks;
@@ -312,12 +208,6 @@ bool run_prefix_cir_ns_sfd_and_phr(
                            openuwb::hrp::kHrpChipsPerSymbol, res.phr, scratch);
             clock.lap(res.stage_phr_us, res.stage_total_us);
         }
-    }
-    if (ok && !out.phr_fused_used && res.phr.secded_corrected) {
-        // The legacy PHR path can inspect the full-range tail energy when
-        // SECDED corrected a longer length.  The prefix cannot, so retry
-        // the complete stream rather than silently changing that decision.
-        ok = false;
     }
     return ok;
 }
@@ -340,18 +230,9 @@ FusedPayloadOutcome try_fused_payload_decode(
     DemodScratch& scratch,
     DemodResult& res)
 {
-    if (!cmf_uses_fused_payload(profile.decode.cmf_path) || !integer_grid_ok)
-        return FusedPayloadOutcome::NotRun;
-
+    (void)integer_grid_ok;
     const bool fused_supported =
         !res.cir.cir_filter_taps.empty() &&
-        (profile.decode.fused_sfo_track ||
-         integer_chip_grid_at(res.cir.samples_per_chip,
-                              rxfusion::kSamplesPerChip,
-                              profile.decode.fused_gate_ppm * 1e-6)) &&
-        profile.cir.rake_top_k == 0 &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass &&
         scratch.softchip.prepared;
     if (!fused_supported)
         return FusedPayloadOutcome::NotRun;
@@ -493,13 +374,11 @@ void run_on_demand_with_full_stream_fallback(
             derotated_span, clock, payload_sub, scratch, res);
         if (fused_outcome == FusedPayloadOutcome::Succeeded)
             return;
-        if (fused_outcome == FusedPayloadOutcome::FailedToFallback) {
-            ok = false;
-        } else {
-            ok = try_ondemand_extension_and_payload_decode(
-                rx, n, profile, eff, prefix_phr.prefix_chips,
-                derotated_span, clock, payload_sub, scratch, res);
-        }
+        // Fail-open: both a not-admitted and a failed fused payload attempt
+        // fall back to the prefix-extension + legacy payload decoder.
+        ok = try_ondemand_extension_and_payload_decode(
+            rx, n, profile, eff, prefix_phr.prefix_chips,
+            derotated_span, clock, payload_sub, scratch, res);
     }
     if (!ok) {
         if (!res.cir.ok)
@@ -629,17 +508,11 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
 
-    // Stage 4: soft-chip CMF + PHR + payload/FCS on the CFO-compensated frame.
-    const bool on_demand_path = integer_grid_ok &&
-                                cmf_uses_on_demand(eff.decode.cmf_path);
-    if (on_demand_path) {
-        run_on_demand_with_full_stream_fallback(
-            rx, n, profile, eff, integer_grid_ok,
-            sync_state.derotated_span, clock, payload_sub, scratch, res);
-    } else {
-        run_primary_full_stream_decode(
-            n, profile, eff, clock, payload_sub, scratch, res);
-    }
+    // Stage 4: unified fused PHR + payload CMF on the CFO-compensated frame
+    // (Bypass uses the 1-tap strongest-path CMF specialization).
+    run_on_demand_with_full_stream_fallback(
+        rx, n, profile, eff, integer_grid_ok,
+        sync_state.derotated_span, clock, payload_sub, scratch, res);
     rebase();
     return res;
 }

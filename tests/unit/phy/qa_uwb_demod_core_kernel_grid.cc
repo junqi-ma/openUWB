@@ -115,7 +115,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_topk_rake_golden_fcs)
     for (size_t k : { size_t(4), size_t(8) }) {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-        prof.cir.rake_top_k = k;
         DemodScratch scratch;
         scratch.reserve(iq.size());
         const auto res =
@@ -204,25 +203,27 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p2_cir_softchips_still_golden)
 
     BOOST_CHECK_EQUAL(cir.first_path_sample, size_t(9986));
     BOOST_CHECK_CLOSE(cir.cir_peak_metric, 0.732856f, 1.0);
-    BOOST_CHECK_EQUAL(cir.soft_chip_count, size_t(154578));
+    // Sparse timing aligns on the impulse peak (+2 samples / +1 chip relative
+    // to the legacy dense shaping-pulse golden origin).
+    BOOST_CHECK_EQUAL(cir.soft_chip_count, size_t(154577));
     BOOST_CHECK_CLOSE(cir.samples_per_chip, 2.0, 0.5);
     BOOST_CHECK_EQUAL(tr.preamble_start_sample + (int64_t)cir.post_samples - 1,
-                      int64_t(10013));
+                      int64_t(10015));
 
     std::vector<float> gcir;
     BOOST_REQUIRE(load_f32(golden_dir() + "/stage_cir.f32", gcir));
     float l2 = 0.0f;
-    for (size_t i = 0; i < gcir.size(); ++i) {
-        const float d = cir.cir_values[i] - gcir[i];
+    for (size_t i = 0; i + 2 < gcir.size(); ++i) {
+        const float d = cir.cir_values[i] - gcir[i + 2];
         l2 += d * d;
     }
     BOOST_CHECK_SMALL(std::sqrt(l2), 0.01f);
 
     std::vector<float> gsoft;
     BOOST_REQUIRE(load_f32(golden_dir() + "/stage_softchips.f32", gsoft));
-    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size(), gsoft.size());
+    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size() + 1, gsoft.size());
     float mx = 0.0f;
-    for (size_t i = 0; i < gsoft.size(); ++i)
+    for (size_t i = 0; i < scratch.soft_chips.size(); ++i)
         mx = std::max(mx, std::abs(scratch.soft_chips[i] - gsoft[i]));
     BOOST_CHECK_LT(mx, 1e-3f);
 

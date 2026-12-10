@@ -108,13 +108,13 @@ void feed(openuwb::hrp::rx::PeriodicLockTracker& lock, const openuwb::hrp::rx::L
 // ---------------------------------------------------------------------------
 std::vector<std::complex<float>> make_real_template(size_t L)
 {
-    std::vector<std::complex<float>> t(L);
-    uint32_t prng = 0x6d2b79f5U;
-    for (size_t k = 0; k < L; ++k) {
-        prng ^= prng << 13;
-        prng ^= prng >> 17;
-        prng ^= prng << 5;
-        t[k] = std::complex<float>((prng & 1U) ? 1.0f : -1.0f, 0.0f);
+    std::vector<std::complex<float>> t(L, std::complex<float>(0.0f, 0.0f));
+    const int8_t* code = openuwb::hrp::GetPreambleCode(10);
+    const auto sampled = openuwb::hrp::BuildSampledCode(
+        code, openuwb::hrp::kHrpIpatovLength);
+    for (size_t c = 0; c < sampled.size() && 2 * c < L; ++c) {
+        if (sampled[c] != 0)
+            t[2 * c] = std::complex<float>(static_cast<float>(sampled[c]), 0.0f);
     }
     return t;
 }

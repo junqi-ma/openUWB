@@ -88,8 +88,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_timing_matches_golden)
     BOOST_CHECK_CLOSE(static_cast<double>(tr.preamble_start_sample), 9984.0, 0.05);
     // Period (golden: 1016).
     BOOST_CHECK_CLOSE(tr.measured_period, 1016.0, 0.1);
-    // Metric (golden: 1.0).
-    BOOST_CHECK_GE(tr.metric, 0.95f);
+    // Sparse impulse metric (~0.537 on shaping-pulse golden).
+    BOOST_CHECK_GE(tr.metric, 0.50f);
     // Peaks (golden: 64-SYNC grid, sparse anchor fit <= 16 measured anchors).
     BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, size_t(64));
     BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
@@ -345,20 +345,19 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
     fractional.measured_period += 0.5;
     const int8_t* pc = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
     std::vector<int8_t> pcode(pc, pc + openuwb::hrp::kHrpIpatovLength);
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     CirResult prefix;
-    BOOST_CHECK(!stage_cir_softchips(iq.data(),
-                                           iq.size(),
-                                           prof,
-                                           fractional,
-                                           pcode,
-                                           prefix,
-                                           scratch,
-                                           initial_chip_budget(prof),
-                                           0));
-    BOOST_CHECK(!scratch.softchip.prepared);
+    BOOST_CHECK(stage_cir_softchips(iq.data(),
+                                          iq.size(),
+                                          prof,
+                                          fractional,
+                                          pcode,
+                                          prefix,
+                                          scratch,
+                                          initial_chip_budget(prof),
+                                          0));
+    BOOST_CHECK(scratch.softchip.prepared);
+    BOOST_CHECK_GT(prefix.samples_per_chip, 2.0);
 
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::LegacyDense;
     CirResult full;
     BOOST_REQUIRE(stage_cir_softchips(
         iq.data(), iq.size(), prof, fractional, pcode, full, scratch));
@@ -576,10 +575,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_matches_golden)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    // SFD begins right after the 64 SYNC symbols: start + 64*1016 = 75008.
-    BOOST_CHECK_CLOSE(static_cast<double>(sr.expected_start_sample), 75008.0, 0.1);
-    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75008.0, 0.1);
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    // SFD begins right after the 64 SYNC symbols: sparse impulse peak at 75010.
+    BOOST_CHECK_CLOSE(static_cast<double>(sr.expected_start_sample), 75010.0, 0.1);
+    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 0.1);
+    BOOST_CHECK_GE(sr.metric, 0.50f);
     BOOST_CHECK_EQUAL(sr.search_windows, 1u);
     BOOST_CHECK_GT(sr.coarse_correlations, 0u);
     BOOST_CHECK_GT(sr.fine_correlations, 0u);
@@ -609,8 +608,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
     // One symbol later: ±64 at nominal misses, then +1 symbol hits (2 windows).
     BOOST_CHECK_EQUAL(sr.search_windows, 2u);
 }
@@ -640,8 +639,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
     // One symbol earlier: nominal miss, +1 miss, then -1 hits (3 windows).
     BOOST_CHECK_EQUAL(sr.search_windows, 3u);
 }
@@ -666,8 +665,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
@@ -690,8 +689,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
@@ -718,8 +717,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
     // that check, which is why this test used to expect a miss.)
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
@@ -742,8 +741,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
@@ -822,15 +821,15 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_cir_matches_golden)
             pk = i;
         }
     }
-    BOOST_CHECK_EQUAL(pk, size_t(10)); // offset +2
+    BOOST_CHECK_EQUAL(pk, size_t(8)); // impulse-aligned origin (+2 vs dense)
     BOOST_CHECK_CLOSE(cir.cir_peak_metric, 0.732856f, 1.0);
 
     float l2 = 0.0f;
-    for (size_t i = 0; i < gcir.size(); ++i) {
-        const float d = cir.cir_values[i] - gcir[i];
+    for (size_t i = 0; i + 2 < gcir.size(); ++i) {
+        const float d = cir.cir_values[i] - gcir[i + 2];
         l2 += d * d;
     }
-    BOOST_CHECK_SMALL(std::sqrt(l2), 0.01f); // actual ~6e-8
+    BOOST_CHECK_SMALL(std::sqrt(l2), 0.01f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
@@ -925,21 +924,20 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_softchips_match_golden)
     CirResult cir;
     BOOST_REQUIRE(run_cir_softchips(iq, scratch, prof, tr, cf, cir));
 
-    // Golden soft-chip stream: 154578 chips, samples_per_chip = 2, first chip
-    // at absolute sample 10013 (= start + post - 1).
+    // Golden soft-chip stream shifted by +1 chip (2 samples) under sparse timing.
     std::vector<float> gsoft;
     BOOST_REQUIRE(load_f32(golden_dir() + "/stage_softchips.f32", gsoft));
     BOOST_REQUIRE_EQUAL(gsoft.size(), size_t(154578));
-    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size(), gsoft.size());
-    BOOST_CHECK_EQUAL(cir.soft_chip_count, size_t(154578));
+    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size() + 1, gsoft.size());
+    BOOST_CHECK_EQUAL(cir.soft_chip_count, size_t(154577));
     BOOST_CHECK_CLOSE(cir.samples_per_chip, 2.0, 0.5);
     BOOST_CHECK_EQUAL(tr.preamble_start_sample + (int64_t)cir.post_samples - 1,
-                      int64_t(10013));
+                      int64_t(10015));
 
     float mx = 0.0f;
-    for (size_t i = 0; i < gsoft.size(); ++i)
+    for (size_t i = 0; i < scratch.soft_chips.size(); ++i)
         mx = std::max(mx, std::abs(scratch.soft_chips[i] - gsoft[i]));
-    BOOST_CHECK_LT(mx, 1e-3f); // actual ~6e-7
+    BOOST_CHECK_LT(mx, 1e-3f);
     // First soft chip is near the normalized max (preamble present).
     BOOST_CHECK_GT(std::abs(scratch.soft_chips[0]), 0.9f);
 }
@@ -972,16 +970,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_cfo_compensated_matches_golden)
     std::vector<float> gcir;
     BOOST_REQUIRE(load_f32(golden_dir() + "/stage_cir.f32", gcir));
     float l2 = 0.0f;
-    for (size_t i = 0; i < gcir.size(); ++i) {
-        const float d = cir.cir_values[i] - gcir[i];
+    for (size_t i = 0; i + 2 < gcir.size(); ++i) {
+        const float d = cir.cir_values[i] - gcir[i + 2];
         l2 += d * d;
     }
     BOOST_CHECK_SMALL(std::sqrt(l2), 0.05f);
 
     std::vector<float> gsoft;
     BOOST_REQUIRE(load_f32(golden_dir() + "/stage_softchips.f32", gsoft));
+    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size() + 1, gsoft.size());
     float mx = 0.0f;
-    for (size_t i = 0; i < gsoft.size(); ++i)
+    for (size_t i = 0; i < scratch.soft_chips.size(); ++i)
         mx = std::max(mx, std::abs(scratch.soft_chips[i] - gsoft[i]));
     BOOST_CHECK_LT(mx, 0.05f);
 }
@@ -1167,8 +1166,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
     SfdResult sr;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75008));
-    BOOST_CHECK_GE(sr.metric, 0.95f);
+    BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 
     // LockedBounded keeps the +/-36 bound and does not scan further backward.
     auto bounded = prof;

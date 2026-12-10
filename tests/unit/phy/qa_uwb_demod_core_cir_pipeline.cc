@@ -158,8 +158,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
-    prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
 
     DemodScratch scratch;
     scratch.reserve(iq.size());
@@ -188,7 +186,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
     auto make = [&](bool force_refit) {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-        prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         prof.cfo.refit_skip_rad = force_refit ? 0.0 : 1e9;
         prof.cfo.refit_min_peaks = 1;
         return prof;
@@ -478,8 +475,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
     BOOST_CHECK_EQUAL(sr.expected_start_sample,
                       tr.preamble_start_sample +
                           std::llround(prof.frame.sync_repetitions * tr.measured_period));
-    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75008.0, 0.5);
-    BOOST_CHECK_GE(sr.metric, 0.9f);
+    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 0.5);
+    BOOST_CHECK_GE(sr.metric, 0.50f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
@@ -512,8 +509,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
         scratch.derotated.empty() ? iqn.data() : scratch.derotated.data();
     BOOST_REQUIRE(
         stage_sfd(sfd_rx, iqn.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75008.0, 2.0);
-    BOOST_CHECK_GE(sr.metric, 0.5f);
+    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 2.0);
+    BOOST_CHECK_GE(sr.metric, 0.40f);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
@@ -540,8 +537,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
         scratch.derotated.empty() ? m.data() : scratch.derotated.data();
     BOOST_REQUIRE(
         stage_sfd(sfd_rx, m.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
-    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75008.0, 2.0);
-    BOOST_CHECK_GE(sr.metric, 0.5f);
+    BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 2.0);
+    BOOST_CHECK_GE(sr.metric, 0.40f);
 }
 
 // ---------------------------------------------------------------------------

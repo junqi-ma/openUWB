@@ -171,36 +171,31 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
     const size_t pre = profile.cir.pre_samples;
     const size_t post = profile.cir.post_samples;
     const size_t tap_count = pre + post;
-    const size_t first_rep = profile.cir.skip_initial_repetitions;
     const size_t full_reps = profile.frame.sync_repetitions;
-    const size_t rep_count = (profile.cir.repetitions > 0)
-        ? std::min(profile.cir.repetitions,
-                   full_reps > first_rep ? full_reps - first_rep : 0)
-        : 0;
     const double period = (measured_period > 0.0)
         ? measured_period
         : static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
-    const int64_t cir_lo = (rep_count > 0)
-        ? frame_start + static_cast<int64_t>(std::llround(
-                            static_cast<double>(first_rep) * period)) -
-              static_cast<int64_t>(pre)
-        : frame_start;
 
-    const bool skip_sync_fir = cmf_uses_fused_phr(profile.decode.cmf_path);
-    int64_t req_lo = cir_lo;
-    if (!skip_sync_fir) {
-        req_lo = std::min<int64_t>(req_lo,
-                                   frame_start - static_cast<int64_t>(pre));
-        req_lo = std::min<int64_t>(req_lo, static_cast<int64_t>(sfd_range.lo));
-    } else {
-        // `--fused on` keeps the CIR estimator on the raw frame (per-SYNC CFO
-        // scalar) and reuses its tail average for the SYNC phase.  Nothing
-        // below the SFD search window reads the preamble from `derotated`, so
-        // the whole ~250k-sample preamble no longer has to be rotated.
-        req_lo = static_cast<int64_t>(sfd_range.lo);
+    // `--fused on` keeps the CIR estimator on the raw frame (per-SYNC CFO
+    // scalar) and reuses its tail average for the SYNC phase on integer grids.
+    // On fractional grids (|SFO| > kIntegerGridCeilingPpm), soft-chip phase
+    // alignment reads the last min(32, sync_repetitions) SYNCs from `derotated`,
+    // so extend `req_lo` back to cover them.
+    int64_t req_lo = static_cast<int64_t>(sfd_range.lo);
+    const double spc_hat =
+        period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol);
+    if (!integer_chip_grid(spc_hat, kIntegerGridCeilingPpm * 1e-6)) {
+        const size_t phase_reps = std::min<size_t>(32, full_reps);
+        const size_t phase_first_rep = full_reps - phase_reps;
+        const int64_t phase_lo =
+            frame_start +
+            static_cast<int64_t>(std::floor(
+                static_cast<double>(phase_first_rep) * period)) -
+            static_cast<int64_t>(pre) - 64;
+        req_lo = std::min<int64_t>(req_lo, phase_lo);
     }
 
-    const bool phr_fusion = cmf_uses_fused_phr(profile.decode.cmf_path);
+    constexpr bool phr_fusion = true;
     const size_t chip_prefix = phr_fusion
         ? fused_phr_prefix_budget(profile)
         : initial_chip_budget(profile);
@@ -243,9 +238,6 @@ SampleRange compute_predicted_single_pass_range(
             static_cast<int64_t>(sfd1_range.lo) - slack,
             static_cast<int64_t>(sfd1_range.hi) + slack, n);
     }
-    const bool on_demand = cmf_uses_on_demand(profile.decode.cmf_path);
-    if (!profile.decode.stop_after_sfd && !on_demand)
-        return SampleRange{0, n};
     const auto [u_lo, u_hi] = compute_post_sfd_prefix_bounds(
         profile, initial_timing.preamble_start_sample,
         initial_timing.measured_period, sfd1_range);
@@ -285,10 +277,9 @@ SampleRange compute_anchored_prefix_range(
         return compute_cir_only_rotation_range(
             n, profile, cfo_timing, final_sfd_range);
     }
-    const bool on_demand = cmf_uses_on_demand(profile.decode.cmf_path);
     const double nominal_spc = profile.sample_rate / 499.2e6;
     const bool is_integer_grid = (std::abs(nominal_spc - 2.0) < 1e-6);
-    if (on_demand && is_integer_grid && integer_grid_ok) {
+    if (is_integer_grid && integer_grid_ok) {
         const auto [req_lo, req_hi] = compute_post_sfd_prefix_bounds(
             profile, cfo_timing.preamble_start_sample,
             cfo_timing.measured_period, final_sfd_range);
@@ -324,40 +315,16 @@ PacketExecutionPlan plan_packet_execution(
 {
     PacketExecutionPlan plan;
     plan.effective_profile = profile;
-    const bool cfg_supports_on_demand =
-        profile.cir.rake_top_k == 0 &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Rake &&
-        profile.cir.soft_chip_mode != openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    if (!cfg_supports_on_demand) {
-        plan.effective_profile.decode.cmf_path = CmfPathMode::LegacyDense;
-        plan.effective_profile.decode.fused_sfo_track = false;
-    }
-    if (cmf_uses_on_demand(plan.effective_profile.decode.cmf_path)) {
-        const double spc_hat = (timing.measured_period > 0.0)
-            ? timing.measured_period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol)
-            : 0.0;
-        const bool int_ok =
-            integer_chip_grid(spc_hat, profile.decode.fused_gate_ppm * 1e-6);
-        if (profile.decode.fused_sfo_track) {
-            // The fused SFO path keeps the on-demand prefix and tracks the
-            // fractional payload phase with the 8-bin CIR bank.  Accept the
-            // full +-65 ppm the bank is sized for; a larger offset still falls
-            // back to the legacy fractional full stream.  On an integer grid
-            // the SFO machinery is pure overhead, so it is switched off.
-            const double lo = 2.0 * (1.0 - 65e-6);
-            const double hi = 2.0 * (1.0 + 65e-6);
-            const bool sfo_ok = spc_hat >= lo && spc_hat <= hi;
-            plan.integer_grid_ok = int_ok || sfo_ok;
-            if (plan.integer_grid_ok && int_ok)
-                plan.effective_profile.decode.fused_sfo_track = false;
-        } else {
-            plan.integer_grid_ok = int_ok;
-        }
-        if (!plan.integer_grid_ok) {
-            plan.effective_profile.decode.cmf_path = CmfPathMode::LegacyDense;
-            plan.effective_profile.decode.fused_sfo_track = false;
-        }
-    }
+    const double spc_hat = (timing.measured_period > 0.0)
+        ? timing.measured_period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol)
+        : 0.0;
+    const bool int_ok =
+        integer_chip_grid(spc_hat, kIntegerGridCeilingPpm * 1e-6);
+    // The fused CMF tracks a fractional payload phase with the 8-bin CIR bank,
+    // so the execution plan never downgrades a fractional grid any more.
+    const double lo = 2.0 * (1.0 - 65e-6);
+    const double hi = 2.0 * (1.0 + 65e-6);
+    plan.integer_grid_ok = int_ok || (spc_hat >= lo && spc_hat <= hi);
     return plan;
 }
 

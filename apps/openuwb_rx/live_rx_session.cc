@@ -110,14 +110,8 @@ int run_live_rx(const LiveRxConfig& o)
     acq.cir.soft_chip_mode = o.cir == "full"
         ? openuwb::hrp::rx::CirSoftChipMode::Full
         : openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    acq.decode.cmf_path = o.fused
-        ? openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload
-        : (o.ondemand_resolved
-            ? openuwb::hrp::rx::CmfPathMode::OnDemandPrefix
-            : openuwb::hrp::rx::CmfPathMode::LegacyDense);
     acq.cfo.carrier_freq_hz = o.freq;
     apps::apply_bpm_ablation(acq, true);
-    acq.decode.fused_gate_ppm = o.fused_gate_ppm;
     acq.cfo.refit_skip_rad = (o.cfo_refit == "always" || o.cfo_refit == "legacy")
         ? 0.0
         : o.cfo_refit_skip_rad;

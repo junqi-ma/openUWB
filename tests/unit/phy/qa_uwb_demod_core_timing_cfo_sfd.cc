@@ -1037,21 +1037,17 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_phr_matches_golden)
 {
     std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
+    std::vector<std::complex<float>> tmpl;
+    BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     DemodScratch scratch;
     scratch.reserve(iq.size());
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
-    TimingResult tr;
-    CfoResult cf;
-    CirResult cir;
-    BOOST_REQUIRE(run_cir_softchips(iq, scratch, prof, tr, cf, cir));
-
-    const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
-    NsSfdResult ns;
-    BOOST_REQUIRE(stage_ns_sfd(
-        scratch.soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
-    PhrResult phr;
-    BOOST_REQUIRE(
-        stage_phr(scratch.soft_chips, prof, ns, openuwb::hrp::kHrpChipsPerSymbol, phr, scratch));
+    prof.frame.sfd_mode = "ieee";
+    const auto res = demodulate_burst(
+        iq.data(), iq.size(), prof, 1, 9984, 0, tmpl, scratch);
+    BOOST_REQUIRE(res.status == DemodStatus::Success);
+    const PhrResult& phr = res.phr;
+    BOOST_REQUIRE(phr.ok);
     // Golden: psdu_length=127, secded_pass=1, data rate 6.81.
     BOOST_CHECK_EQUAL(phr.psdu_length, uint32_t(127));
     BOOST_CHECK(!phr.secded_uncorrectable);

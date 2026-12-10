@@ -49,21 +49,13 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
 
 BOOST_AUTO_TEST_CASE(one_grid_admission_controls_effective_path)
 {
+    // Both integer and fractional chip grids are admitted uniformly by the
+    // unified fused SFO tracker without downgrading soft_chip_mode.
     openuwb::hrp::rx::DemodConfig profile;
     profile.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-    openuwb::hrp::rx::TimingResult timing;
-    timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
-    auto plan = openuwb::hrp::rx::plan_packet_execution(profile, timing);
-    BOOST_CHECK(plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
-    timing.measured_period *= (1.0 - 27e-6);
-    plan = openuwb::hrp::rx::plan_packet_execution(profile, timing);
-    // A fractional grid is admitted by the fused SFO tracker and never
-    // downgrades the execution plan.
-    BOOST_CHECK(plan.integer_grid_ok);
-    BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
+    BOOST_CHECK(openuwb::hrp::rx::integer_chip_grid(2.0, 1e-6));
+    BOOST_CHECK(!openuwb::hrp::rx::integer_chip_grid(2.0 * (1.0 - 27e-6), 1e-6));
     BOOST_CHECK(profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
-    BOOST_CHECK(plan.effective_profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Full);
 }
 
 template<class Resampler> void independent_windows()
@@ -302,31 +294,23 @@ BOOST_AUTO_TEST_CASE(demod_window_range_geometry_and_derotated_span)
     const SampleRange final_sfd = compute_sfd_window_range(
         n, anchored_timing, 256, sfd_len, false);
     const SampleRange anchored_int = compute_anchored_prefix_range(
-        n, profile, /*integer_grid_ok=*/true, anchored_timing, final_sfd);
+        n, profile, anchored_timing, final_sfd);
     BOOST_CHECK(predicted.covers(anchored_int));
     BOOST_CHECK(anchored_int.hi < n);
 
-    // Fractional grid widens the anchored range to the full window.
+    // Non-2x sample rate widens the anchored range to the full window.
+    openuwb::hrp::rx::DemodConfig non_int_profile = profile;
+    non_int_profile.sample_rate = 499.2e6 * 3.0;
     const SampleRange anchored_frac = compute_anchored_prefix_range(
-        n, profile, /*integer_grid_ok=*/false, anchored_timing, final_sfd);
+        n, non_int_profile, anchored_timing, final_sfd);
     BOOST_CHECK((anchored_frac == SampleRange{0, n}));
     BOOST_CHECK(!predicted.covers(anchored_frac));
 
     // SFD-only mode bounds the anchored range strictly to final_sfd.
     profile.decode.stop_after_sfd = true;
     const SampleRange anchored_sfd_only = compute_anchored_prefix_range(
-        n, profile, /*integer_grid_ok=*/true, anchored_timing, final_sfd);
+        n, profile, anchored_timing, final_sfd);
     BOOST_CHECK(anchored_sfd_only == final_sfd);
-
-    // On-demand extension rotation range clamps to n and skips covered prefixes.
-    profile.decode.stop_after_sfd = false;
-    const SampleRange ext_range = compute_ondemand_extension_rotation_range(
-        n, profile, anchored_timing, 38, 180000, anchored_int.hi);
-    BOOST_CHECK(!ext_range.empty());
-    BOOST_CHECK_EQUAL(ext_range.lo, anchored_int.hi);
-    BOOST_CHECK(ext_range.hi <= n);
-    BOOST_CHECK(compute_ondemand_extension_rotation_range(
-                    n, profile, anchored_timing, 38, 180000, n).empty());
 }
 
 BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)

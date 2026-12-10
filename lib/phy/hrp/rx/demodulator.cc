@@ -112,21 +112,14 @@ bool run_prefix_cir_ns_sfd_and_phr(
     const std::complex<float>* rx,
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
-    const openuwb::hrp::rx::DemodConfig& eff,
-    bool integer_grid_ok,
     StageClock& clock,
     DemodScratch& scratch,
     DemodResult& res,
     PrefixPhrAttempt& out)
 {
-    (void)integer_grid_ok;
     const std::vector<int8_t>& nsfd_seq = scratch.cached_seq.sfd_seq;
-    constexpr bool phr_fusion_requested = true;
-    constexpr bool phr_fusion_cfg_supported = true;
-    const size_t prefix_budget =
-        phr_fusion_requested ? fused_phr_prefix_budget(profile)
-                             : initial_chip_budget(profile);
-    bool ok = stage_softchips_from_cir(scratch.derotated.data(), n, eff,
+    const size_t prefix_budget = fused_phr_prefix_budget(profile);
+    bool ok = stage_softchips_from_cir(scratch.derotated.data(), n, profile,
                                        res.timing, res.cir, scratch,
                                        prefix_budget, 0);
     clock.add_elapsed(res.stage_cir_us, res.stage_total_us);
@@ -138,48 +131,37 @@ bool run_prefix_cir_ns_sfd_and_phr(
     }
     out.phr_fused_used = false;
     if (ok) {
-        if (phr_fusion_requested) {
-            const bool supported =
-                phr_fusion_cfg_supported &&
-                !res.cir.cir_filter_taps.empty() &&
-                scratch.softchip.prepared;
-            if (supported) {
-                ++res.stage_phr_fused_attempts;
-                uint64_t phr_template_us = 0;
-                uint64_t phr_correlate_us = 0;
-                uint64_t phr_decode_us = 0;
-                uint64_t phr_decode_ns = 0;
-                size_t phr_symbols = 0;
-                const double cfo_w_rad =
-                    2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
-                const bool fused_ok = stage_phr_fused_cmf(
-                    rx, n, profile, res.timing,
-                    res.cir, scratch.soft_chips, res.ns_sfd, res.phr,
-                    scratch, phr_template_us, phr_correlate_us,
-                    phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
-                res.stage_phr_fused_template_us += phr_template_us;
-                res.stage_phr_fused_correlate_us += phr_correlate_us;
-                res.stage_phr_fused_decode_us += phr_decode_us;
-                res.stage_phr_fused_decode_ns += phr_decode_ns;
-                res.stage_phr_fused_symbols =
-                    static_cast<uint32_t>(phr_symbols);
-                clock.lap(res.stage_phr_us, res.stage_total_us);
-                if (fused_ok && res.phr.ok) {
-                    out.phr_fused_used = true;
-                } else {
-                    ++res.stage_phr_fused_fallbacks;
-                    ok = false;
-                }
+        const bool supported =
+            !res.cir.cir_filter_taps.empty() && scratch.softchip.prepared;
+        if (supported) {
+            ++res.stage_phr_fused_attempts;
+            uint64_t phr_template_us = 0;
+            uint64_t phr_correlate_us = 0;
+            uint64_t phr_decode_us = 0;
+            uint64_t phr_decode_ns = 0;
+            size_t phr_symbols = 0;
+            const double cfo_w_rad =
+                2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
+            const bool fused_ok = stage_phr_fused_cmf(
+                rx, n, profile, res.timing,
+                res.cir, scratch.soft_chips, res.ns_sfd, res.phr,
+                scratch, phr_template_us, phr_correlate_us,
+                phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
+            res.stage_phr_fused_template_us += phr_template_us;
+            res.stage_phr_fused_correlate_us += phr_correlate_us;
+            res.stage_phr_fused_decode_us += phr_decode_us;
+            res.stage_phr_fused_decode_ns += phr_decode_ns;
+            res.stage_phr_fused_symbols =
+                static_cast<uint32_t>(phr_symbols);
+            clock.lap(res.stage_phr_us, res.stage_total_us);
+            if (fused_ok && res.phr.ok) {
+                out.phr_fused_used = true;
             } else {
-                // The explicit option only supports the full integer-grid
-                // CMF.  Do not mix a fused PHR request with the legacy PHR
-                // kernel; let the single full-stream retry below decide.
+                ++res.stage_phr_fused_fallbacks;
                 ok = false;
             }
         } else {
-            ok = stage_phr(scratch.soft_chips, profile, res.ns_sfd,
-                           openuwb::hrp::kHrpChipsPerSymbol, res.phr, scratch);
-            clock.lap(res.stage_phr_us, res.stage_total_us);
+            ok = false;
         }
     }
     return ok;
@@ -195,28 +177,17 @@ FusedPayloadOutcome try_fused_payload_decode(
     const std::complex<float>* rx,
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
-    bool integer_grid_ok,
     bool phr_fused_used,
-    DerotatedSpan& derotated_span,
     StageClock& clock,
     PayloadSubTimers& payload_sub,
     DemodScratch& scratch,
     DemodResult& res)
 {
-    (void)integer_grid_ok;
     const bool fused_supported =
         !res.cir.cir_filter_taps.empty() &&
         scratch.softchip.prepared;
     if (!fused_supported)
         return FusedPayloadOutcome::NotRun;
-
-    // Payload-region derotation is fused exactly into the CMF template and
-    // per-symbol phase below, so this path deliberately does not rotate the
-    // payload interval into `scratch.derotated`.  `pay_derot` therefore stays
-    // at 0 and the cost is visible where it is actually spent (`pay_soft`).
-    // Fail-safe: the full-stream fallback and the non-fused on-demand path
-    // still rotate their own ranges before reading `scratch.derotated`.
-    (void)derotated_span;
 
     ++res.stage_fused_attempts;
     uint64_t fused_template_us = 0;
@@ -264,43 +235,6 @@ FusedPayloadOutcome try_fused_payload_decode(
     }
     ++res.stage_fused_fallbacks;
     return FusedPayloadOutcome::FailedToFallback;
-}
-
-void run_on_demand_with_full_stream_fallback(
-    const std::complex<float>* rx,
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const openuwb::hrp::rx::DemodConfig& eff,
-    bool integer_grid_ok,
-    DerotatedSpan& derotated_span,
-    StageClock& clock,
-    PayloadSubTimers& payload_sub,
-    DemodScratch& scratch,
-    DemodResult& res)
-{
-    PrefixPhrAttempt prefix_phr;
-    bool ok = run_prefix_cir_ns_sfd_and_phr(
-        rx, n, profile, eff, integer_grid_ok, clock, scratch, res, prefix_phr);
-    if (ok) {
-        const FusedPayloadOutcome fused_outcome = try_fused_payload_decode(
-            rx, n, profile, integer_grid_ok, prefix_phr.phr_fused_used,
-            derotated_span, clock, payload_sub, scratch, res);
-        if (fused_outcome == FusedPayloadOutcome::Succeeded)
-            return;
-        ok = false;
-    }
-    if (!ok) {
-        if (!res.cir.ok)
-            res.status = DemodStatus::CirFailed;
-        else if (!res.ns_sfd.ok)
-            res.status = DemodStatus::SfdFailed;
-        else if (!res.phr.ok)
-            res.status = DemodStatus::PhrFailed;
-        else if (!res.payload.ok)
-            res.status = DemodStatus::PayloadFailed;
-        else
-            res.status = DemodStatus::FcsFailed;
-    }
 }
 
 } // namespace
@@ -363,27 +297,8 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
 
-    // Integer chip-grid admission: use the period estimate (derived from Stage-2
-    // CFO when rx_sfo_from_cfo is enabled, or Stage-1 timing OLS otherwise).
-    // The decision must be made here and not later, because it controls three
-    // coupled things:
-    //   * the second CFO rotation range (a narrowed range is only valid when
-    //     the on-demand prefix is actually used),
-    //   * whether the on-demand prefix is generated at all,
-    //   * whether the fused PHR/payload CMF may run.
-    // Mixing them -- e.g. narrowing the rotation and shortening the prefix but
-    // then refusing the fused CMF -- leaves the payload decoder without PHR
-    // soft chips, which fails the FCS and triggers a full-stream retry
-    // (~16 ms/packet instead of ~2.6 ms).  Measured on the X410 capture with a
-    // 1.5 ppm gate: 16% of packets hit exactly that path.
-    const auto execution = plan_packet_execution(profile, res.timing);
-    const bool integer_grid_ok = execution.integer_grid_ok;
-    const auto& eff = execution.effective_profile;
-    if (!integer_grid_ok)
-        ++res.stage_grid_rejects;
-
     if (!demodulator_detail::anchor_and_verify_final_sfd(
-            rx, n, eff, template_wf, integer_grid_ok,
+            rx, n, profile, template_wf,
             sync_state, clock, scratch, res)) {
         rebase();
         return res;
@@ -401,7 +316,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // The estimator folds the CFO rotation into the SYNC average, so it reads
     // the raw frame and the rotation ranges above no longer need to cover the
     // preamble for it.
-    if (!estimate_cir(rx, n, eff, res.timing,
+    if (!estimate_cir(rx, n, profile, res.timing,
                       scratch.cached_seq.pcode, res.cir, scratch,
                       res.cfo.cfo_hz)) {
         clock.lap(res.stage_cir_us, res.stage_total_us);
@@ -419,9 +334,28 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
 
     // Stage 4: unified fused PHR + payload CMF on the CFO-compensated frame
     // (Bypass uses the 1-tap strongest-path CMF specialization).
-    run_on_demand_with_full_stream_fallback(
-        rx, n, profile, eff, integer_grid_ok,
-        sync_state.derotated_span, clock, payload_sub, scratch, res);
+    PrefixPhrAttempt prefix_phr;
+    bool ok = run_prefix_cir_ns_sfd_and_phr(
+        rx, n, profile, clock, scratch, res, prefix_phr);
+    if (ok) {
+        const FusedPayloadOutcome fused_outcome = try_fused_payload_decode(
+            rx, n, profile, prefix_phr.phr_fused_used, clock, payload_sub,
+            scratch, res);
+        if (fused_outcome == FusedPayloadOutcome::Succeeded) {
+            rebase();
+            return res;
+        }
+    }
+    if (!res.cir.ok)
+        res.status = DemodStatus::CirFailed;
+    else if (!res.ns_sfd.ok)
+        res.status = DemodStatus::SfdFailed;
+    else if (!res.phr.ok)
+        res.status = DemodStatus::PhrFailed;
+    else if (!res.payload.ok)
+        res.status = DemodStatus::PayloadFailed;
+    else
+        res.status = DemodStatus::FcsFailed;
     rebase();
     return res;
 }

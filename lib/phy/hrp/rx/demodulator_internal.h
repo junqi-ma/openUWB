@@ -65,7 +65,7 @@ bool anchor_and_verify_final_sfd(
     const std::complex<float>* rx, size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
-    bool integer_grid_ok, SyncBootstrapState& sync_state, StageClock& clock,
+    SyncBootstrapState& sync_state, StageClock& clock,
     DemodScratch& scratch, DemodResult& res);
 void maybe_diagnose_fir(const openuwb::hrp::rx::DemodConfig& profile, size_t n,
                         DemodScratch& scratch, DemodResult& res);

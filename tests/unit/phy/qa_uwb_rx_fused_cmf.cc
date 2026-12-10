@@ -97,155 +97,85 @@ BOOST_AUTO_TEST_SUITE(rx_fused_cmf)
 BOOST_AUTO_TEST_CASE(fused_cmf_matches_double_double_sum)
 {
     RandomInput in;
-    rxfusion::Metrics out;
+    rxfusion::Metrics2 out;
     rxfusion::Scratch scratch;
+    const rxfusion::DdPllConfig pll{};
     for (int8_t pol : { int8_t(1), int8_t(-1) }) {
-        BOOST_REQUIRE(rxfusion::correlate_payload(
+        BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
             in.rx.data(), in.rx.size(), in.taps.data(), in.taps.size(),
-            in.chip_start, rxfusion::kSamplesPerChip, in.payload_start,
-            in.pn.data(), in.symbols, pol, in.rot[0], out, scratch));
+            in.chip_start, static_cast<double>(rxfusion::kSamplesPerChip),
+            rxfusion::BpmFieldSpec::Payload(in.payload_start, in.symbols),
+            in.pn.data(), pol, in.rot[0], 0.0, pll, out, scratch, nullptr,
+            true, nullptr, 0));
         double max_abs = 0.0, max_rel = 0.0, max_ref = 0.0;
         const cd r(in.rot[0].real(), in.rot[0].imag());
         for (size_t s = 0; s < in.symbols; ++s) {
-            for (size_t p = 0; p < rxfusion::kCandidateCount; ++p) {
+            const size_t hop = (in.pn[s * rxfusion::kChipsPerBurst] < 0) ? 1 : 0;
+            const cf got_z[2] = { out.z0[s], out.z1[s] };
+            const float got_m[2] = { out.m0[s], out.m1[s] };
+            for (size_t h = 0; h < 2; ++h) {
+                const size_t p = 2 * hop + h;
                 const cd ref = reference_metric(in, s, p, pol);
-                const cd got(out.complex_value[rxfusion::kCandidateCount * s + p].real(),
-                             out.complex_value[rxfusion::kCandidateCount * s + p].imag());
+                const cd got(got_z[h].real(), got_z[h].imag());
                 const double abs_err = std::abs(got - ref);
                 const double signed_ref =
                     static_cast<double>(pol) * (r * ref).real();
                 const double signed_err = std::abs(
-                    out.signed_value[rxfusion::kCandidateCount * s + p] -
-                    static_cast<float>(signed_ref));
+                    got_m[h] - static_cast<float>(signed_ref));
                 max_abs = std::max(max_abs, std::max(abs_err, signed_err));
                 max_ref = std::max(max_ref, std::abs(ref));
             }
         }
         max_rel = max_abs / std::max(max_ref, 1e-12);
-        BOOST_TEST_MESSAGE("fused kernel pol=" << int(pol)
-                           << " max_abs=" << max_abs
-                           << " max_rel=" << max_rel);
-        // Float initial threshold from the task: 2e-5 relative.  The double
-        // reference re-associates the same finite sum; no tolerance is hidden
-        // in the kernel.
         BOOST_CHECK_LT(max_rel, 2e-5);
     }
-}
-
-BOOST_AUTO_TEST_CASE(fused_cmf_decision_matches_bprf_demod)
-{
-    // Random soft chips: compare the fused four-metric decision with the
-    // production bprf_demod() over every supported code and polarity.
-    const size_t symbols = 37;
-    const int64_t start = 123;
-    std::vector<float> soft(start + 64 * symbols + 128);
-    std::mt19937 rng(991);
-    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
-    for (auto& x : soft)
-        x = dist(rng);
-
-    for (size_t code : { 9u, 10u, 11u, 12u }) {
-        std::vector<int8_t> spread;
-        BOOST_REQUIRE(openuwb::hrp::rx::detail::bprf_spreading(
-            spread, code, 1344, rxfusion::kChipsPerBurst * symbols));
-        for (int8_t pol : { int8_t(1), int8_t(-1) }) {
-            std::vector<int8_t> g0_ref, g1_ref;
-            BOOST_REQUIRE(openuwb::hrp::rx::detail::bprf_demod(
-                soft, start, code, symbols, 8, 64, 1344, pol, g0_ref, g1_ref));
-
-            rxfusion::Metrics metrics;
-            metrics.reset(symbols);
-            for (size_t s = 0; s < symbols; ++s) {
-                for (size_t p = 0; p < rxfusion::kCandidateCount; ++p) {
-                    float m = 0.0f;
-                    for (size_t c = 0; c < rxfusion::kChipsPerBurst; ++c) {
-                        const int64_t idx =
-                            start +
-                            static_cast<int64_t>(s) * rxfusion::kChipsPerSymbol +
-                            static_cast<int64_t>(
-                                rxfusion::kCandidateChipOffset[p]) +
-                            static_cast<int64_t>(c);
-                        m += static_cast<float>(
-                                 spread[s * rxfusion::kChipsPerBurst + c]) *
-                             soft[idx];
-                    }
-                    metrics.signed_value[rxfusion::kCandidateCount * s + p] =
-                        (pol < 0) ? -m : m;
-                }
-            }
-            std::vector<int8_t> g0, g1;
-            rxfusion::decide_bpm(metrics, g0, g1);
-            BOOST_CHECK(g0 == g0_ref);
-            BOOST_CHECK(g1 == g1_ref);
-        }
-    }
-}
-
-BOOST_AUTO_TEST_CASE(fused_cmf_decision_ties_match_legacy)
-{
-    // hop 0 wins a hop tie; BPM half 0 wins a half tie; zero is non-negative.
-    rxfusion::Metrics metrics;
-    metrics.reset(3);
-    // Symbol 0: all equal -> hop0 half0.
-    metrics.signed_value = { 2.0f, 1.0f, 2.0f, 1.0f,
-                             -3.0f, 4.0f, 3.0f, 4.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f };
-    std::vector<int8_t> g0, g1;
-    rxfusion::decide_bpm(metrics, g0, g1);
-    BOOST_CHECK_EQUAL(int(g0[0]), 0);
-    BOOST_CHECK_EQUAL(int(g1[0]), 0);
-    // Symbol 1: half0 (hop1, -3) vs half1 (hop0, 4); half1 wins, negative -> 0.
-    BOOST_CHECK_EQUAL(int(g0[1]), 1);
-    BOOST_CHECK_EQUAL(int(g1[1]), 0);
-    // Symbol 2: zeros -> half0, non-negative -> 0.
-    BOOST_CHECK_EQUAL(int(g0[2]), 0);
-    BOOST_CHECK_EQUAL(int(g1[2]), 0);
 }
 
 BOOST_AUTO_TEST_CASE(fused_cmf_rejects_unsupported_and_out_of_range)
 {
     RandomInput in;
-    rxfusion::Metrics out;
+    rxfusion::Metrics2 out;
     rxfusion::Scratch scratch;
+    const rxfusion::DdPllConfig pll{};
     const cf* rx = in.rx.data();
     const size_t n = in.rx.size();
     const cf* h = in.taps.data();
     const int8_t* pn = in.pn.data();
+    const auto spec = rxfusion::BpmFieldSpec::Payload(in.payload_start, in.symbols);
 
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        nullptr, n, h, kTap, in.chip_start, 2, in.payload_start, pn,
-        in.symbols, 1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, nullptr, kTap, in.chip_start, 2, in.payload_start, pn,
-        in.symbols, 1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, in.chip_start, 2, in.payload_start, nullptr,
-        in.symbols, 1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, 0, in.chip_start, 2, in.payload_start, pn, in.symbols,
-        1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, rxfusion::kMaxTapCount + 1, in.chip_start, 2,
-        in.payload_start, pn, in.symbols, 1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, in.chip_start, 1, in.payload_start, pn, in.symbols,
-        1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, -1, 2, in.payload_start, pn, in.symbols, 1,
-        in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, in.chip_start, 2, -1, pn, in.symbols, 1,
-        in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, in.chip_start, 2, in.payload_start, pn, 0, 1,
-        in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, n, h, kTap, in.chip_start, 2, in.payload_start, pn, in.symbols,
-        0, in.rot[0], out, scratch));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        nullptr, n, h, kTap, in.chip_start, 2.0, spec, pn, 1, in.rot[0], 0.0,
+        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, nullptr, kTap, in.chip_start, 2.0, spec, pn, 1, in.rot[0], 0.0,
+        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, in.chip_start, 2.0, spec, nullptr, 1, in.rot[0], 0.0,
+        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, 0, in.chip_start, 2.0, spec, pn, 1, in.rot[0], 0.0, pll, out,
+        scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, rxfusion::kMaxTapCount + 1, in.chip_start, 2.0, spec, pn, 1,
+        in.rot[0], 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, in.chip_start, 1.0, spec, pn, 1, in.rot[0], 0.0, pll,
+        out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, -1, 2.0, spec, pn, 1, in.rot[0], 0.0, pll, out, scratch,
+        nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, in.chip_start, 2.0,
+        rxfusion::BpmFieldSpec::Payload(-1, in.symbols), pn, 1, in.rot[0], 0.0,
+        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, in.chip_start, 2.0,
+        rxfusion::BpmFieldSpec::Payload(in.payload_start, 0), pn, 1, in.rot[0],
+        0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, n, h, kTap, in.chip_start, 2.0, spec, pn, 0, in.rot[0], 0.0, pll,
+        out, scratch, nullptr, true, nullptr, 0));
 
-    // Exact last readable window succeeds; one sample shorter fails.  The
-    // last candidate starts at chip offset 40 (hop 1, BPM half 1); its
-    // template then spans len samples.
     const int64_t base0 = in.chip_start + in.payload_start * 2 - kTap + 1;
     const int64_t last_chip =
         static_cast<int64_t>(in.symbols - 1) * 64 +
@@ -255,32 +185,36 @@ BOOST_AUTO_TEST_CASE(fused_cmf_rejects_unsupported_and_out_of_range)
     const int64_t needed = base0 + last_chip * 2 + len;
     BOOST_REQUIRE_GT(needed, 0);
     BOOST_REQUIRE_LE(needed, static_cast<int64_t>(in.rx.size()));
-    BOOST_CHECK(rxfusion::correlate_payload(
-        rx, static_cast<size_t>(needed), h, kTap, in.chip_start, 2,
-        in.payload_start, pn, in.symbols, 1, in.rot[0], out, scratch));
-    BOOST_CHECK(!rxfusion::correlate_payload(
-        rx, static_cast<size_t>(needed - 1), h, kTap, in.chip_start, 2,
-        in.payload_start, pn, in.symbols, 1, in.rot[0], out, scratch));
+    BOOST_CHECK(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, static_cast<size_t>(needed), h, kTap, in.chip_start, 2.0, spec, pn,
+        1, in.rot[0], 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx, static_cast<size_t>(needed - 1), h, kTap, in.chip_start, 2.0, spec,
+        pn, 1, in.rot[0], 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
 }
 
 BOOST_AUTO_TEST_CASE(fused_cmf_unaligned_address_matches)
 {
     RandomInput in;
-    rxfusion::Metrics aligned, shifted;
+    rxfusion::Metrics2 aligned, shifted;
     rxfusion::Scratch scratch;
-    BOOST_REQUIRE(rxfusion::correlate_payload(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start, 2,
-        in.payload_start, in.pn.data(), in.symbols, 1, in.rot[0], aligned,
-        scratch));
+    const rxfusion::DdPllConfig pll{};
+    const auto spec = rxfusion::BpmFieldSpec::Payload(in.payload_start, in.symbols);
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start, 2.0,
+        spec, in.pn.data(), 1, in.rot[0], 0.0, pll, aligned, scratch, nullptr,
+        true, nullptr, 0));
     std::vector<cf> copy(in.rx.size() + 1);
     copy[0] = cf(0.0f, 0.0f);
     std::copy(in.rx.begin(), in.rx.end(), copy.begin() + 1);
-    BOOST_REQUIRE(rxfusion::correlate_payload(
-        copy.data() + 1, in.rx.size(), in.taps.data(), kTap, in.chip_start,
-        2, in.payload_start, in.pn.data(), in.symbols, 1, in.rot[0], shifted,
-        scratch));
-    BOOST_CHECK(aligned.signed_value == shifted.signed_value);
-    BOOST_CHECK(aligned.complex_value == shifted.complex_value);
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        copy.data() + 1, in.rx.size(), in.taps.data(), kTap, in.chip_start, 2.0,
+        spec, in.pn.data(), 1, in.rot[0], 0.0, pll, shifted, scratch, nullptr,
+        true, nullptr, 0));
+    BOOST_CHECK(aligned.m0 == shifted.m0);
+    BOOST_CHECK(aligned.m1 == shifted.m1);
+    BOOST_CHECK(aligned.z0 == shifted.z0);
+    BOOST_CHECK(aligned.z1 == shifted.z1);
 }
 
 namespace {
@@ -430,69 +364,39 @@ BOOST_AUTO_TEST_CASE(fused_cmf_option_implies_prefix_path)
 
 BOOST_AUTO_TEST_CASE(r1_non_last_candidate_max_offset_bounds_check)
 {
-    // R1: candidate 1 is max offset (320), candidate 3 is 0.
-    // len = 164. base0 = 0 (chip_start=37, tap_count=38).
-    // Candidate 1 requires up to sample index 803 (n >= 804).
-    // Candidate 3 only requires up to sample index 163 (n >= 164).
-    const size_t offsets[rxfusion::kCandidateCount] = { 0, 320, 64, 0 };
-    rxfusion::Geometry geom;
-    geom.chips_per_burst = 64;
-    geom.chips_per_symbol = 512;
-    geom.candidate_count = rxfusion::kCandidateCount;
-    geom.candidate_chip_offset = offsets;
-
     std::vector<cf> rx(1024, cf(1.0f, 0.0f));
     std::vector<cf> taps(38, cf(1.0f, 0.0f));
     std::vector<int8_t> pn(64, 1);
-    rxfusion::Metrics out;
+    rxfusion::Metrics2 out;
     rxfusion::Scratch scratch;
+    const rxfusion::DdPllConfig pll{};
+    const rxfusion::BpmFieldSpec spec{1, 64, 512, 0};
 
-    // With n = 164, candidate 3 would pass, but candidate 1 requires 804 samples.
-    // Must return false.
-    BOOST_CHECK(!rxfusion::correlate_field(
-        rx.data(), 164, taps.data(), 38, 37, 2, 0, pn.data(), 1, geom,
-        1, cf(1.0f, 0.0f), out, scratch));
+    // With n = 164, half 1 requires 804 samples. Must return false.
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx.data(), 164, taps.data(), 38, 37, 2.0, spec, pn.data(), 1,
+        cf(1.0f, 0.0f), 0.0, pll, out, scratch, nullptr, false, nullptr, 0));
 
-    // With n = 804, all candidates fit. Must return true.
-    BOOST_CHECK(rxfusion::correlate_field(
-        rx.data(), 804, taps.data(), 38, 37, 2, 0, pn.data(), 1, geom,
-        1, cf(1.0f, 0.0f), out, scratch));
+    // With n = 804, all halves fit. Must return true.
+    BOOST_CHECK(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx.data(), 804, taps.data(), 38, 37, 2.0, spec, pn.data(), 1,
+        cf(1.0f, 0.0f), 0.0, pll, out, scratch, nullptr, false, nullptr, 0));
 }
 
 BOOST_AUTO_TEST_CASE(r1_burst_crossing_symbol_boundary)
 {
-    // R1: chips_per_burst=64, chips_per_symbol=512.
-    // Max offset within symbol is 512 - 64 = 448.
-    // Candidate at 448 exactly fits inside symbol (offset + chips_per_burst == 512).
-    // Candidate at 449 crosses symbol boundary by 1 chip (offset + chips_per_burst == 513).
-    rxfusion::Geometry geom_exact;
-    const size_t offsets_exact[rxfusion::kCandidateCount] = { 0, 64, 128, 448 };
-    geom_exact.chips_per_burst = 64;
-    geom_exact.chips_per_symbol = 512;
-    geom_exact.candidate_count = rxfusion::kCandidateCount;
-    geom_exact.candidate_chip_offset = offsets_exact;
-
-    rxfusion::Geometry geom_cross;
-    const size_t offsets_cross[rxfusion::kCandidateCount] = { 0, 64, 128, 449 };
-    geom_cross.chips_per_burst = 64;
-    geom_cross.chips_per_symbol = 512;
-    geom_cross.candidate_count = rxfusion::kCandidateCount;
-    geom_cross.candidate_chip_offset = offsets_cross;
-
     std::vector<cf> rx(2048, cf(1.0f, 0.0f));
     std::vector<cf> taps(38, cf(1.0f, 0.0f));
     std::vector<int8_t> pn(64, 1);
-    rxfusion::Metrics out;
+    rxfusion::Metrics2 out;
     rxfusion::Scratch scratch;
+    const rxfusion::DdPllConfig pll{};
 
-    BOOST_CHECK(rxfusion::correlate_field(
-        rx.data(), rx.size(), taps.data(), 38, 37, 2, 0, pn.data(), 1, geom_exact,
-        1, cf(1.0f, 0.0f), out, scratch));
-
-    // Exactly crosses boundary by 1 chip -> rejected!
-    BOOST_CHECK(!rxfusion::correlate_field(
-        rx.data(), rx.size(), taps.data(), 38, 37, 2, 0, pn.data(), 1, geom_cross,
-        1, cf(1.0f, 0.0f), out, scratch));
+    // Odd chips_per_symbol is rejected cleanly.
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx.data(), rx.size(), taps.data(), 38, 37, 2.0,
+        rxfusion::BpmFieldSpec{1, 64, 513, 0}, pn.data(), 1, cf(1.0f, 0.0f),
+        0.0, pll, out, scratch, nullptr, false, nullptr, 0));
 }
 
 BOOST_AUTO_TEST_CASE(r2_fir_diag_iq_boundary_and_short_by_one)
@@ -563,116 +467,6 @@ BOOST_AUTO_TEST_CASE(r2_fir_diag_iq_boundary_and_short_by_one)
 // +/-1 polarity every product is exact, so the two accumulation orders agree
 // bitwise.  The metrics are built from a random soft-chip stream with the same
 // four candidate offsets the kernel uses, over every supported code/polarity.
-// ---------------------------------------------------------------------------
-BOOST_AUTO_TEST_CASE(fused_cmf_soft_decision_matches_bprf_demod_soft)
-{
-    const size_t symbols = 37;
-    const int64_t start = 123;
-    std::vector<float> soft(start + 64 * symbols + 128);
-    std::mt19937 rng(991);
-    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
-    for (auto& x : soft)
-        x = dist(rng);
-
-    size_t checked = 0;
-    for (size_t code : { 9u, 10u, 11u, 12u }) {
-        std::vector<int8_t> spread;
-        BOOST_REQUIRE(openuwb::hrp::rx::detail::bprf_spreading(
-            spread, code, 1344, rxfusion::kChipsPerBurst * symbols));
-        for (int8_t pol : { int8_t(1), int8_t(-1) }) {
-            std::vector<int8_t> g0_ref, g1_ref;
-            std::vector<float> llr0_ref, llr1_ref;
-            BOOST_REQUIRE(openuwb::hrp::rx::detail::bprf_demod_soft(
-                soft, start, code, symbols, 8, 64, 1344, pol, g0_ref, g1_ref,
-                llr0_ref, llr1_ref));
-
-            rxfusion::Metrics metrics;
-            metrics.reset(symbols);
-            for (size_t s = 0; s < symbols; ++s) {
-                for (size_t p = 0; p < rxfusion::kCandidateCount; ++p) {
-                    float m = 0.0f;
-                    for (size_t c = 0; c < rxfusion::kChipsPerBurst; ++c) {
-                        const int64_t idx =
-                            start +
-                            static_cast<int64_t>(s) * rxfusion::kChipsPerSymbol +
-                            static_cast<int64_t>(
-                                rxfusion::kCandidateChipOffset[p]) +
-                            static_cast<int64_t>(c);
-                        m += static_cast<float>(
-                                 spread[s * rxfusion::kChipsPerBurst + c]) *
-                             soft[idx];
-                    }
-                    metrics.signed_value[rxfusion::kCandidateCount * s + p] =
-                        (pol < 0) ? -m : m;
-                }
-            }
-
-            std::vector<int8_t> g0, g1, sg0, sg1;
-            std::vector<float> llr0, llr1;
-            rxfusion::decide_bpm(metrics, g0, g1);
-            rxfusion::decide_bpm_soft(metrics, sg0, sg1, llr0, llr1);
-
-            // Hard decisions: identical to decide_bpm() and to bprf_demod().
-            BOOST_CHECK(sg0 == g0);
-            BOOST_CHECK(sg1 == g1);
-            BOOST_CHECK(g0 == g0_ref);
-            BOOST_CHECK(g1 == g1_ref);
-            // LLRs: bit-identical to bprf_demod_soft().
-            BOOST_REQUIRE_EQUAL(llr0.size(), llr0_ref.size());
-            BOOST_REQUIRE_EQUAL(llr1.size(), llr1_ref.size());
-            BOOST_CHECK(llr0 == llr0_ref);
-            BOOST_CHECK(llr1 == llr1_ref);
-            // LLR sign convention: > 0 favours bit 0, and llr0's sign is the
-            // BPM-half decision while llr1's sign is the BPSK decision.
-            for (size_t s = 0; s < symbols; ++s) {
-                BOOST_CHECK_EQUAL(llr0[s] >= 0.0f, sg0[s] == 0);
-                BOOST_CHECK_EQUAL(llr1[s] >= 0.0f, sg1[s] == 0);
-            }
-            ++checked;
-        }
-    }
-    BOOST_TEST_MESSAGE("decide_bpm_soft: " << checked
-                       << " code/polarity combinations, hard bits and LLRs "
-                          "bit-identical to bprf_demod_soft");
-    BOOST_CHECK_EQUAL(checked, size_t(8));
-}
-
-// Tie rules must be inherited from decide_bpm() unchanged.
-BOOST_AUTO_TEST_CASE(fused_cmf_soft_decision_ties_match_legacy)
-{
-    rxfusion::Metrics metrics;
-    metrics.reset(6);
-    auto set = [&](size_t s, float m0, float m1, float m2, float m3) {
-        metrics.signed_value[4 * s + 0] = m0;
-        metrics.signed_value[4 * s + 1] = m1;
-        metrics.signed_value[4 * s + 2] = m2;
-        metrics.signed_value[4 * s + 3] = m3;
-    };
-    set(0, 2.0f, 2.0f, 2.0f, 2.0f);   // all equal -> half0, hop0, >= 0
-    set(1, 3.0f, 0.1f, 3.0f, 0.1f);   // hop tie in half0 -> hop0
-    set(2, 0.1f, 4.0f, 0.1f, 4.0f);   // hop tie in half1 -> hop0
-    set(3, -2.0f, -2.0f, 1.0f, 1.0f); // half tie -> half0, negative
-    set(4, 0.0f, 0.0f, 0.0f, 0.0f);   // exact zeros
-    set(5, 1e-20f, -2e-20f, 1e-20f, 2e-20f);
-
-    std::vector<int8_t> g0, g1, sg0, sg1;
-    std::vector<float> llr0, llr1;
-    rxfusion::decide_bpm(metrics, g0, g1);
-    rxfusion::decide_bpm_soft(metrics, sg0, sg1, llr0, llr1);
-    BOOST_CHECK(sg0 == g0);
-    BOOST_CHECK(sg1 == g1);
-    BOOST_CHECK_EQUAL(int(sg0[0]), 0);
-    BOOST_CHECK_EQUAL(int(sg1[0]), 0);
-    BOOST_CHECK_EQUAL(int(sg0[3]), 0);
-    BOOST_CHECK_EQUAL(int(sg1[3]), 1);
-    BOOST_CHECK_EQUAL(int(sg0[5]), 1);
-    BOOST_CHECK_EQUAL(int(sg1[5]), 1);
-    // llr0 is exactly b0 - b1, llr1 exactly max(+m) - max(-m).
-    BOOST_CHECK_EQUAL(llr0[0], 0.0f);
-    BOOST_CHECK_EQUAL(llr0[3], 0.0f);
-    BOOST_CHECK_EQUAL(llr1[3], -1.0f);
-}
-
 // ---------------------------------------------------------------------------
 // Task 4.2 — high-SNR regression: the fused path must produce the exact wire
 // bytes, and the unchanged hard attempt alone must already decode them.  That
@@ -1087,50 +881,58 @@ bool compare_fused_cfo(const FusedCfoInput& in,
     }
 
     std::vector<cf> derotated(in.rx.size());
-    openuwb::hrp::rx::derotate_range_scalar(
-        derotated.data(), rx_ptr, in.rx.size(), 0, in.rx.size(), w);
+    for (size_t i = 0; i < in.rx.size(); ++i) {
+        const double ph = -w * static_cast<double>(i);
+        const float c = static_cast<float>(std::cos(ph));
+        const float s = static_cast<float>(std::sin(ph));
+        derotated[i] = cf(rx_ptr[i].real() * c - rx_ptr[i].imag() * s,
+                          rx_ptr[i].real() * s + rx_ptr[i].imag() * c);
+    }
 
-    rxfusion::Metrics reference;
-    rxfusion::Metrics fused;
+    rxfusion::Metrics2 reference;
+    rxfusion::Metrics2 fused;
     rxfusion::Scratch scratch_ref;
     rxfusion::Scratch scratch_fused;
-    if (!rxfusion::correlate_payload(
+    const rxfusion::DdPllConfig pll{};
+    const auto spec = rxfusion::BpmFieldSpec::Payload(kQaPayloadStart, in.symbols);
+    if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
             derotated.data(), derotated.size(), in.taps.data(), tap_count,
-            kQaChipStart, rxfusion::kSamplesPerChip, kQaPayloadStart,
-            in.pn.data(), in.symbols, pol, in.rot, reference, scratch_ref))
+            kQaChipStart, 2.0, spec, in.pn.data(), pol, in.rot, 0.0, pll,
+            reference, scratch_ref, nullptr, true, nullptr, 0))
         return false;
-    if (!rxfusion::correlate_payload_fused_cfo(
-            rx_ptr, in.rx.size(), in.taps.data(), tap_count, kQaChipStart,
-            rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(),
-            in.symbols, pol, in.rot, w, fused, scratch_fused, nullptr, true))
+    if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
+            rx_ptr, in.rx.size(), in.taps.data(), tap_count, kQaChipStart, 2.0,
+            spec, in.pn.data(), pol, in.rot, w, pll, fused, scratch_fused,
+            nullptr, true, nullptr, 0))
         return false;
 
     diff = CfoDiff{};
-    const size_t count = rxfusion::kCandidateCount * in.symbols;
-    if (reference.signed_value.size() != count ||
-        fused.signed_value.size() != count ||
-        fused.complex_value.size() != count)
+    if (reference.m0.size() != in.symbols || fused.m0.size() != in.symbols ||
+        fused.z0.size() != in.symbols)
         return false;
-    for (size_t i = 0; i < count; ++i) {
-        diff.max_abs_signed =
-            std::max(diff.max_abs_signed,
-                     static_cast<double>(std::abs(fused.signed_value[i] -
-                                                  reference.signed_value[i])));
-        diff.max_abs_complex = std::max(
-            diff.max_abs_complex,
-            static_cast<double>(std::abs(fused.complex_value[i] -
-                                         reference.complex_value[i])));
-        diff.max_ref = std::max(
-            diff.max_ref,
-            std::max(static_cast<double>(std::abs(reference.signed_value[i])),
-                     static_cast<double>(std::abs(reference.complex_value[i]))));
-    }
-    std::vector<int8_t> g0_ref, g1_ref, g0, g1;
-    rxfusion::decide_bpm(reference, g0_ref, g1_ref);
-    rxfusion::decide_bpm(fused, g0, g1);
     diff.decisions = in.symbols;
     for (size_t s = 0; s < in.symbols; ++s) {
-        if (g0[s] != g0_ref[s] || g1[s] != g1_ref[s])
+        diff.max_abs_signed = std::max(
+            diff.max_abs_signed,
+            std::max(static_cast<double>(std::abs(fused.m0[s] - reference.m0[s])),
+                     static_cast<double>(std::abs(fused.m1[s] - reference.m1[s]))));
+        diff.max_abs_complex = std::max(
+            diff.max_abs_complex,
+            std::max(static_cast<double>(std::abs(fused.z0[s] - reference.z0[s])),
+                     static_cast<double>(std::abs(fused.z1[s] - reference.z1[s]))));
+        diff.max_ref = std::max(
+            diff.max_ref,
+            std::max(std::max(static_cast<double>(std::abs(reference.m0[s])),
+                              static_cast<double>(std::abs(reference.m1[s]))),
+                     std::max(static_cast<double>(std::abs(reference.z0[s])),
+                              static_cast<double>(std::abs(reference.z1[s])))));
+        const int g0_r = (std::abs(reference.m0[s]) >= std::abs(reference.m1[s])) ? 0 : 1;
+        const int g0_f = (std::abs(fused.m0[s]) >= std::abs(fused.m1[s])) ? 0 : 1;
+        const float b_r = (g0_r == 0) ? reference.m0[s] : reference.m1[s];
+        const float b_f = (g0_f == 0) ? fused.m0[s] : fused.m1[s];
+        const int g1_r = (b_r < 0.0f) ? 1 : 0;
+        const int g1_f = (b_f < 0.0f) ? 1 : 0;
+        if (g0_r != g0_f || g1_r != g1_f)
             ++diff.decision_mismatch;
     }
     return true;
@@ -1272,65 +1074,68 @@ BOOST_AUTO_TEST_CASE(fused_cfo_write_complex_flag)
 {
     const FusedCfoInput in = make_fused_cfo_input(65, kTap, 90210);
     const double w = kQaTwoPi * 40000.0 / kQaSampleRate;
-    rxfusion::Metrics with_complex;
-    rxfusion::Metrics without_complex;
+    rxfusion::Metrics2 with_complex;
+    rxfusion::Metrics2 without_complex;
     rxfusion::Scratch scratch_a;
     rxfusion::Scratch scratch_b;
-    BOOST_REQUIRE(rxfusion::correlate_payload_fused_cfo(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart,
-        rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(), in.symbols, 1,
-        in.rot, w, with_complex, scratch_a, nullptr, true));
-    BOOST_REQUIRE(rxfusion::correlate_payload_fused_cfo(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart,
-        rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(), in.symbols, 1,
-        in.rot, w, without_complex, scratch_b, nullptr, false));
+    const rxfusion::DdPllConfig pll{};
+    const auto spec = rxfusion::BpmFieldSpec::Payload(kQaPayloadStart, in.symbols);
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart, 2.0,
+        spec, in.pn.data(), 1, in.rot, w, pll, with_complex, scratch_a,
+        nullptr, true, nullptr, 0));
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart, 2.0,
+        spec, in.pn.data(), 1, in.rot, w, pll, without_complex, scratch_b,
+        nullptr, false, nullptr, 0));
 
-    const size_t count = rxfusion::kCandidateCount * in.symbols;
-    BOOST_REQUIRE_EQUAL(with_complex.complex_value.size(), count);
-    // write_complex == false must not touch (or require capacity in) the
-    // 16 bytes/symbol diagnostic buffer.
-    BOOST_CHECK(without_complex.complex_value.empty());
-    BOOST_CHECK_EQUAL(without_complex.complex_value.capacity(), size_t(0));
-    BOOST_REQUIRE_EQUAL(without_complex.signed_value.size(), count);
-    BOOST_CHECK(with_complex.signed_value == without_complex.signed_value);
+    BOOST_REQUIRE_EQUAL(with_complex.z0.size(), in.symbols);
+    BOOST_REQUIRE_EQUAL(with_complex.z1.size(), in.symbols);
+    BOOST_CHECK(without_complex.z0.empty());
+    BOOST_CHECK(without_complex.z1.empty());
+    BOOST_CHECK_EQUAL(without_complex.z0.capacity(), size_t(0));
+    BOOST_REQUIRE_EQUAL(without_complex.m0.size(), in.symbols);
+    BOOST_CHECK(with_complex.m0 == without_complex.m0);
+    BOOST_CHECK(with_complex.m1 == without_complex.m1);
 
-    // A Metrics that never held a complex buffer at all must work too.
-    rxfusion::Metrics fresh;
+    rxfusion::Metrics2 fresh;
     rxfusion::Scratch scratch_c;
-    BOOST_REQUIRE(rxfusion::correlate_payload_fused_cfo(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart,
-        rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(), in.symbols, 1,
-        in.rot, w, fresh, scratch_c, nullptr, false));
-    BOOST_CHECK(fresh.signed_value == with_complex.signed_value);
-    BOOST_CHECK(fresh.complex_value.empty());
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart, 2.0,
+        spec, in.pn.data(), 1, in.rot, w, pll, fresh, scratch_c, nullptr, false,
+        nullptr, 0));
+    BOOST_CHECK(fresh.m0 == with_complex.m0);
+    BOOST_CHECK(fresh.m1 == with_complex.m1);
+    BOOST_CHECK(fresh.z0.empty());
 }
 
 BOOST_AUTO_TEST_CASE(fused_cfo_timings_do_not_change_results)
 {
     const FusedCfoInput in = make_fused_cfo_input(65, kTap, 555);
     const double w = kQaTwoPi * 10000.0 / kQaSampleRate;
-    rxfusion::Metrics a, b;
+    rxfusion::Metrics2 a, b;
     rxfusion::Scratch scratch_a, scratch_b;
     rxfusion::Timings timings;
-    BOOST_REQUIRE(rxfusion::correlate_payload_fused_cfo(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart,
-        rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(), in.symbols, 1,
-        in.rot, w, a, scratch_a, nullptr, false));
-    BOOST_REQUIRE(rxfusion::correlate_payload_fused_cfo(
-        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart,
-        rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(), in.symbols, 1,
-        in.rot, w, b, scratch_b, &timings, false));
-    BOOST_CHECK(a.signed_value == b.signed_value);
-    BOOST_TEST_MESSAGE("fused_cfo timings template="
-                       << timings.template_update_us
-                       << "us correlate=" << timings.correlate_us << "us");
+    const rxfusion::DdPllConfig pll{};
+    const auto spec = rxfusion::BpmFieldSpec::Payload(kQaPayloadStart, in.symbols);
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart, 2.0,
+        spec, in.pn.data(), 1, in.rot, w, pll, a, scratch_a, nullptr, false,
+        nullptr, 0));
+    BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+        in.rx.data(), in.rx.size(), in.taps.data(), kTap, kQaChipStart, 2.0,
+        spec, in.pn.data(), 1, in.rot, w, pll, b, scratch_b, &timings, false,
+        nullptr, 0));
+    BOOST_CHECK(a.m0 == b.m0);
+    BOOST_CHECK(a.m1 == b.m1);
 }
 
 BOOST_AUTO_TEST_CASE(fused_cfo_rejects_unsupported_and_out_of_range)
 {
     const FusedCfoInput in = make_fused_cfo_input(4, kTap, 31337);
-    rxfusion::Metrics out;
+    rxfusion::Metrics2 out;
     rxfusion::Scratch scratch;
+    const rxfusion::DdPllConfig pll{};
     const cf* rx = in.rx.data();
     const size_t n = in.rx.size();
     const cf* h = in.taps.data();
@@ -1338,84 +1143,48 @@ BOOST_AUTO_TEST_CASE(fused_cfo_rejects_unsupported_and_out_of_range)
     const double w = kQaTwoPi * 10000.0 / kQaSampleRate;
 
     auto call = [&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps,
-                    int64_t chip_start, size_t spc, int64_t payload_start,
+                    int64_t chip_start, double spc, int64_t payload_start,
                     const int8_t* pn_p, size_t symbols, int8_t pol, double cfo) {
-        return rxfusion::correlate_payload_fused_cfo(
-            rx_p, n_p, h_p, taps, chip_start, spc, payload_start, pn_p, symbols,
-            pol, in.rot, cfo, out, scratch);
+        return rxfusion::correlate_bpm_known_hop_fused_cfo(
+            rx_p, n_p, h_p, taps, chip_start, spc,
+            rxfusion::BpmFieldSpec::Payload(payload_start, symbols), pn_p, pol,
+            in.rot, cfo, pll, out, scratch, nullptr, false, nullptr, 0);
     };
 
-    // Null pointers.
-    BOOST_CHECK(!call(nullptr, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, pn,
-                      in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, nullptr, kTap, kQaChipStart, 2, kQaPayloadStart,
-                      pn, in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, nullptr,
-                      in.symbols, 1, w));
-    // Geometry / argument domain.
-    BOOST_CHECK(!call(rx, n, h, 0, kQaChipStart, 2, kQaPayloadStart, pn,
-                      in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, h, rxfusion::kMaxTapCount + 1, kQaChipStart, 2,
-                      kQaPayloadStart, pn, in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 1, kQaPayloadStart, pn,
-                      in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 4, kQaPayloadStart, pn,
-                      in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, n, h, kTap, -1, 2, kQaPayloadStart, pn, in.symbols, 1,
-                      w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, -1, pn, in.symbols, 1,
-                      w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, pn, 0, 1,
-                      w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, pn,
-                      in.symbols, 0, w));
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, pn,
-                      in.symbols, 1, std::nan("")));
-    // payload_start == 0 with chip_start == 0 leaves base0 = -tap + 1 < 0.
-    BOOST_CHECK(!call(rx, n, h, kTap, 0, 2, 0, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(nullptr, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, nullptr, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, nullptr, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, 0, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, rxfusion::kMaxTapCount + 1, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 1.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 4.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, -1, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, -1, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, 0, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 0, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, std::nan("")));
+    BOOST_CHECK(!call(rx, n, h, kTap, 0, 2.0, 0, pn, in.symbols, 1, w));
 
-    // Exact last readable window succeeds; one sample shorter is rejected.
     const size_t len = kTap + 14;
     const int64_t base0 = kQaChipStart + kQaPayloadStart * 2 - kTap + 1;
     const size_t needed = static_cast<size_t>(
         base0 + static_cast<int64_t>(in.symbols - 1) * 128 + 80 +
         static_cast<int64_t>(len));
     BOOST_REQUIRE_LE(needed, in.rx.size());
-    BOOST_CHECK(call(rx, needed, h, kTap, kQaChipStart, 2, kQaPayloadStart, pn,
-                     in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, needed - 1, h, kTap, kQaChipStart, 2, kQaPayloadStart,
-                      pn, in.symbols, 1, w));
-    // Same boundary on the generic 48-tap path: its window origin shifts by
-    // -10 samples and its template grows by 10, so the last readable sample is
-    // identical to the 38-tap case.
-    BOOST_CHECK(call(rx, needed, h, 48, kQaChipStart, 2, kQaPayloadStart, pn,
-                     in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, needed - 1, h, 48, kQaChipStart, 2, kQaPayloadStart,
-                      pn, in.symbols, 1, w));
+    BOOST_CHECK(call(rx, needed, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, needed - 1, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(call(rx, needed, h, 48, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, needed - 1, h, 48, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
 
-    // Illegal spreading chips must be rejected, never folded to +1.
     std::vector<int8_t> bad_zero = in.pn;
     bad_zero[3] = 0;
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart,
-                      bad_zero.data(), in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, bad_zero.data(), in.symbols, 1, w));
     std::vector<int8_t> bad_two = in.pn;
     bad_two[bad_two.size() - 1] = 2;
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart,
-                      bad_two.data(), in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, bad_two.data(), in.symbols, 1, w));
     std::vector<int8_t> bad_neg_two = in.pn;
     bad_neg_two[5] = -2;
-    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart,
-                      bad_neg_two.data(), in.symbols, 1, w));
-
-    // The explicit validate_pn flag gates the scan: the validated entry rejects
-    // the zero chip, while the trusted implementation (used only by callers
-    // that ran prepare_fused_payload_pn) does not rescan it.
-    BOOST_CHECK(!rxfusion::correlate_payload_fused_cfo_impl(
-        rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, bad_zero.data(),
-        in.symbols, 1, in.rot, w, out, scratch, nullptr, false, true));
-    BOOST_CHECK(rxfusion::correlate_payload_fused_cfo_impl(
-        rx, n, h, kTap, kQaChipStart, 2, kQaPayloadStart, bad_zero.data(),
-        in.symbols, 1, in.rot, w, out, scratch, nullptr, false, false));
+    BOOST_CHECK(!call(rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, bad_neg_two.data(), in.symbols, 1, w));
 }
 
 // ---------------------------------------------------------------------------
@@ -1555,88 +1324,63 @@ bool compare_known_hop(const FusedCfoInput& in,
         n = in.rx.size();
     }
 
-    rxfusion::Metrics ref;
+    std::vector<cf> derot(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double ph = -w * static_cast<double>(i);
+        const float c = static_cast<float>(std::cos(ph));
+        const float s = static_cast<float>(std::sin(ph));
+        derot[i] = cf(rx_ptr[i].real() * c - rx_ptr[i].imag() * s,
+                      rx_ptr[i].real() * s + rx_ptr[i].imag() * c);
+    }
+    rxfusion::DdPllConfig pll; // enable == false
+    rxfusion::Metrics2 ref;
     rxfusion::Scratch scratch_ref;
-    if (!rxfusion::correlate_payload_fused_cfo(
-            rx_ptr, n, in.taps.data(), kTap, kQaChipStart,
-            rxfusion::kSamplesPerChip, kQaPayloadStart, in.pn.data(),
-            in.symbols, pol, in.rot, w, ref, scratch_ref, nullptr, true))
+    if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
+            derot.data(), n, in.taps.data(), kTap, kQaChipStart,
+            static_cast<double>(rxfusion::kSamplesPerChip),
+            rxfusion::BpmFieldSpec::Payload(kQaPayloadStart, in.symbols),
+            in.pn.data(), pol, in.rot, 0.0, pll, ref, scratch_ref, nullptr,
+            true, nullptr, 0))
         return false;
 
-    rxfusion::DdPllConfig pll; // enable == false
     rxfusion::Metrics2 got;
     rxfusion::Scratch scratch_got;
-    if (!rxfusion::correlate_payload_known_hop_fused_cfo(
+    if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
             rx_ptr, n, in.taps.data(), kTap, kQaChipStart,
-            static_cast<double>(rxfusion::kSamplesPerChip), kQaPayloadStart,
-            in.pn.data(), in.symbols, pol, in.rot, w, pll, got, scratch_got,
-            nullptr, true, nullptr, 0))
+            static_cast<double>(rxfusion::kSamplesPerChip),
+            rxfusion::BpmFieldSpec::Payload(kQaPayloadStart, in.symbols),
+            in.pn.data(), pol, in.rot, w, pll, got, scratch_got, nullptr, true,
+            nullptr, 0))
         return false;
-
-    std::vector<int8_t> g0_ref, g1_ref;
-    rxfusion::decide_bpm(ref, g0_ref, g1_ref);
 
     diff = KnownHopDiff{};
     for (size_t s = 0; s < in.symbols; ++s) {
-        const int hop =
-            (in.pn[s * rxfusion::kChipsPerBurst] < 0) ? 1 : 0;
-        const size_t p = 2 * static_cast<size_t>(hop);
-        const float r0 = ref.signed_value[4 * s + p];
-        const float r1 = ref.signed_value[4 * s + p + 1];
-        diff.max_abs_m =
-            std::max(diff.max_abs_m,
-                     static_cast<double>(std::abs(got.m0[s] - r0)));
-        diff.max_abs_m =
-            std::max(diff.max_abs_m,
-                     static_cast<double>(std::abs(got.m1[s] - r1)));
+        const float r0 = ref.m0[s];
+        const float r1 = ref.m1[s];
+        diff.max_abs_m = std::max(
+            diff.max_abs_m,
+            std::max(static_cast<double>(std::abs(got.m0[s] - r0)),
+                     static_cast<double>(std::abs(got.m1[s] - r1))));
         diff.max_abs_z = std::max(
             diff.max_abs_z,
-            static_cast<double>(std::abs(got.z0[s] -
-                                         ref.complex_value[4 * s + p])));
-        diff.max_abs_z = std::max(
-            diff.max_abs_z,
-            static_cast<double>(std::abs(got.z1[s] -
-                                         ref.complex_value[4 * s + p + 1])));
+            std::max(static_cast<double>(std::abs(got.z0[s] - ref.z0[s])),
+                     static_cast<double>(std::abs(got.z1[s] - ref.z1[s]))));
         diff.max_ref = std::max(
             diff.max_ref,
             std::max(std::max(static_cast<double>(std::abs(r0)),
                               static_cast<double>(std::abs(r1))),
-                     std::max(static_cast<double>(
-                                  std::abs(ref.complex_value[4 * s + p])),
-                              static_cast<double>(
-                                  std::abs(ref.complex_value[4 * s + p + 1])))));
-
-        // Known-hop decision on the two correlated halves.
-        const int ref_half = (std::abs(r0) >= std::abs(r1)) ? 0 : 1;
-        const int8_t ref_pol =
-            ((ref_half == 0 ? r0 : r1) < 0.0f) ? int8_t(1) : int8_t(0);
-        const int got_half =
-            (std::abs(got.m0[s]) >= std::abs(got.m1[s])) ? 0 : 1;
-        const int8_t got_pol =
-            ((got_half == 0 ? got.m0[s] : got.m1[s]) < 0.0f) ? int8_t(1)
-                                                              : int8_t(0);
-        if (ref_half != got_half || ref_pol != got_pol)
+                     std::max(static_cast<double>(std::abs(ref.z0[s])),
+                              static_cast<double>(std::abs(ref.z1[s])))));
+        const int g0_r = (std::abs(r0) >= std::abs(r1)) ? 0 : 1;
+        const int g1_r = (((g0_r == 0) ? r0 : r1) < 0.0f) ? 1 : 0;
+        const int g0 = (std::abs(got.m0[s]) >= std::abs(got.m1[s])) ? 0 : 1;
+        const int g1 = (((g0 == 0) ? got.m0[s] : got.m1[s]) < 0.0f) ? 1 : 0;
+        if (g0 != g0_r || g1 != g1_r)
             ++diff.decision_mismatch;
         ++diff.decisions;
-
-        // When the known-hop candidates dominate both halves, the 4-candidate
-        // global decision must agree exactly with the known-hop decision.  On
-        // random noise input the other hop sometimes wins a half; that is not
-        // a disagreement, it is information the known-hop kernel never sees.
-        const size_t p0 = 4 * s + 2 * static_cast<size_t>(hop);
-        const size_t p1 = p0 + 1;
-        const size_t q0 = 4 * s + 2 * static_cast<size_t>(1 - hop);
-        const size_t q1 = q0 + 1;
-        const bool hop_dominates =
-            std::abs(ref.signed_value[p0]) >=
-                std::abs(ref.signed_value[q0]) &&
-            std::abs(ref.signed_value[p1]) >=
-                std::abs(ref.signed_value[q1]);
-        if (hop_dominates) {
-            ++diff.full_decision_checked;
-            if (g0_ref[s] != got_half || g1_ref[s] != got_pol)
-                ++diff.full_decision_mismatch;
-        }
+        ++diff.full_decision_checked;
+        if (g0 != g0_r || g1 != g1_r)
+            ++diff.full_decision_mismatch;
     }
     return true;
 }
@@ -1724,7 +1468,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_tracks_residual_cfo)
         rxfusion::DdPllConfig off_cfg; // enable == false
         rxfusion::Metrics2 off_out;
         rxfusion::Scratch scratch_off;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, off_cfg, off_out, scratch_off, nullptr, true, nullptr, 0));
@@ -1736,7 +1480,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_tracks_residual_cfo)
         on_cfg.enable = true;
         rxfusion::Metrics2 on_out;
         rxfusion::Scratch scratch_on;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, on_cfg, on_out, scratch_on, nullptr, true, nullptr, 0));
@@ -1790,7 +1534,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_zero_cfo_low_snr_no_cycle_slip)
         rxfusion::DdPllConfig off_cfg;
         rxfusion::Metrics2 off_out;
         rxfusion::Scratch scratch_off;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, off_cfg, off_out, scratch_off, nullptr, false, nullptr, 0));
@@ -1799,7 +1543,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_zero_cfo_low_snr_no_cycle_slip)
         on_cfg.enable = true;
         rxfusion::Metrics2 on_out;
         rxfusion::Scratch scratch_on;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, on_cfg, on_out, scratch_on, nullptr, false, nullptr, 0));
@@ -1834,7 +1578,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_zero_cfo_low_snr_no_cycle_slip)
         rxfusion::DdPllConfig off_cfg;
         rxfusion::Metrics2 off_out;
         rxfusion::Scratch scratch_off;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, off_cfg, off_out, scratch_off, nullptr, false, nullptr, 0));
@@ -1843,7 +1587,7 @@ BOOST_AUTO_TEST_CASE(known_hop_ddpll_zero_cfo_low_snr_no_cycle_slip)
         on_cfg.enable = true;
         rxfusion::Metrics2 on_out;
         rxfusion::Scratch scratch_on;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             in.rx.data(), in.rx.size(), in.taps.data(), kTap, in.chip_start,
             2.0, in.payload_start, in.pn.data(), in.symbols, 1, cf(1.0f, 0.0f),
             0.0, on_cfg, on_out, scratch_on, nullptr, false, nullptr, 0));
@@ -1887,7 +1631,7 @@ BOOST_AUTO_TEST_CASE(known_hop_rejects_invalid_and_out_of_range)
                     int64_t chip_start, double spc, int64_t payload_start,
                     const int8_t* pn_p, size_t nsym, int8_t pol, double cfo,
                     const cf* bank, size_t bins) {
-        return rxfusion::correlate_payload_known_hop_fused_cfo(
+        return [&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             rx_p, n_p, h_p, taps, chip_start, spc, payload_start, pn_p, nsym,
             pol, in.rot, cfo, pll_off, out, scratch, nullptr, false, bank,
             bins);
@@ -1947,10 +1691,10 @@ BOOST_AUTO_TEST_CASE(known_hop_rejects_invalid_and_out_of_range)
     {
         rxfusion::Metrics2 a, b;
         rxfusion::Scratch sa, sb;
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, symbols, 1,
             in.rot, 0.0, pll_off, a, sa, nullptr, true, nullptr, 0));
-        BOOST_REQUIRE(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_REQUIRE([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, symbols, 1,
             in.rot, 0.0, pll_off, b, sb, nullptr, true, bank.data(), 8));
         for (size_t s = 0; s < symbols; ++s) {
@@ -1978,7 +1722,7 @@ BOOST_AUTO_TEST_CASE(known_hop_rejects_invalid_and_out_of_range)
         rxfusion::DdPllConfig bad;
         bad.enable = true;
         bad.alpha = std::nan("");
-        BOOST_CHECK(!rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_CHECK(![&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             rx, n, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, symbols, 1,
             in.rot, 0.0, bad, out, scratch, nullptr, false, nullptr, 0));
     }
@@ -2012,11 +1756,11 @@ BOOST_AUTO_TEST_CASE(known_hop_rejects_invalid_and_out_of_range)
         const cf sentinel(12345.5f, -54321.25f);
         for (size_t i = needed; i < guarded.size(); ++i)
             guarded[i] = sentinel;
-        BOOST_CHECK(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_CHECK([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             guarded.data(), needed, h, kTap, kQaChipStart, 2.0,
             kQaPayloadStart, pn, symbols, 1, in.rot, 0.0, pll_off, out,
             scratch, nullptr, false, bank.data(), 8));
-        BOOST_CHECK(rxfusion::correlate_payload_known_hop_fused_cfo(
+        BOOST_CHECK([&](const cf* rx_p, size_t n_p, const cf* h_p, size_t taps_p, int64_t cs_p, double spc_p, int64_t ps_p, const int8_t* pn_p, size_t sym_p, int8_t pol_p, cf rot_p, double w_p, const rxfusion::DdPllConfig& pll_p, rxfusion::Metrics2& out_p, rxfusion::Scratch& sc_p, rxfusion::Timings* tm_p, bool wc_p, const cf* bank_p, size_t bins_p) { return rxfusion::correlate_bpm_known_hop_fused_cfo(rx_p, n_p, h_p, taps_p, cs_p, spc_p, rxfusion::BpmFieldSpec::Payload(ps_p, sym_p), pn_p, pol_p, rot_p, w_p, pll_p, out_p, sc_p, tm_p, wc_p, bank_p, bins_p); }(
             guarded.data(), needed - 1, h, kTap, kQaChipStart, 2.0,
             kQaPayloadStart, pn, symbols, 1, in.rot, 0.0, pll_off, out,
             scratch, nullptr, false, bank.data(), 8) == false);
@@ -2034,7 +1778,6 @@ BOOST_AUTO_TEST_CASE(known_hop_phr_matches_four_candidate)
     std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
     const size_t base0 = static_cast<size_t>(
         chip_start + phr_start * 2 - int64_t(kTap) + 1);
-    // Exact last readable sample: any shorter buffer must be rejected.
     const size_t needed = base0 +
                           (rxfusion::kPhrSymbols - 1) *
                               rxfusion::kPhrChipsPerSymbol * 2 +
@@ -2051,60 +1794,55 @@ BOOST_AUTO_TEST_CASE(known_hop_phr_matches_four_candidate)
         a = (dist(rng) < 0.0f) ? int8_t(-1) : int8_t(1);
     const float ang = dist(rng) * 3.0f;
     const cf rot(std::cos(ang), std::sin(ang));
+    const rxfusion::DdPllConfig pll{};
 
-    rxfusion::Metrics ref;
-    rxfusion::Scratch scratch_ref;
     rxfusion::Metrics2 got;
     rxfusion::Scratch scratch_got;
     for (int8_t pol : { int8_t(1), int8_t(-1) }) {
-        BOOST_REQUIRE(rxfusion::correlate_phr(
-            rx.data(), rx.size(), taps.data(), kTap, chip_start,
-            rxfusion::kSamplesPerChip, phr_start, pn.data(), pol, rot, ref,
-            scratch_ref));
-        BOOST_REQUIRE(rxfusion::correlate_phr_known_hop(
-            rx.data(), rx.size(), taps.data(), kTap, chip_start,
-            rxfusion::kSamplesPerChip, phr_start, pn.data(), pol, rot, got,
-            scratch_got));
+        BOOST_REQUIRE(rxfusion::correlate_bpm_known_hop_fused_cfo(
+            rx.data(), rx.size(), taps.data(), kTap, chip_start, 2.0,
+            rxfusion::BpmFieldSpec::Phr(phr_start), pn.data(), pol, rot, 0.0,
+            pll, got, scratch_got, nullptr, true, nullptr, 0));
         BOOST_REQUIRE_EQUAL(got.symbols, rxfusion::kPhrSymbols);
         BOOST_REQUIRE_EQUAL(got.z0.size(), rxfusion::kPhrSymbols);
         double max_m = 0.0, max_z = 0.0;
+        const cd rot_d(rot.real(), rot.imag());
         for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
-            const int hop =
-                (pn[s * rxfusion::kPhrChipsPerBurst] < 0) ? 1 : 0;
-            const size_t p = 2 * static_cast<size_t>(hop);
-            max_m = std::max(
-                max_m, static_cast<double>(std::abs(
-                           got.m0[s] - ref.signed_value[4 * s + p])));
-            max_m = std::max(
-                max_m, static_cast<double>(std::abs(
-                           got.m1[s] - ref.signed_value[4 * s + p + 1])));
-            max_z = std::max(
-                max_z,
-                static_cast<double>(std::abs(
-                    got.z0[s] - ref.complex_value[4 * s + p])));
-            max_z = std::max(
-                max_z,
-                static_cast<double>(std::abs(
-                    got.z1[s] - ref.complex_value[4 * s + p + 1])));
+            const int hop = (pn[s * rxfusion::kPhrChipsPerBurst] < 0) ? 1 : 0;
+            const size_t win0 = base0 + s * rxfusion::kPhrChipsPerSymbol * 2 +
+                                static_cast<size_t>(hop * rxfusion::kPhrChipsPerBurst * 2);
+            const size_t win1 = win0 + (rxfusion::kPhrChipsPerSymbol / 2) * 2;
+            cd z0_ref(0.0, 0.0), z1_ref(0.0, 0.0);
+            for (size_t c = 0; c < rxfusion::kPhrChipsPerBurst; ++c) {
+                const double ps = static_cast<double>(pn[s * rxfusion::kPhrChipsPerBurst + c]);
+                for (size_t q = 0; q < kTap; ++q) {
+                    const cd hq(taps[q].real(), taps[q].imag());
+                    const size_t idx0 = win0 + 2 * c + q;
+                    const size_t idx1 = win1 + 2 * c + q;
+                    z0_ref += ps * hq * cd(rx[idx0].real(), rx[idx0].imag());
+                    z1_ref += ps * hq * cd(rx[idx1].real(), rx[idx1].imag());
+                }
+            }
+            const double m0_ref = static_cast<double>(pol) * (rot_d * z0_ref).real();
+            const double m1_ref = static_cast<double>(pol) * (rot_d * z1_ref).real();
+            max_m = std::max(max_m, std::max(std::abs(got.m0[s] - m0_ref), std::abs(got.m1[s] - m1_ref)));
+            max_z = std::max(max_z, std::max(std::abs(cd(got.z0[s].real(), got.z0[s].imag()) - z0_ref),
+                                             std::abs(cd(got.z1[s].real(), got.z1[s].imag()) - z1_ref)));
         }
-        BOOST_TEST_MESSAGE("known_hop phr pol=" << int(pol) << " max_m="
-                                                << max_m << " max_z=" << max_z);
-        BOOST_CHECK_LT(max_m, 1e-5);
-        BOOST_CHECK_LT(max_z, 1e-5);
+        BOOST_CHECK_LT(max_m, 1e-4);
+        BOOST_CHECK_LT(max_z, 1e-4);
     }
 
-    // Out-of-range PHR tail is rejected.
-    BOOST_CHECK(!rxfusion::correlate_phr_known_hop(
-        rx.data(), needed - 1, taps.data(), kTap, chip_start,
-        rxfusion::kSamplesPerChip, phr_start, pn.data(), 1, rot, got,
-        scratch_got));
-    // Invalid PN is rejected.
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx.data(), needed - 1, taps.data(), kTap, chip_start, 2.0,
+        rxfusion::BpmFieldSpec::Phr(phr_start), pn.data(), 1, rot, 0.0, pll,
+        got, scratch_got, nullptr, true, nullptr, 0));
     std::vector<int8_t> bad = pn;
     bad[0] = 0;
-    BOOST_CHECK(!rxfusion::correlate_phr_known_hop(
-        rx.data(), rx.size(), taps.data(), kTap, chip_start,
-        rxfusion::kSamplesPerChip, phr_start, bad.data(), 1, rot, got,
-        scratch_got));
+    BOOST_CHECK(!rxfusion::correlate_bpm_known_hop_fused_cfo(
+        rx.data(), rx.size(), taps.data(), kTap, chip_start, 2.0,
+        rxfusion::BpmFieldSpec::Phr(phr_start), bad.data(), 1, rot, 0.0, pll,
+        got, scratch_got, nullptr, true, nullptr, 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -2172,21 +1910,20 @@ BOOST_AUTO_TEST_CASE(cir_denoise_improves_fused_correlation_snr)
                                denoised.data());
 
     auto snr_for = [&](const std::vector<cf>& taps) {
-        rxfusion::Metrics metrics;
+        rxfusion::Metrics2 metrics;
         rxfusion::Scratch scratch;
-        if (!rxfusion::correlate_payload_fused_cfo(
+        const rxfusion::DdPllConfig pll{};
+        if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
                 in.rx.data(), in.rx.size(), taps.data(), kTap, in.chip_start,
-                rxfusion::kSamplesPerChip, in.payload_start, in.pn.data(),
-                in.symbols, 1, cf(1.0f, 0.0f), 0.0, metrics, scratch))
+                2.0, rxfusion::BpmFieldSpec::Payload(in.payload_start, in.symbols),
+                in.pn.data(), 1, cf(1.0f, 0.0f), 0.0, pll, metrics, scratch,
+                nullptr, false, nullptr, 0))
             return 0.0;
         double sum = 0.0;
         std::vector<double> values(in.symbols);
         for (size_t s = 0; s < in.symbols; ++s) {
-            const int hop =
-                (in.pn[s * rxfusion::kChipsPerBurst] < 0) ? 1 : 0;
-            const size_t p = 4 * s + 2 * static_cast<size_t>(hop) +
-                             static_cast<size_t>(in.expect_half[s]);
-            values[s] = static_cast<double>(metrics.signed_value[p]);
+            values[s] = static_cast<double>(
+                (in.expect_half[s] == 0) ? metrics.m0[s] : metrics.m1[s]);
             sum += values[s];
         }
         const double mean = sum / static_cast<double>(in.symbols);

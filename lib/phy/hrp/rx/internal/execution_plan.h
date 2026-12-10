@@ -95,24 +95,7 @@ SampleRange compute_cir_only_rotation_range(
 SampleRange compute_anchored_prefix_range(
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
-    bool integer_grid_ok,
     const TimingResult& cfo_timing,
     const SampleRange& final_sfd_range);
 
-SampleRange compute_ondemand_extension_rotation_range(
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const TimingResult& timing,
-    size_t cir_tap_count,
-    size_t final_budget,
-    size_t already_rotated_hi);
-
-// One admission decision shared by rotation, prefix generation and fused
-// decoding. Fractional-grid packets keep the requested CIR mode.
-struct PacketExecutionPlan {
-    bool integer_grid_ok = true;
-    openuwb::hrp::rx::DemodConfig effective_profile;
-};
-PacketExecutionPlan plan_packet_execution(
-    const openuwb::hrp::rx::DemodConfig& profile, const TimingResult& timing);
 } // namespace openuwb::hrp::rx

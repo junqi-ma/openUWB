@@ -36,46 +36,38 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
         const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
         for (const auto& iv : intervals) {
             std::vector<std::complex<float>> dst_block(n, sentinel);
-            std::vector<std::complex<float>> dst_recurrence(n, sentinel);
-            std::vector<std::complex<float>> dst_scalar(n, sentinel);
             std::vector<std::complex<float>> ref(n, sentinel);
 
             derotate_range_block(dst_block.data(), src.data(), n, iv.lo, iv.hi, w);
-            derotate_range_recurrence(
-                dst_recurrence.data(), src.data(), n, iv.lo, iv.hi, w);
-            derotate_range_scalar(
-                dst_scalar.data(), src.data(), n, iv.lo, iv.hi, w);
-            derotate_range_reference(ref.data(), src.data(), n, iv.lo, iv.hi, w);
+            {
+                const std::size_t hi = std::min(iv.hi, n);
+                for (std::size_t i = iv.lo; i < hi; ++i) {
+                    const double phase = -w * static_cast<double>(i);
+                    const double c = std::cos(phase);
+                    const double s = std::sin(phase);
+                    const double re = static_cast<double>(src[i].real());
+                    const double im = static_cast<double>(src[i].imag());
+                    ref[i] = std::complex<float>(
+                        static_cast<float>(re * c - im * s),
+                        static_cast<float>(re * s + im * c));
+                }
+            }
 
             // 1. Outside [lo, hi), sentinel must be strictly preserved
             for (size_t i = 0; i < iv.lo; ++i) {
                 BOOST_CHECK_EQUAL(dst_block[i], sentinel);
-                BOOST_CHECK_EQUAL(dst_recurrence[i], sentinel);
-                BOOST_CHECK_EQUAL(dst_scalar[i], sentinel);
             }
             for (size_t i = iv.hi; i < n; ++i) {
                 BOOST_CHECK_EQUAL(dst_block[i], sentinel);
-                BOOST_CHECK_EQUAL(dst_recurrence[i], sentinel);
-                BOOST_CHECK_EQUAL(dst_scalar[i], sentinel);
             }
 
             // 2. Inside [lo, hi), verify against independent reference
             double max_err_block = 0.0;
-            double max_err_recurrence = 0.0;
-            double max_err_scalar = 0.0;
             for (size_t i = iv.lo; i < iv.hi; ++i) {
                 max_err_block = std::max(
                     max_err_block, static_cast<double>(std::abs(dst_block[i] - ref[i])));
-                max_err_recurrence =
-                    std::max(max_err_recurrence,
-                             static_cast<double>(std::abs(dst_recurrence[i] - ref[i])));
-                max_err_scalar =
-                    std::max(max_err_scalar,
-                             static_cast<double>(std::abs(dst_scalar[i] - ref[i])));
             }
             BOOST_CHECK_LT(max_err_block, 2e-5);
-            BOOST_CHECK_LT(max_err_recurrence, 2e-5);
-            BOOST_CHECK_LT(max_err_scalar, 1e-6);
 
             // 3. Strict verification of phase origin = sample 0 (not lo!):
             // Sample lo must have phase -w * lo.
@@ -86,10 +78,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
                     src[iv.lo] * std::complex<float>(static_cast<float>(std::cos(expected_phase)),
                                             static_cast<float>(std::sin(expected_phase)));
                 BOOST_CHECK_LT(std::abs(dst_block[iv.lo] - expected_lo), 2e-5f);
-                BOOST_CHECK_LT(std::abs(dst_recurrence[iv.lo] - expected_lo), 2e-5f);
                 // If lo were wrongly treated as phase 0, dst[lo] would equal src[lo]
                 BOOST_CHECK_GT(std::abs(dst_block[iv.lo] - src[iv.lo]), 1e-3f);
-                BOOST_CHECK_GT(std::abs(dst_recurrence[iv.lo] - src[iv.lo]), 1e-3f);
             }
         }
     }
@@ -800,24 +790,21 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_soft_trace_viterbi_matches_plain)
 {
-    // decode_payload_soft() now runs ONE tracing soft Viterbi and reuses its
-    // bits for the first RS/CRC attempt, instead of running the plain Viterbi
-    // and then recomputing the whole thing with margins inside the rescue.
-    // That is only sound if vitdec_cl3_soft_trace()'s surviving path is
-    // bit-identical to vitdec_cl3_soft()'s, so pin it over random LLRs.
+    // vitdec_cl3_biorth_trace()'s surviving path must be bit-identical to
+    // vitdec_cl3_biorth()'s over random biorthogonal metrics.
     std::mt19937 rng(20261117u);
     std::normal_distribution<float> nd(0.0f, 1.0f);
     const size_t lengths[] = { 64, 257, 1229 };
     for (size_t n : lengths) {
-        std::vector<float> l0(n), l1(n);
+        std::vector<float> m0(n), m1(n);
         for (size_t i = 0; i < n; ++i) {
-            l0[i] = nd(rng);
-            l1[i] = nd(rng);
+            m0[i] = nd(rng);
+            m1[i] = nd(rng);
         }
         std::vector<int8_t> plain;
-        openuwb::hrp::rx::detail::vitdec_cl3_soft(l0.data(), l1.data(), n, plain);
+        openuwb::hrp::rx::detail::vitdec_cl3_biorth(m0.data(), m1.data(), n, plain);
         openuwb::hrp::rx::detail::Cl3TrellisTrace tr;
-        openuwb::hrp::rx::detail::vitdec_cl3_soft_trace(l0.data(), l1.data(), n, tr);
+        openuwb::hrp::rx::detail::vitdec_cl3_biorth_trace(m0.data(), m1.data(), n, tr);
         BOOST_REQUIRE_EQUAL(tr.bits.size(), n);
         BOOST_REQUIRE_EQUAL(plain.size(), n);
         BOOST_CHECK(std::equal(plain.begin(), plain.end(), tr.bits.begin()));
@@ -1484,103 +1471,6 @@ BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_hard_matches_reference)
     BOOST_REQUIRE_GT(total_ties, 0u);
 }
 
-BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_soft_matches_reference)
-{
-    using namespace openuwb::hrp::rx::detail;
-    std::mt19937 rng(20261123u);
-    std::normal_distribution<float> nd(0.0f, 2.0f);
-    const size_t lengths[] = { 1, 2, 3, 7, 64, 1229, 2048, 2049 };
-    size_t total_ties = 0;
-    for (size_t n : lengths) {
-        for (int pattern = 0; pattern < 6; ++pattern) {
-            std::vector<float> l0(n), l1(n);
-            for (size_t i = 0; i < n; ++i) {
-                switch (pattern) {
-                case 1: // all-zero LLRs: every edge weight is an exact tie
-                    l0[i] = 0.0f;
-                    l1[i] = 0.0f;
-                    break;
-                case 2: // identical constant LLRs
-                    l0[i] = 0.5f;
-                    l1[i] = 0.5f;
-                    break;
-                case 3: // constant-magnitude sign ties
-                    l0[i] = (i & 1) ? 1.0f : -1.0f;
-                    l1[i] = (i & 2) ? 1.0f : -1.0f;
-                    break;
-                case 4: // large magnitudes
-                    l0[i] = (nd(rng) > 0.0f) ? 1.0e6f : -1.0e6f;
-                    l1[i] = (nd(rng) > 0.0f) ? 1.0e6f : -1.0e6f;
-                    break;
-                case 5: // tiny magnitudes (near-tie decisions)
-                    l0[i] = 1.0e-8f * nd(rng);
-                    l1[i] = 1.0e-8f * nd(rng);
-                    break;
-                default:
-                    l0[i] = nd(rng);
-                    l1[i] = nd(rng);
-                    break;
-                }
-            }
-            total_ties += fec_opt_ref::count_ties(
-                n, 1e30f, [&](size_t t, float path, int g0, int g1) {
-                    return fec_opt_ref::soft_metric(path, g0, g1, l0[t], l1[t]);
-                });
-            std::vector<int8_t> got, want;
-            vitdec_cl3_soft(l0.data(), l1.data(), n, got);
-            fec_opt_ref::vit_soft(l0.data(), l1.data(), n, want);
-            BOOST_REQUIRE_EQUAL(got.size(), n);
-            BOOST_REQUIRE_EQUAL(want.size(), n);
-            BOOST_REQUIRE(std::equal(got.begin(), got.end(), want.begin()));
-        }
-    }
-    // All-zero / constant LLRs force exact metric ties on every step, so the
-    // strict-comparison tie rule is definitely exercised.
-    BOOST_TEST_MESSAGE("soft CL-3 ACS exact ties exercised: " << total_ties);
-    BOOST_REQUIRE_GT(total_ties, 100u);
-}
-
-BOOST_AUTO_TEST_CASE(test_fec_opt_viterbi_soft_trace_matches_reference)
-{
-    using namespace openuwb::hrp::rx::detail;
-    std::mt19937 rng(20261124u);
-    std::normal_distribution<float> nd(0.0f, 1.5f);
-    const size_t lengths[] = { 1, 2, 3, 7, 64, 257, 1229, 2048, 2049 };
-    for (size_t n : lengths) {
-        for (int pattern = 0; pattern < 3; ++pattern) {
-            std::vector<float> l0(n), l1(n);
-            for (size_t i = 0; i < n; ++i) {
-                if (pattern == 1) {
-                    l0[i] = 0.0f;
-                    l1[i] = 0.0f;
-                } else if (pattern == 2) {
-                    l0[i] = (i & 1) ? 2.0f : -2.0f;
-                    l1[i] = (i & 2) ? 2.0f : -2.0f;
-                } else {
-                    l0[i] = nd(rng);
-                    l1[i] = nd(rng);
-                }
-            }
-            Cl3TrellisTrace got;
-            fec_opt_ref::Trace want;
-            vitdec_cl3_soft_trace(l0.data(), l1.data(), n, got);
-            fec_opt_ref::vit_soft_trace(l0.data(), l1.data(), n, want);
-            BOOST_REQUIRE_EQUAL(got.bits.size(), n);
-            BOOST_REQUIRE_EQUAL(got.states.size(), n + 1);
-            BOOST_REQUIRE_EQUAL(got.margins.size(), n);
-            BOOST_REQUIRE_EQUAL(got.lose_u.size(), n);
-            BOOST_REQUIRE(
-                std::equal(got.bits.begin(), got.bits.end(), want.bits.begin()));
-            BOOST_REQUIRE(
-                std::equal(got.states.begin(), got.states.end(), want.states.begin()));
-            BOOST_REQUIRE(
-                std::equal(got.lose_u.begin(), got.lose_u.end(), want.lose_u.begin()));
-            for (size_t i = 0; i < n; ++i)
-                BOOST_REQUIRE_EQUAL(got.margins[i], want.margins[i]);
-        }
-    }
-}
-
 BOOST_AUTO_TEST_CASE(test_fec_opt_rs_kernels_match_reference)
 {
     // Direct bit-exactness of the individually rewritten RS kernels, including
@@ -2114,7 +2004,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_awgn_gain_over_split_llr)
         std::vector<float> l0, l1;
         qa_split_llrs(m0, m1, l0, l1);
         std::vector<int8_t> split_bits;
-        vitdec_cl3_soft(l0.data(), l1.data(), kBits, split_bits);
+        fec_opt_ref::vit_soft(l0.data(), l1.data(), kBits, split_bits);
         std::vector<int8_t> biorth_bits;
         vitdec_cl3_biorth(m0.data(), m1.data(), kBits, biorth_bits);
         BOOST_REQUIRE_EQUAL(split_bits.size(), kBits);
@@ -2298,7 +2188,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_pulse_clipping_recovers_fcs)
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
 {
     using namespace openuwb::hrp::rx::detail;
-    using openuwb::hrp::rx::decode_phr_decisions;
+    // ---- PHR: biorth soft decode on the 21 symbols -----
 
     // ---- Payload: biorth end-to-end (truncated & terminated) --------------
     QaFrame frame;
@@ -2336,7 +2226,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
     BOOST_CHECK_EQUAL(term_out.received_fcs, biorth_out.received_fcs);
     BOOST_CHECK_EQUAL(term_out.calculated_fcs, biorth_out.calculated_fcs);
 
-    // ---- PHR: biorth vs decode_phr_decisions() on the same 21 symbols -----
+    // ---- PHR: clean vs light-noise biorth soft decode on the same 21 symbols -----
     const std::vector<int8_t> sys13 = { 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
     std::vector<int8_t> phr19;
     hrp_secded(sys13, phr19);
@@ -2354,18 +2244,14 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
     ns.sfd_end_chip = -1;
     ns.polarity = 1;
 
-    PhrResult want, got;
-    BOOST_REQUIRE(decode_phr_decisions(pg0, pg1, empty_soft, ns, want));
+    PhrResult got;
     BOOST_REQUIRE(decode_phr_biorth_soft(pm0.data(), pm1.data(), empty_soft, ns, got));
-    BOOST_CHECK_EQUAL(got.ok, want.ok);
-    BOOST_CHECK_EQUAL(got.psdu_length, want.psdu_length);
-    BOOST_CHECK_EQUAL(got.data_rate_mbps, want.data_rate_mbps);
-    BOOST_CHECK(got.phr_bits == want.phr_bits);
     BOOST_CHECK_EQUAL(got.psdu_length, uint32_t(32));
     BOOST_CHECK_EQUAL(got.data_rate_mbps, 6.81f);
+    BOOST_REQUIRE_EQUAL(got.phr_bits.size(), size_t(19));
+    for (size_t i = 0; i < 19; ++i)
+        BOOST_CHECK_EQUAL(got.phr_bits[i], static_cast<uint8_t>(phr19[i]));
 
-    // Light noise: derive the hard decisions exactly like decide_bpm_symbol()
-    // and require both PHR entries to keep agreeing.
     std::mt19937 rng(20261122u);
     std::normal_distribution<float> light(0.0f, 0.15f);
     std::vector<float> nm0 = pm0, nm1 = pm1;
@@ -2373,20 +2259,11 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
         nm0[t] += light(rng);
         nm1[t] += light(rng);
     }
-    std::vector<int8_t> hg0(21), hg1(21);
-    for (size_t t = 0; t < 21; ++t) {
-        const bool use1 = std::abs(nm1[t]) > std::abs(nm0[t]);
-        hg0[t] = use1 ? 1 : 0;
-        const float v = use1 ? nm1[t] : nm0[t];
-        hg1[t] = (v < 0.0f) ? 1 : 0;
-    }
-    PhrResult hw, hb;
-    BOOST_REQUIRE(decode_phr_decisions(hg0, hg1, empty_soft, ns, hw));
+    PhrResult hb;
     BOOST_REQUIRE(decode_phr_biorth_soft(nm0.data(), nm1.data(), empty_soft, ns, hb));
-    BOOST_CHECK_EQUAL(hb.ok, hw.ok);
-    BOOST_CHECK_EQUAL(hb.psdu_length, hw.psdu_length);
-    BOOST_CHECK_EQUAL(hb.data_rate_mbps, hw.data_rate_mbps);
-    BOOST_CHECK(hb.phr_bits == hw.phr_bits);
+    BOOST_CHECK_EQUAL(hb.psdu_length, got.psdu_length);
+    BOOST_CHECK_EQUAL(hb.data_rate_mbps, got.data_rate_mbps);
+    BOOST_CHECK(hb.phr_bits == got.phr_bits);
 
     // ---- Boundary handling: no crashes, safe false on unusable input ------
     PayloadResult bad;

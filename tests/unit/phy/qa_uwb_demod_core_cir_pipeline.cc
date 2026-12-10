@@ -230,8 +230,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_bad_input_fails_cleanly)
     bad_ns.sfd_end_chip = 100000;
     bad_ns.polarity = 1;
     PhrResult phr;
-    BOOST_CHECK(
-        !stage_phr(short_soft, prof, bad_ns, openuwb::hrp::kHrpChipsPerSymbol, phr, scratch));
+    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
+    size_t phr_syms = 0;
+    const std::complex<float> dummy_rx(0.0f, 0.0f);
+    TimingResult timing;
+    CirResult cir;
+    BOOST_CHECK(!stage_phr_fused_cmf(
+        &dummy_rx, 1, prof, timing, cir, short_soft, bad_ns, phr, scratch,
+        t_tpl, t_corr, t_dec, t_dec_ns, phr_syms, 0.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -290,42 +296,67 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_bad_input_fails_cleanly)
     ns.ok = true;
     ns.sfd_end_chip = 100000; // PHR end beyond the buffer
     PayloadResult pay;
-    BOOST_CHECK(!stage_payload_fcs(
-        short_soft, prof, phr, ns, openuwb::hrp::kHrpChipsPerSymbol, pay, scratch));
+    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
+    size_t pay_syms = 0;
+    const std::complex<float> dummy_rx(0.0f, 0.0f);
+    TimingResult timing;
+    CirResult cir;
+    BOOST_CHECK(!stage_payload_fused_cmf(
+        &dummy_rx, 1, prof, timing, cir, short_soft, ns, phr, pay, scratch,
+        t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, nullptr, nullptr, nullptr,
+        nullptr, nullptr, 0.0));
 }
 
 // ---------------------------------------------------------------------------
-// P2-C: the legacy payload retry must only decode the reported PHR length.
-// A packet that cannot pass FCS must run exactly one soft round per SFD
-// polarity (2 total); the retired L±1/L±2 neighborhood would have been up to
-// 10 rounds.  `legacy_soft_rounds` makes that contract observable.
+// P2-C: the fused payload retry must only decode the reported PHR length.
+// A packet that cannot pass FCS must fail cleanly on the single reported
+// length without searching an L±1/L±2 neighborhood.
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_soft_retry_only_reported_length)
 {
-    std::vector<float> soft(18000);
+    std::vector<std::complex<float>> rx(36000);
     uint32_t state = 0x12345678u;
-    for (auto& v : soft) {
+    for (auto& v : rx) {
         state = state * 1664525u + 1013904223u;
-        const int32_t r = static_cast<int32_t>(state >> 8) % 2001 - 1000;
-        v = static_cast<float>(r) * 0.001f;
+        const int32_t r0 = static_cast<int32_t>(state >> 8) % 2001 - 1000;
+        state = state * 1664525u + 1013904223u;
+        const int32_t r1 = static_cast<int32_t>(state >> 8) % 2001 - 1000;
+        v = std::complex<float>(static_cast<float>(r0) * 0.001f,
+                                static_cast<float>(r1) * 0.001f);
     }
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
+    TimingResult timing;
+    timing.ok = true;
+    timing.preamble_start_sample = 100;
+    CirResult cir;
+    cir.ok = true;
+    cir.samples_per_chip = 2.0;
+    cir.cir_filter_taps.assign(prof.cir.pre_samples + prof.cir.post_samples,
+                               std::complex<float>(0.0f, 0.0f));
+    cir.cir_filter_taps[prof.cir.pre_samples] = std::complex<float>(1.0f, 0.0f);
+    cir.soft_chip_count = 16000;
     PhrResult phr;
     phr.ok = true;
     phr.psdu_length = 8;
     NsSfdResult ns;
     ns.ok = true;
     ns.sfd_end_chip = 0;
+    std::vector<float> prefix_soft(16000, 0.0f);
     DemodScratch scratch;
-    scratch.reserve(soft.size());
+    scratch.reserve(rx.size());
+    scratch.softchip.prepared = true;
+    scratch.softchip.rot = std::complex<float>(1.0f, 0.0f);
     PayloadResult pay;
     PayloadSubTimers sub;
-    const bool ok = stage_payload_fcs(
-        soft, prof, phr, ns, openuwb::hrp::kHrpChipsPerSymbol, pay, scratch, &sub);
-    BOOST_TEST_MESSAGE("legacy bad payload: ok=" << ok
-                       << " soft_rounds=" << sub.legacy_soft_rounds);
-    BOOST_CHECK(!ok);
-    BOOST_CHECK_EQUAL(sub.legacy_soft_rounds, 2u);
+    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
+    size_t pay_syms = 0;
+    std::vector<int8_t> g0p(21, 0), g1p(21, 0);
+    const bool ok = stage_payload_fused_cmf(
+        rx.data(), rx.size(), prof, timing, cir, prefix_soft, ns, phr, pay,
+        scratch, t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, &g0p, &g1p,
+        &sub, nullptr, nullptr, 0.0);
+    BOOST_CHECK(!ok || !pay.fcs_pass);
+    BOOST_CHECK_EQUAL(sub.fused_calls, 1u);
 }
 
 // ---------------------------------------------------------------------------

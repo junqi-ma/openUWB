@@ -244,7 +244,6 @@ SampleRange compute_cir_only_rotation_range(
 SampleRange compute_anchored_prefix_range(
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
-    bool integer_grid_ok,
     const TimingResult& cfo_timing,
     const SampleRange& final_sfd_range)
 {
@@ -259,53 +258,13 @@ SampleRange compute_anchored_prefix_range(
     }
     const double nominal_spc = profile.sample_rate / 499.2e6;
     const bool is_integer_grid = (std::abs(nominal_spc - 2.0) < 1e-6);
-    if (is_integer_grid && integer_grid_ok) {
+    if (is_integer_grid) {
         const auto [req_lo, req_hi] = compute_post_sfd_prefix_bounds(
             profile, cfo_timing.preamble_start_sample,
             cfo_timing.measured_period, final_sfd_range);
         return clamp_sample_range(req_lo, req_hi, n);
     }
     return SampleRange{0, n};
-}
-
-SampleRange compute_ondemand_extension_rotation_range(
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const TimingResult& timing,
-    size_t cir_tap_count,
-    size_t final_budget,
-    size_t already_rotated_hi)
-{
-    const int64_t chip_start = timing.preamble_start_sample +
-        static_cast<int64_t>(cir_tap_count) -
-        static_cast<int64_t>(profile.cir.pre_samples) - 1;
-    const int64_t last_pos =
-        chip_start + static_cast<int64_t>(final_budget) * 2 +
-        static_cast<int64_t>(cir_tap_count) + 64;
-    const size_t pay_lo = already_rotated_hi;
-    const size_t pay_hi = static_cast<size_t>(
-        std::min<int64_t>(static_cast<int64_t>(n), last_pos));
-    if (pay_hi <= pay_lo)
-        return SampleRange{};
-    return SampleRange{pay_lo, pay_hi};
-}
-
-PacketExecutionPlan plan_packet_execution(
-    const openuwb::hrp::rx::DemodConfig& profile, const TimingResult& timing)
-{
-    PacketExecutionPlan plan;
-    plan.effective_profile = profile;
-    const double spc_hat = (timing.measured_period > 0.0)
-        ? timing.measured_period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol)
-        : 0.0;
-    const bool int_ok =
-        integer_chip_grid(spc_hat, kIntegerGridCeilingPpm * 1e-6);
-    // The fused CMF tracks a fractional payload phase with the 8-bin CIR bank,
-    // so the execution plan never downgrades a fractional grid any more.
-    const double lo = 2.0 * (1.0 - 65e-6);
-    const double hi = 2.0 * (1.0 + 65e-6);
-    plan.integer_grid_ok = int_ok || (spc_hat >= lo && spc_hat <= hi);
-    return plan;
 }
 
 } // namespace openuwb::hrp::rx

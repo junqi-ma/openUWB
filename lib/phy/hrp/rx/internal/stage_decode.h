@@ -213,25 +213,6 @@ using openuwb::hrp::codec::hrp_secded;
 // symbol (BPM half-symbol offset = cps/2).  scram_offset: LFSR start bit
 // (PHR=0, payload=1344).  pol: sfd polarity.  Fills g0 (BPM position bit) and
 // g1 (BPSK polarity bit), each nsym entries.  Mirrors helperUWBBPRFDemodKernel.
-// ---------------------------------------------------------------------------
-bool bprf_demod_impl(const std::vector<float>& soft, int64_t start,
-                     size_t code_index, size_t nsym, size_t cpb, size_t cps,
-                     size_t scram_offset, int8_t pol, std::vector<int8_t>& g0,
-                     std::vector<int8_t>& g1, std::vector<float>* llr_g0,
-                     std::vector<float>* llr_g1);
-
-bool bprf_demod(const std::vector<float>& soft, int64_t start,
-                size_t code_index, size_t nsym, size_t cpb, size_t cps,
-                size_t scram_offset, int8_t pol, std::vector<int8_t>& g0,
-                std::vector<int8_t>& g1);
-
-// Positive LLRs favour bit 0 for BPM position and BPSK polarity.
-bool bprf_demod_soft(const std::vector<float>& soft, int64_t start,
-                     size_t code_index, size_t nsym, size_t cpb, size_t cps,
-                     size_t scram_offset, int8_t pol,
-                     std::vector<int8_t>& g0, std::vector<int8_t>& g1,
-                     std::vector<float>& llr_g0, std::vector<float>& llr_g1);
-
 inline float cl3_soft_path_metric(float path, int o0, int o1,
                                   float llr0, float llr1)
 {
@@ -239,11 +220,6 @@ inline float cl3_soft_path_metric(float path, int o0, int o1,
     const float c1 = (2.0f * static_cast<float>(o1) - 1.0f) * llr1;
     return path + c0 + c1;
 }
-
-// Soft-decision rate-1/2 CL-3 Viterbi (same trellis as vitdec_cl3).
-// llr0/llr1: per-symbol LLRs for the two coded bits (positive favours bit 0).
-void vitdec_cl3_soft(const float* llr0, const float* llr1, size_t N,
-                     std::vector<int8_t>& out);
 
 // IEEE 802.15.4 CRC-16 (reflected polynomial 0x8408, init 0).  FCS algorithm
 // used by DW1000 / QM35 frames (matches uwbdecoder.ieee802154CRC16).
@@ -369,13 +345,6 @@ struct Cl3TrellisTrace {
     std::vector<float> margins;
     std::vector<uint8_t> lose_u;
 };
-
-// Soft CL-3 Viterbi recording per-step path metric margins and competing edges
-// (invoked only when single-pass soft decode + RS/CRC fails).
-void vitdec_cl3_soft_trace(const float* llr0,
-                           const float* llr1,
-                           size_t N,
-                           Cl3TrellisTrace& tr);
 
 // Re-solve a local CL-3 trellis window [lo, hi) between fixed endpoint states
 // while forcing the loser input bit at one or two target steps.
@@ -557,43 +526,7 @@ bool stage_ns_sfd(const std::vector<float>& soft_chips,
 // so the FEC convention and the SECDED tail-energy guard are identical and are
 // implemented exactly once.  `soft_chips` is only read by the guard when a
 // corrected length grows; callers with a short prefix therefore keep the same
-// conservative "return the corrected result and let the caller retry the full
-// stream once" behaviour as the existing on-demand path.
 // ---------------------------------------------------------------------------
-namespace detail {
-
-bool phr_secded_parse(const std::vector<int8_t>& decoded,
-                      const std::vector<float>& soft_chips,
-                      const NsSfdResult& ns_sfd,
-                      PhrResult& out);
-
-} // namespace detail
-
-// Hard-decision PHR entry point: 21 raw g0/g1 pairs -> CL-3 Viterbi -> the
-// shared SECDED/parser tail.
-bool decode_phr_decisions(const std::vector<int8_t>& g0,
-                          const std::vector<int8_t>& g1,
-                          const std::vector<float>& soft_chips,
-                          const NsSfdResult& ns_sfd,
-                          PhrResult& out);
-
-// Soft-decision PHR entry point: the same 21 codeword symbols as per-symbol
-// LLRs (positive favours bit 0, exactly the bprf_demod_soft()/
-// rxfusion::decide_bpm_soft() convention) -> soft CL-3 Viterbi -> the same
-// shared SECDED/parser tail.  Nothing else differs from the hard path.
-bool decode_phr_decisions_soft(const std::vector<float>& llr0,
-                               const std::vector<float>& llr1,
-                               const std::vector<float>& soft_chips,
-                               const NsSfdResult& ns_sfd,
-                               PhrResult& out);
-
-bool stage_phr(const std::vector<float>& soft_chips,
-               const openuwb::hrp::rx::DemodConfig& profile,
-               const NsSfdResult& ns_sfd,
-               size_t chips_per_symbol,
-               PhrResult& out,
-               DemodScratch& scratch);
-
 // Build (or reuse) the PHR spreading stream.  The PN depends only on the code
 // index and the fixed 21-symbol geometry; the channel template is rebuilt per
 // packet by stage_phr_fused_cmf().
@@ -638,15 +571,6 @@ namespace openuwb::hrp::rx {
 //   * pack bits to bytes LSB-first, compute IEEE 802.15.4 CRC-16 FCS.
 // Golden: 127 payload bytes, fcs_pass=1, received==calculated==0x584b.
 // ---------------------------------------------------------------------------
-
-bool stage_payload_fcs(const std::vector<float>& soft_chips,
-                       const openuwb::hrp::rx::DemodConfig& profile,
-                       const PhrResult& phr,
-                       const NsSfdResult& ns_sfd,
-                       size_t chips_per_symbol,
-                       PayloadResult& out,
-                       DemodScratch& scratch,
-                       PayloadSubTimers* sub = nullptr);
 
 // Build (or reuse) the BPRF payload spreading stream for the fused kernel.
 // The PN sequence depends only on the code index and the decoded symbol count,

@@ -677,7 +677,16 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_cfo_block_rotation_boundaries)
             const double w = 2.0 * M_PI * cfo_hz / openuwb::hrp::kHrpWorkSampleRateHz;
             std::vector<std::complex<float>> got, ref(n);
             derotate_block(got, src.data(), n, w);
-            derotate_reference(ref.data(), src.data(), n, w);
+            for (size_t i = 0; i < n; ++i) {
+                const double phase = -w * static_cast<double>(i);
+                const double c = std::cos(phase);
+                const double s = std::sin(phase);
+                const double re = static_cast<double>(src[i].real());
+                const double im = static_cast<double>(src[i].imag());
+                ref[i] = std::complex<float>(
+                    static_cast<float>(re * c - im * s),
+                    static_cast<float>(re * s + im * c));
+            }
             double max_err = 0.0;
             for (size_t i = 0; i < n; ++i)
                 max_err =

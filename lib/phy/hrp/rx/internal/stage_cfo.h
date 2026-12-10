@@ -128,47 +128,12 @@ void derotate_range_block(std::complex<float>* dst,
                           std::size_t hi,
                           double w);
 
-// 4-chain recurrence with 1024-sample block re-anchoring.
-// Matches the legacy scalar stage_cfo rotation speed and accuracy, generalized
-// to operate on an arbitrary absolute range [lo, hi) where phase origin is sample 0.
-void derotate_range_recurrence(std::complex<float>* dst,
-                               const std::complex<float>* src,
-                               std::size_t n,
-                               std::size_t lo,
-                               std::size_t hi,
-                               double w);
-
-// Scalar reference range derotation.  Phase origin is strictly
-// sample 0 (i.e. base sample index has phase -w * i, not treating lo as 0).
-// Kept for QA and numerical verification; not used on hot demod paths.
-void derotate_range_scalar(std::complex<float>* dst,
-                           const std::complex<float>* src,
-                           std::size_t n,
-                           std::size_t lo,
-                           std::size_t hi,
-                           double w);
-
 // dst[i] = src[i] * exp(-j*w*i) for absolute i, w in rad/sample.
 // The production CFO derotation kernel.  dst may not alias src.
 void derotate_block(std::vector<std::complex<float>>& dst,
                     const std::complex<float>* src,
                     std::size_t n,
                     double w);
-
-// QA-only independent reference: per-sample double-precision cos/sin and
-// double complex multiply, rounded once to float.  Not used on any hot path.
-void derotate_reference(std::complex<float>* dst,
-                        const std::complex<float>* src,
-                        std::size_t n,
-                        double w);
-
-// QA-only independent range reference: exact double precision cos/sin over [lo, hi).
-void derotate_range_reference(std::complex<float>* dst,
-                              const std::complex<float>* src,
-                              std::size_t n,
-                              std::size_t lo,
-                              std::size_t hi,
-                              double w);
 
 inline constexpr int64_t kSfdNarrowHalf = 64;
 inline constexpr int kSfdSymbolOffsets = 4;

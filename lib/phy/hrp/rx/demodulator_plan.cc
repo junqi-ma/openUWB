@@ -255,7 +255,6 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
-    bool integer_grid_ok,
     const SfdAnchorConfig& cfg,
     DemodScratch& scratch,
     DemodResult& res,
@@ -276,7 +275,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         const SampleRange final_sfd_range = compute_sfd_window_range(
             n, cfo_timing, cfg.full_repetitions, sync_state.sfd_len);
         const SampleRange sec_range = compute_anchored_prefix_range(
-            n, profile, integer_grid_ok, cfo_timing, final_sfd_range);
+            n, profile, cfo_timing, final_sfd_range);
         if (sync_state.predicted_span.covers_with_cfo(sec_range, 0.0, 0)) {
             res.cfo_refit_action = 2;
             sync_state.derotated_span = sync_state.predicted_span;
@@ -352,7 +351,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
     const SampleRange final_sfd_range = compute_sfd_window_range(
         n, cfo_timing, cfg.full_repetitions, sync_state.sfd_len);
     const SampleRange sec_range = compute_anchored_prefix_range(
-        n, profile, integer_grid_ok, cfo_timing, final_sfd_range);
+        n, profile, cfo_timing, final_sfd_range);
 
     // ---- Single-pass rotation decision ---------------------------------
     // The second rotation exists only because the SFD-anchored refit moves
@@ -531,7 +530,6 @@ bool anchor_and_verify_final_sfd(
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
-    bool integer_grid_ok,
     SyncBootstrapState& sync_state,
     StageClock& clock,
     DemodScratch& scratch,
@@ -570,7 +568,7 @@ bool anchor_and_verify_final_sfd(
     build_sfd_anchored_timing(cfg, res.timing, scratch.initial_timing,
                               cfo_timing, scratch);
     if (!refit_tail_cfo_and_rotate_anchored_prefix(
-            rx, n, profile, template_wf, integer_grid_ok, cfg, scratch, res,
+            rx, n, profile, template_wf, cfg, scratch, res,
             sync_state, cfo_timing)) {
         clock.lap(res.stage_sfd_us, res.stage_total_us);
         res.status = DemodStatus::CfoFailed;

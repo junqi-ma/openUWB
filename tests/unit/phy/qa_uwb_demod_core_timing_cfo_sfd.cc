@@ -163,7 +163,6 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.timing.locked_roi_samples = 256;
     prof.timing.locked_inner_symbols = 4;
-    prof.timing.locked_allow_backtrack = false;
 
     DemodScratch scratch_a;
     scratch_a.reserve(iq.size());
@@ -195,10 +194,8 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     // the SFD-anchored tail re-track (which runs stage_timing a second time on
     // the 40-SYNC tail with the same bounded profile).
     auto p_legacy = prof;
-    p_legacy.timing.locked_grid_timing = false;
     p_legacy.frame.sfd_mode = "ieee";
     auto p_grid = prof;
-    p_grid.timing.locked_grid_timing = true;
     p_grid.frame.sfd_mode = "ieee";
     DemodScratch s_legacy, s_grid;
     s_legacy.reserve(iq.size());
@@ -256,7 +253,6 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.timing.locked_roi_samples = 256;
     prof.timing.locked_inner_symbols = 4;
-    prof.timing.locked_grid_timing = true;
 
     DemodScratch scratch;
     scratch.reserve(stretched.size());
@@ -311,7 +307,6 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.timing.locked_roi_samples = 256;
     prof.timing.locked_inner_symbols = 4;
-    prof.timing.locked_grid_timing = true;
 
     // Unified Stage 1 CIR accumulation rescues leading-edge interference without
     // relying on a separate tail_probe fallback toggle.
@@ -770,15 +765,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("4z2");
 
     openuwb::hrp::rx::DemodConfig dense = prof;
-    dense.decode.fast_sfd = false;
-    dense.timing.sparse = false;
     SfdResult direct;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), dense, tr, sfd_seq, tmpl, direct, scratch));
 
     openuwb::hrp::rx::DemodConfig cached = prof;
-    cached.decode.fast_sfd = true;
-    cached.timing.sparse = false;
     SfdResult fast;
     BOOST_REQUIRE(
         stage_sfd(iq.data(), iq.size(), cached, tr, sfd_seq, tmpl, fast, scratch));

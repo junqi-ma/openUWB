@@ -250,7 +250,6 @@ openuwb::hrp::rx::DemodConfig make_profile(size_t reps)
     prof.frame.code_index = 9;
     prof.frame.sync_repetitions = reps;
     prof.cfo.sfo_from_cfo = true; // coupled CFO/SFO is the default physical model
-    prof.timing.sparse = true; // exercise the shaped sparse sampler path
     return prof;
 }
 
@@ -732,129 +731,19 @@ BOOST_AUTO_TEST_CASE(test_cfo_ml_large_sfo_coupled_and_decoupled)
 // ---------------------------------------------------------------------------
 // 6. Sampler kernel equivalence.
 //
-// (a) `shaped_ternary_dot_4lag` (one 16-lag sparse batch + 4 short pulse FIRs)
-//     must match four `shaped_ternary_dot_single` calls.  Only the sparse
-//     accumulation order differs, so the float agreement is ~1e-6.
-// (b) The shaped sparse path (first 8 pulse taps) and the dense real-template
-//     path (all 48 taps) must agree in phase: the omitted tail is 0.3% of the
-//     template energy and mostly in-phase, measured < 0.0013 rad at 450 kHz.
-// (c) `sample_sync_symbols_simd` on a fractional grid must return a contiguous
-//     run with no dropouts and feed `estimate_cfo_from_symbols_ml` a phase ramp
-//     that recovers the injected CFO.
+// `sample_sync_symbols_simd` on a fractional grid must return a contiguous
+// run with no dropouts and feed `estimate_cfo_from_symbols_ml` a phase ramp
+// that recovers the injected CFO.
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE(test_cfo_sampler_simd_equivalence)
 {
     const std::vector<float> wf = make_sync_waveform();
     const std::vector<cf> tmpl = to_complex(wf);
-    openuwb::hrp::rx::DemodConfig prof = make_profile(64);
-
-    // ---- (a) 4-lag batch vs four single lags ------------------------------
-    {
-        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
-        hrp_rx::SparseCirTemplate sparse;
-        hrp_rx::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
-        BOOST_REQUIRE_GT(sparse.code_energy, 0.0f);
-
-        hrp_rx::ShapedSparseTemplate shaped;
-        BOOST_REQUIRE(hrp_rx::ensure_shaped_sparse_template(tmpl.data(),
-                                                           tmpl.size(),
-                                                           sparse,
-                                                           shaped) != nullptr);
-        BOOST_REQUIRE(shaped.valid);
-        BOOST_REQUIRE_LE(size_t(shaped.nt) + 3, size_t(16));
-
-        // Deterministic complex probe signal with a pulse-like envelope.
-        std::mt19937 rng(0x5eed1234u);
-        std::normal_distribution<float> gauss(0.0f, 0.5f);
-        std::vector<cf> probe(openuwb::hrp::kHrpSamplesPerSymbol + 64, cf(0.0f, 0.0f));
-        for (size_t i = 0; i < probe.size(); ++i) {
-            const float env = (i < openuwb::hrp::kHrpSamplesPerSymbol) ? 1.0f : 0.0f;
-            probe[i] = cf(env * gauss(rng), env * gauss(rng));
-        }
-
-        double max_diff = 0.0;
-        // `shaped_ternary_dot_4lag` reads max_code_sample_offset + 16 samples
-        // (one 16-lag sparse batch); the four single-lag calls only need
-        // max_code_sample_offset + 11.  Bound the probe with the batch contract
-        // so the AVX2/AVX-512 kernels never read past its end.
-        size_t max_code_off = 0;
-        for (uint16_t i = 0; i < shaped.code.pos_count; ++i)
-            max_code_off = std::max<size_t>(max_code_off,
-                                            shaped.code.pos_off[i] / 2);
-        for (uint16_t i = 0; i < shaped.code.neg_count; ++i)
-            max_code_off = std::max<size_t>(max_code_off,
-                                            shaped.code.neg_off[i] / 2);
-        const size_t batch_span = max_code_off + 16;
-        for (size_t q = 1; q + batch_span <= probe.size(); ++q) {
-            std::complex<float> batch[4];
-            hrp_rx::shaped_ternary_dot_4lag(probe.data() + q, shaped, batch);
-            for (size_t j = 0; j < 4; ++j) {
-                const cf single = hrp_rx::shaped_ternary_dot_single(probe.data() + q + j,
-                                                                  shaped);
-                max_diff = std::max(max_diff, static_cast<double>(std::abs(batch[j] - single)));
-            }
-        }
-        BOOST_TEST_MESSAGE("shaped 4-lag vs 4x single: max|diff|=" << max_diff);
-        BOOST_CHECK_MESSAGE(max_diff < 1e-5,
-                            "shaped_ternary_dot_4lag max|diff|=" << max_diff);
-    }
-
-    // ---- (b) shaped sparse vs dense real template phase -------------------
-    constexpr int64_t kOrigin = 512;
-    constexpr double kCfo = 450000.0; // worst-case intra-symbol rotation here
-    const double period = coupled_period(kCfo);
-    const std::vector<cf> rx = synth_burst(wf, 64, kOrigin, period, kCfo);
-
-    {
-        const int8_t* code = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
-        hrp_rx::SparseCirTemplate sparse;
-        hrp_rx::ensure_sparse_cir_template(code, openuwb::hrp::kHrpIpatovLength, sparse);
-        hrp_rx::ShapedSparseTemplate shaped;
-        BOOST_REQUIRE(hrp_rx::ensure_shaped_sparse_template(tmpl.data(),
-                                                           tmpl.size(),
-                                                           sparse,
-                                                           shaped) != nullptr);
-        hrp_rx::RealSyncTemplate real;
-        hrp_rx::ensure_real_sync_template(tmpl, real);
-        BOOST_REQUIRE(real.is_real);
-        BOOST_REQUIRE_EQUAL(real.length, tmpl.size());
-
-        const hrp_rx::SyncMatchedFilter mf_shaped(tmpl.data(),
-                                                 tmpl.size(),
-                                                 nullptr,
-                                                 &sparse,
-                                                 true,
-                                                 &shaped);
-        const hrp_rx::SyncMatchedFilter mf_real(tmpl.data(),
-                                               tmpl.size(),
-                                               real.taps_dup.data(),
-                                               nullptr,
-                                               true,
-                                               nullptr);
-
-        double max_phase = 0.0;
-        for (size_t k = 0; k < 48; ++k) {
-            const int64_t pos = kOrigin +
-                                static_cast<int64_t>(std::llround(
-                                    static_cast<double>(k) * period));
-            BOOST_REQUIRE_LE(pos + static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol),
-                             static_cast<int64_t>(rx.size()));
-            const cf z_shaped = mf_shaped.dot(rx.data() + pos);
-            const cf z_real = mf_real.dot(rx.data() + pos);
-            BOOST_REQUIRE_GT(std::abs(z_shaped), 0.0f);
-            BOOST_REQUIRE_GT(std::abs(z_real), 0.0f);
-            max_phase = std::max(max_phase,
-                                 static_cast<double>(std::abs(std::arg(z_shaped *
-                                                                      std::conj(z_real)))));
-        }
-        BOOST_TEST_MESSAGE("shaped vs real template max|dphase|=" << max_phase << " rad");
-        BOOST_CHECK_MESSAGE(max_phase < 0.01,
-                            "shaped/real phase mismatch=" << max_phase << " rad");
-    }
 
     // ---- (c) fractional-grid sampler + symbol-domain estimator -----------
     {
         openuwb::hrp::rx::DemodConfig samp_prof = make_profile(64);
+        constexpr int64_t kOrigin = 512;
         constexpr double kSampCfo = 120000.0; // forces the 4-lag/Catmull-Rom path
         const double samp_period = coupled_period(kSampCfo);
         const std::vector<cf> samp_rx = synth_burst(wf, 64, kOrigin, samp_period, kSampCfo);

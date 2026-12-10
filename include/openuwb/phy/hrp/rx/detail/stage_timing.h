@@ -16,21 +16,17 @@ public:
                       size_t length,
                       const float* real_taps_dup,
                       const SparseCirTemplate* sparse,
-                      bool complex_dot = true,
-                      const ShapedSparseTemplate* shaped = nullptr)
+                      bool complex_dot = true)
         : dense_(dense),
           length_(length),
           real_(real_taps_dup),
           sparse_(sparse && sparse->code_energy > 0.0f ? sparse : nullptr),
-          complex_dot_(complex_dot),
-          shaped_(shaped && shaped->valid ? shaped : nullptr)
+          complex_dot_(complex_dot)
     {
     }
 
     std::complex<float> dot(const std::complex<float>* rx) const
     {
-        if (shaped_)
-            return shaped_ternary_dot_single(rx, *shaped_);
         if (sparse_)
             return sparse_ternary_dot_single(rx, *sparse_);
         if (real_)
@@ -46,10 +42,6 @@ public:
     template <typename Visit>
     void for_each_lag(const std::complex<float>* rx, size_t lag_count, Visit visit) const
     {
-        if (shaped_) {
-            shaped_visit_lags(rx, lag_count, *shaped_, visit);
-            return;
-        }
         if (sparse_) {
             size_t lag = 0;
 #if UWB_SIMD_HAVE_AVX512
@@ -124,7 +116,6 @@ private:
     const float* real_;
     const SparseCirTemplate* sparse_;
     bool complex_dot_;
-    const ShapedSparseTemplate* shaped_;
 };
 
 struct MatchedFilterPeak {
@@ -255,7 +246,8 @@ inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input
 inline const SparseCirTemplate* prepare_sparse_sync_template(
     const openuwb::hrp::rx::DemodConfig& profile, size_t length, DemodScratch& scratch)
 {
-    if (!profile.timing.sparse || length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
+    if (!profile.realtime_kernels ||
+        length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
         return nullptr;
     if (scratch.cached_seq.code_index != profile.frame.code_index ||
         scratch.cached_seq.pcode.empty())
@@ -264,63 +256,6 @@ inline const SparseCirTemplate* prepare_sparse_sync_template(
     ensure_sparse_cir_template(code.data(), code.size(), scratch.cir_template);
     return scratch.cir_template.code_energy > 0.0f ? &scratch.cir_template : nullptr;
 }
-
-    // Cheap content probe for the shaped-template cache: eight evenly spaced
-    // samples instead of an FNV over all 1016.  The cache key also includes the
-    // buffer pointer and length, so a real waveform change is caught by any of
-    // the three; this only exists to skip the full rehash when Stage 1/2/3
-    // sample the same template buffer.
-    inline uint64_t
-    template_sample_probe(const std::vector<std::complex<float>>& wf)
-    {
-        const size_t n = wf.size();
-        if (n == 0)
-            return 0;
-        const size_t idx[8] = { 0, n / 8, n / 4, (3 * n) / 8,
-                                n / 2, (5 * n) / 8, (3 * n) / 4, n - 1 };
-        uint64_t h = 1469598103934665603ULL;
-        for (size_t i = 0; i < 8; ++i) {
-            const float parts[2] = { wf[idx[i]].real(), wf[idx[i]].imag() };
-            uint32_t bits[2];
-            std::memcpy(bits, parts, sizeof(bits));
-            h = (h ^ static_cast<uint64_t>(bits[0])) * 1099511628211ULL;
-            h = (h ^ static_cast<uint64_t>(bits[1])) * 1099511628211ULL;
-        }
-        return h;
-    }
-
-    // Shared shaped-template cache for Stage 1 (timing) and the CFO sampler.
-    // `ensure_shaped_sparse_template()` re-hashes the whole 1016-sample
-    // SYNC waveform on every call; the (8-point probe, pointer, length, code
-    // key) identity is enough to detect a content change and lets both stages
-    // reuse the SAME cached ShapedSparseTemplate within one packet.
-    inline const ShapedSparseTemplate*
-    ensure_shaped_sparse_template_cached(
-        const std::vector<std::complex<float>>& template_wf,
-        size_t len,
-        const SparseCirTemplate& code,
-        DemodScratch& scratch)
-    {
-        const uint64_t probe = template_sample_probe(template_wf);
-        const bool cache_hit =
-            scratch.shaped_sync_template.valid &&
-            scratch.cfo_template_ptr ==
-                static_cast<const void*>(template_wf.data()) &&
-            scratch.cfo_template_len == template_wf.size() &&
-            scratch.cfo_template_probe == probe &&
-            scratch.cfo_template_code_key == code.key;
-        if (cache_hit)
-            return &scratch.shaped_sync_template;
-        const auto* shaped = ensure_shaped_sparse_template(
-            template_wf.data(), len, code, scratch.shaped_sync_template);
-        if (shaped) {
-            scratch.cfo_template_ptr = template_wf.data();
-            scratch.cfo_template_len = template_wf.size();
-            scratch.cfo_template_probe = probe;
-            scratch.cfo_template_code_key = code.key;
-        }
-        return shaped;
-    }
 
 // Full-rate normalized matched filter over [roi_start, roi_end).  Fills
 // metric[j] for j in [roi_start, roi_end-L), with
@@ -504,7 +439,6 @@ FoldAcquireResult fold_acquire(const std::complex<float>* rx,
                                double phase_per_symbol = 0.0,
                                const SparseCirTemplate* sparse_tmpl = nullptr,
                                std::vector<std::complex<float>>* fold_buf = nullptr,
-                               const ShapedSparseTemplate* shaped_tmpl = nullptr,
                                std::vector<float>* lag_metrics_buf = nullptr);
 
 // Absolute-symbol disambiguation for the fold path.
@@ -563,8 +497,7 @@ FoldAcquireResult fold_probe_acquire(
     size_t fold_symbols,
     float threshold,
     const SparseCirTemplate* sparse_tmpl = nullptr,
-    std::vector<std::complex<float>>* fold_buf = nullptr,
-    const ShapedSparseTemplate* shaped_tmpl = nullptr);
+    std::vector<std::complex<float>>* fold_buf = nullptr);
 
 // 16-SYMBOL super-anchor period/origin fit for the fold path.
 //
@@ -596,8 +529,7 @@ bool fold_anchor_fit(const std::complex<float>* rx,
                      std::vector<std::complex<float>>& peak_corr,
                      double phase_per_symbol = 0.0,
                      const SparseCirTemplate* sparse_tmpl = nullptr,
-                     std::vector<std::complex<float>>* sup_buf = nullptr,
-                     const ShapedSparseTemplate* shaped_tmpl = nullptr);
+                     std::vector<std::complex<float>>* sup_buf = nullptr);
 
 } // namespace detail
 

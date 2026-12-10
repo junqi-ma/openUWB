@@ -266,28 +266,13 @@ struct SicUnifiedConfig {
     bool enable_cfo = true;
 
     // Receiver (Comm Demod) Optimization Options
-    bool rx_fast_sfd = true;
     bool rx_fast_cfo = true;
-    bool rx_seed_refine_tail = true;
     bool rx_softchip_on_demand = true;
     bool rx_fused_payload_cmf = true;
     bool rx_fused_phr_cmf = true;
 
-    // Timing / CFO kernel selection forwarded to openuwb::hrp::rx::DemodConfig.  Defaults keep
-    // the dense timing kernel and legacy CFO handling used by existing SIC
-    // baselines; openuwb_rx mirrors its acquisition profile here so a whole
-    // window blind search runs the same sparse/shaped-sparse timing kernel.
-    bool rx_timing_sparse = false;
-    bool rx_timing_shaped_sparse = false;
+    // CFO kernel selection forwarded to openuwb::hrp::rx::DemodConfig.
     int cfo_refit_mode = 0;
-
-    // Wide-window blind-search probe (see openuwb::hrp::rx::DemodConfig).  Off by default so
-    // existing SIC callers keep the historical acquisition; openuwb_rx enables
-    // it for its whole-window --sic search.
-    bool rx_wide_interval_probe = false;
-    size_t rx_wide_probe_step_symbols = 42;
-    size_t rx_wide_probe_fold_symbols = 4;
-    bool rx_wide_probe_fallback = false;
 
     // Kernel SIMD controls
     bool enable_b3_simd = true;

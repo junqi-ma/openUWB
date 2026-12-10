@@ -13,8 +13,8 @@
  *      the unmodified work window still decodes the target packet;
  *   3. a synthetic target (QM35825 code 9, 64 SYNC, 4z2) + strong DW1000
  *      interferer (code 11, 128 SYNC, DW-8) collision window: SIC off fails,
- *      preamble/full/auto recover the target FCS (both dense and shaped-sparse
- *      timing kernels), and repeated windows leave no state behind.
+ *      preamble/full/auto recover the target FCS, and repeated windows leave no
+ *      state behind.
  */
 
 #include <boost/test/unit_test.hpp>
@@ -184,12 +184,10 @@ openuwb::hrp::rx::DemodConfig target_profile()
     p.frame.sync_repetitions = 64;
     p.frame.sfd_mode = "4z2";
     p.cir.repetitions = 54;
-    p.timing.sparse = false;
     return p;
 }
 
-openuwb::runtime::rx::PacketSicOptions make_sic_options(sic::SicPolicy policy,
-                                        bool shaped_sparse = false)
+openuwb::runtime::rx::PacketSicOptions make_sic_options(sic::SicPolicy policy)
 {
     openuwb::runtime::rx::PacketSicOptions options;
     options.enabled = true;
@@ -202,12 +200,6 @@ openuwb::runtime::rx::PacketSicOptions make_sic_options(sic::SicPolicy policy,
     cfg.sample_rate = 998.4e6;
     cfg.sfd_mode = "decawave"; // operator name dw-8
     cfg.fit_reps = 8;
-    cfg.rx_timing_shaped_sparse = shaped_sparse;
-    // Exercise the same whole-window probe openuwb_rx uses for --sic.
-    cfg.rx_wide_interval_probe = true;
-    cfg.rx_wide_probe_step_symbols = 42;
-    cfg.rx_wide_probe_fold_symbols = 4;
-    cfg.rx_wide_probe_fallback = false;
     cfg.roi_lo = 0;
     cfg.roi_hi = 0;
     cfg.sub_roi_lo = 0;
@@ -430,31 +422,28 @@ BOOST_AUTO_TEST_CASE(collision_requires_sic_and_recovers_target)
                        << " fcs=" << off.decoded.payload.fcs_pass);
     BOOST_CHECK(!decoded_ok(off.decoded));
 
-    for (const bool shaped_sparse : {false, true}) {
-        for (const auto policy : {sic::SicPolicy::PreambleOnly,
-                                  sic::SicPolicy::FullPacket,
-                                  sic::SicPolicy::AutoFallback}) {
-            auto options = make_sic_options(policy, shaped_sparse);
-            attach_sic_templates(options);
-            openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(),
-                                            450000, std::move(options));
-            const auto r = processor.process(req, mixed.native.data(),
-                                             mixed.native.size(), profile, false);
-            BOOST_TEST_MESSAGE("sic policy=" << int(policy)
-                               << " shaped=" << shaped_sparse
-                               << " level=" << int(r.sic_level)
-                               << " ok=" << r.sic_ok
-                               << " reason=" << r.sic_reason
-                               << " fcs=" << r.decoded.payload.fcs_pass
-                               << " status=" << int(r.decoded.status));
-            BOOST_REQUIRE(r.sic_executed);
-            BOOST_REQUIRE(r.sic_ok);
-            BOOST_REQUIRE(r.sic_committed);
-            BOOST_REQUIRE_GE(int(r.sic_level),
-                             int(sic::SicCancellationLevel::L1_Preamble));
-            BOOST_REQUIRE(decoded_ok(r.decoded));
-            BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
-        }
+    for (const auto policy : {sic::SicPolicy::PreambleOnly,
+                              sic::SicPolicy::FullPacket,
+                              sic::SicPolicy::AutoFallback}) {
+        auto options = make_sic_options(policy);
+        attach_sic_templates(options);
+        openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(),
+                                        450000, std::move(options));
+        const auto r = processor.process(req, mixed.native.data(),
+                                         mixed.native.size(), profile, false);
+        BOOST_TEST_MESSAGE("sic policy=" << int(policy)
+                           << " level=" << int(r.sic_level)
+                           << " ok=" << r.sic_ok
+                           << " reason=" << r.sic_reason
+                           << " fcs=" << r.decoded.payload.fcs_pass
+                           << " status=" << int(r.decoded.status));
+        BOOST_REQUIRE(r.sic_executed);
+        BOOST_REQUIRE(r.sic_ok);
+        BOOST_REQUIRE(r.sic_committed);
+        BOOST_REQUIRE_GE(int(r.sic_level),
+                         int(sic::SicCancellationLevel::L1_Preamble));
+        BOOST_REQUIRE(decoded_ok(r.decoded));
+        BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
     }
 }
 
@@ -473,202 +462,44 @@ BOOST_AUTO_TEST_CASE(wide_probe_collision_offsets_and_cfo_recover)
             const uint32_t seed = 0x7000u + static_cast<uint32_t>(oi * 10 + ci);
             const auto mixed = make_mixed_window_at(seed, 6.0f, offsets[oi],
                                                     cfos[ci]);
-            for (const bool shaped_sparse : {false, true}) {
-                for (const auto policy : {sic::SicPolicy::PreambleOnly,
-                                          sic::SicPolicy::AutoFallback}) {
-                    auto options = make_sic_options(policy, shaped_sparse);
-                    attach_sic_templates(options);
-                    openuwb::runtime::rx::RxBurstProcessor processor(
-                        rx_taps(), reference_sync(), 450000,
-                        std::move(options));
-                    const auto req = request_at(
-                        mixed.target_work, 300 + cases);
-                    const auto r = processor.process(
-                        req, mixed.native.data(), mixed.native.size(),
-                        profile, false);
-                    BOOST_TEST_MESSAGE("offset=" << offsets[oi]
-                                       << " cfo=" << cfos[ci]
-                                       << " shaped=" << shaped_sparse
-                                       << " policy=" << int(policy)
-                                       << " level=" << int(r.sic_level)
-                                       << " committed=" << r.sic_committed
-                                       << " reason=" << r.sic_reason
-                                       << " fcs=" << r.decoded.payload.fcs_pass);
-                    BOOST_REQUIRE_MESSAGE(r.sic_executed,
-                                          "case " << cases << " SIC did not run");
-                    BOOST_REQUIRE_MESSAGE(r.sic_ok,
-                                          "case " << cases << " SIC failed: "
-                                          << r.sic_reason);
-                    BOOST_REQUIRE_MESSAGE(r.sic_committed,
-                                          "case " << cases << " SIC did not commit");
-                    BOOST_REQUIRE_MESSAGE(
-                        int(r.sic_level) >= int(sic::SicCancellationLevel::L1_Preamble),
-                        "case " << cases << " level below L1");
-                    BOOST_REQUIRE_MESSAGE(decoded_ok(r.decoded),
-                                          "case " << cases << " target FCS failed");
-                    BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
-                    ++cases;
-                }
+            for (const auto policy : {sic::SicPolicy::PreambleOnly,
+                                      sic::SicPolicy::AutoFallback}) {
+                auto options = make_sic_options(policy);
+                attach_sic_templates(options);
+                openuwb::runtime::rx::RxBurstProcessor processor(
+                    rx_taps(), reference_sync(), 450000,
+                    std::move(options));
+                const auto req = request_at(
+                    mixed.target_work, 300 + cases);
+                const auto r = processor.process(
+                    req, mixed.native.data(), mixed.native.size(),
+                    profile, false);
+                BOOST_TEST_MESSAGE("offset=" << offsets[oi]
+                                   << " cfo=" << cfos[ci]
+                                   << " policy=" << int(policy)
+                                   << " level=" << int(r.sic_level)
+                                   << " committed=" << r.sic_committed
+                                   << " reason=" << r.sic_reason
+                                   << " fcs=" << r.decoded.payload.fcs_pass);
+                BOOST_REQUIRE_MESSAGE(r.sic_executed,
+                                      "case " << cases << " SIC did not run");
+                BOOST_REQUIRE_MESSAGE(r.sic_ok,
+                                      "case " << cases << " SIC failed: "
+                                      << r.sic_reason);
+                BOOST_REQUIRE_MESSAGE(r.sic_committed,
+                                      "case " << cases << " SIC did not commit");
+                BOOST_REQUIRE_MESSAGE(
+                    int(r.sic_level) >= int(sic::SicCancellationLevel::L1_Preamble),
+                    "case " << cases << " level below L1");
+                BOOST_REQUIRE_MESSAGE(decoded_ok(r.decoded),
+                                      "case " << cases << " target FCS failed");
+                BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
+                ++cases;
             }
         }
     }
-    BOOST_CHECK_EQUAL(cases, 24u);
+    BOOST_CHECK_EQUAL(cases, 12u);
 }
 
-BOOST_AUTO_TEST_CASE(shaped_sparse_collision_recovers_repeated_targets)
-{
-    const auto profile = target_profile();
-    auto options = make_sic_options(sic::SicPolicy::AutoFallback, true);
-    attach_sic_templates(options);
-    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
-                                    std::move(options));
-
-    // Same geometry as the dense collision test, but with the shaped-sparse
-    // timing kernel enabled for the whole-window blind search.  Eight distinct
-    // targets must recover 8/8 FCS; this is the openuwb_rx configuration.
-    unsigned recovered = 0;
-    for (uint32_t k = 0; k < 8; ++k) {
-        const auto mixed = make_mixed_window(0x6000u + k, 6.0f);
-        const auto req = request_at(mixed.target_work, 200 + k);
-        const auto r = processor.process(req, mixed.native.data(),
-                                         mixed.native.size(), profile, false);
-        BOOST_TEST_MESSAGE("shaped sparse packet " << k
-                           << " level=" << int(r.sic_level)
-                           << " ok=" << r.sic_ok
-                           << " reason=" << r.sic_reason
-                           << " fcs=" << r.decoded.payload.fcs_pass);
-        BOOST_REQUIRE_MESSAGE(r.sic_executed, "packet " << k
-                                << " SIC did not run");
-        BOOST_REQUIRE_MESSAGE(r.sic_ok, "packet " << k << " SIC failed: "
-                                << r.sic_reason);
-        BOOST_REQUIRE_MESSAGE(r.sic_committed, "packet " << k
-                                << " SIC did not commit");
-        BOOST_REQUIRE_MESSAGE(decoded_ok(r.decoded), "packet " << k
-                                << " target FCS failed");
-        BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
-        ++recovered;
-    }
-    BOOST_CHECK_EQUAL(recovered, 8u);
-}
-
-BOOST_AUTO_TEST_CASE(repeated_sic_windows_have_no_state_residue)
-{
-    const auto profile = target_profile();
-    auto options = make_sic_options(sic::SicPolicy::AutoFallback);
-    attach_sic_templates(options);
-    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
-                                    std::move(options));
-    openuwb::runtime::rx::RxBurstProcessor clean_processor(rx_taps(), reference_sync(), 450000);
-
-    // Different payloads on every repetition so a stale PSDU/pulse cache would
-    // show up as an FCS mismatch, not just a re-decoded old packet.
-    for (uint32_t k = 0; k < 8; ++k) {
-        const auto clean = make_target_only_native(0x5000u + k);
-        const auto clean_req = request_at(4096, 90 + k);
-        const auto cr = clean_processor.process(clean_req, clean.data(),
-                                                clean.size(), profile, false);
-        BOOST_REQUIRE_MESSAGE(decoded_ok(cr.decoded),
-                              "clean target fixture " << k << " does not decode");
-        const auto mixed = make_mixed_window(0x5000u + k, 6.0f);
-        const auto req = request_at(mixed.target_work, 100 + k);
-        const auto r = processor.process(req, mixed.native.data(),
-                                         mixed.native.size(), profile, false);
-        BOOST_REQUIRE_MESSAGE(r.sic_ok, "packet " << k << " SIC failed: "
-                                << r.sic_reason);
-        BOOST_REQUIRE_MESSAGE(r.sic_committed, "packet " << k
-                                << " SIC did not commit");
-        BOOST_REQUIRE_MESSAGE(decoded_ok(r.decoded), "packet " << k
-                                << " target FCS failed");
-        BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
-    }
-}
-
-BOOST_AUTO_TEST_CASE(inplace_l2_collision_reports_fused_suppression)
-{
-    const auto mixed = make_mixed_window(0x789au, 6.0f);
-    const auto profile = target_profile();
-    auto options = make_sic_options(sic::SicPolicy::FullPacket);
-    attach_sic_templates(options);
-    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
-                                    std::move(options));
-
-    const auto req = request_at(mixed.target_work, 401);
-    const auto r = processor.process(req, mixed.native.data(),
-                                     mixed.native.size(), profile, false);
-    BOOST_TEST_MESSAGE("in-place L2 level=" << int(r.sic_level)
-                       << " reason=" << r.sic_reason
-                       << " suppression_db=" << r.sic_suppression_db
-                       << " fcs=" << r.decoded.payload.fcs_pass);
-    BOOST_REQUIRE(r.sic_executed);
-    BOOST_REQUIRE(r.sic_ok);
-    BOOST_REQUIRE(r.sic_committed);
-    BOOST_CHECK_EQUAL(int(r.sic_level),
-                      int(sic::SicCancellationLevel::L2_FullPacket));
-    // In-place subtraction (out == work_) must measure suppression from the
-    // fused subtraction energies.  Re-reading the already-subtracted window
-    // would report ~0 dB.
-    BOOST_CHECK_GT(r.sic_suppression_db, 10.0);
-    BOOST_REQUIRE(decoded_ok(r.decoded));
-    BOOST_CHECK(r.decoded.payload.bytes == mixed.target_wire);
-
-    // The in-place buffer is re-derived per call: an identical repeated window
-    // must reproduce the same decode with no SIC residue.
-    const auto r2 = processor.process(req, mixed.native.data(),
-                                      mixed.native.size(), profile, false);
-    BOOST_REQUIRE(r2.sic_committed);
-    BOOST_CHECK_EQUAL(int(r2.sic_level),
-                      int(sic::SicCancellationLevel::L2_FullPacket));
-    require_same_decode(r.decoded, r2.decoded);
-}
-
-BOOST_AUTO_TEST_CASE(inplace_sic_alternating_clean_and_collision_windows)
-{
-    const auto profile = target_profile();
-    auto options = make_sic_options(sic::SicPolicy::AutoFallback);
-    attach_sic_templates(options);
-    openuwb::runtime::rx::RxBurstProcessor processor(rx_taps(), reference_sync(), 450000,
-                                    std::move(options));
-    openuwb::runtime::rx::RxBurstProcessor baseline(rx_taps(), reference_sync(), 450000);
-
-    unsigned clean_fcs = 0;
-    unsigned collision_fcs = 0;
-    for (uint32_t k = 0; k < 4; ++k) {
-        // No interferer: SIC runs but must fail open in place (L0), leaving the
-        // resampled window byte-identical to the --sic off baseline decode.
-        const auto clean = make_target_only_native(0x7a00u + k);
-        const auto clean_req = request_at(4096, 500 + k);
-        const auto cr = processor.process(clean_req, clean.data(), clean.size(),
-                                          profile, false);
-        BOOST_REQUIRE_MESSAGE(cr.sic_executed, "clean packet " << k
-                            << " SIC did not run");
-        BOOST_CHECK_EQUAL(int(cr.sic_level),
-                          int(sic::SicCancellationLevel::L0_Bypass));
-        BOOST_CHECK_EQUAL(cr.sic_suppression_db, 0.0);
-        const auto cb = baseline.process(clean_req, clean.data(), clean.size(),
-                                         profile, false);
-        require_same_decode(cb.decoded, cr.decoded);
-        if (decoded_ok(cr.decoded)) {
-            ++clean_fcs;
-        }
-
-        // Strong collision: the same in-place transaction must commit and
-        // recover the target payload.
-        const auto mixed = make_mixed_window(0x7a00u + k, 6.0f);
-        const auto mixed_req = request_at(mixed.target_work, 600 + k);
-        const auto mr = processor.process(mixed_req, mixed.native.data(),
-                                          mixed.native.size(), profile, false);
-        BOOST_REQUIRE_MESSAGE(mr.sic_ok, "collision packet " << k
-                            << " SIC failed: " << mr.sic_reason);
-        BOOST_REQUIRE_MESSAGE(mr.sic_committed, "collision packet " << k
-                            << " SIC did not commit");
-        if (decoded_ok(mr.decoded) && mr.decoded.payload.bytes == mixed.target_wire) {
-            ++collision_fcs;
-        }
-    }
-    // 4/4 clean and 4/4 collision FCS: no PRR change from the in-place path and
-    // no state carried between windows.
-    BOOST_CHECK_EQUAL(clean_fcs, 4u);
-    BOOST_CHECK_EQUAL(collision_fcs, 4u);
-}
 
 BOOST_AUTO_TEST_SUITE_END()

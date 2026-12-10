@@ -492,14 +492,11 @@ int run_live_hit(const Args& args)
 
     struct Mode {
         const char* name;
-        bool shaped;
         bool inplace;
     };
     const Mode modes[] = {
-        { "sparse_outplace", false, false },
-        { "sparse_inplace", false, true },
-        { "shaped_sparse_outplace", true, false },
-        { "shaped_sparse_inplace", true, true },
+        { "sparse_outplace", false },
+        { "sparse_inplace", true },
     };
 
     sic::SicUnifiedScratch scratch;
@@ -521,7 +518,6 @@ int run_live_hit(const Args& args)
         cfg.sub_roi_hi = int64_t(n);
         cfg.max_window_samples = n;
         cfg.max_packet_samples = n;
-        cfg.rx_timing_shaped_sparse = mode.shaped;
 
         PipelineCase c;
         c.scenario = "live-hit";

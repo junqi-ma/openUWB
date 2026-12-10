@@ -69,17 +69,13 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--replay") o.replay=value();
         else if (key=="--mode") o.mode=value();
         else if (key=="--sync") o.sync=value();
-        else if (key=="--par-only") o.par_only=value();
         else if (key=="--period-ms") o.period_ms=cli_require_double(key, value().c_str());
         else if (key=="--post-guard") o.post_guard=cli_require_size(key, value().c_str());
         else if (key=="--locked-pre-guard") o.locked_pre_guard=cli_require_size(key, value().c_str());
         else if (key=="--locked-roi") o.locked_roi=cli_require_size(key, value().c_str());
-        else if (key=="--locked-timing") o.locked_timing=value();
         else if (key=="--lock-fcs") o.lock_fcs=value();
         else if (key=="--stop-after-sfd") o.stop_after_sfd=value();
         else if (key=="--stop-after-cir") o.stop_after_cir=value();
-        else if (key=="--timing-sparse") o.timing_sparse=value();
-        else if (key=="--timing-shaped") o.timing_shaped=value();
         else if (key=="--lock-observations") o.lock_observations=cli_require_size(key, value().c_str());
         else if (key=="--holdover") o.holdover=cli_require_size(key, value().c_str());
         else if (key=="--reacquire") o.reacquire=cli_require_size(key, value().c_str());
@@ -144,13 +140,6 @@ void validate_live_rx_config(LiveRxConfig& o)
             "ch250_eq24, ch250_eq32 or ch250_eq48");
     if (o.sync!="acquire" && o.sync!="locked")
         throw std::runtime_error("--sync must be acquire or locked");
-    if (o.par_only!="off" && o.par_only!="sync" && o.par_only!="sfd" &&
-        o.par_only!="both" && o.par_only!="guarded" && o.par_only!="window3" &&
-        o.par_only!="window3-sfd")
-        throw std::runtime_error(
-            "--par-only must be off, sync, sfd, both, guarded, window3, or window3-sfd");
-    if (o.locked_timing!="grid" && o.locked_timing!="legacy")
-        throw std::runtime_error("--locked-timing must be grid or legacy");
     // Strict on|off: unlike --tone/--fused (which treat anything but "off" as
     // on) these two change what the lock and the demodulator consider a
     // success, so a typo must fail closed instead of silently picking a mode.
@@ -160,15 +149,6 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("--stop-after-sfd must be on or off");
     if (o.stop_after_cir!="on" && o.stop_after_cir!="off")
         throw std::runtime_error("--stop-after-cir must be on or off");
-    if (o.timing_sparse!="on" && o.timing_sparse!="off")
-        throw std::runtime_error("--timing-sparse must be on or off");
-    if (o.timing_shaped!="auto" && o.timing_shaped!="on" && o.timing_shaped!="off")
-        throw std::runtime_error("--timing-shaped must be auto, on or off");
-    // The shaped path reproduces the DENSE metric scale and lag convention; it
-    // is not a drop-in for the sparse peak-sample convention, so combining the
-    // two would silently mix conventions. Make the intended mode explicit.
-    if (o.timing_shaped=="on" && o.timing_sparse=="on")
-        throw std::runtime_error("--timing-shaped on requires --timing-sparse off");
     if (!(o.tone_period_ms > 0.0) || !(o.tone_training_ms > 0.0) ||
         o.tone_training_ms >= o.tone_period_ms)
         throw std::runtime_error("invalid --tone-period-ms/--tone-training-ms");

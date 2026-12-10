@@ -90,7 +90,6 @@ struct LiveRxConfig {
     std::string print = "packets";
     std::string mode = "continuous";   // continuous | timed
     std::string sync = "acquire";      // acquire | locked
-    std::string par_only = "off";     // raw correlation PAR experiment
     double freq = 6489.6e6, gain = 60, seconds = 0;
     double period_ms = 5.0;
     size_t workers = 2, capacity = 24, raw_blocks = 128, summary = 50;
@@ -99,9 +98,6 @@ struct LiveRxConfig {
     size_t reacquire = defaults::kReacquireMissCount;
     double lock_residual_limit = 0.0; // 0 = auto: max(512, locked_roi_native)
     size_t locked_roi = 256;
-    // LockedBounded SYNC-train tracking: grid (sparse anchors + single-point
-    // correlation on the fitted grid) or legacy (per-SYNC +/-8 search).
-    std::string locked_timing = "grid";
     // Target identity rule for the lock.  `on` (default) keeps the historical
     // behaviour: an observation only confirms the target when the payload CRC
     // passes, so a preamble+SFD success without a valid FCS is interference.
@@ -116,18 +112,6 @@ struct LiveRxConfig {
     std::string stop_after_sfd = "off";
     // Stop the demodulator right after standalone CIR estimation (after SFD).
     std::string stop_after_cir = "off";
-    // Use 64-entry sparse ternary code for timing/SFD/fold matched filtering.
-    // TODO(matlab-verify): Live/sensing defaults to "on" (~7x faster on wide
-    // ROIs); UWB_demodulation/+uwbdecoder/detectRepeatedPreamble.m uses the
-    // dense pulse-shaped template ("off") for low-SNR (-12/-14 dB) sensitivity.
-    // Verify low-SNR crossover point in MATLAB before removing the dense path.
-    std::string timing_sparse = "on";
-    // MF-4: factorize the dense pulse-shaped SYNC template into
-    // (r * code) * p for the timing/fold correlation. Recovers the dense
-    // pulse-matched sensitivity at sparse-kernel throughput. Opt-in: it is not
-    // yet cross-checked against MATLAB detectRepeatedPreamble.m, and the
-    // shipped profile default stays on the dense path.
-    std::string timing_shaped = "auto";
     size_t post_guard = 8192;
     // Pre-guard used while LOCKED.  The wide 36864 guard exists for the blind
     // autocorrelation seed (Acquisition::scan needs a 36864-sample platform

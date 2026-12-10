@@ -126,26 +126,12 @@ int run_live_rx(const LiveRxConfig& o)
     acq.cfo.refit_min_peaks = o.cfo_refit_min_peaks;
     acq.decode.stop_after_sfd = (o.stop_after_sfd == "on");
     acq.decode.stop_after_cir = (o.stop_after_cir == "on");
-    acq.timing.sparse = (o.timing_sparse == "on");
-    acq.timing.shaped_sparse =
-        (o.timing_shaped == "on") ||
-        (o.timing_shaped == "auto" && o.timing_sparse == "off");
-    acq.timing.sync_par_three_samples = o.par_only == "window3";
-    acq.timing.sfd_par_three_samples = acq.timing.sync_par_three_samples ||
-                                       o.par_only == "window3-sfd";
-    acq.timing.par_confirm = o.par_only == "guarded" || acq.timing.sfd_par_three_samples;
-    acq.timing.sync_par_only = o.par_only == "sync" || o.par_only == "both" ||
-                               acq.timing.par_confirm;
-    acq.timing.sfd_par_only = o.par_only == "sfd" || o.par_only == "both" ||
-                              acq.timing.par_confirm;
     acq.timing.search_margin = 131072;
     acq.timing.max_backtrack_symbols = 128;
 
     openuwb::hrp::rx::DemodConfig locked = acq;
     locked.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     locked.timing.locked_roi_samples = o.locked_roi;
-    locked.timing.locked_allow_backtrack = false;
-    locked.timing.locked_grid_timing = (o.locked_timing == "grid");
     locked.timing.search_margin = 0;
     locked.timing.max_backtrack_symbols = 0;
 
@@ -262,10 +248,6 @@ int run_live_rx(const LiveRxConfig& o)
         sc.sub_roi_hi = 0;
         sc.observed_end_sample = 0;
         openuwb::runtime::rx::apply_realtime_sic_fast_defaults(sc);
-        sc.rx_timing_sparse = (o.timing_sparse == "on");
-        sc.rx_timing_shaped_sparse =
-            (o.timing_shaped == "on") ||
-            (o.timing_shaped == "auto" && o.timing_sparse == "off");
         sc.cfo_refit_mode = (o.cfo_refit == "auto") ? 1
                           : (o.cfo_refit == "skip") ? 2 : 0;
     }
@@ -309,7 +291,7 @@ int run_live_rx(const LiveRxConfig& o)
         sic_info = s.str();
     }
     report.info("START mode=" + o.mode + " sync=" + o.sync +
-        " par_only=" + o.par_only +
+        " par_only=off" +
         " channel=" + o.channel + " antenna=" + o.antenna + " cir=" + o.cir +
         " workers=" + std::to_string(o.workers) +
         " summary=" + std::to_string(o.summary) +

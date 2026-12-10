@@ -563,7 +563,6 @@ BOOST_AUTO_TEST_CASE(bistatic_standard_demod_and_cir_sink)
     pcfg.demod_profile.cir.pre_samples = 8;
     pcfg.demod_profile.cir.post_samples = 30;
     pcfg.demod_profile.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
-    pcfg.demod_profile.timing.sparse = true;
     pcfg.demod_profile.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
     pcfg.cir_sink = &sink;
     pcfg.cir_source_mode = cir::CirSourceMode::BistaticSensing;

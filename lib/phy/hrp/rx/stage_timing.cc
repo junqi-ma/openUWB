@@ -41,14 +41,12 @@ struct PreparedTimingFilter {
     SyncMatchedFilter step1_filter;
     float step1_Et = 0.0f;
     const SparseCirTemplate* sparse = nullptr;
-    const ShapedSparseTemplate* shaped = nullptr;
     const RealSyncTemplate* real = nullptr;
 };
 
 struct TimingRoi {
     bool ok = false;
     bool is_locked = false;
-    bool fast_fail = false;
     int64_t lo = 0;
     int64_t hi = 0;
     int64_t seed = -1;
@@ -87,47 +85,27 @@ PreparedTimingFilter prepare_timing_filter(
     const auto* sparse_tmpl =
         detail::prepare_sparse_sync_template(profile, L, scratch);
     const SparseCirTemplate* step1_sparse = sparse_tmpl;
-    const ShapedSparseTemplate* shaped_tmpl = nullptr;
-    if (profile.timing.shaped_sparse && L == 2 * openuwb::hrp::kHrpChipsPerSymbol) {
-        if (!step1_sparse) {
-            if (scratch.cached_seq.code_index != profile.frame.code_index ||
-                scratch.cached_seq.pcode.empty())
-                scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
-            const auto& pcode = scratch.cached_seq.pcode;
-            ensure_sparse_cir_template(pcode.data(), pcode.size(),
-                                              scratch.cir_template);
-            if (scratch.cir_template.code_energy > 0.0f)
-                step1_sparse = &scratch.cir_template;
-        }
-        if (step1_sparse) {
-            shaped_tmpl = detail::ensure_shaped_sparse_template_cached(
-                template_wf, L, *step1_sparse, scratch);
-        }
-    }
     float dense_Et = 0.0f;
-    if (!sparse_tmpl && !shaped_tmpl) {
+    if (!sparse_tmpl) {
         scratch.work.assign(template_wf.begin(), template_wf.end());
         openuwb::dsp::uwb_l2_normalize(scratch.work);
         dense_Et = openuwb::dsp::uwb_template_energy(scratch.work);
         ensure_real_sync_template(scratch.work,
                                          scratch.real_sync_template);
     }
-    const float Et = shaped_tmpl
-        ? shaped_tmpl->energy
-        : (sparse_tmpl ? sparse_tmpl->code_energy : dense_Et);
+    const float Et = sparse_tmpl ? sparse_tmpl->code_energy : dense_Et;
     const auto& real = scratch.real_sync_template;
     const SyncMatchedFilter filter(
         scratch.work.data(), L, real.is_real ? real.taps_dup.data() : nullptr,
-        sparse_tmpl, true, shaped_tmpl);
-    // Step 1 uses ternary sparse filter when available (~5x faster than
-    // shaped_sparse with identical lag geometry and 1/P noise floor).
+        sparse_tmpl, true);
+    // Step 1 uses the ternary sparse filter when available (~5x faster than
+    // the dense path with identical lag geometry and 1/P noise floor).
     const SyncMatchedFilter s1_filter = step1_sparse
-        ? SyncMatchedFilter(nullptr, L, nullptr, step1_sparse, false,
-                                   nullptr)
+        ? SyncMatchedFilter(nullptr, L, nullptr, step1_sparse, false)
         : filter;
     const float s1_Et = step1_sparse ? step1_sparse->code_energy : Et;
     return PreparedTimingFilter{ filter, Et, s1_filter, s1_Et, sparse_tmpl,
-                                 shaped_tmpl, &real };
+                                 &real };
 }
 
 TimingRoi resolve_timing_roi(size_t n,
@@ -163,8 +141,6 @@ TimingRoi resolve_timing_roi(size_t n,
         return roi;
     }
 
-    roi.fast_fail =
-        profile.timing.wide_interval_probe && !profile.timing.wide_probe_fallback;
     if (seed_start >= 0) {
         const int64_t margin = std::max<int64_t>(
             256, static_cast<int64_t>(profile.timing.search_margin));
@@ -353,7 +329,6 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
                                        size_t n_rep,
                                        const PreparedTimingFilter& pf,
                                        const TimingSegment& seg,
-                                       bool fast_fail,
                                        DemodScratch& scratch)
 {
     CirDetectResult res;
@@ -445,10 +420,9 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
     if (len0 < 4 && done0 == len0 && st.par >= 14.0f && st.s_peak >= 0.040f)
         return fill_result(st, active_blk_idx);
 
-    // Fast-fail for blind/SIC windows (rx_wide_probe_fallback=false): bail
-    // right after 2 groups if there is no clear peak, keeping empty-window
-    // rejection <= ~70 us across all segments.
-    if (fast_fail && (st.par < 5.5f || st.s_peak < 0.010f))
+    // Blind windows bail right after two groups when there is no clear peak;
+    // the probe deepens only when the coarse PAR is promising.
+    if (st.par < 5.5f || st.s_peak < 0.010f)
         return res;
 
     // Batch 1: up to 4 groups (8 symbols).
@@ -463,9 +437,6 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
         if (batch_gate_passes(done0, st))
             return fill_result(st, active_blk_idx);
     }
-    if (fast_fail)
-        return res;
-
     // If primary block is weak (e.g. covered by burst interference) and other
     // blocks exist, 4-group probe them and pick the cleanest block to deepen.
     if (num_blocks > 1 && st.par < 7.0f) {
@@ -502,7 +473,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
 
     // Fast-fail for blind SIC empty windows: if even the cleanest 4-group block
     // looks purely like noise, bail before deep accumulation.
-    if (fast_fail && st.par < 4.0f && st.s_peak < 0.008f)
+    if (st.par < 4.0f && st.s_peak < 0.008f)
         return res;
 
     // Batches 2, 3, 4: 8 -> 16 -> 32 groups within the chosen SFO-safe block.
@@ -1104,16 +1075,8 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     for (size_t i = 0; i < n_kept; ++i) {
         const int64_t sym_start =
             kept[i].sym_end - static_cast<int64_t>(L) + 1;
-        // Re-evaluate final kept anchors (<=16 single-point dots) with pf.filter
-        // so out.metric and the scratch peak_corr keep exact shaped/dense golden calibration.
         float met = kept[i].metric;
         std::complex<float> corr = kept[i].corr;
-        if (pf.shaped && met >= 0.30f && sym_start >= 0 &&
-            sym_start <= max_start) {
-            const float pw = window_power_8acc(rx + sym_start, L);
-            corr = pf.filter.dot(rx + sym_start);
-            met = detail::normalized_correlation_power(corr, pw, pf.Et);
-        }
         scratch.peaks.push_back(kept[i].sym_end);
         scratch.peak_values.push_back(met);
         scratch.peak_corr.push_back(corr);
@@ -1255,7 +1218,7 @@ bool stage_timing(const std::complex<float>* rx,
     CirDetectResult det;
     for (size_t si = 0; si < n_seg; ++si) {
         det = accumulate_cir_segment(rx, n, L, n_rep, pf, segments[si],
-                                     roi.fast_fail, scratch);
+                                     scratch);
         if (det.ok)
             break;
     }

@@ -22,13 +22,7 @@ namespace openuwb::runtime::rx {
 
 inline void apply_realtime_sic_fast_defaults(sic::SicUnifiedConfig& sc)
 {
-    sc.rx_timing_sparse = true;
-    sc.rx_timing_shaped_sparse = false;
     sc.cfo_refit_mode = 1; // auto
-    sc.rx_wide_interval_probe = true;
-    sc.rx_wide_probe_step_symbols = 42;
-    sc.rx_wide_probe_fold_symbols = 4;
-    sc.rx_wide_probe_fallback = false;
 }
 
 // Identity and coordinates carried from planning through completion. Native

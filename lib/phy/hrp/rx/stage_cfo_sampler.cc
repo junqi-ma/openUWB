@@ -10,8 +10,6 @@
 //
 // Every lane goes through an existing SIMD primitive -- no scalar dot product
 // is written here:
-//   * ShapedSparseTemplate : shaped_ternary_dot_4lag() (one 16-lag batch) or
-//                            shaped_ternary_dot_single() near the frame edge;
 //   * SparseCirTemplate    : sparse_ternary_dot_4lag() / SyncMatchedFilter;
 //   * RealSyncTemplate     : real_template_dot_4lag() / ..._single();
 //   * any other waveform   : openuwb::dsp::conjugate_dot() (vec_ops).
@@ -31,7 +29,7 @@ namespace openuwb::hrp::rx {
 namespace {
 
 // Template dispatch order, identical to SyncMatchedFilter::dot().
-enum class SyncPath { Shaped, Sparse, Real, VecDot };
+enum class SyncPath { Sparse, Real, VecDot };
 
 // 4-tap Catmull-Rom weights for a fractional delay `d` in [0, 1); the same
 // cubic as build_fractional_cir_bank():
@@ -84,19 +82,6 @@ inline bool fits(size_t base, size_t extent, size_t n)
     return base <= n && extent <= n - base;
 }
 
-// Largest complex-sample offset of any non-zero chip.  `pos_off` / `neg_off`
-// are FLOAT offsets (twice the complex-sample index), matching the wide
-// kernels' indexing, so the complex offset is off / 2.
-inline size_t max_code_sample_offset(const SparseCirTemplate& code)
-{
-    size_t max_off = 0;
-    for (uint16_t i = 0; i < code.pos_count; ++i)
-        max_off = std::max<size_t>(max_off, code.pos_off[i] / 2);
-    for (uint16_t i = 0; i < code.neg_count; ++i)
-        max_off = std::max<size_t>(max_off, code.neg_off[i] / 2);
-    return max_off;
-}
-
 // One SYNC symbol is openuwb::hrp::kHrpSamplesPerSymbol (1016) complex samples.  Callers in
 // this tree pass exactly that one-symbol waveform, but a doubled buffer (the
 // template bank form) still describes one symbol, so clamp instead of failing.
@@ -141,46 +126,17 @@ size_t sample_sync_symbols_simd(
         return 0;
 
     // --- Template caches (never allocate once warm) -------------------------
-    // Full-symbol sparse/shaped templates are only meaningful for the
+    // The full-symbol sparse template is only meaningful for the
     // 2 * openuwb::hrp::kHrpChipsPerSymbol (1016) HRP waveform.
-    const bool full_symbol = (L == 2 * openuwb::hrp::kHrpChipsPerSymbol);
     const SparseCirTemplate* sparse =
         detail::prepare_sparse_sync_template(profile, L, scratch);
 
-    const ShapedSparseTemplate* shaped = nullptr;
-    if (full_symbol) {
-        // The sparse code table is needed even when the timing sparse path is
-        // off: the shaped factorization is gated by a reconstruction check, so
-        // a template that is not code * p simply keeps its old path.
-        const SparseCirTemplate* code = sparse;
-        const bool known_code = profile.frame.code_index >= 9 && profile.frame.code_index <= 12;
-        if (!code && known_code) {
-            if (scratch.cached_seq.code_index != profile.frame.code_index ||
-                scratch.cached_seq.pcode.empty())
-                scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
-            const auto& pcode = scratch.cached_seq.pcode;
-            if (!pcode.empty()) {
-                ensure_sparse_cir_template(pcode.data(), pcode.size(),
-                                                  scratch.cir_template);
-                if (scratch.cir_template.code_energy > 0.0f)
-                    code = &scratch.cir_template;
-            }
-        }
-        if (code) {
-            shaped = detail::ensure_shaped_sparse_template_cached(
-                template_wf, L, *code, scratch);
-        }
-    }
-
     const RealSyncTemplate& real_tmpl = scratch.real_sync_template;
     SyncPath path = SyncPath::VecDot;
-    if (shaped) {
-        path = SyncPath::Shaped;
-    } else if (sparse) {
+    if (sparse) {
         path = SyncPath::Sparse;
     } else {
-        // Only the dense paths need the real-tap duplicate; on the sparse /
-        // shaped paths it would be a wasted L2 normalize + copy.
+        // Only the dense path needs the real-tap duplicate.
         ensure_real_sync_template(template_wf, scratch.real_sync_template);
         if (real_tmpl.is_real && real_tmpl.taps_dup.size() >= 2 * L)
             path = SyncPath::Real;
@@ -190,42 +146,16 @@ size_t sample_sync_symbols_simd(
         template_wf.data(), L,
         path == SyncPath::Real ? real_tmpl.taps_dup.data() : nullptr,
         path == SyncPath::Sparse ? sparse : nullptr,
-        /*complex_dot=*/true,
-        path == SyncPath::Shaped ? shaped : nullptr);
+        /*complex_dot=*/true);
 
-    // The 16-lag batch reads lag 15 of every sparse offset; a window that ends
-    // closer than that to the frame edge falls back to four single-lag calls.
-    const size_t shaped_max_off =
-        path == SyncPath::Shaped ? max_code_sample_offset(shaped->code) : 0;
-
-    // Exact read extent of one SyncMatchedFilter::dot() at lag 0:
-    //   * shaped_ternary_dot_single() runs the 8-lag sparse batch, so it reads
-    //     max_code_sample_offset + 8 samples.  A valid template only guarantees
-    //     last_chip + nt <= L, so that extent can exceed L by up to 4 samples:
-    //     the guard must use the kernel's real width, not L.
-    //   * every other kernel reads exactly L.
-    const size_t dot_extent =
-        path == SyncPath::Shaped ? shaped_max_off + 8 : L;
+    // Every non-interpolating kernel reads exactly L samples at lag 0.
+    const size_t dot_extent = L;
 
     // Correlate consecutive integer lags q-1 .. q+2.  Returns false when the
     // window does not fit, which makes the caller stop the sequence instead of
     // reading out of bounds.
     auto gather_4lag = [&](size_t base, std::complex<float> z4[4]) -> bool {
         switch (path) {
-        case SyncPath::Shaped:
-            if (fits(base, shaped_max_off + 16, n)) {
-                shaped_ternary_dot_4lag(rx + base, *shaped, z4);
-                return true;
-            }
-            // Safe fallback: lag 3 + pulse tap 7 reaches lag 10 of the sparse
-            // batch, i.e. max_code_sample_offset + 11 samples from `base`.
-            if (fits(base, shaped_max_off + 11, n)) {
-                for (size_t j = 0; j < 4; ++j)
-                    z4[j] = shaped_ternary_dot_single(rx + base + j,
-                                                             *shaped);
-                return true;
-            }
-            return false;
         case SyncPath::Sparse:
             if (fits(base, L + 3, n)) {
                 sparse_ternary_dot_4lag(rx + base, *sparse, z4);

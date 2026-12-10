@@ -51,17 +51,15 @@ constexpr size_t kTap = 38;
 // paths and fused-CMF selector.  Replaces the retired BurstDemodulator
 // constructor that took an Options struct.
 openuwb::hrp::rx::DemodConfig rx_config(
-    size_t code, bool fast_sfd = false, bool fast_cfo = false,
-    bool seed_tail = false,
+    size_t code, bool /*fast_sfd*/ = false, bool fast_cfo = false,
+    bool /*seed_tail*/ = false,
     openuwb::hrp::rx::CmfPathMode path = openuwb::hrp::rx::CmfPathMode::LegacyDense)
 {
     auto cfg = openuwb::hrp::rx::DemodConfig::Default();
     cfg.frame.code_index = code;
     cfg.timing.search_margin = 256;
     cfg.timing.coarse_stride = 1;
-    cfg.decode.fast_sfd = fast_sfd;
     cfg.cfo.fast_cfo_rotation = fast_cfo;
-    cfg.timing.seed_refine_tail = seed_tail;
     cfg.decode.cmf_path = path;
     return cfg;
 }
@@ -917,9 +915,7 @@ BOOST_AUTO_TEST_CASE(phr_fused_option_off_keeps_legacy)
     BOOST_CHECK(openuwb::hrp::rx::cmf_uses_fused_phr(effective.decode.cmf_path));
     BOOST_CHECK(openuwb::hrp::rx::cmf_uses_fused_payload(effective.decode.cmf_path));
     BOOST_CHECK(openuwb::hrp::rx::cmf_uses_on_demand(effective.decode.cmf_path));
-    BOOST_CHECK(!effective.decode.fast_sfd);
     BOOST_CHECK(!effective.cfo.fast_cfo_rotation);
-    BOOST_CHECK(!effective.timing.seed_refine_tail);
 }
 
 // ---------------------------------------------------------------------------

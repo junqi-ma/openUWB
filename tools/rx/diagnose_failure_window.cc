@@ -57,7 +57,7 @@ int main(int argc,char**argv) try {
     p.frame.sfd_mode="4z2";p.cir.soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
     p.decode.fused_gate_ppm=openuwb::hrp::rx::kIntegerGridCeilingPpm;
     p.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.timing.locked_roi_samples=256;
-    p.timing.locked_allow_backtrack=false;p.timing.search_margin=0;p.timing.max_backtrack_symbols=0;
+    p.timing.search_margin=0;p.timing.max_backtrack_symbols=0;
     if(mode=="acquire") {p.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Acquire;p.timing.search_margin=131072;p.timing.max_backtrack_symbols=128;}
     if(mode=="timing020") p.cir.radar_verification_threshold=.20f;
     if(mode=="sfd025") p.cir.sfd_detection_threshold=.25f;

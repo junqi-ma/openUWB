@@ -341,7 +341,6 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     p.frame.sfd_mode = "4z2";
     p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     p.timing.locked_roi_samples = 256;
-    p.timing.locked_allow_backtrack = false;
 
     openuwb::hrp::rx::DemodScratch scratch;
     scratch.reserve(n);

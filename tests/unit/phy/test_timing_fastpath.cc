@@ -92,14 +92,13 @@ void apply_cfo(std::vector<std::complex<float>>& rx, double cfo_hz)
     }
 }
 
-openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin, bool sparse)
+openuwb::hrp::rx::DemodConfig low_snr_profile(size_t margin)
 {
     auto p = openuwb::hrp::rx::DemodConfig::Default();
     p.frame.sync_repetitions = kReps;
     p.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     p.timing.search_margin = margin;
     p.timing.seed_refine_radius = 0;
-    p.timing.sparse = sparse;
     return p;
 }
 
@@ -123,8 +122,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
     const auto sync = load_normalized_sync();
     const double snrs[] = { -12.0, -14.0 };
     for (double snr : snrs) {
-        for (bool sparse : { false, true }) {
-            const auto prof = low_snr_profile(/*margin=*/8192, sparse);
+            const auto prof = low_snr_profile(/*margin=*/8192);
             auto frame = make_low_snr_frame(sync, 8192, 2048, snr, 771u);
             DemodScratch scratch;
             scratch.reserve(frame.rx.size());
@@ -132,10 +130,10 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
             BOOST_REQUIRE_MESSAGE(
                 stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                              frame.start, tr, scratch),
-                "fast path failed at " << snr << " dB (sparse=" << sparse << ")");
-            std::printf("k4 fast: snr=%.0f sparse=%d start_err=%lld metric=%.4f "
+                "fast path failed at " << snr << " dB");
+            std::printf("k4 fast: snr=%.0f start_err=%lld metric=%.4f "
                         "peaks=%zu median=%.3f coarse=%llu\n",
-                        snr, int(sparse),
+                        snr,
                         static_cast<long long>(tr.preamble_start_sample -
                                                frame.start),
                         static_cast<double>(tr.metric), tr.detected_peaks,
@@ -152,14 +150,13 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
                            snr <= -13.0 ? 0.018f : 0.028f);
             BOOST_CHECK_EQUAL(tr.expected_peaks, kReps);
             BOOST_CHECK_EQUAL(tr.cir_grid_repetitions, kReps);
-        }
     }
 }
 
 BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
 {
     const auto sync = load_normalized_sync();
-    const auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+    const auto prof = low_snr_profile(/*margin=*/8192);
     auto frame = make_low_snr_frame(sync, 8192, 2048, -14.0, 991u);
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
@@ -171,7 +168,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
     // (warm) call must reuse the exact same capacities: the fast path is not
     // allowed to allocate per packet.
     const auto cap = [](const auto& v) { return v.capacity(); };
-    const std::array<size_t, 16> before = {
+    const std::array<size_t, 15> before = {
         cap(scratch.work),           cap(scratch.derotated),
         cap(scratch.metric),         cap(scratch.corr),
         cap(scratch.fold_buf),       cap(scratch.fold_sup_buf),
@@ -181,13 +178,12 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
         cap(scratch.timing_cir_acc), cap(scratch.timing_cir_acc_alt),
         cap(scratch.peaks),          cap(scratch.peak_values),
         cap(scratch.cir_template.entries),
-        cap(scratch.shaped_sync_template.code.entries),
         cap(scratch.cfo_sym_z),
     };
     TimingResult tr2;
     BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                frame.start, tr2, scratch));
-    const std::array<size_t, 16> after = {
+    const std::array<size_t, 15> after = {
         cap(scratch.work),           cap(scratch.derotated),
         cap(scratch.metric),         cap(scratch.corr),
         cap(scratch.fold_buf),       cap(scratch.fold_sup_buf),
@@ -197,7 +193,6 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
         cap(scratch.timing_cir_acc), cap(scratch.timing_cir_acc_alt),
         cap(scratch.peaks),          cap(scratch.peak_values),
         cap(scratch.cir_template.entries),
-        cap(scratch.shaped_sync_template.code.entries),
         cap(scratch.cfo_sym_z),
     };
     BOOST_CHECK(before == after);
@@ -213,7 +208,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_rejects_late_seed_boundary)
     // the wide path: if it reports coarse_search_us == 0, the origin must be
     // correct (guard failed), never a symbol-shifted origin.
     const auto sync = load_normalized_sync();
-    const auto prof = low_snr_profile(/*margin=*/40960, /*sparse=*/true);
+    const auto prof = low_snr_profile(/*margin=*/40960);
     auto frame = make_low_snr_frame(sync, 8192, 4096, -12.0, 5150u);
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
@@ -241,7 +236,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_rejects_late_seed_boundary)
 BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_pure_noise_no_false_alarm)
 {
     const auto sync = load_normalized_sync();
-    const auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+    const auto prof = low_snr_profile(/*margin=*/8192);
     constexpr int kWindows = 50;
     int false_alarms = 0;
     for (int w = 0; w < kWindows; ++w) {
@@ -270,14 +265,12 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
     // the sparse tail grid.  The wide sweep repeats the same grid with a 513-
     // lag ROI search, so on the old implementation this count doubles.
     const auto sync = load_normalized_sync();
-    auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+    auto prof = low_snr_profile(/*margin=*/8192);
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.timing.locked_roi_samples = 256;
     prof.timing.locked_inner_symbols = 4;
-    prof.timing.locked_tail_probe = true;
     prof.timing.locked_tail_probe_step = 8;
     prof.timing.locked_tail_probe_confirm = 2;
-    prof.timing.locked_allow_backtrack = false;
 
     constexpr int64_t kSeed = 9992;
     std::vector<std::complex<float>> noise(300000);
@@ -327,7 +320,7 @@ BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
     for (double cfo : cfos) {
         auto frame = make_low_snr_frame(sync, 8192, 4096, -12.0, 90210u);
         apply_cfo(frame.rx, cfo);
-        const auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+        const auto prof = low_snr_profile(/*margin=*/8192);
         DemodScratch scratch;
         scratch.reserve(frame.rx.size());
         TimingResult tr;
@@ -340,7 +333,7 @@ BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
     }
     for (double ppm : { -27.0, 27.0 }) {
         auto frame = make_low_snr_frame(sync, 8192, 4096, -12.0, 7331u, ppm);
-        const auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+        const auto prof = low_snr_profile(/*margin=*/8192);
         DemodScratch scratch;
         scratch.reserve(frame.rx.size());
         TimingResult tr;
@@ -353,30 +346,6 @@ BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
     }
 }
 
-BOOST_AUTO_TEST_CASE(test_timing_wide_interval_probe_keeps_k64_fallback)
-{
-    // SIC's blind profile sets rx_wide_interval_probe.  The K=4 fast path is
-    // disabled there, and the historical wide-probe / K=64 fallback must still
-    // acquire the same low-SNR packet when the caller opts into the fallback.
-    // (The all-miss fast-fail to L0_Bypass is pinned separately by
-    // qa_uwb_live_packet_processor_sic, which sets rx_wide_probe_fallback=false
-    // and asserts the target is rejected without the full wide acquisition.)
-    const auto sync = load_normalized_sync();
-    auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
-    prof.timing.wide_interval_probe = true;
-    prof.timing.wide_probe_step_symbols = 42;
-    prof.timing.wide_probe_fold_symbols = 4;
-    prof.timing.wide_probe_fallback = true;
-    auto frame = make_low_snr_frame(sync, 8192, 4096, -12.0, 6006u);
-    DemodScratch scratch;
-    scratch.reserve(frame.rx.size());
-    TimingResult tr;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
-                               frame.start, tr, scratch));
-    BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
-                   int64_t(2));
-    BOOST_CHECK(tr.sync_peaks_folded);
-}
 
 BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
 {
@@ -386,7 +355,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
             auto frame = make_low_snr_frame(sync, 8192, 4096, snr, 31415u);
             apply_cfo(frame.rx, cfo);
 
-            const auto acq_prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+            const auto acq_prof = low_snr_profile(/*margin=*/8192);
             DemodScratch scratch;
             scratch.reserve(frame.rx.size());
             TimingResult tr_acq;
@@ -443,7 +412,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
         for (size_t i = lo; i < hi && i < frame.rx.size(); ++i)
             frame.rx[i] += std::complex<float>(burst_sigma * g(rng), burst_sigma * g(rng));
 
-        const auto acq_prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+        const auto acq_prof = low_snr_profile(/*margin=*/8192);
         DemodScratch scratch;
         scratch.reserve(frame.rx.size());
         TimingResult tr_acq;
@@ -479,7 +448,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_acquire_locked_consistency)
 
     auto run_mode = [&](openuwb::hrp::rx::SyncStrategy strat, size_t margin, size_t roi,
                         int64_t seed) {
-        auto prof = low_snr_profile(margin, /*sparse=*/true);
+        auto prof = low_snr_profile(margin);
         prof.timing.sync_strategy = strat;
         prof.timing.locked_roi_samples = roi;
         TimingResult tr;
@@ -520,7 +489,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_boxcar_rejects_preguard_noise_spike)
     for (size_t k = 0; k < kSym; ++k)
         frame.rx[static_cast<size_t>(spike_pos) + k] += 4.0f * sync[k];
 
-    const auto prof = low_snr_profile(/*margin=*/40960, /*sparse=*/true);
+    const auto prof = low_snr_profile(/*margin=*/40960);
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
     TimingResult tr;
@@ -533,7 +502,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_boxcar_rejects_preguard_noise_spike)
 BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
 {
     const auto sync = load_normalized_sync();
-    auto prof = low_snr_profile(/*margin=*/8192, /*sparse=*/true);
+    auto prof = low_snr_profile(/*margin=*/8192);
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     prof.timing.locked_roi_samples = 32;
 

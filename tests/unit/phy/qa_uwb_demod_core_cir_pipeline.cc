@@ -154,7 +154,6 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
 
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     prof.frame.sfd_mode = "ieee";
-    prof.decode.fast_sfd = true;
     prof.cfo.fast_cfo_rotation = true;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::OnDemandPrefix;
     prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
@@ -186,8 +185,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_single_pass_rotation_reduces_rotated_sample
     auto make = [&](int mode) {
         auto prof = openuwb::hrp::rx::DemodConfig::Default();
         prof.frame.sfd_mode = "ieee";
-        prof.decode.fast_sfd = true;
-        prof.cfo.fast_cfo_rotation = true;
+            prof.cfo.fast_cfo_rotation = true;
         prof.decode.cmf_path = openuwb::hrp::rx::CmfPathMode::FusedPhrAndPayload;
         prof.cfo.refit_mode = static_cast<openuwb::hrp::rx::CfoRefitMode>(mode);
         return prof;

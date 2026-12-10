@@ -96,29 +96,10 @@ struct TimingConfig {
     // LockedBounded parameters
     size_t locked_roi_samples = 256;
     size_t locked_inner_symbols = 4;
-    bool locked_allow_backtrack = false;
-    bool locked_grid_timing = true;
     size_t locked_grid_anchor_count = 16;
     size_t locked_grid_min_anchors = 4;
-    bool locked_tail_probe = true;
     size_t locked_tail_probe_step = 8;
     size_t locked_tail_probe_confirm = 2;
-
-    // Matched-filter & PAR gates
-    bool sparse = false;
-    bool shaped_sparse = false;
-    bool seed_refine_tail = false;
-    bool sync_par_only = false;
-    bool sfd_par_only = false;
-    bool par_confirm = false;
-    bool sync_par_three_samples = false;
-    bool sfd_par_three_samples = false;
-
-    // Wide-window interval probe (blind acquisition only)
-    bool wide_interval_probe = false;
-    size_t wide_probe_step_symbols = 42;
-    size_t wide_probe_fold_symbols = 4;
-    bool wide_probe_fallback = false;
 };
 
 struct CfoConfig {
@@ -148,7 +129,6 @@ struct CirConfig {
 
 struct DecodeConfig {
     CmfPathMode cmf_path = CmfPathMode::LegacyDense;
-    bool fast_sfd = false;
     bool bpm_known_hop = false;
     bool bpm_joint_ml = false;
     bool bpm_terminated_viterbi = false;
@@ -172,6 +152,12 @@ struct DemodConfig {
     CirConfig cir{};
     DecodeConfig decode{};
 
+    // Internal kernel profile bit.  Default() preserves the dense MATLAB
+    // golden-vector numerics used by the QA suite; RealtimeFastDefault()
+    // selects the production sparse-timing + fast-SFD kernels.  This is not a
+    // user-facing ablation switch (no CLI/SIC plumbing).
+    bool realtime_kernels = false;
+
     static DemodConfig Default() { return DemodConfig{}; }
 
     static DemodConfig ReferenceMatlabDefault(
@@ -187,10 +173,8 @@ struct DemodConfig {
     {
         DemodConfig cfg;
         cfg.frame = std::move(frame_params);
-        cfg.decode.fast_sfd = true;
+        cfg.realtime_kernels = true;
         cfg.decode.cmf_path = CmfPathMode::FusedPhrAndPayload;
-        cfg.timing.sparse = true;
-        cfg.timing.seed_refine_tail = true;
         cfg.cfo.fast_cfo_rotation = true;
         cfg.cfo.sfo_from_cfo = true;
         cfg.cfo.refit_mode = CfoRefitMode::Auto;

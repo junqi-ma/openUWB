@@ -335,7 +335,6 @@ bool BistaticRadarEngine::run(
     openuwb::hrp::rx::DemodConfig locked_prof = acq_prof;
     locked_prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     locked_prof.timing.locked_roi_samples = locked_roi_work;
-    locked_prof.timing.locked_allow_backtrack = false;
     locked_prof.timing.search_margin = 0;
     locked_prof.timing.max_backtrack_symbols = 0;
 

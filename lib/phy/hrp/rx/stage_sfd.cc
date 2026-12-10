@@ -120,22 +120,15 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
         detail::prepare_sparse_sync_template(profile, sym, scratch);
     if (!sparse_tmpl && template_wf.size() < sym)
         return false;
-    // Prime the shared Stage-1/2/3 shaped-template cache.  The shaped template
-    // is NOT used for the SFD dot: the SFD must keep the proven sparse/dense
-    // numerics.  Priming here only saves the next stage a re-hash.
-    if (sparse_tmpl) {
-        (void)detail::ensure_shaped_sparse_template_cached(
-            template_wf, sym, *sparse_tmpl, scratch);
-    }
-    if (!sparse_tmpl && profile.decode.fast_sfd &&
+    const bool fast = profile.realtime_kernels;
+    if (!sparse_tmpl && fast &&
         (!scratch.real_sync_template.is_real ||
          scratch.real_sync_template.length != sym)) {
-        build_real_sync_template(template_wf,
-                                        scratch.real_sync_template);
+        build_real_sync_template(template_wf, scratch.real_sync_template);
     }
     const bool use_real_sfd_fast =
-        sparse_tmpl || (profile.decode.fast_sfd && scratch.real_sync_template.is_real);
-    if (sparse_tmpl || profile.decode.fast_sfd) {
+        sparse_tmpl || (fast && scratch.real_sync_template.is_real);
+    if (sparse_tmpl || fast) {
         float sfd_norm_sq = 0.0f;
         for (int8_t s : sfd_sequence)
             sfd_norm_sq += static_cast<float>(s * s);
@@ -147,9 +140,8 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
     }
 
     if (!use_real_sfd_fast) {
-        if (profile.decode.fast_sfd) {
-            const uint64_t key =
-                sfd_template_key(template_wf, sfd_sequence);
+        if (fast) {
+            const uint64_t key = sfd_template_key(template_wf, sfd_sequence);
             if (key != scratch.sfd_template_key ||
                 scratch.sfd_template.size() != len * sym) {
                 build_sfd_template(template_wf, sfd_sequence,
@@ -213,7 +205,7 @@ bool stage_sfd(const std::complex<float>* rx,
     // The fallback uses the full complex SFD template. The fast search
     // correlates a folded window against a single SYNC symbol instead.
     auto sfd_dot = [&](size_t j) {
-        return profile.decode.fast_sfd
+        return profile.realtime_kernels
             ? conjugate_dot(rx + j, sfd_tmpl, sfd_len)
             : detail::conjugate_dot_scalar(rx + j, sfd_tmpl, sfd_len);
     };
@@ -233,7 +225,7 @@ bool stage_sfd(const std::complex<float>* rx,
     // the signed SFD symbols before the dot, while power covers the raw SFD.
     float best = -1.0f;
     size_t best_j = 0;
-    const bool par_only = profile.timing.sfd_par_only;
+    constexpr bool par_only = false; // PAR-only experiment retired
 
     const SyncMatchedFilter sync_filter(
         template_wf.data(), sym, real_taps, sparse_tmpl, /*complex_dot=*/false);
@@ -380,7 +372,7 @@ bool stage_sfd(const std::complex<float>* rx,
             const MatchedFilterPeak peak{window_best_j - j_lo, window_best, {}};
             window_passed = raw_lag_par_passes(
                 scratch.metric.data(), lag_count, peak, 12, 16, raw_par_min,
-                profile.timing.sfd_par_three_samples) &&
+                par_only) &&
                 polarity_ok(static_cast<int64_t>(window_best_j));
         } else if (!window_passed && window_best >= kSfdGridPeakFloor &&
                    scratch.metric.size() == (j_end - j_lo + 1)) {
@@ -703,7 +695,7 @@ bool stage_sfd(const std::complex<float>* rx,
                                                    static_cast<double>(bg_cnt),
                                                1e-12) >=
                                   kSfdGridParFloor;
-                    if (passes_gate && par_only && profile.timing.par_confirm) {
+                    if (passes_gate && par_only) {
                         // On the symbol grid an ordinary SYNC correlates with
                         // 4z2, so its PAR threshold must stay low. Confirm on
                         // off-peak sample lags to distinguish SFD from noise.

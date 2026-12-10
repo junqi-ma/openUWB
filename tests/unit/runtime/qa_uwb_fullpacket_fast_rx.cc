@@ -14,8 +14,8 @@ using cf = std::complex<float>;
 // paths and CMF selector.  Replaces the retired BurstDemodulator constructor
 // that took an Options struct.
 openuwb::hrp::rx::DemodConfig rx_config(
-    size_t code, bool fast_sfd = false, bool fast_cfo = false,
-    bool seed_tail = false,
+    size_t code, bool /*fast_sfd*/ = false, bool fast_cfo = false,
+    bool /*seed_tail*/ = false,
     openuwb::hrp::rx::CmfPathMode path =
         openuwb::hrp::rx::CmfPathMode::LegacyDense)
 {
@@ -23,9 +23,7 @@ openuwb::hrp::rx::DemodConfig rx_config(
     cfg.frame.code_index = code;
     cfg.timing.search_margin = 256;
     cfg.timing.coarse_stride = 1;
-    cfg.decode.fast_sfd = fast_sfd;
     cfg.cfo.fast_cfo_rotation = fast_cfo;
-    cfg.timing.seed_refine_tail = seed_tail;
     cfg.decode.cmf_path = path;
     return cfg;
 }

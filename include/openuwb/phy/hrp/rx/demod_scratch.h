@@ -321,10 +321,6 @@ struct DemodScratch {
     // Half-rate (stride=2 acquisition) sparse template, rebuilt only when the
     // full template key changes instead of once per candidate.
     SparseCirTemplate half_cir_template;
-    // MF-4 (r * code) * p factorization of the dense SYNC template. Rebuilt on
-    // template change, valid only when the reconstruction gate passes.
-    ShapedSparseTemplate shaped_sync_template;
-
     // Reused fold buffers for the low-SNR fold acquisition path.
     std::vector<std::complex<float>> fold_buf;
     std::vector<std::complex<float>> fold_sup_buf;
@@ -359,16 +355,6 @@ struct DemodScratch {
     std::vector<std::complex<float>> cfo_coarse_z; // coarse centre window
     std::vector<std::complex<double>> cfo_fft_buf; // zero-padded radix-2 FFT
     std::vector<float> cfo_mag_buf;                // |z| for median clipping
-
-    // ML CFO sampler template probe cache.  Rebuilding the shaped sparse
-    // template re-hashes the whole 1016-sample SYNC waveform (FNV over 2032
-    // floats) on every call; Stage 2 + Stage 3 reuse the same buffer, so a
-    // cheap sample-position probe plus pointer/length identity is enough to
-    // detect a content change without paying that cost twice per packet.
-    const void* cfo_template_ptr = nullptr;
-    size_t cfo_template_len = 0;
-    uint64_t cfo_template_probe = 0;
-    uint64_t cfo_template_code_key = 0;
 
     // Cached sequence data for fixed preamble code and SFD mode (Task B2).
     struct CachedSequenceState {

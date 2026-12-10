@@ -68,15 +68,13 @@ FoldAcquireResult fold_acquire(const std::complex<float>* rx,
                                double phase_per_symbol,
                                const SparseCirTemplate* sparse_tmpl,
                                std::vector<std::complex<float>>* fold_buf,
-                               const ShapedSparseTemplate* shaped_tmpl,
                                std::vector<float>* lag_metrics_buf)
 {
     FoldAcquireResult res;
     const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t Li = static_cast<int64_t>(L);
     const bool have_sparse = sparse_tmpl && sparse_tmpl->code_energy > 0.0f;
-    const bool have_shaped = shaped_tmpl && shaped_tmpl->valid;
-    if (!rx || L == 0 || n < L || (!tmpl && !have_sparse && !have_shaped))
+    if (!rx || L == 0 || n < L || (!tmpl && !have_sparse))
         return res;
 
     int64_t w0 = std::max<int64_t>(0, w0_in);
@@ -137,11 +135,8 @@ FoldAcquireResult fold_acquire(const std::complex<float>* rx,
 
     const float* real_taps = real_tmpl.is_real && real_tmpl.length == L
         ? real_tmpl.taps_dup.data() : nullptr;
-    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl,
-                                          true, shaped_tmpl);
-    if (shaped_tmpl && shaped_tmpl->valid)
-        Et = shaped_tmpl->energy;
-    else if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
+    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl, true);
+    if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
         Et = sparse_tmpl->code_energy;
     const size_t lags = static_cast<size_t>(span + 1);
     std::vector<float> local_lag_metrics;
@@ -194,16 +189,14 @@ FoldAcquireResult fold_probe_acquire(
     size_t fold_symbols,
     float threshold,
     const SparseCirTemplate* sparse_tmpl,
-    std::vector<std::complex<float>>* fold_buf,
-    const ShapedSparseTemplate* shaped_tmpl)
+    std::vector<std::complex<float>>* fold_buf)
 {
     FoldAcquireResult res;
     const int64_t P = static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t Li = static_cast<int64_t>(L);
     const bool have_sparse = sparse_tmpl && sparse_tmpl->code_energy > 0.0f;
-    const bool have_shaped = shaped_tmpl && shaped_tmpl->valid;
     if (!rx || L == 0 || n < L || fold_symbols == 0 || probe < 0 ||
-        (!tmpl && !have_sparse && !have_shaped))
+        (!tmpl && !have_sparse))
         return res;
     if (fold_symbols > static_cast<size_t>(P))
         fold_symbols = static_cast<size_t>(P);
@@ -227,11 +220,8 @@ FoldAcquireResult fold_probe_acquire(
 
     const float* real_taps = real_tmpl.is_real && real_tmpl.length == L
         ? real_tmpl.taps_dup.data() : nullptr;
-    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl,
-                                          true, shaped_tmpl);
-    if (shaped_tmpl && shaped_tmpl->valid)
-        Et = shaped_tmpl->energy;
-    else if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
+    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl, true);
+    if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
         Et = sparse_tmpl->code_energy;
     const auto peak = scan_normalized_sync(
         filter, folded.data(), static_cast<size_t>(P),
@@ -324,8 +314,7 @@ bool fold_anchor_fit(const std::complex<float>* rx,
                      std::vector<std::complex<float>>& peak_corr,
                      double phase_per_symbol,
                      const SparseCirTemplate* sparse_tmpl,
-                     std::vector<std::complex<float>>* sup_buf,
-                     const ShapedSparseTemplate* shaped_tmpl)
+                     std::vector<std::complex<float>>* sup_buf)
 {
     peak_samples.clear();
     peak_metrics.clear();
@@ -335,8 +324,7 @@ bool fold_anchor_fit(const std::complex<float>* rx,
     const int64_t refine = kFoldAnchorRefine;
     const size_t sup_len = L + 2 * static_cast<size_t>(refine);
     if (groups < 2 || L == 0 || !rx ||
-        (!tmpl && !(sparse_tmpl && sparse_tmpl->code_energy > 0.0f) &&
-         !(shaped_tmpl && shaped_tmpl->valid)))
+        (!tmpl && !(sparse_tmpl && sparse_tmpl->code_energy > 0.0f)))
         return false;
 
     // Sparse uniform SELECTION for the public peak outputs (<= 16) and for
@@ -369,11 +357,8 @@ bool fold_anchor_fit(const std::complex<float>* rx,
         sup.resize(sup_len);
     const float* real_taps = real_tmpl.is_real && real_tmpl.length == L
         ? real_tmpl.taps_dup.data() : nullptr;
-    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl,
-                                          true, shaped_tmpl);
-    if (shaped_tmpl && shaped_tmpl->valid)
-        Et = shaped_tmpl->energy;
-    else if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
+    const SyncMatchedFilter filter(tmpl, L, real_taps, sparse_tmpl, true);
+    if (sparse_tmpl && sparse_tmpl->code_energy > 0.0f)
         Et = sparse_tmpl->code_energy;
 
     LinearFit fit;

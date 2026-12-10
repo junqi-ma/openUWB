@@ -12,7 +12,7 @@
 // Design notes (see docs/OpenCode执行方案_CFO估计架构重构_2026-11-24.md §2.2/§2.3):
 //   * No phase unwrapping: the ML periodogram is immune to ±π jumps.
 //   * Zero heap allocation on the normal path: every intermediate buffer lives
-//     in DemodScratch (cfo_sym_z / cfo_coarse_z / cfo_fft_buf / cfo_mag_buf).
+//     in DemodWorkspace (cfo_sym_z / cfo_coarse_z / cfo_fft_buf / cfo_mag_buf).
 //     Only counts that exceed the reserved capacities grow them once.
 //   * No I/O, logging or timing here; the pipeline owns instrumentation.
 
@@ -113,7 +113,7 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
                                   double sample_rate_hz,
                                   double max_abs_cfo_hz,
                                   double huber_median_scale,
-                                  DemodScratch& scratch,
+                                  DemodWorkspace& workspace,
                                   CfoMlResult& out)
 {
     out = CfoMlResult{};
@@ -131,10 +131,10 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     }
 
     // ---- Step 1: Huber / median soft clipping ---------------------------
-    // Squared magnitudes go into the scratch buffer purely to compute the
+    // Squared magnitudes go into the workspace buffer purely to compute the
     // median (saving `count` sqrt calls); the per-element clip scale is
     // re-derived from |z[k]|^2 below so only clipped outliers take sqrt().
-    auto& mags = scratch.cfo_mag_buf;
+    auto& mags = workspace.cfo_mag_buf;
     mags.resize(count); // reserved to 512; grows only for >512 symbols
     for (size_t k = 0; k < count; ++k)
         mags[k] = std::norm(z[k]);
@@ -189,7 +189,7 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     // the FFT with the window: 256 points for a 64-SYMBOL coarse window
     // (~4x cheaper), 1024 for the 192-232 SYMBOL full preamble.
     const size_t nfft = next_pow2_size(std::max<size_t>(256, 4 * count));
-    auto& buf = scratch.cfo_fft_buf;
+    auto& buf = workspace.cfo_fft_buf;
     buf.assign(nfft, std::complex<double>(0.0, 0.0)); // reserved 2048 normally
 
     for (size_t k = 0; k < count; ++k)
@@ -354,7 +354,7 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
                      const openuwb::hrp::rx::DemodConfig& profile,
                      const std::vector<std::complex<float>>& template_wf,
                      const CfoMlConfig& cfg,
-                     DemodScratch& scratch,
+                     DemodWorkspace& workspace,
                      CfoMlResult& out)
 {
     out = CfoMlResult{};
@@ -405,20 +405,20 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
         const size_t c_begin = cfg.symbol_begin + (total - W) / 2;
         const size_t c_end = c_begin + W;
 
-        scratch.cfo_coarse_z.resize(W); // reserved 128; coarse W <= 64 normally
+        workspace.cfo_coarse_z.resize(W); // reserved 128; coarse W <= 64 normally
         size_t first_coarse = 0;
         size_t used_c = sample_sync_symbols_simd(
             rx, n, profile, template_wf, cfg.origin_sample, c_begin, c_end,
-            nominal, /*use_fractional_interp=*/false, scratch,
-            scratch.cfo_coarse_z.data(), &first_coarse);
+            nominal, /*use_fractional_interp=*/false, workspace,
+            workspace.cfo_coarse_z.data(), &first_coarse);
         if (used_c > W)
             used_c = W; // defensive clamp (sampler must never over-report)
 
         if (used_c >= 8) {
             estimate_cfo_from_symbols_ml(
-                scratch.cfo_coarse_z.data(), used_c, nominal,
+                workspace.cfo_coarse_z.data(), used_c, nominal,
                 cfg.sample_rate_hz, cfg.max_abs_cfo_hz, cfg.huber_median_scale,
-                scratch, coarse_res);
+                workspace, coarse_res);
         }
 
         if (cfg.sfo_from_cfo && cfg.carrier_freq_hz > 0.0 && coarse_res.ok) {
@@ -454,11 +454,11 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
         return out.ok;
     }
 
-    scratch.cfo_sym_z.resize(total); // reserved 512
+    workspace.cfo_sym_z.resize(total); // reserved 512
     size_t first_full = 0;
     size_t used = sample_sync_symbols_simd(
         rx, n, profile, template_wf, cfg.origin_sample, cfg.symbol_begin,
-        cfg.symbol_end, p_eff, use_frac, scratch, scratch.cfo_sym_z.data(),
+        cfg.symbol_end, p_eff, use_frac, workspace, workspace.cfo_sym_z.data(),
         &first_full);
     if (used > total)
         used = total; // never read past the reserved window
@@ -466,8 +466,8 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
     CfoMlResult full_res;
     if (used >= 8) {
         estimate_cfo_from_symbols_ml(
-            scratch.cfo_sym_z.data(), used, p_eff, cfg.sample_rate_hz,
-            cfg.max_abs_cfo_hz, cfg.huber_median_scale, scratch, full_res);
+            workspace.cfo_sym_z.data(), used, p_eff, cfg.sample_rate_hz,
+            cfg.max_abs_cfo_hz, cfg.huber_median_scale, workspace, full_res);
     }
 
     // ---- Coherence guard (decoupled mode only) --------------------------

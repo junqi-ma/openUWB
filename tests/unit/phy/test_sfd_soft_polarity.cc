@@ -187,7 +187,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
     DemodScratch scratch_clean;
     scratch_clean.reserve(clean.size());
     SfdResult sr_clean;
-    BOOST_REQUIRE(stage_sfd(clean.data(), clean.size(), prof,
+    BOOST_REQUIRE(locate_sfd(clean.data(), clean.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr_clean, scratch_clean));
     BOOST_CHECK_LE(std::llabs(sr_clean.sfd_start_sample - fix.true_sfd), 2);
@@ -198,7 +198,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rescues_single_flipped_symbol)
     DemodScratch scratch_flip;
     scratch_flip.reserve(flipped.size());
     SfdResult sr_flip;
-    BOOST_REQUIRE(stage_sfd(flipped.data(), flipped.size(), prof,
+    BOOST_REQUIRE(locate_sfd(flipped.data(), flipped.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr_flip, scratch_flip));
     BOOST_CHECK_LE(std::llabs(sr_flip.sfd_start_sample - fix.true_sfd), 2);
@@ -234,7 +234,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
         DemodScratch scratch;
         scratch.reserve(frame.size());
         SfdResult sr;
-        const bool ok = stage_sfd(
+        const bool ok = locate_sfd(
             frame.data(), frame.size(), prof, fix.make_tr(start), sfd_seq,
             fix.sync, sr, scratch);
         if (ok) {
@@ -257,7 +257,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_rejects_shifted_sidelobes_and_noise)
         openuwb::test_common::fill_awgn(
             noise, 90000u + static_cast<uint32_t>(w));
         SfdResult sr;
-        if (stage_sfd(noise.data(), noise.size(), prof,
+        if (locate_sfd(noise.data(), noise.size(), prof,
                             fix.make_tr(fix.true_start), sfd_seq, fix.sync,
                             sr, scratch))
             ++false_alarms;
@@ -283,7 +283,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_low_floor_hits_center_window_without_offset_scan)
     DemodScratch scratch;
     scratch.reserve(frame.size());
     SfdResult sr;
-    BOOST_REQUIRE(stage_sfd(frame.data(), frame.size(), prof,
+    BOOST_REQUIRE(locate_sfd(frame.data(), frame.size(), prof,
                                   fix.make_tr(fix.true_start), sfd_seq,
                                   fix.sync, sr, scratch));
     BOOST_CHECK_LE(std::llabs(sr.sfd_start_sample - fix.true_sfd), 2);
@@ -350,13 +350,13 @@ BOOST_AUTO_TEST_CASE(test_sfd_late_acquisition_rescue_still_works)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     tr.preamble_start_sample += static_cast<int64_t>(45 * openuwb::hrp::kHrpSamplesPerSymbol);
 
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     const auto no_rotate = [](size_t, size_t) {};
-    BOOST_REQUIRE(stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl,
+    BOOST_REQUIRE(locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl,
                                   sr, scratch, no_rotate));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
@@ -380,7 +380,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
     DemodScratch scratch;
     scratch.reserve(frame.size());
     SfdResult sr;
-    const bool first_ok = stage_sfd(frame.data(), frame.size(), prof, tr,
+    const bool first_ok = locate_sfd(frame.data(), frame.size(), prof, tr,
                                           sfd_seq, fix.sync, sr, scratch);
     BOOST_REQUIRE(first_ok);
     BOOST_CHECK_LE(std::llabs(sr.sfd_start_sample - fix.true_sfd), 2);
@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_warm_call_zero_allocation)
     const CapSnapshot before = capacities(scratch);
 
     SfdResult sr2;
-    const bool second_ok = stage_sfd(frame.data(), frame.size(), prof, tr,
+    const bool second_ok = locate_sfd(frame.data(), frame.size(), prof, tr,
                                            sfd_seq, fix.sync, sr2, scratch);
     BOOST_REQUIRE(second_ok);
     BOOST_CHECK_EQUAL(sr2.sfd_start_sample, sr.sfd_start_sample);
@@ -443,7 +443,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_discrete_grid_rejects_payload_false_peak_without_s
     DemodScratch scratch;
     scratch.reserve(rx.size());
     SfdResult sr;
-    BOOST_CHECK(!stage_sfd(rx.data(), rx.size(), prof,
+    BOOST_CHECK(!locate_sfd(rx.data(), rx.size(), prof,
                                  fix.make_tr(fix.true_start), sfd_seq,
                                  fix.sync, sr, scratch));
 }
@@ -474,7 +474,7 @@ BOOST_AUTO_TEST_CASE(test_sfd_soft_polarity_mc_noise_200_windows)
         openuwb::test_common::fill_awgn(
             noise, 90000u + static_cast<uint32_t>(w));
         SfdResult sr;
-        if (stage_sfd(noise.data(), noise.size(), prof,
+        if (locate_sfd(noise.data(), noise.size(), prof,
                             fix.make_tr(fix.true_start), sfd_seq, fix.sync,
                             sr, scratch))
             ++false_alarms;

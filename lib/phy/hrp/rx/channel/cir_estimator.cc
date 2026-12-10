@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-
-
-// Implementations for the RX soft-chip, PHR, payload and fused-CMF stages.
-// The headers keep only declarations; see include/openuwb/phy/hrp/rx/.
-#include "../internal/stage_cir_cmf.h"
-#include "../fec/frame_decoder.h"
+#include "cir_estimator.h"
+#include "../bpm/bpm_correlator.h"
 #include "../internal/execution_plan.h"
 
 #include <algorithm>
@@ -20,11 +16,6 @@
 #include <vector>
 
 
-
-// Stage C1 split of stage_cmf_softchips.cc: CIR/channel preparation and
-// execution-plan cold path. The CMF merge + soft-chip hot kernels remain
-// in stage_cmf_softchips.cc (zero semantic change, hot loops unsplit).
-// ---- rx_softchip_opt.h ----
 
 namespace openuwb::hrp::rx {
 bool sync_phase_gain(const std::complex<float>* rx, size_t n,
@@ -89,73 +80,6 @@ bool sync_phase_gain_from_tail(const std::complex<float>* tail,
     return std::isfinite(gain.real()) && std::isfinite(gain.imag());
 }
 
-size_t payload_chips_needed(uint32_t psdu_len)
-{
-    const size_t psdu_bits = static_cast<size_t>(psdu_len) * 8;
-    const size_t num_blocks = (psdu_bits + 329) / 330;
-    const size_t nsym = psdu_bits + 48 * num_blocks;
-    return kPhrSymbols * kPhrChipsPerSymbol + nsym * kPayloadChipsPerSymbol;
-}
-
-size_t legacy_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
-{
-    const size_t n_shr =
-        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t extra_bytes =
-        (profile.frame.max_psdu_bytes > 12) ? (profile.frame.max_psdu_bytes - 12) : 0;
-    const size_t n_extra = static_cast<size_t>(
-        std::ceil(static_cast<double>(extra_bytes) *
-                  kLegacyExtraChipsPerByte));
-    const size_t n_guard = kLegacyGuardSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    size_t n_chips = n_shr + n_phr_head + n_extra + n_guard;
-    n_chips = static_cast<size_t>(
-        std::ceil(static_cast<double>(n_chips) * kLegacyBudgetFactor));
-    return n_chips;
-}
-
-size_t initial_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
-{
-    const size_t n_preamble =
-        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    size_t budget = static_cast<size_t>(
-        std::ceil(static_cast<double>(n_preamble + n_phr_head) *
-                  kLegacyBudgetFactor));
-    const size_t cap = legacy_chip_budget(profile);
-    return std::min(budget, cap);
-}
-
-size_t fused_phr_prefix_budget(const openuwb::hrp::rx::DemodConfig& profile)
-{
-    const size_t expected =
-        profile.frame.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t ns_sfd_positive_shift = 8;
-    const size_t sfd_len = kSfdSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    size_t budget = expected + ns_sfd_positive_shift + sfd_len + 2;
-    const size_t cap = legacy_chip_budget(profile);
-    return std::min(budget, cap);
-}
-
-size_t final_chip_budget(const openuwb::hrp::rx::DemodConfig& profile,
-                         int64_t sfd_end_chip,
-                         uint32_t psdu_length)
-{
-    if (sfd_end_chip < 0)
-        return 0;
-    const uint64_t neighbourhood =
-        static_cast<uint64_t>(psdu_length) + 2u;
-    const uint64_t capped_len =
-        std::min<uint64_t>(neighbourhood,
-                           static_cast<uint64_t>(profile.frame.max_psdu_bytes));
-    uint64_t wanted = static_cast<uint64_t>(sfd_end_chip) + 1u;
-    wanted += static_cast<uint64_t>(
-        payload_chips_needed(static_cast<uint32_t>(capped_len)));
-    wanted += static_cast<uint64_t>(kFinalGuardChips);
-    const size_t cap = legacy_chip_budget(profile);
-    return static_cast<size_t>(std::min<uint64_t>(
-        wanted, static_cast<uint64_t>(cap)));
-}
 
 } // namespace openuwb::hrp::rx
 
@@ -195,7 +119,7 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
         req_lo = std::min<int64_t>(req_lo, phase_lo);
     }
 
-    const size_t chip_prefix = fused_phr_prefix_budget(profile);
+    const size_t chip_prefix = phr_prefix_chip_budget(profile);
     const int64_t chip_start = frame_start + static_cast<int64_t>(post) - 1;
     int64_t req_hi = chip_start + static_cast<int64_t>(chip_prefix) * 2 +
                      static_cast<int64_t>(tap_count) + 128;
@@ -278,7 +202,7 @@ bool estimate_cir(const std::complex<float>* rx,
                   const TimingResult& timing,
                   const std::vector<int8_t>& preamble_code,
                   CirResult& out,
-                  DemodScratch& scratch,
+                  DemodWorkspace& workspace,
                   double cfo_hz)
 {
     out = CirResult{};
@@ -293,13 +217,13 @@ bool estimate_cir(const std::complex<float>* rx,
 
     // ---- Build (or reuse) the sparse sampled code (508 spread x2 -> 1016, zeros on the
     //      odd samples), matching MATLAB buildUwbReference.sampled_code. ----
-    if (scratch.cached_seq.code_index != profile.frame.code_index ||
-        scratch.cached_seq.sampled_pcode.empty()) {
-        scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
+    if (workspace.cached_seq.code_index != profile.frame.code_index ||
+        workspace.cached_seq.sampled_pcode.empty()) {
+        workspace.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
     }
     ensure_sparse_cir_template(
-        preamble_code.data(), preamble_code.size(), scratch.cir_template);
-    if (scratch.cir_template.code_energy <= 0.0f)
+        preamble_code.data(), preamble_code.size(), workspace.cir_template);
+    if (workspace.cir_template.code_energy <= 0.0f)
         return false;
     const size_t code_len = 2 * openuwb::hrp::kHrpChipsPerSymbol; // 1016
 
@@ -322,8 +246,8 @@ bool estimate_cir(const std::complex<float>* rx,
     const size_t wlen = code_len + tap_count - 1; // 1053
     // A few zero-padded complex samples let the widest sparse kernel finish
     // without a scalar tail.
-    scratch.corr.assign(wlen + 8, std::complex<float>(0.0f, 0.0f));
-    scratch.cir_avg_tail_valid = false;
+    workspace.corr.assign(wlen + 8, std::complex<float>(0.0f, 0.0f));
+    workspace.cir_avg_tail_valid = false;
 
     // ---- Tail average for `sync_phase_gain` reuse. ----
     // Mirrors its exact integer grid (stride 2*chips_per_symbol) and span so
@@ -343,9 +267,9 @@ bool estimate_cir(const std::complex<float>* rx,
     // repetitions is inside the averaged range, lands exactly on the integer
     // grid, and keeps the full wlen window in bounds.  Otherwise the
     // standalone tail loop below re-reads the frame (unchanged behaviour).
-    bool fused_tail = tail_n > 0 && tail_span <= wlen &&
+    bool cache_sync_tail = tail_n > 0 && tail_span <= wlen &&
         tail_k0 >= first_rep && tail_k0 + tail_n <= first_rep + rep_count;
-    if (fused_tail) {
+    if (cache_sync_tail) {
         for (size_t k = tail_k0; k < tail_reps; ++k) {
             const int64_t rs = start + static_cast<int64_t>(
                 std::llround(static_cast<double>(k) * period));
@@ -353,16 +277,16 @@ bool estimate_cir(const std::complex<float>* rx,
             if (rs != start + static_cast<int64_t>(k) * tail_stride ||
                 lo < 0 || lo + static_cast<int64_t>(wlen) >
                               static_cast<int64_t>(n)) {
-                fused_tail = false;
+                cache_sync_tail = false;
                 break;
             }
         }
     }
-    if (fused_tail)
-        scratch.cir_avg_tail.assign(tail_span, std::complex<float>(0.0f, 0.0f));
+    if (cache_sync_tail)
+        workspace.cir_avg_tail.assign(tail_span, std::complex<float>(0.0f, 0.0f));
 
-    const bool fused_rotation = cfo_hz != 0.0;
-    const double w = fused_rotation
+    const bool rotate_during_average = cfo_hz != 0.0;
+    const double w = rotate_during_average
         ? 2.0 * M_PI * cfo_hz / profile.sample_rate
         : 0.0;
     size_t valid = 0;
@@ -372,42 +296,42 @@ bool estimate_cir(const std::complex<float>* rx,
         const int64_t hi = lo + static_cast<int64_t>(wlen);
         if (lo < 0 || hi > static_cast<int64_t>(n))
             continue; // drop SYNCs clipped by the buffer edge (like MATLAB)
-        if (fused_rotation) {
+        if (rotate_during_average) {
             const double phase = -w * static_cast<double>(lo);
             const std::complex<float> alpha(
                 static_cast<float>(std::cos(phase)),
                 static_cast<float>(std::sin(phase)));
             // Same window, same per-SYNC scalar, same ascending SYNC order as
             // the standalone tail loop: the tail average is bit-identical.
-            if (fused_tail && k >= tail_k0) {
+            if (cache_sync_tail && k >= tail_k0) {
                 vector_accumulate_scaled_complex_dual(
-                    scratch.corr.data(), scratch.cir_avg_tail.data(),
+                    workspace.corr.data(), workspace.cir_avg_tail.data(),
                     rx + static_cast<size_t>(lo), alpha, tail_span);
                 if (wlen > tail_span) {
                     vector_accumulate_scaled_complex(
-                        scratch.corr.data() + tail_span,
+                        workspace.corr.data() + tail_span,
                         rx + static_cast<size_t>(lo) + tail_span, alpha,
                         wlen - tail_span);
                 }
             } else {
                 vector_accumulate_scaled_complex(
-                    scratch.corr.data(), rx + static_cast<size_t>(lo), alpha,
+                    workspace.corr.data(), rx + static_cast<size_t>(lo), alpha,
                     wlen);
             }
         } else {
-            if (fused_tail && k >= tail_k0) {
+            if (cache_sync_tail && k >= tail_k0) {
                 vector_accumulate_complex_dual(
-                    scratch.corr.data(), scratch.cir_avg_tail.data(),
+                    workspace.corr.data(), workspace.cir_avg_tail.data(),
                     rx + static_cast<size_t>(lo), tail_span);
                 if (wlen > tail_span) {
                     vector_accumulate_complex(
-                        scratch.corr.data() + tail_span,
+                        workspace.corr.data() + tail_span,
                         rx + static_cast<size_t>(lo) + tail_span,
                         wlen - tail_span);
                 }
             } else {
                 vector_accumulate_complex(
-                    scratch.corr.data(),
+                    workspace.corr.data(),
                     rx + static_cast<size_t>(lo),
                     wlen);
             }
@@ -416,30 +340,30 @@ bool estimate_cir(const std::complex<float>* rx,
     }
     if (valid == 0)
         return false;
-    if (!fused_rotation) {
+    if (!rotate_during_average) {
         // The 1/valid scale cancels in the L2 normalization below; keep it only
         // on the legacy path so callers comparing raw averages still see it.
         const float inv = 1.0f / static_cast<float>(valid);
-        vector_scale_complex(scratch.corr.data(), inv, wlen);
+        vector_scale_complex(workspace.corr.data(), inv, wlen);
     } else {
         // One per-sample ramp for the whole coherent average.
-        scratch.cir_phase_rot.resize(wlen);
-        build_rotation_ramp(w, wlen, scratch.cir_phase_rot.data());
-        vector_mul_complex(scratch.corr.data(),
-                                  scratch.cir_phase_rot.data(), wlen);
+        workspace.cir_phase_rot.resize(wlen);
+        build_rotation_ramp(w, wlen, workspace.cir_phase_rot.data());
+        vector_mul_complex(workspace.corr.data(),
+                                  workspace.cir_phase_rot.data(), wlen);
     }
 
-    if (fused_tail) {
+    if (cache_sync_tail) {
         // The first tail_span entries of the main ramp are bit-identical to a
         // fresh tail_span ramp (same 1024-block re-anchoring), so reuse it.
-        if (fused_rotation)
-            vector_mul_complex(scratch.cir_avg_tail.data(),
-                                      scratch.cir_phase_rot.data(), tail_span);
-        scratch.cir_avg_tail_valid = true;
+        if (rotate_during_average)
+            vector_mul_complex(workspace.cir_avg_tail.data(),
+                                      workspace.cir_phase_rot.data(), tail_span);
+        workspace.cir_avg_tail_valid = true;
     } else if (tail_n > 0 && tail_span <= wlen) {
         // Fallback: standalone tail loop (non-integer grid, tail outside the
         // averaged range, or a tail window clipped by the buffer edge).
-        scratch.cir_avg_tail.assign(tail_span, std::complex<float>(0.0f, 0.0f));
+        workspace.cir_avg_tail.assign(tail_span, std::complex<float>(0.0f, 0.0f));
         bool tail_ok = true;
         for (size_t r = 0; r < tail_n; ++r) {
             const size_t k = tail_reps - tail_n + r;
@@ -450,29 +374,29 @@ bool estimate_cir(const std::complex<float>* rx,
                 tail_ok = false;
                 break;
             }
-            if (fused_rotation) {
+            if (rotate_during_average) {
                 const double phase = -w * static_cast<double>(lo);
                 const std::complex<float> alpha(
                     static_cast<float>(std::cos(phase)),
                     static_cast<float>(std::sin(phase)));
                 vector_accumulate_scaled_complex(
-                    scratch.cir_avg_tail.data(),
+                    workspace.cir_avg_tail.data(),
                     rx + static_cast<size_t>(lo), alpha, tail_span);
             } else {
                 vector_accumulate_complex(
-                    scratch.cir_avg_tail.data(),
+                    workspace.cir_avg_tail.data(),
                     rx + static_cast<size_t>(lo), tail_span);
             }
         }
         if (tail_ok) {
-            if (fused_rotation) {
+            if (rotate_during_average) {
                 build_rotation_ramp(w, tail_span,
-                                           scratch.cir_phase_rot.data());
-                vector_mul_complex(scratch.cir_avg_tail.data(),
-                                          scratch.cir_phase_rot.data(),
+                                           workspace.cir_phase_rot.data());
+                vector_mul_complex(workspace.cir_avg_tail.data(),
+                                          workspace.cir_phase_rot.data(),
                                           tail_span);
             }
-            scratch.cir_avg_tail_valid = true;
+            workspace.cir_avg_tail_valid = true;
         }
     }
 
@@ -482,13 +406,13 @@ bool estimate_cir(const std::complex<float>* rx,
     const bool raw_already_scaled = (tap_count > stack_values.size());
     if (!raw_already_scaled) {
         values = stack_values.data();
-        correlate_cir_sparse_raw(scratch.corr.data(),
-                                        scratch.cir_template, tap_count,
+        correlate_cir_sparse_raw(workspace.corr.data(),
+                                        workspace.cir_template, tap_count,
                                         values);
     } else {
-        scratch.cir_work_values.resize(tap_count);
-        values = scratch.cir_work_values.data();
-        correlate_cir_sparse(scratch.corr.data(), scratch.cir_template,
+        workspace.cir_work_values.resize(tap_count);
+        values = workspace.cir_work_values.data();
+        correlate_cir_sparse(workspace.corr.data(), workspace.cir_template,
                                     tap_count, values);
     }
     const float nrm = std::sqrt(
@@ -498,9 +422,9 @@ bool estimate_cir(const std::complex<float>* rx,
 
     const float inv_energy = raw_already_scaled
         ? 1.0f
-        : (1.0f / scratch.cir_template.code_energy);
+        : (1.0f / workspace.cir_template.code_energy);
     const float raw_scale =
-        inv_energy * (fused_rotation ? (1.0f / static_cast<float>(valid)) : 1.0f);
+        inv_energy * (rotate_during_average ? (1.0f / static_cast<float>(valid)) : 1.0f);
     out.cir_raw_taps.resize(tap_count);
     for (size_t i = 0; i < tap_count; ++i)
         out.cir_raw_taps[i] = values[i] * raw_scale;
@@ -540,6 +464,179 @@ bool estimate_cir(const std::complex<float>* rx,
             .count());
     out.ok = true;
     return true;
+}
+
+
+void denoise_cir_taps(const std::complex<float>* src,
+                      size_t tap_count,
+                      std::complex<float>* dst,
+                      float sigma_mult,
+                      size_t min_keep)
+{
+    if (!src || !dst || tap_count == 0)
+        return;
+    // The stack buffers below are sized for the fused kernels' tap ceiling.
+    if (tap_count > kMaxTapCount) {
+        std::copy(src, src + tap_count, dst);
+        return;
+    }
+
+    float power[kMaxTapCount];
+    float total = 0.0f;
+    for (size_t q = 0; q < tap_count; ++q) {
+        if (!std::isfinite(src[q].real()) || !std::isfinite(src[q].imag())) {
+            std::copy(src, src + tap_count, dst);
+            return;
+        }
+        const float p =
+            src[q].real() * src[q].real() + src[q].imag() * src[q].imag();
+        power[q] = p;
+        total += p;
+    }
+    // All-zero input (or a degenerate single tap) is copied verbatim.
+    if (!(total > 0.0f) || !std::isfinite(total) || tap_count < 2) {
+        std::copy(src, src + tap_count, dst);
+        return;
+    }
+
+    float sorted_p[kMaxTapCount];
+    std::copy(power, power + tap_count, sorted_p);
+    std::sort(sorted_p, sorted_p + tap_count);
+
+    // Average the weakest half as a robust noise-power estimate; true multipath
+    // taps sort into the upper half and never bias the floor upwards.
+    const size_t half = tap_count / 2;
+    float noise2 = 0.0f;
+    for (size_t q = 0; q < half; ++q)
+        noise2 += sorted_p[q];
+    noise2 /= static_cast<float>(half);
+
+    size_t keep = (min_keep == 0) ? 1 : min_keep;
+    if (keep > tap_count)
+        keep = tap_count;
+
+    // Mark the `keep` strongest taps explicitly so the threshold can never
+    // delete the main path(s) even when the whole CIR is noise.
+    bool retained[kMaxTapCount] = {};
+    for (size_t k = 0; k < keep; ++k) {
+        size_t best = tap_count;
+        float best_p = -1.0f;
+        for (size_t q = 0; q < tap_count; ++q) {
+            if (retained[q])
+                continue;
+            if (power[q] > best_p) {
+                best_p = power[q];
+                best = q;
+            }
+        }
+        if (best == tap_count)
+            break;
+        retained[best] = true;
+    }
+
+    const float threshold = sigma_mult * noise2;
+    for (size_t q = 0; q < tap_count; ++q) {
+        if (!retained[q] && power[q] < threshold)
+            dst[q] = std::complex<float>(0.0f, 0.0f);
+        else
+            dst[q] = src[q];
+    }
+}
+
+bool build_fractional_cir_bank(const std::complex<float>* fir_taps,
+                               size_t tap_count,
+                               size_t phase_bins,
+                               std::complex<float>* out_bank)
+{
+    if (fir_taps == nullptr || out_bank == nullptr)
+        return false;
+    if (tap_count == 0 || phase_bins == 0)
+        return false;
+    // Sanity bound: keeps tap_count*phase_bins far away from size_t overflow.
+    if (phase_bins > (static_cast<size_t>(1) << 16))
+        return false;
+
+    // bin 0: bit-exact integer grid.
+    std::copy(fir_taps, fir_taps + tap_count, out_bank);
+    if (phase_bins == 1)
+        return true;
+
+    double ref_norm_sq = 0.0;
+    for (size_t m = 0; m < tap_count; ++m) {
+        const double re = static_cast<double>(fir_taps[m].real());
+        const double im = static_cast<double>(fir_taps[m].imag());
+        ref_norm_sq += re * re + im * im;
+    }
+    const double ref_norm = std::sqrt(ref_norm_sq);
+
+    auto tap_value = [&](long long idx) -> std::complex<double> {
+        if (idx < 0 || idx >= static_cast<long long>(tap_count))
+            return std::complex<double>(0.0, 0.0);
+        const std::complex<float>& v = fir_taps[static_cast<size_t>(idx)];
+        return std::complex<double>(static_cast<double>(v.real()),
+                                    static_cast<double>(v.imag()));
+    };
+
+    for (size_t b = 1; b < phase_bins; ++b) {
+        const double delta =
+            static_cast<double>(b) / static_cast<double>(phase_bins);
+        std::complex<float>* dst = out_bank + b * tap_count;
+        double norm_sq = 0.0;
+        for (size_t m = 0; m < tap_count; ++m) {
+            // Catmull-Rom interpolation of h at x = m - delta: the template
+            // peak therefore moves by +delta samples.
+            const double x = static_cast<double>(m) - delta;
+            const double fl = std::floor(x);
+            const long long i = static_cast<long long>(fl);
+            const double t = x - fl;
+            const double t2 = t * t;
+            const double t3 = t2 * t;
+            const double w0 = -0.5 * t3 + t2 - 0.5 * t;
+            const double w1 = 1.5 * t3 - 2.5 * t2 + 1.0;
+            const double w2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
+            const double w3 = 0.5 * t3 - 0.5 * t2;
+            const std::complex<double> v =
+                w0 * tap_value(i - 1) + w1 * tap_value(i) +
+                w2 * tap_value(i + 1) + w3 * tap_value(i + 2);
+            dst[m] = std::complex<float>(static_cast<float>(v.real()),
+                                         static_cast<float>(v.imag()));
+            const double re = static_cast<double>(dst[m].real());
+            const double im = static_cast<double>(dst[m].imag());
+            norm_sq += re * re + im * im;
+        }
+        const double norm = std::sqrt(norm_sq);
+        if (ref_norm > 0.0 && norm > 0.0) {
+            const float scale = static_cast<float>(ref_norm / norm);
+            for (size_t m = 0; m < tap_count; ++m)
+                dst[m] *= scale;
+        }
+    }
+    return true;
+}
+
+void decompose_sfo_position(double pos_samples,
+                                   size_t phase_bins,
+                                   int64_t& int_pos,
+                                   size_t& bin)
+{
+    int_pos = 0;
+    bin = 0;
+    if (phase_bins == 0)
+        return;
+    if (!std::isfinite(pos_samples))
+        return;
+    const double p = static_cast<double>(phase_bins);
+    // Keep pos*phase_bins inside int64 range (well inside 2^53 as well, so
+    // the nearest-grid arithmetic below stays exact).
+    if (std::abs(pos_samples) > 9.0e15 / p)
+        return;
+
+    const double q = std::floor(pos_samples * p + 0.5); // nearest grid index
+    const double base = std::floor(q / p);              // floor, also for q<0
+    const double frac = q - base * p;
+    int_pos = static_cast<int64_t>(base);
+    const double clamped = std::max(0.0, std::min(p - 1.0, frac));
+    bin = static_cast<size_t>(clamped);
 }
 
 } // namespace openuwb::hrp::rx

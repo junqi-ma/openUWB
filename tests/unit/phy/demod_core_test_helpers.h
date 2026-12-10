@@ -19,9 +19,14 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include "internal/stage_aggregate.h"
+#include "bpm/bpm_correlator.h"
+#include "channel/cir_estimator.h"
+#include "fec/frame_decoder.h"
+#include "internal/execution_plan.h"
+#include "sync/timing_sync.h"
+#include "sync/cfo_estimator.h"
 #include <openuwb/phy/hrp/common/frame_params.h>
-#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/demodulator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -210,12 +215,12 @@ inline bool run_cir_softchips(const std::vector<std::complex<float>>& iq,
     std::vector<std::complex<float>> tmpl;
     if (!load_cf32(testdata_path("reference_preamble.bin"), tmpl))
         return false;
-    if (!stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))
+    if (!sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch))
         return false;
-    if (!stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch))
+    if (!estimate_and_derotate_cfo(iq.data(), iq.size(), prof, tr, cf, scratch))
         return false;
     std::vector<int8_t> code9(openuwb::hrp::kPreambleCode9.begin(), openuwb::hrp::kPreambleCode9.end());
-    return stage_cir_softchips(
+    return estimate_cir_and_softchips(
         scratch.derotated.data(), iq.size(), prof, tr, code9, cir, scratch);
 }
 

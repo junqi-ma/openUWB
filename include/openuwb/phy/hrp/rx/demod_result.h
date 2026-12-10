@@ -195,8 +195,8 @@ struct PayloadResult {
 // Diagnostic CHILD sub-timers of `stage_payload_us`.
 //
 // The five microsecond buckets are mutually exclusive and additive: they
-// partition the interval measured *inside* stage_payload_fcs() /
-// stage_payload_fused_cmf(), and `other_us` is computed as the exact remainder
+// partition the interval measured inside the payload decoder, and `other_us`
+// is computed as the exact remainder
 // after the four named buckets have been subtracted.  Therefore
 //
 //     soft_us + viterbi_us + rs_us + crc_us + other_us
@@ -220,8 +220,8 @@ struct PayloadSubTimers {
     // but outside the payload decoder.  `other_us - other_derotate_us` is the
     // true "everything else" remainder.
     uint64_t other_derotate_us = 0;
-    uint32_t fused_calls = 0;  // stage_payload_fused_cmf invocations
-    uint32_t legacy_calls = 0; // stage_payload_fcs invocations
+    uint32_t fused_calls = 0;  // decode_payload_field invocations
+    uint32_t legacy_calls = 0; // soft-chip decoder invocations (historical counter)
     // Failure-path attempt counters.  Diagnostics only: they let the payload
     // QA lock the set of redundant retries that were retired (one fused
     // complex-correlation pass per call, and one soft round per polarity in
@@ -279,7 +279,7 @@ struct DemodResult {
     // stage_cfo_fit_us/stage_cfo_rotate_us are already included in their parent
     // stage above and must never be added to stage_total_us. They include the
     // initial and refit calls and any SFD grid rotation.
-    // stage_softchip_fallback_us is different: it is NOT part of stage_cir_us;
+    // softchip_fallback_us is different: it is NOT part of stage_cir_us;
     // it is a separate eighth bucket that is included in stage_total_us.
     uint64_t stage_cfo_fit_us = 0;
     uint64_t stage_cfo_rotate_us = 0;
@@ -318,7 +318,7 @@ struct DemodResult {
     uint32_t diag_fir_phr_chips = 0;
     uint32_t diag_fir_payload_chips = 0;
     uint32_t diag_fir_extra_chips = 0;
-    // `stage_sfd` runs once for bootstrap CFO anchoring and once after the
+    // `locate_sfd` runs once for bootstrap CFO anchoring and once after the
     // MATLAB-aligned CFO refit.  Preserve both actual search counts.
     uint64_t sfd_bootstrap_windows = 0;
     uint64_t sfd_bootstrap_coarse_correlations = 0;
@@ -329,9 +329,9 @@ struct DemodResult {
     // Diagnostic CHILD sub-timers of `stage_sfd_us`.  They break the parent
     // stage — already measured end-to-end by the single `lap(stage_sfd_us)`
     // on the success path — into its internal sub-blocks:
-    //   bootstrap stage_sfd()  -> stage_sfd_bootstrap_us
-    //   second stage_cfo()     -> stage_sfd_cfo_refit_us
-    //   final stage_sfd()      -> stage_sfd_final_us
+    //   bootstrap locate_sfd()  -> stage_sfd_bootstrap_us
+    //   second estimate_and_derotate_cfo()     -> stage_sfd_cfo_refit_us
+    //   final locate_sfd()      -> stage_sfd_final_us
     //   remainder of the stage -> stage_sfd_anchor_other_us (checks, grid
     //                             rebuild, clamp at 0)
     // IMPORTANT: the parent `stage_sfd_us` ALREADY INCLUDES these children.

@@ -99,7 +99,7 @@ try {
             timing.detected_peaks = 1;
             timing.measured_period = openuwb::hrp::kHrpSamplesPerSymbol;
             openuwb::hrp::rx::SfdResult sfd;
-            openuwb::hrp::rx::stage_sfd(y.data(), made, p, timing,
+            openuwb::hrp::rx::locate_sfd(y.data(), made, p, timing,
                                   openuwb::hrp::GetSfdSequence(p.frame.sfd_mode.c_str()), tmpl, sfd, scratch);
             std::cout << "{\"id\":" << id++ << ",\"seed\":" << seed
                       << ",\"sfd_ok\":" << sfd.ok

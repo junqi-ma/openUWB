@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "internal/stage_aggregate.h"
-#include "internal/stage_cir_cmf.h"
+#include "sync/cfo_estimator.h"
+#include "demodulator_internal.h"
+#include "sync/sfd_locator.h"
+#include "sync/timing_sync.h"
 #include "internal/execution_plan.h"
 
 #include <algorithm>
@@ -11,8 +13,6 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
-#include "demodulator_internal.h"
-// Stage C1 split of demodulator.cc (zero semantic change): see demodulator_internal.h.
 
 namespace openuwb::hrp::rx {
 
@@ -51,13 +51,13 @@ RotationStepResult rotate_window_range(
     double cfo_hz,
     const SampleRange& range,
     uint32_t kernel_flag,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
     RotationStepResult step;
     const SampleRange aligned = align_rotation_range(range, n);
     derotate_cfo_range(rx, n, profile, cfo_hz, aligned.lo, aligned.hi,
-                       scratch, step.rotate_us, step.kernel);
+                       workspace, step.rotate_us, step.kernel);
     res.stage_cfo_rotate_us += step.rotate_us;
     res.stage_cfo_rotation_kernels |= (step.kernel ? kernel_flag : 0u);
     res.stage_cfo_rotated_samples += aligned.size();
@@ -73,7 +73,7 @@ uint64_t ensure_derotated_range(
     int64_t req_lo,
     int64_t req_hi,
     SyncBootstrapState& sync_state,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
     // `span.range` is the contract "every sample in this interval is already
@@ -97,7 +97,7 @@ uint64_t ensure_derotated_range(
         // (rather than bridging the gap) keeps the invariant exact and avoids
         // rotating samples no stage is going to read.
         const RotationStepResult step = rotate_window_range(
-            rx, n, profile, cfo_hz, req, 2u, scratch, res);
+            rx, n, profile, cfo_hz, req, 2u, workspace, res);
         total_us += step.rotate_us;
         span = DerotatedSpan{req, cfo_hz, 0, true};
         return total_us;
@@ -108,13 +108,13 @@ uint64_t ensure_derotated_range(
         const SampleRange gap{req.lo, std::min(req.hi, span.range.lo)};
         if (!gap.empty())
             total_us += rotate_window_range(
-                rx, n, profile, cfo_hz, gap, 2u, scratch, res).rotate_us;
+                rx, n, profile, cfo_hz, gap, 2u, workspace, res).rotate_us;
     }
     if (req.hi > span.range.hi) {
         const SampleRange gap{std::max(req.lo, span.range.hi), req.hi};
         if (!gap.empty())
             total_us += rotate_window_range(
-                rx, n, profile, cfo_hz, gap, 2u, scratch, res).rotate_us;
+                rx, n, profile, cfo_hz, gap, 2u, workspace, res).rotate_us;
     }
     span.range.lo = std::min(span.range.lo, req.lo);
     span.range.hi = std::max(span.range.hi, req.hi);
@@ -129,18 +129,18 @@ bool search_sfd_with_wide_rescue(
     const std::vector<std::complex<float>>& template_wf,
     size_t sfd_len,
     SyncBootstrapState& sync_state,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
     (void)sfd_len;
-    return stage_sfd(
-        scratch.derotated.data(), n, profile, res.timing, sfd_seq, template_wf,
-        res.sfd, scratch,
+    return locate_sfd(
+        workspace.derotated.data(), n, profile, res.timing, sfd_seq, template_wf,
+        res.sfd, workspace,
         [&](size_t lo, size_t hi) {
             (void)ensure_derotated_range(
                 rx, n, profile, res.cfo.cfo_hz,
                 static_cast<int64_t>(lo), static_cast<int64_t>(hi),
-                sync_state, scratch, res);
+                sync_state, workspace, res);
         });
 }
 
@@ -152,7 +152,7 @@ bool search_sfd_with_wide_rescue(
 // the pipeline (rotation, refit contract, telemetry) is unchanged.
 // `peak_ref` only supplies the diagnostic first/last sample coordinates.
 // ---------------------------------------------------------------------------
-bool estimate_stage_cfo_ml(
+bool estimate_bootstrap_cfo_ml(
     const std::complex<float>* rx,
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
@@ -163,7 +163,7 @@ bool estimate_stage_cfo_ml(
     bool has_cfo_hint,
     double cfo_hint_hz,
     const TimingResult& peak_ref,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     CfoResult& out)
 {
     if (rx == nullptr || origin_sample < 0 || symbol_end <= symbol_begin)
@@ -186,7 +186,7 @@ bool estimate_stage_cfo_ml(
 
     const auto t0 = std::chrono::steady_clock::now();
     CfoMlResult ml;
-    if (!estimate_cfo_ml(rx, n, profile, template_wf, cfg, scratch, ml) || !ml.ok)
+    if (!estimate_cfo_ml(rx, n, profile, template_wf, cfg, workspace, ml) || !ml.ok)
         return false;
     const uint64_t fit_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -198,10 +198,10 @@ bool estimate_stage_cfo_ml(
     out.peaks_used = ml.symbols_used;
     out.skipped_peaks = symbol_begin;
     (void)peak_ref;
-    if (scratch.peaks.size() > symbol_begin)
-        out.fit_first_peak_sample = scratch.peaks[symbol_begin];
-    if (!scratch.peaks.empty())
-        out.fit_last_peak_sample = scratch.peaks.back();
+    if (workspace.peaks.size() > symbol_begin)
+        out.fit_first_peak_sample = workspace.peaks[symbol_begin];
+    if (!workspace.peaks.empty())
+        out.fit_last_peak_sample = workspace.peaks.back();
     out.fit_us = fit_us;
     return true;
 }
@@ -211,7 +211,7 @@ void build_sfd_anchored_timing(
     const TimingResult& prev_timing,
     const TimingResult& initial_timing,
     TimingResult& cfo_timing,
-    DemodScratch& scratch)
+    DemodWorkspace& workspace)
 {
     // The SFD anchor gives the exact end of the last SYNC, so the complete
     // preamble grid is reconstructed from it.  No tail re-tracking runs any
@@ -221,13 +221,13 @@ void build_sfd_anchored_timing(
         static_cast<int64_t>(std::llround(
             static_cast<double>(cfg.full_repetitions) * measured_period));
     // Stage B4: the first-seeded-search diagnostics describe counters that
-    // now live in the resident scratch.timing_diag, which the anchored
+    // now live in the resident workspace.timing_diag, which the anchored
     // rebuild must not (and no longer needs to) overwrite.  Snapshot the
     // initial-search buckets before the grid replaces the peak train.
-    scratch.timing_diag.initial_coarse_search_us =
-        scratch.timing_diag.coarse_search_us;
-    scratch.timing_diag.initial_fine_track_us =
-        scratch.timing_diag.fine_track_us;
+    workspace.timing_diag.initial_coarse_search_us =
+        workspace.timing_diag.coarse_search_us;
+    workspace.timing_diag.initial_fine_track_us =
+        workspace.timing_diag.fine_track_us;
     cfo_timing.ok = true;
     cfo_timing.preamble_start_sample = full_start;
     cfo_timing.preamble_start_uncropped = full_start;
@@ -238,12 +238,12 @@ void build_sfd_anchored_timing(
     cfo_timing.cir_grid_repetitions = cfg.full_repetitions;
     cfo_timing.expected_peaks = cfg.full_repetitions;
     (void)prev_timing;
-    scratch.peaks.resize(cfg.full_repetitions);
-    scratch.peak_values.assign(cfg.full_repetitions, 0.0f);
-    scratch.peak_corr.assign(
+    workspace.peaks.resize(cfg.full_repetitions);
+    workspace.peak_values.assign(cfg.full_repetitions, 0.0f);
+    workspace.peak_corr.assign(
         cfg.full_repetitions, std::complex<float>(0.0f, 0.0f));
     for (size_t k = 0; k < cfg.full_repetitions; ++k) {
-        scratch.peaks[k] = full_start +
+        workspace.peaks[k] = full_start +
             static_cast<int64_t>(std::llround(
                 static_cast<double>(k) * measured_period)) +
             static_cast<int64_t>(cfg.template_len - 1);
@@ -256,7 +256,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     const SfdAnchorConfig& cfg,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res,
     SyncBootstrapState& sync_state,
     TimingResult& cfo_timing)
@@ -282,7 +282,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
             return true;
         }
         const RotationStepResult rot2 = rotate_window_range(
-            rx, n, profile, 0.0, sec_range, 2u, scratch, res);
+            rx, n, profile, 0.0, sec_range, 2u, workspace, res);
         res.cfo.rotate_us = rot2.rotate_us;
         res.cfo.rotation_kernel = rot2.kernel;
         res.cfo_refit_rotate_us = rot2.rotate_us;
@@ -312,10 +312,10 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
             static_cast<double>(n_rep) * p_ref));
     if (k_skip < n_rep && n_rep - k_skip >= 8) {
         CfoResult ml_cfo;
-        if (estimate_stage_cfo_ml(
+        if (estimate_bootstrap_cfo_ml(
                 rx, n, profile, template_wf, origin, k_skip, n_rep,
                 /*has_cfo_hint=*/sync_state.stage2_cfo.ok,
-                sync_state.stage2_cfo.cfo_hz, cfo_timing, scratch, ml_cfo)) {
+                sync_state.stage2_cfo.cfo_hz, cfo_timing, workspace, ml_cfo)) {
             res.cfo = ml_cfo;
             res.cfo_refit_hz = ml_cfo.cfo_hz;
             res.cfo_refit_peaks = static_cast<uint32_t>(ml_cfo.peaks_used);
@@ -325,11 +325,11 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
             // downstream diagnostics (the grid is no longer a placeholder
             // beyond the skipped startup symbols).
             const size_t used = std::min<size_t>(
-                ml_cfo.peaks_used, scratch.cfo_sym_z.size());
+                ml_cfo.peaks_used, workspace.cfo_sym_z.size());
             for (size_t i = 0; i < used; ++i) {
                 const size_t dst = k_skip + i;
-                if (dst < scratch.peak_corr.size())
-                    scratch.peak_corr[dst] = scratch.cfo_sym_z[i];
+                if (dst < workspace.peak_corr.size())
+                    workspace.peak_corr[dst] = workspace.cfo_sym_z[i];
             }
         }
     }
@@ -384,7 +384,7 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
     if (!force_refit)
         res.cfo_refit_action = 3; // requested skip, fell back (fail-closed)
     const RotationStepResult rot2 = rotate_window_range(
-        rx, n, profile, res.cfo.cfo_hz, sec_range, 2u, scratch, res);
+        rx, n, profile, res.cfo.cfo_hz, sec_range, 2u, workspace, res);
     res.cfo.rotate_us = rot2.rotate_us;
     res.cfo.rotation_kernel = rot2.kernel;
     res.cfo_refit_rotate_us = rot2.rotate_us;
@@ -404,7 +404,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     StageClock& clock,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res,
     SyncBootstrapState& sync_state)
 {
@@ -439,12 +439,12 @@ bool run_initial_cfo_and_bootstrap_sfd(
         }
         bool cfo_ok = false;
         if (res.timing.preamble_start_sample >= 0 && ml_end > ml_begin) {
-            cfo_ok = estimate_stage_cfo_ml(
+            cfo_ok = estimate_bootstrap_cfo_ml(
                 rx, n, profile, template_wf, res.timing.preamble_start_sample,
                 ml_begin, ml_end, /*has_cfo_hint=*/false, 0.0, res.timing,
-                scratch, res.cfo);
+                workspace, res.cfo);
         }
-        if (!cfo_ok && !fit_cfo(rx, n, profile, res.timing, res.cfo, scratch)) {
+        if (!cfo_ok && !fit_cfo(rx, n, profile, res.timing, res.cfo, workspace)) {
             clock.lap(res.stage_cfo_us, res.stage_total_us);
             res.stage_cfo_fit_us += res.cfo.fit_us;
             res.status = DemodStatus::CfoFailed;
@@ -460,8 +460,8 @@ bool run_initial_cfo_and_bootstrap_sfd(
             }
         }
     }
-    scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
-    const std::vector<int8_t>& sfd_seq = scratch.cached_seq.sfd_seq;
+    workspace.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
+    const std::vector<int8_t>& sfd_seq = workspace.cached_seq.sfd_seq;
     sync_state.sfd_len = sfd_seq.size() * openuwb::hrp::kHrpSamplesPerSymbol;
     const SampleRange sfd1_range = compute_sfd_window_range(
         n, res.timing, profile.frame.sync_repetitions, sync_state.sfd_len);
@@ -471,7 +471,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
     res.cfo_initial_hz = sync_state.stage2_cfo.cfo_hz;
     res.cfo_initial_peaks =
         static_cast<uint32_t>(sync_state.stage2_cfo.peaks_used);
-    // Predicted single-pass rotation range.  `scratch.derotated` is the only
+    // Predicted single-pass rotation range.  `workspace.derotated` is the only
     // CFO-compensated buffer that the downstream stages read, so one rotation
     // with the Stage-2 estimate can replace the SFD-anchored second pass only
     // if it already covers everything those stages will read.  The SFD anchor
@@ -488,7 +488,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
         ? sync_state.predicted_span.range
         : sfd1_range;
     const RotationStepResult rot1 = rotate_window_range(
-        rx, n, profile, res.cfo.cfo_hz, rot1_range, 1u, scratch, res);
+        rx, n, profile, res.cfo.cfo_hz, rot1_range, 1u, workspace, res);
     sync_state.derotated_span = DerotatedSpan{
         rot1_range, res.cfo.cfo_hz, 0, !rot1_range.empty()};
     res.cfo.rotate_us = rot1.rotate_us;
@@ -502,11 +502,11 @@ bool run_initial_cfo_and_bootstrap_sfd(
     // corrupt a CFO fit, even though the SFD search can recover the true frame
     // origin by testing earlier hypotheses.  Use this first SFD only to anchor
     // the preamble; the final reported CFO is re-fitted below from that anchor.
-    scratch.initial_timing = res.timing;
+    workspace.initial_timing = res.timing;
     const auto sfd_bootstrap_t0 = std::chrono::steady_clock::now();
     const bool bootstrap_sfd_ok = search_sfd_with_wide_rescue(
         rx, n, profile, sfd_seq, template_wf, sync_state.sfd_len, sync_state,
-        scratch, res);
+        workspace, res);
     res.stage_sfd_bootstrap_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - sfd_bootstrap_t0).count());
@@ -532,7 +532,7 @@ bool anchor_and_verify_final_sfd(
     const std::vector<std::complex<float>>& template_wf,
     SyncBootstrapState& sync_state,
     StageClock& clock,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
     // Use the SFD as the frame anchor.  The first SYNCs can be weak or can be
@@ -552,12 +552,12 @@ bool anchor_and_verify_final_sfd(
     cfg.period_hint = res.timing.measured_period;
     cfg.template_len = template_wf.size();
 
-    const std::vector<int8_t>& sfd_seq = scratch.cached_seq.sfd_seq;
+    const std::vector<int8_t>& sfd_seq = workspace.cached_seq.sfd_seq;
     auto run_final_sfd = [&]() -> bool {
         const auto sfd_final_t0 = std::chrono::steady_clock::now();
         const bool ok = search_sfd_with_wide_rescue(
             rx, n, profile, sfd_seq, template_wf, sync_state.sfd_len,
-            sync_state, scratch, res);
+            sync_state, workspace, res);
         res.stage_sfd_final_us += static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - sfd_final_t0).count());
@@ -565,10 +565,10 @@ bool anchor_and_verify_final_sfd(
     };
 
     TimingResult cfo_timing;
-    build_sfd_anchored_timing(cfg, res.timing, scratch.initial_timing,
-                              cfo_timing, scratch);
+    build_sfd_anchored_timing(cfg, res.timing, workspace.initial_timing,
+                              cfo_timing, workspace);
     if (!refit_tail_cfo_and_rotate_anchored_prefix(
-            rx, n, profile, template_wf, cfg, scratch, res,
+            rx, n, profile, template_wf, cfg, workspace, res,
             sync_state, cfo_timing)) {
         clock.lap(res.stage_sfd_us, res.stage_total_us);
         res.status = DemodStatus::CfoFailed;

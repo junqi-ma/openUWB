@@ -347,7 +347,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
 
     openuwb::hrp::rx::TimingResult ok;
     // Seed 200 samples off the true origin: inside the ±256 ROI.
-    BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
+    BOOST_REQUIRE(openuwb::hrp::rx::sync_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 200, ok, scratch));
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 1u);
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_success, 1u);
@@ -361,7 +361,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     // Seed half a SYNC symbol away: no SYNC start lies inside the ±256 ROI, so
     // this is an explicit tracking failure, still with no wide scan.
     openuwb::hrp::rx::TimingResult miss;
-    BOOST_CHECK(!openuwb::hrp::rx::stage_timing(
+    BOOST_CHECK(!openuwb::hrp::rx::sync_timing(
         rx.data(), n, p, tmpl, int64_t(start) + 508, miss, scratch));
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 1u);
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_success, 0u);
@@ -376,7 +376,7 @@ BOOST_AUTO_TEST_CASE(locked_bounded_never_uses_a_wide_scan)
     legacy.timing.search_margin = 40960;
     legacy.timing.max_backtrack_symbols = 40;
     openuwb::hrp::rx::TimingResult acq;
-    BOOST_REQUIRE(openuwb::hrp::rx::stage_timing(
+    BOOST_REQUIRE(openuwb::hrp::rx::sync_timing(
         rx.data(), n, legacy, tmpl, int64_t(start) + 508, acq, scratch));
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_attempts, 0u);
     BOOST_CHECK_LE(std::abs(acq.preamble_start_sample - int64_t(start)), 2);

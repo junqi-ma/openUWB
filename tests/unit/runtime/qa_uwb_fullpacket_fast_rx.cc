@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_corrupt_prefix_reports_failure)
                                 Packet::seed, packet.sync, &b_diag);
     BOOST_CHECK_EQUAL(int(a.status), int(b.status));
     BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
-    BOOST_CHECK_EQUAL(b_diag.telemetry.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(b_diag.telemetry.softchip_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.cir.on_demand_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.ns_sfd.sfd_start_chip, a.ns_sfd.sfd_start_chip);
 }

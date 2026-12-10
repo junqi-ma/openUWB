@@ -34,6 +34,7 @@ if(UWB_ENABLE_RX)
         rx/sync/cfo_sampler.cc
         rx/sync/cfo_ml.cc
         rx/channel/cir_estimator.cc
+        rx/channel/softchip_filter.cc
         rx/bpm/bpm_correlator.cc
         rx/fec/frame_decoder.cc
         rx/fec/secded.cc

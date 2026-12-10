@@ -2,6 +2,7 @@
 // Shard 3/4 of the split realtime-demodulator core QA: P0/P3 CFO/SFD sweeps
 // and the SIMD kernel-equivalence/microbench cases.
 #include "demod_core_test_helpers.h"
+#include "channel/cir_fir_kernels.h"
 
 #include "bpm/bpm_simd_kernels.h"
 #include <chrono>
@@ -576,7 +577,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_long_preamble_cir_honors_explicit_skip)
     scratch.reserve(iq.size());
     CirResult cir;
     std::vector<int8_t> pcode(code, code + openuwb::hrp::kHrpIpatovLength);
-    BOOST_REQUIRE(stage_cir_softchips(
+    BOOST_REQUIRE(estimate_cir_and_softchips(
         iq.data(), iq.size(), prof, timing, pcode, cir, scratch));
     BOOST_CHECK_EQUAL(cir.first_path_sample, static_cast<size_t>(start) + late_delay);
 }
@@ -627,10 +628,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r7_fractional_chip_grid_tracks_sfo)
     scratch.reserve(iq.size());
     CirResult cir;
     std::vector<int8_t> pcode(code, code + openuwb::hrp::kHrpIpatovLength);
-    BOOST_REQUIRE(stage_cir_softchips(
+    BOOST_REQUIRE(estimate_cir_and_softchips(
         iq.data(), iq.size(), prof, timing, pcode, cir, scratch));
     NsSfdResult ns;
-    BOOST_REQUIRE(stage_ns_sfd(
+    BOOST_REQUIRE(locate_nonstandard_sfd(
         scratch.soft_chips, prof, sfd, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
     BOOST_CHECK_GE(ns.metric, 0.75f);
 }

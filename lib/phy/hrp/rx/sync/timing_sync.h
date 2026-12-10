@@ -243,18 +243,8 @@ inline std::complex<float> timing_conjugate_dot(const std::complex<float>* input
     return openuwb::dsp::conjugate_dot(input, taps, count);
 }
 
-inline const SparseCirTemplate* prepare_sparse_sync_template(
-    const openuwb::hrp::rx::DemodConfig& profile, size_t length, DemodScratch& scratch)
-{
-    if (length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
-        return nullptr;
-    if (scratch.cached_seq.code_index != profile.frame.code_index ||
-        scratch.cached_seq.pcode.empty())
-        scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
-    const auto& code = scratch.cached_seq.pcode;
-    ensure_sparse_cir_template(code.data(), code.size(), scratch.cir_template);
-    return scratch.cir_template.code_energy > 0.0f ? &scratch.cir_template : nullptr;
-}
+const SparseCirTemplate* prepare_sparse_sync_template(
+    const DemodConfig& profile, size_t length, DemodWorkspace& workspace);
 
 // Full-rate normalized matched filter over [roi_start, roi_end).  Fills
 // metric[j] for j in [roi_start, roi_end-L), with
@@ -363,60 +353,6 @@ FoldPhaseProbe probe_fold_phase(const std::complex<float>* rx,
                                 int64_t centre,
                                 size_t repetitions);
 
-#if UWB_SIMD_HAVE_AVX2
-inline void fold_accumulate_rotated_avx2(std::complex<float>* dst,
-                                         const std::complex<float>* src,
-                                         size_t count, float c, float s)
-{
-    // (re,im) * (c,s):  real = re*c - im*s, imag = im*c + re*s.
-    // addsub(a,b) subtracts on even lanes and adds on odd lanes, which is
-    // exactly the complex multiply; dst += product keeps the scalar order.
-    const __m256 vc = _mm256_set1_ps(c);
-    const __m256 vs = _mm256_set1_ps(s);
-    size_t j = 0;
-    const size_t limit = count & ~size_t(3);
-    for (; j < limit; j += 4) {
-        const __m256 v =
-            _mm256_loadu_ps(reinterpret_cast<const float*>(src + j));
-        const __m256 sw = _mm256_permute_ps(v, 0xB1);
-        const __m256 rot = _mm256_addsub_ps(_mm256_mul_ps(v, vc),
-                                            _mm256_mul_ps(sw, vs));
-        const __m256 d =
-            _mm256_loadu_ps(reinterpret_cast<const float*>(dst + j));
-        _mm256_storeu_ps(reinterpret_cast<float*>(dst + j),
-                         _mm256_add_ps(d, rot));
-    }
-    for (; j < count; ++j) {
-        const auto v = src[j];
-        dst[j] += std::complex<float>(c * v.real() - s * v.imag(),
-                                      s * v.real() + c * v.imag());
-    }
-}
-#endif
-
-inline void fold_accumulate(std::complex<float>* dst,
-                            const std::complex<float>* src,
-                            size_t count,
-                            double phase)
-{
-    if (phase == 0.0) {
-        vector_accumulate_complex(dst, src, count);
-        return;
-    }
-    const float c = static_cast<float>(std::cos(phase));
-    const float s = static_cast<float>(std::sin(phase));
-#if UWB_SIMD_HAVE_AVX2
-    if (count >= 4 && has_avx2_fma()) {
-        fold_accumulate_rotated_avx2(dst, src, count, c, s);
-        return;
-    }
-#endif
-    for (size_t j = 0; j < count; ++j) {
-        const auto v = src[j];
-        dst[j] += std::complex<float>(c * v.real() - s * v.imag(),
-                                      s * v.real() + c * v.imag());
-    }
-}
 
 // Fold `[w0, w1]` (a window of legal SYMBOL START positions) by up to
 // `max_symbols` periods and return the strongest normalized correlation lag
@@ -450,7 +386,7 @@ FoldAcquireResult fold_acquire(const std::complex<float>* rx,
 // Scan the candidate grid from EARLY to LATE and take the first slot whose
 // single-SYMBOL metric clears a noise/signal threshold.
 //
-// `cand_metric` is caller-owned scratch (DemodScratch::timing_fold_cand_metrics)
+// `cand_metric` is caller-owned workspace (DemodWorkspace::timing_fold_cand_metrics)
 // so a warm packet allocates nothing; the candidate count is 2*radius/P + 5.
 struct FoldLeadingEdge {
     int64_t start = -1;   // leading-edge SYMBOL START (fold.start on no crossing)
@@ -545,12 +481,12 @@ namespace openuwb::hrp::rx {
 // model to get measured_period.  Peak positions are symbol-END convention
 // (first peak = start + (L-1)), matching the detector / MATLAB.
 // ---------------------------------------------------------------------------
-bool stage_timing(const std::complex<float>* rx,
+bool sync_timing(const std::complex<float>* rx,
                   size_t n,
                   const openuwb::hrp::rx::DemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start, // absolute predicted start, or -1
                   TimingResult& out,
-                  DemodScratch& scratch);
+                  DemodWorkspace& workspace);
 
 } // namespace openuwb::hrp::rx

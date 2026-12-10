@@ -7,7 +7,7 @@
 // SFD-anchored CFO refit policy (single-pass rotation).
 //
 // `demodulate_burst` fits the carrier offset twice and derotates the downstream
-// span twice.  The second pass is the largest single cost inside `stage_sfd`.
+// span twice.  The second pass is the largest single cost inside `locate_sfd`.
 // `openuwb::hrp::rx::DemodConfig::cfo_refit_mode` can replace it with one rotation that uses
 // the Stage-2 estimate.  The contract that must hold:
 //   * legacy (default) still runs both fits and both rotations,
@@ -167,9 +167,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
 
-    // The legacy budget would need 2 * initial_chip_budget samples; the real
+    // The legacy budget would need 2 * sfd_prefix_chip_budget samples; the real
     // requirement is smaller because the fused PHR reads raw IQ.
-    const size_t legacy_span = 2 * initial_chip_budget(prof);
+    const size_t legacy_span = 2 * sfd_prefix_chip_budget(prof);
     BOOST_CHECK_LT(res.cfo_refit_span_samples, legacy_span);
     BOOST_CHECK_GT(res.cfo_refit_span_samples, uint64_t(0));
 }
@@ -223,7 +223,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_bad_input_fails_cleanly)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     NsSfdResult ns;
     BOOST_CHECK(
-        !stage_ns_sfd(short_soft, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
+        !locate_nonstandard_sfd(short_soft, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
     // A fabricated NS-SFD beyond the buffer must fail the PHR stage.
     NsSfdResult bad_ns;
     bad_ns.ok = true;
@@ -235,7 +235,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_bad_input_fails_cleanly)
     const std::complex<float> dummy_rx(0.0f, 0.0f);
     TimingResult timing;
     CirResult cir;
-    BOOST_CHECK(!stage_phr_fused_cmf(
+    BOOST_CHECK(!decode_phr_field(
         &dummy_rx, 1, prof, timing, cir, short_soft, bad_ns, phr, scratch,
         t_tpl, t_corr, t_dec, t_dec_ns, phr_syms, 0.0));
 }
@@ -301,7 +301,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_bad_input_fails_cleanly)
     const std::complex<float> dummy_rx(0.0f, 0.0f);
     TimingResult timing;
     CirResult cir;
-    BOOST_CHECK(!stage_payload_fused_cmf(
+    BOOST_CHECK(!decode_payload_field(
         &dummy_rx, 1, prof, timing, cir, short_soft, ns, phr, pay, scratch,
         t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, nullptr, nullptr, nullptr,
         nullptr, nullptr, 0.0));
@@ -351,7 +351,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_soft_retry_only_reported_length)
     uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
     size_t pay_syms = 0;
     std::vector<int8_t> g0p(21, 0), g1p(21, 0);
-    const bool ok = stage_payload_fused_cmf(
+    const bool ok = decode_payload_field(
         rx.data(), rx.size(), prof, timing, cir, prefix_soft, ns, phr, pay,
         scratch, t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, &g0p, &g1p,
         &sub, nullptr, nullptr, 0.0);
@@ -495,14 +495,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_sfo_adaptation)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     tr.measured_period = 1016.0 * (1.0 + 200e-6); // ~13-sample drift over 64 SYNCs
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     const std::complex<float>* sfd_rx =
         scratch.derotated.empty() ? iq.data() : scratch.derotated.data();
     BOOST_REQUIRE(
-        stage_sfd(sfd_rx, iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(sfd_rx, iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.expected_start_sample,
                       tr.preamble_start_sample +
                           std::llround(prof.frame.sync_repetitions * tr.measured_period));
@@ -534,12 +534,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_awgn)
     std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
     BOOST_REQUIRE(
-        stage_timing(iqn.data(), iqn.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iqn.data(), iqn.size(), prof, tmpl, 9984, tr, scratch));
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     const std::complex<float>* sfd_rx =
         scratch.derotated.empty() ? iqn.data() : scratch.derotated.data();
     BOOST_REQUIRE(
-        stage_sfd(sfd_rx, iqn.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(sfd_rx, iqn.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 2.0);
     BOOST_CHECK_GE(sr.metric, 0.40f);
 }
@@ -562,12 +562,12 @@ BOOST_AUTO_TEST_CASE(test_demod_core_p3_sfd_multipath)
     SfdResult sr;
     std::vector<std::complex<float>> tmpl;
     BOOST_REQUIRE(load_cf32(testdata_path("reference_preamble.bin"), tmpl));
-    BOOST_REQUIRE(stage_timing(m.data(), m.size(), prof, tmpl, 9984, tr, scratch));
+    BOOST_REQUIRE(sync_timing(m.data(), m.size(), prof, tmpl, 9984, tr, scratch));
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     const std::complex<float>* sfd_rx =
         scratch.derotated.empty() ? m.data() : scratch.derotated.data();
     BOOST_REQUIRE(
-        stage_sfd(sfd_rx, m.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(sfd_rx, m.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 2.0);
     BOOST_CHECK_GE(sr.metric, 0.40f);
 }

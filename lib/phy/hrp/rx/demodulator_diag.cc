@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "internal/stage_aggregate.h"
-#include "internal/stage_cir_cmf.h"
-#include "internal/execution_plan.h"
+#include "internal/rx_pipeline.h"
+#include "demodulator_internal.h"
+#include "channel/cir_estimator.h"
 
 #include <algorithm>
 #include <chrono>
@@ -11,8 +11,6 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
-#include "demodulator_internal.h"
-// Stage C1 split of demodulator.cc (zero semantic change): see demodulator_internal.h.
 
 namespace openuwb::hrp::rx::demodulator_detail {
 
@@ -22,10 +20,10 @@ namespace openuwb::hrp::rx::demodulator_detail {
 void maybe_diagnose_fir(
     const openuwb::hrp::rx::DemodConfig& profile,
     size_t n,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
-    if (!scratch.diagnose_fir_segments)
+    if (!workspace.diagnose_fir_segments)
         return;
     if (!(res.cir.ok && res.ns_sfd.ok && res.phr.ok && res.payload.ok))
         return;
@@ -46,10 +44,10 @@ void maybe_diagnose_fir(
     }
     detail::SoftFirSegments segments;
     if (!detail::diagnose_softchip_fir_segments(
-            scratch.derotated.data(), n, res.cir.cir_filter_taps.data(),
+            workspace.derotated.data(), n, res.cir.cir_filter_taps.data(),
             tap_count, chip_start, res.cir.soft_chip_count,
             res.cir.samples_per_chip, res.ns_sfd, res.phr,
-            payload_symbols, scratch.corr, segments))
+            payload_symbols, workspace.corr, segments))
         return;
     res.diag_fir_valid = 1;
     res.diag_fir_preamble_us = segments.preamble_us;
@@ -67,3 +65,57 @@ void maybe_diagnose_fir(
 }
 
 } // namespace openuwb::hrp::rx::demodulator_detail
+
+namespace openuwb::hrp::rx {
+
+void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payload_sub,
+                                   int64_t window_start,
+                                   const DemodWorkspace* workspace,
+                                   DemodDiagnostics* diag) {
+
+    res.stage_payload_soft_us = payload_sub.soft_us;
+    res.stage_payload_viterbi_us = payload_sub.viterbi_us;
+    res.stage_payload_rs_us = payload_sub.rs_us;
+    res.stage_payload_crc_us = payload_sub.crc_us;
+    res.stage_payload_other_us = payload_sub.other_us;
+    res.stage_payload_derotate_us = payload_sub.other_derotate_us;
+    res.stage_payload_fused_calls = payload_sub.fused_calls;
+    res.stage_payload_legacy_calls = payload_sub.legacy_calls;
+    // Stage B4 diagnostics export (single point covering every exit path):
+    // counters come from the resident workspace copy; peak trains are copied
+    // from the resident workspace buffers and rebased exactly as the former
+    // TimingResult::peak_samples were.
+    if (diag && workspace) {
+        diag->timing = workspace->timing_diag;
+        diag->telemetry = workspace->telemetry;
+        diag->timing.peak_samples = workspace->peaks;
+        diag->timing.peak_metrics = workspace->peak_values;
+        diag->timing.peak_corr = workspace->peak_corr;
+        if (window_start != 0 && res.timing.ok) {
+            for (auto& p : diag->timing.peak_samples)
+                p += window_start;
+        }
+    }
+    if (window_start == 0)
+        return;
+    if (res.timing.ok) {
+        res.timing.preamble_start_sample += window_start;
+        res.timing.preamble_start_uncropped += window_start;
+    }
+    if (res.cfo.ok) {
+        res.cfo.fit_first_peak_sample += window_start;
+        res.cfo.fit_last_peak_sample += window_start;
+    }
+    if (res.sfd.ok) {
+        res.sfd.sfd_start_sample += window_start;
+        res.sfd.sfd_end_sample += window_start;
+    }
+    if (res.sfd_initial_predicted_sample >= 0)
+        res.sfd_initial_predicted_sample += window_start;
+    if (res.sfd_bootstrap_detected_sample >= 0)
+        res.sfd_bootstrap_detected_sample += window_start;
+    if (res.cir.ok)
+        res.cir.first_path_sample += window_start;
+}
+
+} // namespace openuwb::hrp::rx

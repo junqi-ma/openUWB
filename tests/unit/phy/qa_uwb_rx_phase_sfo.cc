@@ -1,4 +1,5 @@
-#include "sync/cfo_estimator.h"
+#include "channel/cir_estimator.h"
+#include <openuwb/phy/hrp/rx/demod_scratch.h>
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Independent QA for the PHR pilot phase/CFO refinement and the 8-phase

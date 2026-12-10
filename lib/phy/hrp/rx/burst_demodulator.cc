@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "internal/stage_aggregate.h"
-#include "internal/stage_cir_cmf.h"
+#include "internal/rx_pipeline.h"
+#include "demodulator_internal.h"
+#include "bpm/bpm_correlator.h"
+#include "channel/cir_estimator.h"
+#include "fec/frame_decoder.h"
+#include "sync/cfo_estimator.h"
+#include "sync/sfd_locator.h"
 #include "internal/execution_plan.h"
 
 #include <algorithm>
@@ -11,12 +16,10 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
-#include "demodulator_internal.h"
-// Stage C1 split of demodulator.cc (zero semantic change): see demodulator_internal.h.
 
 namespace openuwb::hrp::rx {
 
-void DemodScratch::reserve(size_t n)
+void DemodWorkspace::reserve(size_t n)
 {
     work.reserve(n);
     derotated.reserve(n);
@@ -49,37 +52,37 @@ void DemodScratch::reserve(size_t n)
     cached_seq.pcode.reserve(openuwb::hrp::kHrpIpatovLength);
     cached_seq.sfd_seq.reserve(64);
     cached_seq.sampled_pcode.reserve(2 * openuwb::hrp::kHrpChipsPerSymbol);
-    fused.pn.reserve(8 * 2048);
-    fused.kernel.templates.reserve(
-        rxfusion::kBlockSymbols * (rxfusion::kMaxTapCount +
-                                   rxfusion::kSamplesPerChip *
-                                       (rxfusion::kChipsPerBurst - 1)));
-    fused.g0.reserve(2048);
-    fused.g1.reserve(2048);
-    fused.decode.rx_bits.reserve(2 * (21 + 2048));
-    fused.decode.decoded.reserve(21 + 2048);
-    fused.decode.rs_cw.reserve(2048);
-    fused.decode.psdu_bits.reserve(8 * 256);
-    fused.decode.llr0_joint.reserve(21 + 2048);
-    fused.decode.llr1_joint.reserve(21 + 2048);
-    fused_phr.pn.reserve(rxfusion::kPhrSymbols *
-                         rxfusion::kPhrChipsPerBurst);
-    fused_phr.g0.reserve(rxfusion::kPhrSymbols);
-    fused_phr.g1.reserve(rxfusion::kPhrSymbols);
-    fused_phr.kernel.templates.reserve(
-        rxfusion::kBlockSymbols *
-        (rxfusion::kMaxTapCount +
-         rxfusion::kSamplesPerChip *
-             (rxfusion::kPhrChipsPerBurst - 1)));
-    frac_cir_bank.reserve(kSfoPhaseBins * rxfusion::kMaxTapCount);
-    fused.metrics2.m0.reserve(2048);
-    fused.metrics2.m1.reserve(2048);
-    fused.biorth_m0.reserve(2048);
-    fused.biorth_m1.reserve(2048);
-    fused_phr.metrics2.m0.reserve(rxfusion::kPhrSymbols);
-    fused_phr.metrics2.m1.reserve(rxfusion::kPhrSymbols);
-    fused_phr.metrics2.z0.reserve(rxfusion::kPhrSymbols);
-    fused_phr.metrics2.z1.reserve(rxfusion::kPhrSymbols);
+    bpm_payload.pn.reserve(8 * 2048);
+    bpm_payload.kernel.templates.reserve(
+        kBlockSymbols * (kMaxTapCount +
+                                   kSamplesPerChip *
+                                       (kChipsPerBurst - 1)));
+    bpm_payload.g0.reserve(2048);
+    bpm_payload.g1.reserve(2048);
+    bpm_payload.decode.rx_bits.reserve(2 * (21 + 2048));
+    bpm_payload.decode.decoded.reserve(21 + 2048);
+    bpm_payload.decode.rs_cw.reserve(2048);
+    bpm_payload.decode.psdu_bits.reserve(8 * 256);
+    bpm_payload.decode.llr0_joint.reserve(21 + 2048);
+    bpm_payload.decode.llr1_joint.reserve(21 + 2048);
+    bpm_phr.pn.reserve(kPhrSymbols *
+                         kPhrChipsPerBurst);
+    bpm_phr.g0.reserve(kPhrSymbols);
+    bpm_phr.g1.reserve(kPhrSymbols);
+    bpm_phr.kernel.templates.reserve(
+        kBlockSymbols *
+        (kMaxTapCount +
+         kSamplesPerChip *
+             (kPhrChipsPerBurst - 1)));
+    frac_cir_bank.reserve(kSfoPhaseBins * kMaxTapCount);
+    bpm_payload.metrics2.m0.reserve(2048);
+    bpm_payload.metrics2.m1.reserve(2048);
+    bpm_payload.biorth_m0.reserve(2048);
+    bpm_payload.biorth_m1.reserve(2048);
+    bpm_phr.metrics2.m0.reserve(kPhrSymbols);
+    bpm_phr.metrics2.m1.reserve(kPhrSymbols);
+    bpm_phr.metrics2.z0.reserve(kPhrSymbols);
+    bpm_phr.metrics2.z1.reserve(kPhrSymbols);
 }
 
 using StageClock = demodulator_detail::StageClock;
@@ -92,7 +95,7 @@ namespace {
 
 struct PrefixPhrAttempt {
     size_t prefix_chips = 0;
-    bool phr_fused_used = false;
+    bool phr_bpm_used = false;
 };
 
 bool run_prefix_cir_ns_sfd_and_phr(
@@ -100,28 +103,28 @@ bool run_prefix_cir_ns_sfd_and_phr(
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     StageClock& clock,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res,
     PrefixPhrAttempt& out)
 {
-    const std::vector<int8_t>& nsfd_seq = scratch.cached_seq.sfd_seq;
-    const size_t prefix_budget = fused_phr_prefix_budget(profile);
-    bool ok = stage_softchips_from_cir(scratch.derotated.data(), n, profile,
-                                       res.timing, res.cir, scratch,
+    const std::vector<int8_t>& nsfd_seq = workspace.cached_seq.sfd_seq;
+    const size_t prefix_budget = phr_prefix_chip_budget(profile);
+    bool ok = filter_softchips_from_cir(workspace.derotated.data(), n, profile,
+                                       res.timing, res.cir, workspace,
                                        prefix_budget, 0);
     clock.add_elapsed(res.stage_cir_us, res.stage_total_us);
     out.prefix_chips = res.cir.soft_chip_count;
     if (ok) {
-        ok = stage_ns_sfd(scratch.soft_chips, profile, nsfd_seq,
-                          openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, scratch);
+        ok = locate_nonstandard_sfd(workspace.soft_chips, profile, nsfd_seq,
+                          openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, workspace);
         clock.lap(res.stage_ns_sfd_us, res.stage_total_us);
     }
-    out.phr_fused_used = false;
+    out.phr_bpm_used = false;
     if (ok) {
         const bool supported =
-            !res.cir.cir_filter_taps.empty() && scratch.softchip.prepared;
+            !res.cir.cir_filter_taps.empty() && workspace.softchip.prepared;
         if (supported) {
-            ++scratch.telemetry.stage_phr_fused_attempts;
+            ++workspace.telemetry.phr_bpm_attempts;
             uint64_t phr_template_us = 0;
             uint64_t phr_correlate_us = 0;
             uint64_t phr_decode_us = 0;
@@ -129,22 +132,22 @@ bool run_prefix_cir_ns_sfd_and_phr(
             size_t phr_symbols = 0;
             const double cfo_w_rad =
                 2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
-            const bool fused_ok = stage_phr_fused_cmf(
+            const bool bpm_ok = decode_phr_field(
                 rx, n, profile, res.timing,
-                res.cir, scratch.soft_chips, res.ns_sfd, res.phr,
-                scratch, phr_template_us, phr_correlate_us,
+                res.cir, workspace.soft_chips, res.ns_sfd, res.phr,
+                workspace, phr_template_us, phr_correlate_us,
                 phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
-            scratch.telemetry.stage_phr_fused_template_us += phr_template_us;
-            scratch.telemetry.stage_phr_fused_correlate_us += phr_correlate_us;
-            scratch.telemetry.stage_phr_fused_decode_us += phr_decode_us;
-            scratch.telemetry.stage_phr_fused_decode_ns += phr_decode_ns;
-            scratch.telemetry.stage_phr_fused_symbols =
+            workspace.telemetry.phr_bpm_template_us += phr_template_us;
+            workspace.telemetry.phr_bpm_correlate_us += phr_correlate_us;
+            workspace.telemetry.phr_bpm_decode_us += phr_decode_us;
+            workspace.telemetry.phr_bpm_decode_ns += phr_decode_ns;
+            workspace.telemetry.phr_bpm_symbols =
                 static_cast<uint32_t>(phr_symbols);
             clock.lap(res.stage_phr_us, res.stage_total_us);
-            if (fused_ok && res.phr.ok) {
-                out.phr_fused_used = true;
+            if (bpm_ok && res.phr.ok) {
+                out.phr_bpm_used = true;
             } else {
-                ++scratch.telemetry.stage_phr_fused_fallbacks;
+                ++workspace.telemetry.phr_bpm_fallbacks;
                 ok = false;
             }
         } else {
@@ -154,64 +157,64 @@ bool run_prefix_cir_ns_sfd_and_phr(
     return ok;
 }
 
-enum class FusedPayloadOutcome {
+enum class PayloadDecodeOutcome {
     NotRun,
     Succeeded,
     FailedToFallback,
 };
 
-FusedPayloadOutcome try_fused_payload_decode(
+PayloadDecodeOutcome try_decode_payload_field(
     const std::complex<float>* rx,
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
-    bool phr_fused_used,
+    bool phr_bpm_used,
     StageClock& clock,
     PayloadSubTimers& payload_sub,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     DemodResult& res)
 {
-    const bool fused_supported =
+    const bool payload_bpm_supported =
         !res.cir.cir_filter_taps.empty() &&
-        scratch.softchip.prepared;
-    if (!fused_supported)
-        return FusedPayloadOutcome::NotRun;
+        workspace.softchip.prepared;
+    if (!payload_bpm_supported)
+        return PayloadDecodeOutcome::NotRun;
 
-    ++scratch.telemetry.stage_fused_attempts;
-    uint64_t fused_template_us = 0;
-    uint64_t fused_correlate_us = 0;
-    uint64_t fused_decode_us = 0;
-    uint64_t fused_decode_ns = 0;
-    size_t fused_symbols = 0;
+    ++workspace.telemetry.payload_bpm_attempts;
+    uint64_t template_us = 0;
+    uint64_t correlate_us = 0;
+    uint64_t decode_us = 0;
+    uint64_t decode_ns = 0;
+    size_t symbols = 0;
     const std::vector<int8_t>* cached_g0 =
-        (phr_fused_used && scratch.fused_phr.decisions_valid)
-            ? &scratch.fused_phr.g0
+        (phr_bpm_used && workspace.bpm_phr.decisions_valid)
+            ? &workspace.bpm_phr.g0
             : nullptr;
     const std::vector<int8_t>* cached_g1 =
-        (phr_fused_used && scratch.fused_phr.decisions_valid)
-            ? &scratch.fused_phr.g1
+        (phr_bpm_used && workspace.bpm_phr.decisions_valid)
+            ? &workspace.bpm_phr.g1
             : nullptr;
     const double cfo_w_rad =
         2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
-    const bool fused_ok = stage_payload_fused_cmf(
+    const bool bpm_ok = decode_payload_field(
         rx, n, profile, res.timing, res.cir,
-        scratch.soft_chips, res.ns_sfd, res.phr, res.payload,
-        scratch, fused_template_us, fused_correlate_us,
-        fused_decode_us, fused_decode_ns, fused_symbols,
+        workspace.soft_chips, res.ns_sfd, res.phr, res.payload,
+        workspace, template_us, correlate_us,
+        decode_us, decode_ns, symbols,
         cached_g0, cached_g1, &payload_sub, nullptr,
         nullptr, cfo_w_rad);
-    scratch.telemetry.stage_fused_template_us += fused_template_us;
-    scratch.telemetry.stage_fused_correlate_us += fused_correlate_us;
-    scratch.telemetry.stage_fused_decode_us += fused_decode_us;
-    scratch.telemetry.stage_fused_decode_ns += fused_decode_ns;
-    scratch.telemetry.stage_fused_symbols = static_cast<uint32_t>(fused_symbols);
+    workspace.telemetry.payload_bpm_template_us += template_us;
+    workspace.telemetry.payload_bpm_correlate_us += correlate_us;
+    workspace.telemetry.payload_bpm_decode_us += decode_us;
+    workspace.telemetry.payload_bpm_decode_ns += decode_ns;
+    workspace.telemetry.payload_bpm_symbols = static_cast<uint32_t>(symbols);
     clock.lap(res.stage_payload_us, res.stage_total_us);
-    if (fused_ok && res.payload.fcs_pass) {
+    if (bpm_ok && res.payload.fcs_pass) {
         res.status = DemodStatus::Success;
-        demodulator_detail::maybe_diagnose_fir(profile, n, scratch, res);
-        return FusedPayloadOutcome::Succeeded;
+        demodulator_detail::maybe_diagnose_fir(profile, n, workspace, res);
+        return PayloadDecodeOutcome::Succeeded;
     }
-    ++scratch.telemetry.stage_fused_fallbacks;
-    return FusedPayloadOutcome::FailedToFallback;
+    ++workspace.telemetry.payload_bpm_fallbacks;
+    return PayloadDecodeOutcome::FailedToFallback;
 }
 
 } // namespace
@@ -223,7 +226,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
                                   int64_t predicted_start,
                                   int64_t window_start,
                                   const std::vector<std::complex<float>>& template_wf,
-                                  DemodScratch& scratch,
+                                  DemodWorkspace& workspace,
                                   DemodDiagnostics* diag)
 {
     DemodResult res;
@@ -233,7 +236,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     res.sync_strategy = profile.timing.sync_strategy;
     // The fused PHR decisions are packet-scoped; never let the joint payload
     // Viterbi consume a previous packet's cache.
-    scratch.begin_packet();
+    workspace.begin_packet();
 
     // predicted_start is ABSOLUTE.  The core stages index rx as a 0-based
     // window buffer, so seed with the window-relative position.  All stage
@@ -248,7 +251,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // parent lap interval.
     PayloadSubTimers payload_sub;
     auto rebase = [&]() {
-        finalize_demod_result(res, payload_sub, window_start, &scratch, diag);
+        finalize_demod_result(res, payload_sub, window_start, &workspace, diag);
     };
 
     // Per-stage wall-clock timing.  `tick` advances a lap clock; each lap
@@ -257,11 +260,11 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     StageClock clock;
 
     // Stage 1: timing (seed = rel_seed if inside this window, else -1)
-    const bool t_ok = stage_timing(rx, n, profile, template_wf, rel_seed,
-                                   res.timing, scratch);
+    const bool t_ok = sync_timing(rx, n, profile, template_wf, rel_seed,
+                                   res.timing, workspace);
     clock.lap(res.stage_timing_us, res.stage_total_us);
-    res.stage_timing_coarse_us = scratch.timing_diag.coarse_search_us;
-    res.stage_timing_fine_track_us = scratch.timing_diag.fine_track_us;
+    res.stage_timing_coarse_us = workspace.timing_diag.coarse_search_us;
+    res.stage_timing_fine_track_us = workspace.timing_diag.fine_track_us;
     if (!t_ok) {
         res.status = DemodStatus::TimingFailed;
         rebase();
@@ -269,14 +272,14 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     }
     SyncBootstrapState sync_state;
     if (!demodulator_detail::run_initial_cfo_and_bootstrap_sfd(
-            rx, n, profile, template_wf, clock, scratch, res, sync_state)) {
+            rx, n, profile, template_wf, clock, workspace, res, sync_state)) {
         rebase();
         return res;
     }
 
     if (!demodulator_detail::anchor_and_verify_final_sfd(
             rx, n, profile, template_wf,
-            sync_state, clock, scratch, res)) {
+            sync_state, clock, workspace, res)) {
         rebase();
         return res;
     }
@@ -294,7 +297,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // the raw frame and the rotation ranges above no longer need to cover the
     // preamble for it.
     if (!estimate_cir(rx, n, profile, res.timing,
-                      scratch.cached_seq.pcode, res.cir, scratch,
+                      workspace.cached_seq.pcode, res.cir, workspace,
                       res.cfo.cfo_hz)) {
         clock.lap(res.stage_cir_us, res.stage_total_us);
         res.status = DemodStatus::CirFailed;
@@ -313,12 +316,12 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // (Bypass uses the 1-tap strongest-path CMF specialization).
     PrefixPhrAttempt prefix_phr;
     bool ok = run_prefix_cir_ns_sfd_and_phr(
-        rx, n, profile, clock, scratch, res, prefix_phr);
+        rx, n, profile, clock, workspace, res, prefix_phr);
     if (ok) {
-        const FusedPayloadOutcome fused_outcome = try_fused_payload_decode(
-            rx, n, profile, prefix_phr.phr_fused_used, clock, payload_sub,
-            scratch, res);
-        if (fused_outcome == FusedPayloadOutcome::Succeeded) {
+        const PayloadDecodeOutcome payload_outcome = try_decode_payload_field(
+            rx, n, profile, prefix_phr.phr_bpm_used, clock, payload_sub,
+            workspace, res);
+        if (payload_outcome == PayloadDecodeOutcome::Succeeded) {
             rebase();
             return res;
         }

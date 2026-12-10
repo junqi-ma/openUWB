@@ -28,7 +28,7 @@
 
 #include "bpm/bpm_simd_kernels.h"
 #include <openuwb/support/kernel_backend.h>
-#include "internal/stage_cir_cmf.h"
+#include "bpm/bpm_simd_kernels.h"
 #include "sync/timing_sync.h"
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
@@ -707,7 +707,7 @@ int main(int argc, char** argv)
         };
         bench_dot("dot_fixed52 (payload CMF)",
                   [&](const cf* p) {
-                      return openuwb::hrp::rx::rxfusion::dot_fixed52(p,
+                      return openuwb::hrp::rx::dot_fixed52(p,
                                                                    t52.data());
                   },
                   [&](const cf* p) { return dot_fixed52_avx512(p, t52.data()); },

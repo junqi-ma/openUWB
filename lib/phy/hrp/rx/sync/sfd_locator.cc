@@ -3,11 +3,11 @@
 // Stage-3 SFD engine (R1): template preparation, the full-rate window search
 // and the low-SNR discrete integer-symbol grid.  Split out of
 // uwb_demod_cfo_sfd.cc on 2026-11-24 as a mechanical move of the previous
-// stage_sfd() body plus three planned edits:
+// locate_sfd() body plus three planned edits:
 //   S1  one coherent weighted soft polarity check for both call sites,
 //   S2  the 0.008 discrete-grid peak floor also opens the low-floor window
 //       path,
-//   S3  zero-allocation discrete grid (flat scratch slices) and a
+//   S3  zero-allocation discrete grid (flat workspace slices) and a
 //       batch-derived sliding window energy.
 #include "sfd_locator.h"
 #include "timing_sync.h"
@@ -87,7 +87,7 @@ inline void sample_power_series(const std::complex<float>* x, size_t count,
         out[i] = f[2 * i] * f[2 * i] + f[2 * i + 1] * f[2 * i + 1];
 }
 
-// Everything stage_sfd() needs from the SFD template build: the correlation
+// Everything locate_sfd() needs from the SFD template build: the correlation
 // tap set, its length and the fast-path normalization.
 struct SfdFilterPrep {
     const std::complex<float>* sfd_tmpl = nullptr;
@@ -101,13 +101,13 @@ struct SfdFilterPrep {
 
 // Build (or reuse) the SFD template: kron(sfd_sequence, preamble_waveform),
 // then L2-normalize — same as MATLAB refineTimingWithNsSfd.  The fast path
-// caches the normalized template in scratch across packets; the legacy path
-// keeps constructing it in scratch.corr exactly as before.  Returns false on
+// caches the normalized template in workspace across packets; the legacy path
+// keeps constructing it in workspace.corr exactly as before.  Returns false on
 // the same inputs the original inline block rejected.
 bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym,
                         const std::vector<std::complex<float>>& template_wf,
                         const std::vector<int8_t>& sfd_sequence,
-                        DemodScratch& scratch, SfdFilterPrep& out)
+                        DemodWorkspace& workspace, SfdFilterPrep& out)
 {
     out = SfdFilterPrep{};
     const size_t len = sfd_sequence.size();
@@ -117,39 +117,39 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
     float sfd_scale = 1.0f;
 
     const auto* sparse_tmpl =
-        detail::prepare_sparse_sync_template(profile, sym, scratch);
+        detail::prepare_sparse_sync_template(profile, sym, workspace);
     if (!sparse_tmpl && template_wf.size() < sym)
         return false;
     constexpr bool fast = true;
     if (!sparse_tmpl &&
-        (!scratch.real_sync_template.is_real ||
-         scratch.real_sync_template.length != sym)) {
-        build_real_sync_template(template_wf, scratch.real_sync_template);
+        (!workspace.real_sync_template.is_real ||
+         workspace.real_sync_template.length != sym)) {
+        build_real_sync_template(template_wf, workspace.real_sync_template);
     }
     const bool use_real_sfd_fast =
-        sparse_tmpl || scratch.real_sync_template.is_real;
+        sparse_tmpl || workspace.real_sync_template.is_real;
     {
         float sfd_norm_sq = 0.0f;
         for (int8_t s : sfd_sequence)
             sfd_norm_sq += static_cast<float>(s * s);
         const float energy = sparse_tmpl
             ? sparse_tmpl->code_energy
-            : scratch.real_sync_template.energy;
+            : workspace.real_sync_template.energy;
         if (sfd_norm_sq > 0.0f && energy > 0.0f)
             sfd_scale = 1.0f / std::sqrt(sfd_norm_sq * energy);
     }
 
     if (!use_real_sfd_fast) {
         const uint64_t key = sfd_template_key(template_wf, sfd_sequence);
-        if (key != scratch.sfd_template_key ||
-            scratch.sfd_template.size() != len * sym) {
+        if (key != workspace.sfd_template_key ||
+            workspace.sfd_template.size() != len * sym) {
             build_sfd_template(template_wf, sfd_sequence,
-                                      scratch.sfd_template);
-            scratch.sfd_template_key =
-                (scratch.sfd_template.size() == len * sym) ? key : 0;
+                                      workspace.sfd_template);
+            workspace.sfd_template_key =
+                (workspace.sfd_template.size() == len * sym) ? key : 0;
         }
-        sfd_tmpl = scratch.sfd_template.data();
-        sfd_len = scratch.sfd_template.size();
+        sfd_tmpl = workspace.sfd_template.data();
+        sfd_len = workspace.sfd_template.size();
         if (sfd_len == 0)
             return false;
     }
@@ -161,32 +161,32 @@ bool prepare_sfd_filter(const openuwb::hrp::rx::DemodConfig& profile, size_t sym
     out.use_real_sfd_fast = use_real_sfd_fast;
     out.sparse_tmpl = sparse_tmpl;
     out.real_taps = use_real_sfd_fast && !sparse_tmpl
-        ? scratch.real_sync_template.taps_dup.data()
+        ? workspace.real_sync_template.taps_dup.data()
         : nullptr;
     return true;
 }
 
 } // namespace
 
-bool stage_sfd(const std::complex<float>* rx,
+bool locate_sfd(const std::complex<float>* rx,
                size_t n,
                const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
                SfdResult& out,
-               DemodScratch& scratch,
+               DemodWorkspace& workspace,
                const std::function<void(size_t, size_t)>& ensure_derotated)
 {
     out = SfdResult{};
     if (sfd_sequence.empty() ||
-        (scratch.peaks.empty() && timing.detected_peaks == 0) ||
+        (workspace.peaks.empty() && timing.detected_peaks == 0) ||
         template_wf.empty())
         return false;
     const size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
 
     SfdFilterPrep prep;
-    if (!prepare_sfd_filter(profile, sym, template_wf, sfd_sequence, scratch,
+    if (!prepare_sfd_filter(profile, sym, template_wf, sfd_sequence, workspace,
                             prep))
         return false;
     const size_t len = prep.len;
@@ -226,7 +226,7 @@ bool stage_sfd(const std::complex<float>* rx,
     if (sparse_tmpl) {
         sync_energy = static_cast<double>(sparse_tmpl->code_energy);
     } else if (use_real_sfd_fast) {
-        sync_energy = static_cast<double>(scratch.real_sync_template.energy);
+        sync_energy = static_cast<double>(workspace.real_sync_template.energy);
     } else {
         for (size_t i = 0; i < sym; ++i)
             sync_energy += static_cast<double>(std::norm(template_wf[i]));
@@ -320,13 +320,13 @@ bool stage_sfd(const std::complex<float>* rx,
         float* on_pwr = nullptr;
         if (!par_only && lag_count > 1) {
             const size_t nb = lag_count - 1;
-            scratch.energy.resize(2 * nb);
-            off_pwr = scratch.energy.data();
+            workspace.energy.resize(2 * nb);
+            off_pwr = workspace.energy.data();
             on_pwr = off_pwr + nb;
             sample_power_series(rx + j_lo, nb, off_pwr);
             sample_power_series(rx + j_lo + sfd_len, nb, on_pwr);
         }
-        scratch.metric.resize(lag_count);
+        workspace.metric.resize(lag_count);
         auto score_lag = [&](size_t lag, std::complex<float> corr, bool coarse) {
             const size_t j = j_lo + lag;
             if (!par_only && lag > 0)
@@ -337,7 +337,7 @@ bool stage_sfd(const std::complex<float>* rx,
                 ++out.fine_correlations;
             const float metric = par_only ? std::norm(corr)
                 : detail::normalized_correlation_power(corr, pwr);
-            scratch.metric[lag] = metric;
+            workspace.metric[lag] = metric;
             if (metric > window_best) {
                 window_best = metric;
                 window_best_j = j;
@@ -345,12 +345,12 @@ bool stage_sfd(const std::complex<float>* rx,
         };
         if (use_real_sfd_fast) {
             const size_t fold_len = lag_count - 1 + sym;
-            if (scratch.sfd_folded.size() < fold_len)
-                scratch.sfd_folded.resize(fold_len);
+            if (workspace.sfd_folded.size() < fold_len)
+                workspace.sfd_folded.resize(fold_len);
             fold_sfd_window(rx + j_lo, sym, sfd_sequence.data(), len,
-                                   fold_len, scratch.sfd_folded.data());
+                                   fold_len, workspace.sfd_folded.data());
             sync_filter.for_each_lag(
-                scratch.sfd_folded.data(), lag_count,
+                workspace.sfd_folded.data(), lag_count,
                 [&](size_t lag, std::complex<float> corr, bool batch) {
                     score_lag(lag, par_only ? corr : corr * sfd_scale, batch);
                 });
@@ -366,17 +366,17 @@ bool stage_sfd(const std::complex<float>* rx,
         if (par_only) {
             const MatchedFilterPeak peak{window_best_j - j_lo, window_best, {}};
             window_passed = raw_lag_par_passes(
-                scratch.metric.data(), lag_count, peak, 12, 16, raw_par_min,
+                workspace.metric.data(), lag_count, peak, 12, 16, raw_par_min,
                 par_only) &&
                 polarity_ok(static_cast<int64_t>(window_best_j));
         } else if (!window_passed && window_best >= kSfdGridPeakFloor &&
-                   scratch.metric.size() == (j_end - j_lo + 1)) {
+                   workspace.metric.size() == (j_end - j_lo + 1)) {
             const size_t best_off = window_best_j - j_lo;
             double bg_sum = 0.0;
             size_t bg_cnt = 0;
-            for (size_t idx = 0; idx < scratch.metric.size(); ++idx) {
+            for (size_t idx = 0; idx < workspace.metric.size(); ++idx) {
                 if (idx + 12 < best_off || idx > best_off + 12) {
-                    bg_sum += static_cast<double>(scratch.metric[idx]);
+                    bg_sum += static_cast<double>(workspace.metric[idx]);
                     ++bg_cnt;
                 }
             }
@@ -514,16 +514,16 @@ bool stage_sfd(const std::complex<float>* rx,
                 if (chi > clo)
                     ensure_derotated(clo, chi);
             }
-            // Phase-0 flat scratch: up to 8 per-delta slices of n_sym_slots,
+            // Phase-0 flat workspace: up to 8 per-delta slices of n_sym_slots,
             // sized once per pass so a warm packet allocates nothing.
-            scratch.sfd_grid_sym_corr.resize(8 * n_sym_slots);
-            scratch.sfd_grid_sym_valid.resize(8 * n_sym_slots);
+            workspace.sfd_grid_sym_corr.resize(8 * n_sym_slots);
+            workspace.sfd_grid_sym_valid.resize(8 * n_sym_slots);
             if (!par_only)
-                scratch.sfd_grid_sym_pwr.resize(8 * n_sym_slots);
+                workspace.sfd_grid_sym_pwr.resize(8 * n_sym_slots);
             std::complex<float>* const grid_corr =
-                scratch.sfd_grid_sym_corr.data();
-            float* const grid_pwr = scratch.sfd_grid_sym_pwr.data();
-            uint8_t* const grid_valid = scratch.sfd_grid_sym_valid.data();
+                workspace.sfd_grid_sym_corr.data();
+            float* const grid_pwr = workspace.sfd_grid_sym_pwr.data();
+            uint8_t* const grid_valid = workspace.sfd_grid_sym_valid.data();
             std::array<uint8_t, 8> sym_built{};
             std::array<int64_t, 8> delta_value{};
             size_t n_delta = 0;
@@ -748,22 +748,22 @@ bool stage_sfd(const std::complex<float>* rx,
     return true;
 }
 
-bool stage_sfd(const std::complex<float>* rx,
+bool locate_sfd(const std::complex<float>* rx,
                size_t n,
                const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
                SfdResult& out,
-               DemodScratch& scratch,
+               DemodWorkspace& workspace,
                const std::function<void()>& prepare_grid)
 {
     // Thin forwarder: the legacy callback ran once, lazily, right before the
     // first discrete-grid pass.  Bridge it to the range-aware callback by
     // firing it on that first request.
     if (!prepare_grid)
-        return stage_sfd(rx, n, profile, timing, sfd_sequence, template_wf, out,
-                         scratch, std::function<void(size_t, size_t)>{});
+        return locate_sfd(rx, n, profile, timing, sfd_sequence, template_wf, out,
+                         workspace, std::function<void(size_t, size_t)>{});
     bool prepared = false;
     const std::function<void(size_t, size_t)> ensure_derotated =
         [&](size_t, size_t) {
@@ -772,8 +772,180 @@ bool stage_sfd(const std::complex<float>* rx,
             prepared = true;
             prepare_grid();
         };
-    return stage_sfd(rx, n, profile, timing, sfd_sequence, template_wf, out,
-                     scratch, ensure_derotated);
+    return locate_sfd(rx, n, profile, timing, sfd_sequence, template_wf, out,
+                     workspace, ensure_derotated);
+}
+
+
+std::pair<size_t, size_t> compute_sfd_search_range(
+    size_t n,
+    const TimingResult& timing,
+    size_t preamble_repetitions,
+    size_t sfd_len,
+    size_t sym,
+    bool include_grid)
+{
+    const double period = timing.measured_period > 0.0
+        ? timing.measured_period : static_cast<double>(sym);
+    const int64_t expected = timing.preamble_start_sample +
+        std::llround(static_cast<double>(preamble_repetitions) * period);
+    const int64_t half_span = include_grid
+        ? std::llround(kSfdGridHalf * period) + kSfdNarrowHalf
+        : std::llround(kSfdSymbolOffsets * period) + kSfdNarrowHalf;
+    const int64_t lo = std::max<int64_t>(0, expected - half_span);
+    const int64_t hi = std::min<int64_t>(
+        static_cast<int64_t>(n),
+        expected + half_span + static_cast<int64_t>(sfd_len));
+    if (hi <= lo)
+        return { 0, 0 };
+    return { static_cast<size_t>(lo), static_cast<size_t>(hi) };
+}
+
+bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
+                  const openuwb::hrp::rx::DemodConfig& profile,
+                  const std::vector<int8_t>& sfd_sequence,
+                  size_t chips_per_symbol,
+                  NsSfdResult& out,
+                  DemodWorkspace& workspace)
+{
+    out = NsSfdResult{};
+    if (soft_chips.empty() || sfd_sequence.empty() || chips_per_symbol == 0)
+        return false;
+
+    // spread = kron(sfd_sequence, spread_code); both real ternary -> real.
+    const char* cur_mode = profile.frame.sfd_mode.c_str();
+    if (workspace.cached_seq.code_index != profile.frame.code_index ||
+        workspace.cached_seq.sfd_mode != cur_mode ||
+        workspace.cached_seq.sampled_pcode.empty()) {
+        workspace.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
+    }
+    if (workspace.cached_seq.sfd_seq != sfd_sequence ||
+        workspace.cached_seq.ns_sfd_sparse.empty()) {
+        workspace.cached_seq.sfd_seq = sfd_sequence;
+        workspace.cached_seq.ns_sfd_sparse.clear();
+        const std::vector<int8_t>& sc = workspace.cached_seq.sampled_pcode;
+        workspace.cached_seq.ns_sfd_total_chips = sfd_sequence.size() * sc.size();
+        for (size_t i = 0; i < sfd_sequence.size(); ++i) {
+            const int8_t si = sfd_sequence[i];
+            if (si == 0) continue;
+            for (size_t j = 0; j < sc.size(); ++j) {
+                const int8_t pj = sc[j];
+                if (pj == 0) continue;
+                const int8_t val = static_cast<int8_t>(si * pj);
+                workspace.cached_seq.ns_sfd_sparse.push_back({ static_cast<uint32_t>(i * sc.size() + j), val });
+            }
+        }
+        workspace.cached_seq.ns_sfd_norm = std::sqrt(static_cast<float>(workspace.cached_seq.ns_sfd_sparse.size()));
+    }
+
+    const size_t sfd_len = sfd_sequence.size() * chips_per_symbol;
+    const int64_t expected =
+        static_cast<int64_t>(profile.frame.sync_repetitions) *
+        static_cast<int64_t>(chips_per_symbol);
+    const int64_t half = 8;
+    const int64_t lo = std::max<int64_t>(0, expected - half);
+    const int64_t hi = std::min<int64_t>(
+        static_cast<int64_t>(soft_chips.size()) - static_cast<int64_t>(sfd_len),
+        expected + half);
+    if (hi < lo)
+        return false;
+
+    const size_t lag_count = static_cast<size_t>(hi - lo + 1);
+    std::array<float, 2 * half + 1> lag_powers{};
+    float best = -1.0f;
+    size_t best_idx = 0;
+    int64_t best_k = lo;
+    int pol = 1;
+
+    if (chips_per_symbol == workspace.cached_seq.sampled_pcode.size() &&
+        workspace.cached_seq.ns_sfd_total_chips == sfd_len &&
+        !workspace.cached_seq.ns_sfd_sparse.empty()) {
+        const float spread_norm = workspace.cached_seq.ns_sfd_norm;
+        double win_energy = 0.0;
+        for (size_t i = 0; i < sfd_len; ++i) {
+            const double v = static_cast<double>(
+                soft_chips[static_cast<size_t>(lo + static_cast<int64_t>(i))]);
+            win_energy += v * v;
+        }
+        if (!std::isfinite(win_energy) || win_energy < 0.0)
+            return false;
+
+        for (int64_t k = lo; k <= hi; ++k) {
+            if (k > lo) {
+                const double v_in = static_cast<double>(
+                    soft_chips[static_cast<size_t>(k + static_cast<int64_t>(sfd_len) - 1)]);
+                const double v_out = static_cast<double>(
+                    soft_chips[static_cast<size_t>(k - 1)]);
+                win_energy += v_in * v_in - v_out * v_out;
+                if (!std::isfinite(win_energy))
+                    return false;
+            }
+            const float seg_norm = std::sqrt(std::max(0.0, win_energy));
+            float corr = 0.0f;
+            for (const auto& entry : workspace.cached_seq.ns_sfd_sparse) {
+                const float v = soft_chips[static_cast<size_t>(k + static_cast<int64_t>(entry.offset))];
+                // The sparse sign pattern is fixed across the 17 lag trials, so
+                // the branch predictor learns it; add/sub is cheaper than the
+                // branchless `sign * v` multiply.
+                if (entry.sign > 0)
+                    corr += v;
+                else
+                    corr -= v;
+            }
+            const float m = std::abs(corr) / (spread_norm * seg_norm + 1e-12f);
+            const size_t lag_idx = static_cast<size_t>(k - lo);
+            lag_powers[lag_idx] = m * m;
+            if (m > best) {
+                best = m;
+                best_idx = lag_idx;
+                best_k = k;
+                pol = (corr >= 0.0f) ? 1 : -1;
+            }
+        }
+    } else {
+        const std::vector<int8_t>& spread_code = workspace.cached_seq.sampled_pcode;
+        workspace.work.assign(sfd_len, std::complex<float>(0.0f, 0.0f));
+        for (size_t i = 0; i < sfd_sequence.size(); ++i)
+            for (size_t j = 0; j < spread_code.size(); ++j)
+                workspace.work[i * spread_code.size() + j] = std::complex<float>(
+                    static_cast<float>(sfd_sequence[i] * spread_code[j]), 0.0f);
+        float spread_norm = 0.0f;
+        for (size_t i = 0; i < sfd_len; ++i)
+            spread_norm += std::norm(workspace.work[i]);
+        spread_norm = std::sqrt(spread_norm);
+
+        for (int64_t k = lo; k <= hi; ++k) {
+            float seg_norm = 0.0f, corr = 0.0f;
+            for (size_t i = 0; i < sfd_len; ++i) {
+                const float v = soft_chips[static_cast<size_t>(k + (int64_t)i)];
+                seg_norm += v * v;
+                corr += workspace.work[i].real() * v;
+            }
+            seg_norm = std::sqrt(seg_norm);
+            const float m = std::abs(corr) / (spread_norm * seg_norm + 1e-12f);
+            const size_t lag_idx = static_cast<size_t>(k - lo);
+            lag_powers[lag_idx] = m * m;
+            if (m > best) {
+                best = m;
+                best_idx = lag_idx;
+                best_k = k;
+                pol = (corr >= 0.0f) ? 1 : -1;
+            }
+        }
+    }
+
+    const MatchedFilterPeak peak{best_idx, lag_powers[best_idx], {}};
+    if (!raw_lag_par_passes(lag_powers.data(), lag_count, peak,
+                                   kNsSfdParGuard, kNsSfdParMinBackground,
+                                   kNsSfdParFloor))
+        return false;
+
+    out.ok = true;
+    out.sfd_start_chip = best_k;
+    out.sfd_end_chip = best_k + static_cast<int64_t>(sfd_len) - 1;
+    out.polarity = pol;
+    out.metric = best;
+    return true;
 }
 
 } // namespace openuwb::hrp::rx

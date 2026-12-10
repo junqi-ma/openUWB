@@ -31,8 +31,6 @@ struct PayloadDecodeWorkspace {
 };
 } // namespace detail
 
-namespace rxfusion {
-
 // BPRF 6.81 Mb/s payload geometry (same constants as bprf_demod()).
 inline constexpr size_t kChipsPerBurst = 8;
 inline constexpr size_t kChipsPerSymbol = 64;
@@ -155,28 +153,28 @@ struct Timings {
     uint64_t correlate_us = 0;
 };
 
-struct Scratch {
+struct BpmCorrelatorWorkspace {
     // One block of templates: kBlockSymbols * template_len complex values.
     // The block loop keeps this buffer L1/L2-resident for long PSDU lengths.
     std::vector<std::complex<float>> templates;
     size_t template_len = 0;
 
-    // Exact-CFO payload kernel state.  `fused_lut_lo` holds the 8 four-chip
+    // Exact-CFO payload kernel state.  `lut_lo` holds the 8 four-chip
     // half templates (kFusedHalfTemplates * kFusedHalfSpan) and
-    // `fused_lut_hi` the same patterns advanced by 8 samples and multiplied by
-    // exp(-j*w*8).  `fused_h_w` is h[q]*exp(-j*w*q) and `fused_tpl` is the one
+    // `lut_hi` the same patterns advanced by 8 samples and multiplied by
+    // exp(-j*w*8).  `cir_cfo` is h[q]*exp(-j*w*q) and `burst_tpl` is the one
     // per-symbol template (52 for 38 taps, up to 78 for the generic path).
-    // All are grown by ensure_fused_cfo(), never inside the symbol loop.
-    std::vector<std::complex<float>> fused_lut_lo;
-    std::vector<std::complex<float>> fused_lut_hi;
-    std::vector<std::complex<float>> fused_h_w;
-    std::vector<std::complex<float>> fused_tpl;
+    // All are grown by ensure_bpm_buffers(), never inside the symbol loop.
+    std::vector<std::complex<float>> lut_lo;
+    std::vector<std::complex<float>> lut_hi;
+    std::vector<std::complex<float>> cir_cfo;
+    std::vector<std::complex<float>> burst_tpl;
 
     // Known-hop kernel state.  `kh_lut` holds 2*8 half templates (lo block
     // followed by hi block, kKhLutPerBin values) for each fractional SFO phase
     // bin; `kh_h_w` holds the per-bin h[q]*exp(-j*w*q) used to build the
     // generic (non-38-tap) fractional template on the fly.  The integer grid
-    // path keeps using fused_lut_lo/fused_lut_hi and never touches these.
+    // path keeps using lut_lo/lut_hi and never touches these.
     std::vector<std::complex<float>> kh_lut;
     std::vector<std::complex<float>> kh_h_w;
     std::vector<std::complex<float>> kh_chip_phase;
@@ -189,22 +187,22 @@ struct Scratch {
         }
     }
 
-    void ensure_fused_cfo(size_t tap_count,
+    void ensure_bpm_buffers(size_t tap_count,
                           size_t chips_per_burst = kChipsPerBurst)
     {
         const size_t lut = kFusedHalfTemplates * kFusedHalfSpan;
-        if (fused_lut_lo.size() < lut)
-            fused_lut_lo.resize(lut);
-        if (fused_lut_hi.size() < lut)
-            fused_lut_hi.resize(lut);
-        if (fused_h_w.size() < tap_count)
-            fused_h_w.resize(tap_count);
+        if (lut_lo.size() < lut)
+            lut_lo.resize(lut);
+        if (lut_hi.size() < lut)
+            lut_hi.resize(lut);
+        if (cir_cfo.size() < tap_count)
+            cir_cfo.resize(tap_count);
         if (kh_chip_phase.size() < chips_per_burst)
             kh_chip_phase.resize(chips_per_burst);
         const size_t tpl_len =
             tap_count + kSamplesPerChip * (chips_per_burst - 1);
-        if (fused_tpl.size() < tpl_len)
-            fused_tpl.resize(tpl_len);
+        if (burst_tpl.size() < tpl_len)
+            burst_tpl.resize(tpl_len);
     }
 
     // Integer-grid known-hop kernel: identical template state to the
@@ -212,7 +210,7 @@ struct Scratch {
     void ensure_known_hop(size_t tap_count,
                           size_t chips_per_burst = kChipsPerBurst)
     {
-        ensure_fused_cfo(tap_count, chips_per_burst);
+        ensure_bpm_buffers(tap_count, chips_per_burst);
     }
 
     // Fractional-phase (SFO) known-hop kernel: one lo/hi half-template LUT and
@@ -221,7 +219,7 @@ struct Scratch {
                               size_t phase_bins,
                               size_t chips_per_burst = kChipsPerBurst)
     {
-        ensure_fused_cfo(tap_count, chips_per_burst);
+        ensure_bpm_buffers(tap_count, chips_per_burst);
         const size_t lut = phase_bins * kKhLutPerBin;
         if (kh_lut.size() < lut)
             kh_lut.resize(lut);
@@ -230,8 +228,6 @@ struct Scratch {
             kh_h_w.resize(hw);
     }
 };
-
-} // namespace rxfusion
 
 // ---------------------------------------------------------------------------
 // Worker scratch: one per worker thread.  Pre-allocated at construction and
@@ -284,7 +280,7 @@ struct DemodWorkspace {
     std::vector<float> timing_cir_acc_alt;
 
     // Coherent SYNC average tail (last 32 SYNCs) produced while estimating the
-    // CIR from the raw, unrotated rx.  `stage_softchips_from_cir`'s
+    // CIR from the raw, unrotated rx.  `filter_softchips_from_cir`'s
     // skip_sync_fir phase alignment consumes this instead of re-reading 32
     // symbol windows from the derotated frame.
     std::vector<std::complex<float>> cir_avg_tail;
@@ -396,28 +392,28 @@ struct DemodWorkspace {
     } softchip;
 
     // ---- [BPM / FEC] -------------------------------------------------------
-    struct FusedCmfState {
+    struct PayloadBpmState {
         size_t code_index = 0;
         size_t symbols = 0;
         std::vector<int8_t> pn;
-        rxfusion::Scratch kernel;
+        BpmCorrelatorWorkspace kernel;
         std::vector<int8_t> g0;
         std::vector<int8_t> g1;
         detail::PayloadDecodeWorkspace decode;
-        rxfusion::Metrics2 metrics2;
+        Metrics2 metrics2;
         bool metrics2_valid = false;
         std::vector<float> biorth_m0;
         std::vector<float> biorth_m1;
-    } fused;
+    } bpm_payload;
 
-    struct FusedPhrState {
+    struct PhrBpmState {
         size_t code_index = 0;
         std::vector<int8_t> pn;
         std::vector<int8_t> g0;
         std::vector<int8_t> g1;
         bool decisions_valid = false;
-        rxfusion::Scratch kernel;
-        rxfusion::Metrics2 metrics2;
+        BpmCorrelatorWorkspace kernel;
+        Metrics2 metrics2;
         bool metrics2_valid = false;
 
         void reset_decisions()
@@ -426,16 +422,16 @@ struct DemodWorkspace {
             g0.clear();
             g1.clear();
         }
-    } fused_phr;
+    } bpm_phr;
 
     // Fractional-phase CIR bank for fused SFO tracking (8 bins x tap_count).
     std::vector<std::complex<float>> frac_cir_bank;
 
     void begin_packet()
     {
-        fused_phr.reset_decisions();
-        fused.metrics2_valid = false;
-        fused_phr.metrics2_valid = false;
+        bpm_phr.reset_decisions();
+        bpm_payload.metrics2_valid = false;
+        bpm_phr.metrics2_valid = false;
         telemetry.reset();
     }
 

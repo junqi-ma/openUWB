@@ -247,12 +247,12 @@ def main() -> int:
                     for path in [
                         ROOT / "tests/benchmarks/benchmark_fullpacket_compare.cc",
                         ROOT / "include/openuwb/phy/hrp/rx/demodulator.h",
-                        ROOT / "lib/phy/hrp/rx/internal/stage_aggregate.h",
+                        ROOT / "lib/phy/hrp/rx/internal/rx_pipeline.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_config.h",
                         ROOT / "include/openuwb/phy/hrp/common/sync_kernels.h",
                         ROOT / "lib/phy/hrp/rx/sync/cfo_estimator.h",
-                        ROOT / "lib/phy/hrp/rx/internal/stage_cir_cmf.h",
+                        ROOT / "lib/phy/hrp/rx/bpm/bpm_correlator.h",
                         Path(__file__).resolve(),
                     ] if path.is_file()},
     }

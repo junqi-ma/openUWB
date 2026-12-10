@@ -9,7 +9,7 @@
 //   Step 3: refine_anchors_robust()        -- <=16 K=2 super-anchors + 2-pass
 //                                             outlier-rejected linear fit
 #include "timing_sync.h"
-#include "../internal/stage_cir_cmf.h"
+#include "sfd_locator.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +21,21 @@
 #include <vector>
 
 namespace openuwb::hrp::rx {
+
+const SparseCirTemplate* detail::prepare_sparse_sync_template(
+    const DemodConfig& profile, size_t length, DemodWorkspace& workspace)
+{
+    if (length != 2 * openuwb::hrp::kHrpChipsPerSymbol)
+        return nullptr;
+    if (workspace.cached_seq.code_index != profile.frame.code_index ||
+        workspace.cached_seq.pcode.empty())
+        workspace.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
+    const auto& code = workspace.cached_seq.pcode;
+    ensure_sparse_cir_template(code.data(), code.size(), workspace.cir_template);
+    return workspace.cir_template.code_energy > 0.0f ? &workspace.cir_template : nullptr;
+}
+
+
 namespace {
 
 constexpr int64_t kGuardBandSamples = 40;
@@ -79,24 +94,24 @@ struct CirDetectResult {
 PreparedTimingFilter prepare_timing_filter(
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
-    DemodScratch& scratch)
+    DemodWorkspace& workspace)
 {
     const size_t L = template_wf.size();
     const auto* sparse_tmpl =
-        detail::prepare_sparse_sync_template(profile, L, scratch);
+        detail::prepare_sparse_sync_template(profile, L, workspace);
     const SparseCirTemplate* step1_sparse = sparse_tmpl;
     float dense_Et = 0.0f;
     if (!sparse_tmpl) {
-        scratch.work.assign(template_wf.begin(), template_wf.end());
-        openuwb::dsp::uwb_l2_normalize(scratch.work);
-        dense_Et = openuwb::dsp::uwb_template_energy(scratch.work);
-        ensure_real_sync_template(scratch.work,
-                                         scratch.real_sync_template);
+        workspace.work.assign(template_wf.begin(), template_wf.end());
+        openuwb::dsp::uwb_l2_normalize(workspace.work);
+        dense_Et = openuwb::dsp::uwb_template_energy(workspace.work);
+        ensure_real_sync_template(workspace.work,
+                                         workspace.real_sync_template);
     }
     const float Et = sparse_tmpl ? sparse_tmpl->code_energy : dense_Et;
-    const auto& real = scratch.real_sync_template;
+    const auto& real = workspace.real_sync_template;
     const SyncMatchedFilter filter(
-        scratch.work.data(), L, real.is_real ? real.taps_dup.data() : nullptr,
+        workspace.work.data(), L, real.is_real ? real.taps_dup.data() : nullptr,
         sparse_tmpl, true);
     // Step 1 uses the ternary sparse filter when available (~5x faster than
     // the dense path with identical lag geometry and 1/P noise floor).
@@ -239,29 +254,29 @@ void accumulate_group_range(const std::complex<float>* rx,
                             const size_t* sym_starts,
                             size_t count,
                             float* acc,
-                            DemodScratch& scratch)
+                            DemodWorkspace& workspace)
 {
     constexpr size_t P = openuwb::hrp::kHrpSamplesPerSymbol;
     const size_t buf_len = bg_scan_len + L;
     if (k_g == 2)
-        scratch.fold_buf.resize(buf_len);
-    scratch.timing_fold_lag_metrics.resize(bg_scan_len);
+        workspace.fold_buf.resize(buf_len);
+    workspace.timing_fold_lag_metrics.resize(bg_scan_len);
     for (size_t i = 0; i < count; ++i) {
         const int64_t base0 =
             phys_base + static_cast<int64_t>(sym_starts[i] * P);
         const std::complex<float>* scan_ptr = rx + base0;
         if (k_g == 2) {
             const int64_t base1 = base0 + static_cast<int64_t>(P);
-            vector_add3_complex(scratch.fold_buf.data(), rx + base0,
+            vector_add3_complex(workspace.fold_buf.data(), rx + base0,
                                        rx + base1, buf_len);
-            scan_ptr = scratch.fold_buf.data();
+            scan_ptr = workspace.fold_buf.data();
         }
         const float pw0 = window_power_8acc(scan_ptr, L);
         scan_normalized_sync(pf.step1_filter, scan_ptr, bg_scan_len,
                                     pw0, pf.step1_Et,
-                                    scratch.timing_fold_lag_metrics.data());
+                                    workspace.timing_fold_lag_metrics.data());
         for (size_t tau = 0; tau < bg_scan_len; ++tau)
-            acc[tau] += scratch.timing_fold_lag_metrics[tau];
+            acc[tau] += workspace.timing_fold_lag_metrics[tau];
     }
 }
 
@@ -329,7 +344,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
                                        size_t n_rep,
                                        const PreparedTimingFilter& pf,
                                        const TimingSegment& seg,
-                                       DemodScratch& scratch)
+                                       DemodWorkspace& workspace)
 {
     CirDetectResult res;
     res.seg_lo = seg.seg_lo;
@@ -374,8 +389,8 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
     }
 
     const size_t bg_len = seg.bg_scan_len;
-    scratch.timing_cir_acc.assign(bg_len, 0.0f);
-    float* acc = scratch.timing_cir_acc.data();
+    workspace.timing_cir_acc.assign(bg_len, 0.0f);
+    float* acc = workspace.timing_cir_acc.data();
 
     size_t active_blk_idx = 0;
     auto fill_result = [&](const ParStats& st, size_t blk_idx) {
@@ -398,7 +413,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
 
     // Batch 0a: 1st K=2 group ultra-high-SNR instant exit (PAR>=28 & S_peak>=0.25).
     accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
-                           order0.data(), 1, acc, scratch);
+                           order0.data(), 1, acc, workspace);
     done0 = 1;
     ParStats st = evaluate_cir_par(acc, done0, bg_len, seg.legal_offset,
                                    seg.scan_len);
@@ -409,7 +424,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
     const size_t b0 = std::min<size_t>(2, len0);
     if (b0 > done0) {
         accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
-                               order0.data() + done0, b0 - done0, acc, scratch);
+                               order0.data() + done0, b0 - done0, acc, workspace);
         done0 = b0;
         st = evaluate_cir_par(acc, done0, bg_len, seg.legal_offset,
                               seg.scan_len);
@@ -430,7 +445,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
     if (target1 > done0) {
         accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
                                order0.data() + done0, target1 - done0, acc,
-                               scratch);
+                               workspace);
         done0 = target1;
         st = evaluate_cir_par(acc, done0, bg_len, seg.legal_offset,
                               seg.scan_len);
@@ -448,10 +463,10 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
             const size_t pb = std::min<size_t>(4, len_b);
             if (pb == 0)
                 continue;
-            scratch.timing_cir_acc_alt.assign(bg_len, 0.0f);
-            float* alt = scratch.timing_cir_acc_alt.data();
+            workspace.timing_cir_acc_alt.assign(bg_len, 0.0f);
+            float* alt = workspace.timing_cir_acc_alt.data();
             accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
-                                   ord_b.data(), pb, alt, scratch);
+                                   ord_b.data(), pb, alt, workspace);
             const ParStats st_b = evaluate_cir_par(
                 alt, pb, bg_len, seg.legal_offset, seg.scan_len);
             if (batch_gate_passes(pb, st_b)) {
@@ -484,7 +499,7 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
             continue;
         accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
                                order0.data() + done0, lim - done0, acc,
-                               scratch);
+                               workspace);
         done0 = lim;
         st = evaluate_cir_par(acc, done0, bg_len, seg.legal_offset,
                               seg.scan_len);
@@ -499,10 +514,10 @@ CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,
         const size_t len2 =
             collect_block_groups(blocks[second_bi], k_g, ord2.data());
         if (len2 >= 16) {
-            scratch.timing_cir_acc_alt.assign(bg_len, 0.0f);
-            float* alt = scratch.timing_cir_acc_alt.data();
+            workspace.timing_cir_acc_alt.assign(bg_len, 0.0f);
+            float* alt = workspace.timing_cir_acc_alt.data();
             accumulate_group_range(rx, pf, L, seg.phys_base, bg_len, k_g,
-                                   ord2.data(), len2, alt, scratch);
+                                   ord2.data(), len2, alt, workspace);
             const bool cyclic = (bg_len == openuwb::hrp::kHrpSamplesPerSymbol);
             align_and_merge_blocks(acc, alt, bg_len, cyclic);
             st = evaluate_cir_par(acc, done0 + len2, bg_len, seg.legal_offset,
@@ -581,7 +596,7 @@ int64_t localize_leading_edge_boxcar(const std::complex<float>* rx,
                                      const PreparedTimingFilter& pf,
                                      const TimingRoi& roi,
                                      const CirDetectResult& det,
-                                     DemodScratch& scratch)
+                                     DemodWorkspace& workspace)
 {
     if (det.narrow)
         return det.seg_lo + static_cast<int64_t>(det.tau_star);
@@ -687,8 +702,8 @@ int64_t localize_leading_edge_boxcar(const std::complex<float>* rx,
 
     std::array<int64_t, kMaxGridPoints> grid_pos{};
     std::array<float, kMaxGridPoints> grid_pwr{};
-    scratch.timing_fold_cand_metrics.resize(M);
-    float* rho = scratch.timing_fold_cand_metrics.data();
+    workspace.timing_fold_cand_metrics.resize(M);
+    float* rho = workspace.timing_fold_cand_metrics.data();
     for (size_t i = 0; i < n_left; ++i) {
         const size_t src = n_left - 1 - i;
         grid_pos[i] = left_pos[src];
@@ -856,7 +871,7 @@ bool refine_anchors_robust(const std::complex<float>* rx,
                            int64_t start_cand,
                            const openuwb::hrp::rx::DemodConfig& profile,
                            TimingResult& out,
-                           DemodScratch& scratch)
+                           DemodWorkspace& workspace)
 {
     constexpr double kNomPeriod = static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
     const int64_t max_start =
@@ -867,8 +882,8 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     build_anchor_indices(n_rep, na, anchor_k);
 
     const float anchor_floor = std::max(4.0f * det.bg_mean, 0.015f);
-    scratch.fold_sup_buf.resize(L + static_cast<size_t>(2 * kAnchorSearchRadius + 2));
-    scratch.timing_fold_lag_metrics.resize(
+    workspace.fold_sup_buf.resize(L + static_cast<size_t>(2 * kAnchorSearchRadius + 2));
+    workspace.timing_fold_lag_metrics.resize(
         static_cast<size_t>(2 * kAnchorSearchRadius + 1));
 
     struct AnchorMeas {
@@ -910,15 +925,15 @@ bool refine_anchors_robust(const std::complex<float>* rx,
             const std::complex<float>* scan_ptr = rx + w0;
             if (can_pair) {
                 const size_t buf_len = lag_cnt + L;
-                vector_add3_complex(scratch.fold_sup_buf.data(), rx + w0,
+                vector_add3_complex(workspace.fold_sup_buf.data(), rx + w0,
                                            rx + w0 + p_int, buf_len);
-                scan_ptr = scratch.fold_sup_buf.data();
+                scan_ptr = workspace.fold_sup_buf.data();
                 k_a_used = 2;
             }
             const float pw0 = window_power_8acc(scan_ptr, L);
             const auto pk = scan_normalized_sync(
                 pf.step1_filter, scan_ptr, lag_cnt, pw0, pf.step1_Et,
-                scratch.timing_fold_lag_metrics.data());
+                workspace.timing_fold_lag_metrics.data());
             const int64_t sym_start = w0 + static_cast<int64_t>(pk.lag);
             raw_m[n_raw++] = AnchorMeas{
                 k, sym_start + static_cast<int64_t>(L) - 1, pk.metric, pk.corr
@@ -1057,19 +1072,19 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     final_start = std::clamp<int64_t>(final_start, 0, max_start);
     if (roi.is_locked) {
         const int64_t max_drift =
-            static_cast<int64_t>(scratch.timing_diag.bounded_roi_samples) + 16;
+            static_cast<int64_t>(workspace.timing_diag.bounded_roi_samples) + 16;
         if (std::llabs(final_start - roi.seed) > max_drift) {
-            scratch.timing_diag.bounded_failures = 1;
+            workspace.timing_diag.bounded_failures = 1;
             return false;
         }
     }
 
-    scratch.peaks.clear();
-    scratch.peak_values.clear();
-    scratch.peak_corr.clear();
-    scratch.peaks.reserve(n_kept);
-    scratch.peak_values.reserve(n_kept);
-    scratch.peak_corr.reserve(n_kept);
+    workspace.peaks.clear();
+    workspace.peak_values.clear();
+    workspace.peak_corr.clear();
+    workspace.peaks.reserve(n_kept);
+    workspace.peak_values.reserve(n_kept);
+    workspace.peak_corr.reserve(n_kept);
 
     std::array<float, kMaxAnchorCount> met_sort{};
     for (size_t i = 0; i < n_kept; ++i) {
@@ -1077,9 +1092,9 @@ bool refine_anchors_robust(const std::complex<float>* rx,
             kept[i].sym_end - static_cast<int64_t>(L) + 1;
         float met = kept[i].metric;
         std::complex<float> corr = kept[i].corr;
-        scratch.peaks.push_back(kept[i].sym_end);
-        scratch.peak_values.push_back(met);
-        scratch.peak_corr.push_back(corr);
+        workspace.peaks.push_back(kept[i].sym_end);
+        workspace.peak_values.push_back(met);
+        workspace.peak_corr.push_back(corr);
         met_sort[i] = met;
     }
     std::nth_element(met_sort.begin(), met_sort.begin() + n_kept / 2,
@@ -1103,37 +1118,37 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     out.preamble_start_sample = final_start;
     out.measured_period = final_period;
     out.metric = met_sort[n_kept / 2];
-    out.detected_peaks = scratch.peaks.size();
+    out.detected_peaks = workspace.peaks.size();
     out.expected_peaks = n_rep;
     out.cir_grid_repetitions = n_rep;
     out.sync_peaks_folded = (k_a_used > 1);
-    scratch.timing_diag.bounded_success = roi.is_locked ? 1u : 0u;
-    scratch.timing_diag.bounded_legacy_scans = 0u;
+    workspace.timing_diag.bounded_success = roi.is_locked ? 1u : 0u;
+    workspace.timing_diag.bounded_legacy_scans = 0u;
     return true;
 }
 
 } // namespace
 
-bool stage_timing(const std::complex<float>* rx,
+bool sync_timing(const std::complex<float>* rx,
                   size_t n,
                   const openuwb::hrp::rx::DemodConfig& profile,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start,
                   TimingResult& out,
-                  DemodScratch& scratch)
+                  DemodWorkspace& workspace)
 {
     out = TimingResult{};
-    scratch.timing_diag.reset();
+    workspace.timing_diag.reset();
     if (!rx || template_wf.empty() || n < template_wf.size())
         return false;
 
     const size_t L = template_wf.size();
     const size_t n_rep = std::max<size_t>(1, profile.frame.sync_repetitions);
     const PreparedTimingFilter pf =
-        prepare_timing_filter(profile, template_wf, scratch);
+        prepare_timing_filter(profile, template_wf, workspace);
 
     const TimingRoi roi =
-        resolve_timing_roi(n, L, profile, seed_start, scratch.timing_diag);
+        resolve_timing_roi(n, L, profile, seed_start, workspace.timing_diag);
     if (!roi.ok)
         return false;
 
@@ -1218,31 +1233,31 @@ bool stage_timing(const std::complex<float>* rx,
     CirDetectResult det;
     for (size_t si = 0; si < n_seg; ++si) {
         det = accumulate_cir_segment(rx, n, L, n_rep, pf, segments[si],
-                                     scratch);
+                                     workspace);
         if (det.ok)
             break;
     }
 
     const auto t_step1_end = std::chrono::steady_clock::now();
-    scratch.timing_diag.coarse_search_us = static_cast<uint64_t>(
+    workspace.timing_diag.coarse_search_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             t_step1_end - t_step1_begin)
             .count());
 
     if (!det.ok) {
         if (roi.is_locked)
-            scratch.timing_diag.bounded_failures = 1;
+            workspace.timing_diag.bounded_failures = 1;
         return false;
     }
 
     const auto t_step23_begin = std::chrono::steady_clock::now();
     const int64_t start_cand = localize_leading_edge_boxcar(
-        rx, n, L, n_rep, pf, roi, det, scratch);
+        rx, n, L, n_rep, pf, roi, det, workspace);
 
     const bool ok = refine_anchors_robust(rx, n, L, n_rep, pf, roi, det,
-                                          start_cand, profile, out, scratch);
+                                          start_cand, profile, out, workspace);
     const auto t_step23_end = std::chrono::steady_clock::now();
-    scratch.timing_diag.fine_track_us = static_cast<uint64_t>(
+    workspace.timing_diag.fine_track_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             t_step23_end - t_step23_begin)
             .count());

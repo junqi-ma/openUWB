@@ -19,6 +19,18 @@
 
 // Stage C1 split of stage_fec.cc: stage_fec_rs TU (zero semantic change).
 namespace openuwb::hrp::rx::detail {
+namespace {
+
+inline bool rs_zero_syndromes(const int* syndromes)
+{
+    for (int i = 0; i < 8; ++i)
+        if (syndromes[i] != 0)
+            return false;
+    return true;
+}
+
+} // namespace
+
 void rs_syndromes(const int* r63, int* S8)
 {
     for (int i = 1; i <= 8; ++i) {

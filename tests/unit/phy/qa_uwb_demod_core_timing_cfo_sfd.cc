@@ -83,7 +83,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_timing_matches_golden)
     TimingResult tr;
     // seed = first SYNC start (9984) as the detector would supply.
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     // Absolute coordinate start (golden: 9984).
     BOOST_CHECK_CLOSE(static_cast<double>(tr.preamble_start_sample), 9984.0, 0.05);
     // Period (golden: 1016).
@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
     DemodScratch scratch;
     scratch.reserve(iq.size());
     TimingResult narrow;
-    BOOST_REQUIRE(stage_timing(
+    BOOST_REQUIRE(sync_timing(
         iq.data(), iq.size(), prof, tmpl, tail_start, narrow, scratch));
     BOOST_CHECK_EQUAL(narrow.cir_grid_repetitions, size_t(40));
     BOOST_CHECK_GE(narrow.detected_peaks, size_t(8));
@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
     BOOST_CHECK_SMALL(std::abs(narrow.measured_period - 1016.0), 0.1);
 
     TimingResult fallback;
-    BOOST_REQUIRE(stage_timing(
+    BOOST_REQUIRE(sync_timing(
         iq.data(), iq.size(), prof, tmpl, tail_start + 12, fallback, scratch));
     BOOST_CHECK_EQUAL(fallback.cir_grid_repetitions, size_t(40));
     BOOST_CHECK_GE(fallback.detected_peaks, size_t(8));
@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_seed_refine_radius_fallback)
 
     prof.timing.seed_refine_radius = 0;
     TimingResult legacy;
-    BOOST_REQUIRE(stage_timing(
+    BOOST_REQUIRE(sync_timing(
         iq.data(), iq.size(), prof, tmpl, tail_start, legacy, scratch));
     BOOST_CHECK_EQUAL(legacy.cir_grid_repetitions, size_t(40));
     BOOST_CHECK_GE(legacy.detected_peaks, size_t(8));
@@ -169,14 +169,14 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Acquire;
     TimingResult legacy;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, legacy, scratch_a));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, legacy, scratch_a));
 
     DemodScratch scratch_b;
     scratch_b.reserve(iq.size());
     prof.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     TimingResult grid;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, grid, scratch_b));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, grid, scratch_b));
     BOOST_CHECK_EQUAL(grid.cir_grid_repetitions, prof.frame.sync_repetitions);
     BOOST_CHECK_EQUAL(legacy.cir_grid_repetitions, prof.frame.sync_repetitions);
     BOOST_CHECK_GE(grid.detected_peaks, size_t(8));
@@ -191,7 +191,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_matches_legacy_train)
     BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_success, 1u);
 
     // End to end: the grid path must still decode the golden packet, including
-    // the SFD-anchored tail re-track (which runs stage_timing a second time on
+    // the SFD-anchored tail re-track (which runs sync_timing a second time on
     // the 40-SYNC tail with the same bounded profile).
     auto p_legacy = prof;
     p_legacy.frame.sfd_mode = "ieee";
@@ -257,7 +257,7 @@ BOOST_AUTO_TEST_CASE(test_locked_grid_timing_period_is_measured_not_nominal)
     DemodScratch scratch;
     scratch.reserve(stretched.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(
+    BOOST_REQUIRE(sync_timing(
         stretched.data(), stretched.size(), prof, tmpl, 9984, tr, scratch));
     BOOST_CHECK_GE(tr.detected_peaks, size_t(8));
     BOOST_CHECK_EQUAL(scratch.timing_diag.bounded_legacy_scans, 0u);
@@ -314,7 +314,7 @@ BOOST_AUTO_TEST_CASE(test_locked_tail_probe_rescues_leading_interference)
     scratch_b.reserve(hit.size());
     TimingResult res;
     BOOST_REQUIRE(
-        stage_timing(hit.data(), hit.size(), prof, tmpl, kStart, res, scratch_b));
+        sync_timing(hit.data(), hit.size(), prof, tmpl, kStart, res, scratch_b));
     BOOST_CHECK_EQUAL(scratch_b.timing_diag.bounded_failures, 0u);
     BOOST_CHECK_EQUAL(res.cir_grid_repetitions, prof.frame.sync_repetitions);
     BOOST_CHECK_GE(res.detected_peaks, size_t(8));
@@ -340,26 +340,26 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
     scratch.reserve(iq.size());
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     TimingResult fractional = tr;
     fractional.measured_period += 0.5;
     const int8_t* pc = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
     std::vector<int8_t> pcode(pc, pc + openuwb::hrp::kHrpIpatovLength);
     CirResult prefix;
-    BOOST_CHECK(stage_cir_softchips(iq.data(),
+    BOOST_CHECK(estimate_cir_and_softchips(iq.data(),
                                           iq.size(),
                                           prof,
                                           fractional,
                                           pcode,
                                           prefix,
                                           scratch,
-                                          initial_chip_budget(prof),
+                                          sfd_prefix_chip_budget(prof),
                                           0));
     BOOST_CHECK(scratch.softchip.prepared);
     BOOST_CHECK_GT(prefix.samples_per_chip, 2.0);
 
     CirResult full;
-    BOOST_REQUIRE(stage_cir_softchips(
+    BOOST_REQUIRE(estimate_cir_and_softchips(
         iq.data(), iq.size(), prof, fractional, pcode, full, scratch));
     BOOST_CHECK_GT(full.soft_chip_count, 0u);
     BOOST_CHECK_GT(full.samples_per_chip, 0.0);
@@ -414,7 +414,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_backtracks_weak_qm35_first_sync)
     DemodScratch scratch;
     scratch.reserve(iq.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(iq.data(),
+    BOOST_REQUIRE(sync_timing(iq.data(),
                                      iq.size(),
                                      prof,
                                      tmpl,
@@ -440,9 +440,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_matches_golden)
 
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     CfoResult cf;
-    BOOST_REQUIRE(stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
+    BOOST_REQUIRE(estimate_and_derotate_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
     // Golden: 0 Hz.  Allow tight tolerance.
     BOOST_CHECK_LT(std::abs(cf.cfo_hz), 50.0);
 }
@@ -479,7 +479,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_cfo_skips_24_startup_syncs)
                                std::complex<float>(0.0f, 0.0f));
     scratch.reserve(iq.size());
     CfoResult cf;
-    BOOST_REQUIRE(stage_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
+    BOOST_REQUIRE(estimate_and_derotate_cfo(iq.data(), iq.size(), prof, tr, cf, scratch));
     BOOST_CHECK_EQUAL(cf.peaks_used, kPeaks - kTransient);
     BOOST_CHECK_EQUAL(cf.skipped_peaks, kTransient);
     BOOST_CHECK_EQUAL(cf.fit_first_peak_sample, scratch.peaks[kTransient]);
@@ -568,13 +568,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_matches_golden)
 
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
 
     // Golden uses IEEE legacy SFD (the lrwpan generator's default SFD).
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     // SFD begins right after the 64 SYNC symbols: sparse impulse peak at 75010.
     BOOST_CHECK_CLOSE(static_cast<double>(sr.expected_start_sample), 75010.0, 0.1);
     BOOST_CHECK_CLOSE(static_cast<double>(sr.sfd_start_sample), 75010.0, 0.1);
@@ -599,7 +599,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
 
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
@@ -607,7 +607,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_one_symbol_forward)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
     // One symbol later: ±64 at nominal misses, then +1 symbol hits (2 windows).
@@ -628,7 +628,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
@@ -638,7 +638,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_symmetric_partial_train_backward)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
     // One symbol earlier: nominal miss, +1 miss, then -1 hits (3 windows).
@@ -656,7 +656,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
@@ -664,7 +664,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_forward)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
 }
@@ -680,7 +680,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(2 * openuwb::hrp::kHrpSamplesPerSymbol);
@@ -688,7 +688,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_recovers_four_symbol_backward)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
 }
@@ -704,7 +704,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak -= static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample -= static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
@@ -716,7 +716,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_forward)
     // `par_only &&` guard in polarity_ok made every ieee/decawave SFD fail
     // that check, which is why this test used to expect a miss.)
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
 }
@@ -732,7 +732,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     for (auto& peak : scratch.peaks)
         peak += static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
     tr.preamble_start_sample += static_cast<int64_t>(5 * openuwb::hrp::kHrpSamplesPerSymbol);
@@ -740,7 +740,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_sfd_grid_rescues_five_symbol_backward)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
 }
@@ -759,19 +759,19 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_sfo_grid_cache_equivalence)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
     tr.measured_period += 0.027; // +27 ppm on the 1016-sample SYNC period
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("4z2");
 
     openuwb::hrp::rx::DemodConfig dense = prof;
     SfdResult direct;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), dense, tr, sfd_seq, tmpl, direct, scratch));
+        locate_sfd(iq.data(), iq.size(), dense, tr, sfd_seq, tmpl, direct, scratch));
 
     openuwb::hrp::rx::DemodConfig cached = prof;
     SfdResult fast;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), cached, tr, sfd_seq, tmpl, fast, scratch));
+        locate_sfd(iq.data(), iq.size(), cached, tr, sfd_seq, tmpl, fast, scratch));
 
     BOOST_CHECK_EQUAL(fast.sfd_start_sample, direct.sfd_start_sample);
     BOOST_CHECK_SMALL(std::abs(fast.metric - direct.metric), 1e-4f);
@@ -788,7 +788,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r1_bad_input_fails_cleanly)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_CHECK(
-        !stage_timing(noise.data(), noise.size(), prof, tmpl, 0, tr, scratch));
+        !sync_timing(noise.data(), noise.size(), prof, tmpl, 0, tr, scratch));
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r2_cir_matches_golden)
@@ -859,8 +859,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cir_fused_rotation_matches_derotated)
     TimingResult tr;
     CfoResult cf;
     BOOST_REQUIRE(
-        stage_timing(iqc.data(), iqc.size(), prof, tmpl, 9984, tr, scratch_a));
-    BOOST_REQUIRE(stage_cfo(iqc.data(), iqc.size(), prof, tr, cf, scratch_a));
+        sync_timing(iqc.data(), iqc.size(), prof, tmpl, 9984, tr, scratch_a));
+    BOOST_REQUIRE(estimate_and_derotate_cfo(iqc.data(), iqc.size(), prof, tr, cf, scratch_a));
     BOOST_CHECK_CLOSE(cf.cfo_hz, cfo_hz, 10.0);
     std::vector<int8_t> code9(openuwb::hrp::kPreambleCode9.begin(), openuwb::hrp::kPreambleCode9.end());
 
@@ -944,7 +944,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_softchips_match_golden)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_r2_cfo_compensated_matches_golden)
 {
-    // Inject +1 kHz CFO into the golden window; after stage_cfo derotation the
+    // Inject +1 kHz CFO into the golden window; after estimate_and_derotate_cfo derotation the
     // CIR and soft chips must still match the (CFO-free) golden reference.
     std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
@@ -1000,7 +1000,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r2_bad_input_fails_cleanly)
     tr.measured_period = 1016.0;
     tr.detected_peaks = 1; // too few repetitions
     CirResult cir;
-    BOOST_CHECK(!stage_cir_softchips(
+    BOOST_CHECK(!estimate_cir_and_softchips(
         noise.data(), noise.size(), prof, tr, code9, cir, scratch));
 }
 
@@ -1024,7 +1024,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_ns_sfd_matches_golden)
     // Golden window uses the IEEE legacy SFD.
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     NsSfdResult ns;
-    BOOST_REQUIRE(stage_ns_sfd(
+    BOOST_REQUIRE(locate_nonstandard_sfd(
         scratch.soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, ns, scratch));
     // Golden: start_chip=32512, end_chip=36575, polarity=1, correlation=1.0.
     BOOST_CHECK_EQUAL(ns.sfd_start_chip, int64_t(32512));
@@ -1152,7 +1152,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
     auto prof = openuwb::hrp::rx::DemodConfig::Default();
     TimingResult tr;
     BOOST_REQUIRE(
-        stage_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
+        sync_timing(iq.data(), iq.size(), prof, tmpl, 9984, tr, scratch));
 
     // Shift the detected preamble start 45 symbols late (beyond the +/-36
     // discrete grid) as happens when burst interference buries the leading
@@ -1161,7 +1161,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
     const auto sfd_seq = openuwb::hrp::GetSfdSequence("ieee");
     SfdResult sr;
     BOOST_REQUIRE(
-        stage_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
+        locate_sfd(iq.data(), iq.size(), prof, tr, sfd_seq, tmpl, sr, scratch));
     BOOST_CHECK_EQUAL(sr.sfd_start_sample, int64_t(75010));
     BOOST_CHECK_GE(sr.metric, 0.50f);
 
@@ -1169,7 +1169,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_late_acquisition_backward_rescue)
     auto bounded = prof;
     bounded.timing.sync_strategy = openuwb::hrp::rx::SyncStrategy::Locked;
     SfdResult sr_bounded;
-    BOOST_CHECK(!stage_sfd(
+    BOOST_CHECK(!locate_sfd(
         iq.data(), iq.size(), bounded, tr, sfd_seq, tmpl, sr_bounded, scratch));
 }
 
@@ -1211,7 +1211,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_cfo_sparse_train_with_skip)
     std::vector<std::complex<float>> rx(static_cast<size_t>(pos + 2048),
                                std::complex<float>(1.0f, 0.0f));
     CfoResult cfo;
-    BOOST_REQUIRE(stage_cfo(rx.data(), rx.size(), prof, tr, cfo, scratch));
+    BOOST_REQUIRE(estimate_and_derotate_cfo(rx.data(), rx.size(), prof, tr, cfo, scratch));
     BOOST_CHECK(cfo.ok);
     BOOST_CHECK_SMALL(std::abs(cfo.cfo_hz - true_cfo_hz), 50.0);
 }

@@ -13,7 +13,7 @@
  * 64-tap sparse cyclic correlation (AVX2+FMA 8-wide plus a logically identical
  * scalar path), the Stage-1/Stage-2 PAR scan with two-level early stop, and the
  * leading-edge backtrack that snaps a confirmed window onto the first SYNC
- * symbol.  All scratch storage lives in the object and is sized in configure().
+ * symbol.  All workspace storage lives in the object and is sized in configure().
  */
 
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
@@ -841,7 +841,7 @@ int64_t FoldedPreambleAcquirer::scan(
 
 // ---------------------------------------------------------------------------
 // QA / diagnostics: complete G_full evaluation of one window, no state change
-// beyond the scratch accumulators.
+// beyond the workspace accumulators.
 // ---------------------------------------------------------------------------
 bool FoldedPreambleAcquirer::evaluate_window(
     const std::vector<std::complex<int16_t>>& ring, int64_t valid_begin,

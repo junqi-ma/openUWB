@@ -20,7 +20,7 @@ namespace openuwb::hrp::rx {
 DemodResult demodulate_burst(const std::complex<float>* rx, size_t n,
     const DemodConfig& cfg, uint64_t packet_id, int64_t predicted_start,
     int64_t window_start, const std::vector<std::complex<float>>& sync_template,
-    DemodScratch& scratch, DemodDiagnostics* diag = nullptr);
+    DemodWorkspace& workspace, DemodDiagnostics* diag = nullptr);
 
 } // namespace openuwb::hrp::rx
 
@@ -40,7 +40,7 @@ public:
 
     const DemodConfig& config() const { return config_; }
     DemodConfig& config() { return config_; }
-    openuwb::hrp::rx::DemodScratch& scratch() { return scratch_; }
+    openuwb::hrp::rx::DemodWorkspace& scratch() { return scratch_; }
 
     openuwb::hrp::rx::DemodResult run(const std::complex<float>* iq, size_t n,
                            uint64_t packet_id, int64_t seed,
@@ -70,7 +70,7 @@ public:
 private:
     size_t capacity_;
     DemodConfig config_;
-    openuwb::hrp::rx::DemodScratch scratch_;
+    openuwb::hrp::rx::DemodWorkspace scratch_;
 };
 
 } // namespace rx

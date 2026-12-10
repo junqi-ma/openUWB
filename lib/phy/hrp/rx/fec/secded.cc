@@ -4,6 +4,8 @@
 // Implementations for the BPRF/CL-3 FEC and RS(63,55) stages.
 // The header (demod_fec.h) keeps only declarations and the inline kernels.
 #include "frame_decoder.h"
+#include "payload_timing.h"
+#include "../bpm/bpm_correlator.h"
 
 #include <algorithm>
 #include <array>

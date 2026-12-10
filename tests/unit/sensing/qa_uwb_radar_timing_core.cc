@@ -45,7 +45,7 @@ using openuwb::sensing::TimingStatus;
 using openuwb::hrp::rx::SyncStrategy;
 using openuwb::hrp::rx::TimingResult;
 using openuwb::hrp::rx::DemodScratch;
-using openuwb::hrp::rx::stage_timing;
+using openuwb::hrp::rx::sync_timing;
 
 #ifndef UWB_TESTDATA_DIR
 #define UWB_TESTDATA_DIR "../../../testdata"
@@ -263,7 +263,7 @@ void assert_exhaustive_offsets(const std::vector<std::complex<float>>& rx,
 
 // ---------------------------------------------------------------------------
 // Low-SNR acquisition QA: PAR fallback in the narrow seed searches and the
-// on-demand K=64 periodic-fold fallback of `openuwb::hrp::rx::stage_timing`.
+// on-demand K=64 periodic-fold fallback of `openuwb::hrp::rx::sync_timing`.
 //
 // Fixtures are 256-SYNC preambles tiled from testdata/reference_preamble.bin on
 // the 998.4 MS/s WORK grid (where one SYNC is exactly 1016 samples), plus white
@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
         DemodScratch scratch;
         scratch.reserve(frame.rx.size());
         TimingResult tr;
-        const bool ok = stage_timing(frame.rx.data(), frame.rx.size(), prof,
+        const bool ok = sync_timing(frame.rx.data(), frame.rx.size(), prof,
                                      tmpl, frame.start, tr, scratch);
         std::printf("low-snr PAR: snr=%.0f dB ok=%d metric=%.4f narrow=%u/%u "
                     "start_err=%lld peaks=%zu ps=%zu\n",
@@ -370,7 +370,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_par_fallback_acquires_at_minus_4_and_8_db)
                     static_cast<long long>(tr.preamble_start_sample -
                                            frame.start),
                     tr.detected_peaks, scratch.peaks.size());
-        BOOST_REQUIRE_MESSAGE(ok, "stage_timing failed at " << snr
+        BOOST_REQUIRE_MESSAGE(ok, "sync_timing failed at " << snr
                                                             << " dB in-band");
         // The accepted peak is BELOW the absolute threshold: the PAR gate, not
         // the absolute gate, is what acquired it.
@@ -412,7 +412,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_acquires_at_minus_12_and_14_db)
             DemodScratch scratch;
             scratch.reserve(frame.rx.size());
             TimingResult tr;
-            if (!stage_timing(frame.rx.data(), frame.rx.size(), prof, tmpl,
+            if (!sync_timing(frame.rx.data(), frame.rx.size(), prof, tmpl,
                               frame.start + off, tr, scratch))
                 continue;
             BOOST_CHECK(tr.sync_peaks_folded);
@@ -449,7 +449,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_resolves_sparse_anchor_cfo_alias)
                 2.0 * M_PI * cfo_hz * i / kWorkBandHz));
         DemodScratch scratch;
         TimingResult timing;
-        BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), profile, tmpl,
+        BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), profile, tmpl,
                                    frame.start + 2 * openuwb::hrp::kHrpSamplesPerSymbol,
                                    timing, scratch));
         BOOST_CHECK(timing.sync_peaks_folded);
@@ -482,7 +482,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_rejects_pure_noise)
         for (auto& v : noise)
             v = std::complex<float>(g(rng), g(rng));
         TimingResult tr;
-        if (stage_timing(noise.data(), noise.size(), prof, tmpl, 8192, tr,
+        if (sync_timing(noise.data(), noise.size(), prof, tmpl, 8192, tr,
                          scratch)) {
             ++false_alarms;
             worst_metric = std::max(worst_metric, tr.metric);
@@ -508,7 +508,7 @@ BOOST_AUTO_TEST_CASE(test_low_snr_fold_fallback_not_used_at_high_snr)
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, tmpl,
+    BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, tmpl,
                                frame.start, tr, scratch));
     std::printf("high-snr: start_err=%lld peaks=%zu period=%.6f metric=%.4f\n",
                 static_cast<long long>(tr.preamble_start_sample - frame.start),

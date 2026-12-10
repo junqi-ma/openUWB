@@ -8,6 +8,7 @@
 #include <complex>
 #include <cmath>
 #include "window_diag_state.h"
+#include "sync/timing_sync.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
@@ -83,7 +84,7 @@ int main(int argc,char**argv) try {
     probe.cir.radar_verification_threshold=0;probe.timing.track_radius=8;
     openuwb::hrp::rx::TimingResult timing;openuwb::hrp::rx::DemodScratch ps;
     const int64_t probe_seed=rel+std::llround((taps.size()-1)*0.5/48.0);
-    openuwb::hrp::rx::stage_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
+    openuwb::hrp::rx::sync_timing(y.data(),made,probe,tmpl,probe_seed,timing,ps);
     std::ofstream grid(out+".grid.csv");grid<<"symbol,position,metric,corr_re,corr_im\n";
     for(size_t k=0;k<ps.peaks.size();++k)
         grid<<k<<','<<ps.peaks[k]<<','<<ps.peak_values[k]<<','

@@ -6,7 +6,6 @@
 // their own translation unit.  ISA dispatch (AVX2 / AVX-512 / scalar) and the
 // compile-time ISA selection are unchanged bit-for-bit.
 #include "../sync/timing_sync.h"
-#include "../internal/stage_cir_cmf.h"
 #include <openuwb/support/hash.h>
 #include <openuwb/support/simd_config.h>
 

@@ -188,8 +188,8 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                  << " st_nssfd=" << r->stage_ns_sfd_us
                  << " st_phr=" << r->stage_phr_us
                  << " st_payload=" << r->stage_payload_us
-                 << " st_fallback=" << tel.stage_softchip_fallback_us
-                 << " st_fb_count=" << tel.stage_softchip_fallbacks
+                 << " st_fallback=" << tel.softchip_fallback_us
+                 << " st_fb_count=" << tel.softchip_fallbacks
                  << " ondemand_ext=" << r->cir.on_demand_extended
                  << " ondemand_fb=" << r->cir.on_demand_fallbacks
                  << " chips=" << r->cir.soft_chip_count
@@ -199,8 +199,8 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                                         ? (r->cir.samples_per_chip / 2.0 - 1.0) * 1e6
                                         : 0.0)
                  << " taps=" << r->cir.cir_filter_taps.size()
-                 << " grid_reject=" << tel.stage_grid_rejects
-                 << " st_fused=" << tel.stage_fused_attempts
+                 << " grid_reject=" << tel.grid_rejects
+                 << " st_fused=" << tel.payload_bpm_attempts
                  // Payload children (already inside st_payload; never added to
                  // st_total).  soft+viterbi+rs+crc+other equals the in-function
                  // payload interval, so st_payload minus their sum is only the

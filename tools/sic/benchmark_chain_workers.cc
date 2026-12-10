@@ -176,7 +176,7 @@ struct Worker {
         const double rx_children=t.rx_timing_us+t.rx_cfo_us+t.rx_sfd_us;
         const double recon_children=t.recon_scale_us+t.recon_conv_us+t.recon_cfo_rot_us;
         const double comm_children=decoded.stage_timing_us+decoded.stage_cfo_us+decoded.stage_sfd_us+decoded.stage_cir_us+
-            decoded.stage_ns_sfd_us+decoded.stage_phr_us+decoded.stage_payload_us+diag.telemetry.stage_softchip_fallback_us;
+            decoded.stage_ns_sfd_us+decoded.stage_phr_us+decoded.stage_payload_us+diag.telemetry.softchip_fallback_us;
         r.details={t.estimate_us,t.comm_rx_us,t.reconstruct_us,t.subtract_us,
             r.sic-t.estimate_us-t.comm_rx_us-t.reconstruct_us-t.subtract_us,
             t.est_detect_us,t.est_cfo_us,t.est_cir_us,t.est_solve_us,t.est_fit_check_us,t.estimate_us-est_children,
@@ -184,7 +184,7 @@ struct Worker {
             t.recon_scale_us,t.recon_conv_us,t.recon_cfo_rot_us,t.reconstruct_us-recon_children,
             sense_times[0],sense_times[1],sense_times[2],r.sensing-sense_times[0]-sense_times[1]-sense_times[2],
             double(decoded.stage_timing_us),double(decoded.stage_cfo_us),double(decoded.stage_sfd_us),double(decoded.stage_cir_us),
-            double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us),double(diag.telemetry.stage_softchip_fallback_us),r.comm-comm_children,
+            double(decoded.stage_ns_sfd_us),double(decoded.stage_phr_us),double(decoded.stage_payload_us),double(diag.telemetry.softchip_fallback_us),r.comm-comm_children,
             double(decoded.cir.cir_estimate_us),double(decoded.cir.soft_fir_us),double(decoded.cir.postprocess_us),
             double(decoded.stage_cir_us)-decoded.cir.cir_estimate_us-decoded.cir.soft_fir_us-decoded.cir.postprocess_us,
             elapsed(t0,tr),elapsed(tr,tp),elapsed(tp,t1),
@@ -192,7 +192,7 @@ struct Worker {
             double(decoded.stage_sfd_cfo_refit_us),double(decoded.stage_sfd_final_us),
             double(decoded.stage_sfd_anchor_other_us),double(decoded.stage_cfo_fit_us),
             double(decoded.stage_cfo_rotate_us)};
-        r.soft_fallbacks=diag.telemetry.stage_softchip_fallbacks;r.payload_fallbacks=diag.telemetry.stage_fused_fallbacks;r.phr_fallbacks=diag.telemetry.stage_phr_fused_fallbacks;
+        r.soft_fallbacks=diag.telemetry.softchip_fallbacks;r.payload_fallbacks=diag.telemetry.payload_bpm_fallbacks;r.phr_fallbacks=diag.telemetry.phr_bpm_fallbacks;
         if(task=="sensing_detail" && check_reference) {
             const auto raw=radar_scratch.cir.raw_taps,norm=radar_scratch.cir.norm_taps;
             sensing::RadarCirResult ref;

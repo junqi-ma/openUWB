@@ -4,7 +4,12 @@
 #include <openuwb/phy/hrp/common/hrp_codec.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
 #include "internal/execution_plan.h"
-#include "internal/stage_aggregate.h"
+#include "bpm/bpm_correlator.h"
+#include "channel/cir_estimator.h"
+#include "fec/frame_decoder.h"
+#include "internal/execution_plan.h"
+#include "internal/rx_pipeline.h"
+#include "sync/cfo_estimator.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
@@ -32,15 +37,15 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
 {
     openuwb::hrp::rx::DemodScratch scratch;
     scratch.reserve(100);
-    scratch.fused_phr.g0 = {1, 0};
-    scratch.fused_phr.decisions_valid = true;
-    scratch.fused_phr.pn = {1, -1};
+    scratch.bpm_phr.g0 = {1, 0};
+    scratch.bpm_phr.decisions_valid = true;
+    scratch.bpm_phr.pn = {1, -1};
     scratch.sfd_template_key = 42;
     const auto capacity = scratch.work.capacity();
     scratch.begin_packet();
-    BOOST_CHECK(!scratch.fused_phr.decisions_valid);
-    BOOST_CHECK(scratch.fused_phr.g0.empty());
-    BOOST_CHECK_EQUAL(scratch.fused_phr.pn.size(), 2u);
+    BOOST_CHECK(!scratch.bpm_phr.decisions_valid);
+    BOOST_CHECK(scratch.bpm_phr.g0.empty());
+    BOOST_CHECK_EQUAL(scratch.bpm_phr.pn.size(), 2u);
     BOOST_CHECK_EQUAL(scratch.sfd_template_key, 42u);
     BOOST_CHECK_EQUAL(scratch.work.capacity(), capacity);
 }
@@ -356,9 +361,9 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(fused_res.payload.fcs_pass);
     BOOST_CHECK(fused_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_fused_attempts, 1u);
-    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_phr_fused_attempts, 1u);
-    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.payload_bpm_attempts, 1u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.phr_bpm_attempts, 1u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.softchip_fallbacks, 0u);
 
     // 5. SFD-only early exit.
     auto sfd_only_profile = fused_profile;

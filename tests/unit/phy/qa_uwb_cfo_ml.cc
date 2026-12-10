@@ -54,7 +54,8 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include "sync/cfo_estimator.h"
-#include "internal/stage_cir_cmf.h"
+#include "channel/cir_estimator.h"
+#include "sync/sfd_locator.h"
 #include <openuwb/phy/hrp/tx/modulator.h>
 
 #include <boost/test/unit_test.hpp>

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "../sync/cfo_estimator.h"
-#include "../fec/frame_decoder.h"
+#include "../sync/sfd_locator.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
@@ -29,7 +28,7 @@ struct SampleRange {
     }
 };
 
-// Tracks which window-relative interval of scratch.derotated is valid, together
+// Tracks which window-relative interval of workspace.derotated is valid, together
 // with the carrier-frequency estimate and phase origin used to produce it.
 struct DerotatedSpan {
     SampleRange range{};

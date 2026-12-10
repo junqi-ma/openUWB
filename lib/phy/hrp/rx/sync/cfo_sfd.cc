@@ -7,6 +7,12 @@
 // helpers.
 #include "cfo_estimator.h"
 #include "sfd_locator.h"
+#include <openuwb/support/simd_config.h>
+
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
+#include "sfd_locator.h"
 
 #include <array>
 #include <cmath>
@@ -19,13 +25,13 @@ namespace openuwb::hrp::rx {
 bool fit_cfo(const std::complex<float>* rx,
              size_t /*n*/,
              const openuwb::hrp::rx::DemodConfig& profile,
-             const TimingResult& /*timing*/, // peaks now via scratch (Stage B4)
+             const TimingResult& /*timing*/, // peaks now via workspace (Stage B4)
              CfoResult& out,
-             DemodScratch& scratch)
+             DemodWorkspace& workspace)
 {
     out = CfoResult{};
-    const std::vector<int64_t>& ps = scratch.peaks;
-    const std::vector<std::complex<float>>& pc = scratch.peak_corr;
+    const std::vector<int64_t>& ps = workspace.peaks;
+    const std::vector<std::complex<float>>& pc = workspace.peak_corr;
     const size_t np = ps.size();
     if (np < 4)
         return false;
@@ -49,10 +55,10 @@ bool fit_cfo(const std::complex<float>* rx,
     // back to the raw sample if the timing stage did not populate peak_corr.
     const auto cfo_fit_begin = std::chrono::steady_clock::now();
     const bool have_corr = pc.size() >= np;
-    scratch.metric.resize(nfit);
+    workspace.metric.resize(nfit);
     for (size_t k = 0; k < nfit; ++k) {
         const size_t idx = skip + k;
-        scratch.metric[k] =
+        workspace.metric[k] =
             have_corr ? std::arg(pc[idx])
                       : std::arg(rx[ps[idx]]);
     }
@@ -76,7 +82,7 @@ bool fit_cfo(const std::complex<float>* rx,
                         const std::complex<double> c1(pc[idx1]);
                         s += c1 * std::conj(c0);
                     } else {
-                        const double dphi = static_cast<double>(scratch.metric[k] - scratch.metric[k - 1]);
+                        const double dphi = static_cast<double>(workspace.metric[k] - workspace.metric[k - 1]);
                         s += std::complex<double>(std::cos(dphi), std::sin(dphi));
                     }
                     dt_sum += dt;
@@ -129,7 +135,7 @@ bool fit_cfo(const std::complex<float>* rx,
                     4.0 * static_cast<double>(openuwb::hrp::kHrpSamplesPerSymbol);
                 for (size_t k = 0; k < nfit; ++k) {
                     const double ph =
-                        static_cast<double>(scratch.metric[k]);
+                        static_cast<double>(workspace.metric[k]);
                     raw_phase[k] = ph;
                     anchor[k] = std::polar(1.0, ph);
                     const double dt = static_cast<double>(
@@ -205,12 +211,12 @@ bool fit_cfo(const std::complex<float>* rx,
         const size_t idx1 = skip + k;
         const double dt = static_cast<double>(
             ps[idx1] - ps[idx0]);
-        const float pred = scratch.metric[k - 1] +
+        const float pred = workspace.metric[k - 1] +
                            static_cast<float>(unwrap_slope_rad_per_sample * dt);
-        while (scratch.metric[k] - pred > (float)M_PI)
-            scratch.metric[k] -= 2.0f * (float)M_PI;
-        while (scratch.metric[k] - pred < -(float)M_PI)
-            scratch.metric[k] += 2.0f * (float)M_PI;
+        while (workspace.metric[k] - pred > (float)M_PI)
+            workspace.metric[k] -= 2.0f * (float)M_PI;
+        while (workspace.metric[k] - pred < -(float)M_PI)
+            workspace.metric[k] += 2.0f * (float)M_PI;
     }
 
     // Linear fit of phase vs RELATIVE time (the slope is offset-invariant, so
@@ -221,7 +227,7 @@ bool fit_cfo(const std::complex<float>* rx,
         const size_t idx = skip + k;
         const double t =
             (double)ps[idx] / profile.sample_rate - t0;
-        const double ph = (double)scratch.metric[k];
+        const double ph = (double)workspace.metric[k];
         fit.add(t, ph);
     }
     const double denom = fit.determinant();
@@ -243,22 +249,22 @@ void derotate_cfo_range(const std::complex<float>* rx,
                         double cfo_hz,
                         size_t lo,
                         size_t hi,
-                        DemodScratch& scratch,
+                        DemodWorkspace& workspace,
                         uint64_t& rotate_us,
                         uint32_t& rotation_kernel)
 {
     const auto cfo_rotate_begin = std::chrono::steady_clock::now();
-    if (scratch.derotated.size() < n)
-        scratch.derotated.resize(n);
+    if (workspace.derotated.size() < n)
+        workspace.derotated.resize(n);
     hi = std::min(hi, n);
     const double w = 2.0 * M_PI * cfo_hz / profile.sample_rate;
     if (lo < hi) {
         if (cfo_hz == 0.0) {
-            std::memcpy(scratch.derotated.data() + lo,
+            std::memcpy(workspace.derotated.data() + lo,
                         rx + lo,
                         (hi - lo) * sizeof(std::complex<float>));
         } else {
-            derotate_range_block(scratch.derotated.data(), rx, n, lo, hi, w);
+            derotate_range_block(workspace.derotated.data(), rx, n, lo, hi, w);
         }
     }
     rotation_kernel = 1;
@@ -267,17 +273,17 @@ void derotate_cfo_range(const std::complex<float>* rx,
             std::chrono::steady_clock::now() - cfo_rotate_begin).count());
 }
 
-bool stage_cfo(const std::complex<float>* rx,
+bool estimate_and_derotate_cfo(const std::complex<float>* rx,
                size_t n,
                const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                CfoResult& out,
-               DemodScratch& scratch)
+               DemodWorkspace& workspace)
 {
-    if (!fit_cfo(rx, n, profile, timing, out, scratch))
+    if (!fit_cfo(rx, n, profile, timing, out, workspace))
         return false;
     uint32_t rk = 0;
-    derotate_cfo_range(rx, n, profile, out.cfo_hz, 0, n, scratch, out.rotate_us, rk);
+    derotate_cfo_range(rx, n, profile, out.cfo_hz, 0, n, workspace, out.rotate_us, rk);
     out.rotation_kernel = rk;
     return true;
 }
@@ -321,7 +327,7 @@ void derotate_block_anchored(std::complex<float>* dst,
                              float ai)
 {
     std::size_t k = 0;
-#if UWB_RX_CFO_HAVE_AVX2
+#if UWB_SIMD_HAVE_AVX2
     // Complex multiply, interleaved [re, im, re, im, ...] lanes:
     //   permute(x, 0xB1) swaps re/im, addsub(a, b) = (a_even - b_even,
     //   a_odd + b_odd), which yields re = xr*yr - xi*yi, im = xi*yr + xr*yi.
@@ -433,75 +439,5 @@ void derotate_block(std::vector<std::complex<float>>& dst,
     derotate_range_block(dst.data(), src, n, 0, n, w);
 }
 
-bool build_fractional_cir_bank(const std::complex<float>* fir_taps,
-                               size_t tap_count,
-                               size_t phase_bins,
-                               std::complex<float>* out_bank)
-{
-    if (fir_taps == nullptr || out_bank == nullptr)
-        return false;
-    if (tap_count == 0 || phase_bins == 0)
-        return false;
-    // Sanity bound: keeps tap_count*phase_bins far away from size_t overflow.
-    if (phase_bins > (static_cast<size_t>(1) << 16))
-        return false;
-
-    // bin 0: bit-exact integer grid.
-    std::copy(fir_taps, fir_taps + tap_count, out_bank);
-    if (phase_bins == 1)
-        return true;
-
-    double ref_norm_sq = 0.0;
-    for (size_t m = 0; m < tap_count; ++m) {
-        const double re = static_cast<double>(fir_taps[m].real());
-        const double im = static_cast<double>(fir_taps[m].imag());
-        ref_norm_sq += re * re + im * im;
-    }
-    const double ref_norm = std::sqrt(ref_norm_sq);
-
-    auto tap_value = [&](long long idx) -> std::complex<double> {
-        if (idx < 0 || idx >= static_cast<long long>(tap_count))
-            return std::complex<double>(0.0, 0.0);
-        const std::complex<float>& v = fir_taps[static_cast<size_t>(idx)];
-        return std::complex<double>(static_cast<double>(v.real()),
-                                    static_cast<double>(v.imag()));
-    };
-
-    for (size_t b = 1; b < phase_bins; ++b) {
-        const double delta =
-            static_cast<double>(b) / static_cast<double>(phase_bins);
-        std::complex<float>* dst = out_bank + b * tap_count;
-        double norm_sq = 0.0;
-        for (size_t m = 0; m < tap_count; ++m) {
-            // Catmull-Rom interpolation of h at x = m - delta: the template
-            // peak therefore moves by +delta samples.
-            const double x = static_cast<double>(m) - delta;
-            const double fl = std::floor(x);
-            const long long i = static_cast<long long>(fl);
-            const double t = x - fl;
-            const double t2 = t * t;
-            const double t3 = t2 * t;
-            const double w0 = -0.5 * t3 + t2 - 0.5 * t;
-            const double w1 = 1.5 * t3 - 2.5 * t2 + 1.0;
-            const double w2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
-            const double w3 = 0.5 * t3 - 0.5 * t2;
-            const std::complex<double> v =
-                w0 * tap_value(i - 1) + w1 * tap_value(i) +
-                w2 * tap_value(i + 1) + w3 * tap_value(i + 2);
-            dst[m] = std::complex<float>(static_cast<float>(v.real()),
-                                         static_cast<float>(v.imag()));
-            const double re = static_cast<double>(dst[m].real());
-            const double im = static_cast<double>(dst[m].imag());
-            norm_sq += re * re + im * im;
-        }
-        const double norm = std::sqrt(norm_sq);
-        if (ref_norm > 0.0 && norm > 0.0) {
-            const float scale = static_cast<float>(ref_norm / norm);
-            for (size_t m = 0; m < tap_count; ++m)
-                dst[m] *= scale;
-        }
-    }
-    return true;
-}
 
 } // namespace openuwb::hrp::rx

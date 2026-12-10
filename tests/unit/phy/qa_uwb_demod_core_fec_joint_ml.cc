@@ -3,6 +3,8 @@
 // equivalence, Task A1/A2 numerics and the Wave-1 joint-ML Viterbi cases.
 #include "demod_core_test_helpers.h"
 
+#include <chrono>
+
 BOOST_AUTO_TEST_SUITE(demod_core_fec_joint_ml)
 
 BOOST_AUTO_TEST_CASE(test_demod_core_task_a1_cfo_range_absolute_phase_origin)
@@ -210,7 +212,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_default_rx_recurrence)
 BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
 {
     // Test that on softchip fallback retry:
-    // 1. Fallback rotation is included in stage_softchip_fallback_us and stage_total_us
+    // 1. Fallback rotation is included in softchip_fallback_us and stage_total_us
     // 2. Full window is derotated and counted
     std::vector<std::complex<float>> iq;
     BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
@@ -233,8 +235,8 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
     // Fused failure returns directly without full-stream softchip fallback.
     BOOST_CHECK(res.status != DemodStatus::Success);
     BOOST_CHECK(!res.payload.fcs_pass);
-    BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallbacks, 0u);
-    BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallback_us, 0u);
+    BOOST_CHECK_EQUAL(diag.telemetry.softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(diag.telemetry.softchip_fallback_us, 0u);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
@@ -289,7 +291,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
         auto res = demodulate_burst(
             iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch, &diag);
         check_partition(res, "fused");
-        BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(diag.telemetry.softchip_fallbacks, 0u);
         BOOST_CHECK_GE(res.stage_payload_fused_calls, 1u);
     }
 }
@@ -572,7 +574,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_sparse_sliding_equivalence)
 
     NsSfdResult res;
     BOOST_REQUIRE(
-        stage_ns_sfd(soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, res, scratch));
+        locate_nonstandard_sfd(soft_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, res, scratch));
     BOOST_CHECK(res.ok);
     BOOST_CHECK_EQUAL(res.sfd_start_chip, target_start);
     BOOST_CHECK_EQUAL(res.polarity, 1);
@@ -610,7 +612,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
     }
 
     NsSfdResult low_res;
-    BOOST_REQUIRE(stage_ns_sfd(
+    BOOST_REQUIRE(locate_nonstandard_sfd(
         low_snr_chips, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, low_res, scratch));
     BOOST_CHECK(low_res.ok);
     BOOST_CHECK_EQUAL(low_res.sfd_start_chip, target_start);
@@ -621,7 +623,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
     // 2. All-zero stream must be rejected.
     std::vector<float> zeros(total_chips, 0.0f);
     NsSfdResult zero_res;
-    BOOST_CHECK(!stage_ns_sfd(
+    BOOST_CHECK(!locate_nonstandard_sfd(
         zeros, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, zero_res, scratch));
 
     // 3. Pure white noise must be overwhelmingly rejected by the PAR gate.
@@ -632,7 +634,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_ns_sfd_relative_par_low_snr_and_noise)
         for (float& v : pure_noise)
             v = noise(rng);
         NsSfdResult nres;
-        if (stage_ns_sfd(
+        if (locate_nonstandard_sfd(
                 pure_noise, prof, sfd_seq, openuwb::hrp::kHrpChipsPerSymbol, nres, scratch))
             ++false_alarms;
     }
@@ -660,7 +662,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_tail_reuse_equivalence_and_fallback)
 
     // 2. Explicit full re-search reference run (same fixed sparse path)
     // (seed_radius = 0). This forces run_tail_and_cfo_refit to bypass can_reuse and
-    // execute full stage_timing.
+    // execute full sync_timing.
     DemodScratch scratch_legacy;
     scratch_legacy.reserve(iq.size());
     auto prof_legacy = openuwb::hrp::rx::DemodConfig::Default();

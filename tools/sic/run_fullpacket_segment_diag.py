@@ -38,7 +38,7 @@ def main():
                'lib/sic/uwb_fullpacket_sic_core.cc',
                'include/openuwb/sic/fullpacket_sic_core.h',
                'include/openuwb/phy/hrp/tx/modulator.h',
-               'lib/phy/hrp/rx/internal/stage_aggregate.h',
+               'lib/phy/hrp/rx/internal/rx_pipeline.h',
                'tools/sic/run_fullpacket_segment_diag.py']
     status = git_output('status', '--porcelain=v1', '--untracked-files=normal')
     if status:

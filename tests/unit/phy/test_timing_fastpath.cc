@@ -26,7 +26,7 @@ namespace {
 
 using namespace openuwb::hrp::rx;
 using openuwb::hrp::rx::DemodScratch;
-using openuwb::hrp::rx::stage_timing;
+using openuwb::hrp::rx::sync_timing;
 
 constexpr size_t kReps = 256;
 constexpr double kWorkBandHz = 998.4e6;
@@ -128,7 +128,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_hits_low_snr_accurate_seed)
             scratch.reserve(frame.rx.size());
             TimingResult tr;
             BOOST_REQUIRE_MESSAGE(
-                stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+                sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                              frame.start, tr, scratch),
                 "fast path failed at " << snr << " dB");
             std::printf("k4 fast: snr=%.0f start_err=%lld metric=%.4f "
@@ -161,7 +161,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+    BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                frame.start, tr, scratch));
 
     // Snapshot every scratch buffer that participates in Stage 1.  The second
@@ -181,7 +181,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_warm_call_does_not_grow_scratch)
         cap(scratch.cfo_sym_z),
     };
     TimingResult tr2;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+    BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                frame.start, tr2, scratch));
     const std::array<size_t, 15> after = {
         cap(scratch.work),           cap(scratch.derotated),
@@ -214,7 +214,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_rejects_late_seed_boundary)
     scratch.reserve(frame.rx.size());
     TimingResult tr;
     const int64_t late_seed = frame.start + 20 * static_cast<int64_t>(kSym);
-    const bool ok = stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+    const bool ok = sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                  late_seed, tr, scratch);
     if (ok) {
         std::printf("k4 late-seed: ok=%d coarse=%llu start_err=%lld peaks=%zu\n",
@@ -248,7 +248,7 @@ BOOST_AUTO_TEST_CASE(test_timing_k4_fast_path_pure_noise_no_false_alarm)
         DemodScratch scratch;
         scratch.reserve(noise.size());
         TimingResult tr;
-        if (stage_timing(noise.data(), noise.size(), prof, sync, 8192, tr,
+        if (sync_timing(noise.data(), noise.size(), prof, sync, 8192, tr,
                          scratch))
             ++false_alarms;
     }
@@ -296,7 +296,7 @@ BOOST_AUTO_TEST_CASE(test_locked_bounded_pure_noise_does_not_wide_tail_sweep)
     DemodScratch scratch;
     scratch.reserve(noise.size());
     TimingResult tr;
-    const bool ok = stage_timing(noise.data(), noise.size(), prof, sync, kSeed,
+    const bool ok = sync_timing(noise.data(), noise.size(), prof, sync, kSeed,
                                  tr, scratch);
     std::printf("locked pure noise: ok=%d attempts=%u narrow=%zu failures=%u "
                 "hits=%u folding=%d\n",
@@ -325,7 +325,7 @@ BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
         scratch.reserve(frame.rx.size());
         TimingResult tr;
         BOOST_REQUIRE_MESSAGE(
-            stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+            sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                          frame.start, tr, scratch),
             "CFO " << cfo << " Hz lost the packet");
         BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
@@ -338,7 +338,7 @@ BOOST_AUTO_TEST_CASE(test_timing_fallback_survives_cfo_and_sfo)
         scratch.reserve(frame.rx.size());
         TimingResult tr;
         BOOST_REQUIRE_MESSAGE(
-            stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+            sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                          frame.start, tr, scratch),
             "SFO " << ppm << " ppm lost the packet");
         BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
             scratch.reserve(frame.rx.size());
             TimingResult tr_acq;
             BOOST_REQUIRE_MESSAGE(
-                stage_timing(frame.rx.data(), frame.rx.size(), acq_prof, sync,
+                sync_timing(frame.rx.data(), frame.rx.size(), acq_prof, sync,
                              frame.start, tr_acq, scratch),
                 "Acquire failed at snr=" << snr << " cfo=" << cfo);
             BOOST_CHECK_LE(
@@ -372,7 +372,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_100khz_cfo_low_snr)
             lck_prof.timing.locked_roi_samples = 256;
             TimingResult tr_lck;
             BOOST_REQUIRE_MESSAGE(
-                stage_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
+                sync_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
                              frame.start + 40, tr_lck, scratch),
                 "Locked failed at snr=" << snr << " cfo=" << cfo);
             BOOST_CHECK_LE(
@@ -417,7 +417,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
         scratch.reserve(frame.rx.size());
         TimingResult tr_acq;
         BOOST_REQUIRE_MESSAGE(
-            stage_timing(frame.rx.data(), frame.rx.size(), acq_prof, sync,
+            sync_timing(frame.rx.data(), frame.rx.size(), acq_prof, sync,
                          frame.start, tr_acq, scratch),
             "Acquire failed on burst " << c.name);
         BOOST_CHECK_LE(
@@ -429,7 +429,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_survives_burst_interference_acquire_and
         lck_prof.timing.locked_roi_samples = 256;
         TimingResult tr_lck;
         BOOST_REQUIRE_MESSAGE(
-            stage_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
+            sync_timing(frame.rx.data(), frame.rx.size(), lck_prof, sync,
                          frame.start - 24, tr_lck, scratch),
             "Locked failed on burst " << c.name);
         BOOST_CHECK_LE(
@@ -452,7 +452,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_acquire_locked_consistency)
         prof.timing.sync_strategy = strat;
         prof.timing.locked_roi_samples = roi;
         TimingResult tr;
-        BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+        BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                    seed, tr, scratch));
         return tr;
     };
@@ -493,7 +493,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_boxcar_rejects_preguard_noise_spike)
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+    BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                frame.start, tr, scratch));
     BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
                    int64_t(2));
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
         DemodScratch scratch;
         scratch.reserve(noise.size());
         TimingResult tr;
-        if (stage_timing(noise.data(), noise.size(), prof, sync, 8192, tr,
+        if (sync_timing(noise.data(), noise.size(), prof, sync, 8192, tr,
                          scratch)) {
             ++false_alarms;
         }
@@ -528,7 +528,7 @@ BOOST_AUTO_TEST_CASE(test_unified_timing_narrow_locked_roi_32_no_false_alarm)
     DemodScratch scratch;
     scratch.reserve(frame.rx.size());
     TimingResult tr;
-    BOOST_REQUIRE(stage_timing(frame.rx.data(), frame.rx.size(), prof, sync,
+    BOOST_REQUIRE(sync_timing(frame.rx.data(), frame.rx.size(), prof, sync,
                                frame.start + 12, tr, scratch));
     BOOST_CHECK_LE(std::llabs(tr.preamble_start_sample - frame.start),
                    int64_t(2));

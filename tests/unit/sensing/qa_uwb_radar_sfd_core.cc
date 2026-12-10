@@ -309,7 +309,7 @@ BOOST_AUTO_TEST_CASE(test_radar_sfd_predicted_offset_inside_margin)
         BOOST_CHECK_GE(out.metric, 0.95f);
     }
 
-    // Outside the caller margin: do not hunt extra symbols the way stage_sfd
+    // Outside the caller margin: do not hunt extra symbols the way locate_sfd
     // does (±1..±4 symbol offsets).
     RadarSfdResult miss;
     const int64_t far = frame.sfd_start +

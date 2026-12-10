@@ -105,6 +105,7 @@ inline bool integer_chip_grid(double samples_per_chip)
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <functional>
+#include <utility>
 
 namespace openuwb::hrp::rx {
 // ---------------------------------------------------------------------------
@@ -123,27 +124,58 @@ namespace openuwb::hrp::rx {
 // default-constructed callback is a no-op (the caller already rotated every
 // interval the search reads), so the narrow ±64 / ±4-symbol windows behave
 // exactly as before.
-bool stage_sfd(const std::complex<float>* rx,
+bool locate_sfd(const std::complex<float>* rx,
                size_t n,
                const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
                SfdResult& out,
-               DemodScratch& scratch,
+               DemodWorkspace& workspace,
                const std::function<void(size_t, size_t)>& ensure_derotated);
 
 // Backward-compatible 9-parameter form.  The legacy `prepare_grid` callback is
 // invoked once, lazily, right before the first discrete-grid pass -- exactly
 // where the pre-refactor implementation called it.
-bool stage_sfd(const std::complex<float>* rx,
+bool locate_sfd(const std::complex<float>* rx,
                size_t n,
                const openuwb::hrp::rx::DemodConfig& profile,
                const TimingResult& timing,
                const std::vector<int8_t>& sfd_sequence,
                const std::vector<std::complex<float>>& template_wf,
                SfdResult& out,
-               DemodScratch& scratch,
+               DemodWorkspace& workspace,
                const std::function<void()>& prepare_grid = {});
+
+
+inline constexpr int64_t kSfdNarrowHalf = 64;
+inline constexpr int kSfdSymbolOffsets = 4;
+inline constexpr int64_t kSfdGridHalf = 36;
+
+// Computes the absolute sample range [lo, hi) covering the SFD candidates
+// and template. The wider discrete grid is only needed on a search miss.
+std::pair<size_t, size_t> compute_sfd_search_range(
+    size_t n,
+    const TimingResult& timing,
+    size_t preamble_repetitions,
+    size_t sfd_len,
+    size_t sym = openuwb::hrp::kHrpSamplesPerSymbol,
+    bool include_grid = false);
+
+// ---------------------------------------------------------------------------
+// Stage 5 — NS-SFD location in the soft-chip stream (R3).
+// Matches MATLAB locateNsSfd: spread = kron(sfd_sequence, spread_code), search
+// a +/-8-chip window around expected = preamble_repetitions*chips_per_symbol
+// for the best normalized correlation, and gate acceptance by relative peak-to-
+// average power ratio (PAR) outside the mainlobe guard instead of a fixed
+// absolute threshold.  Golden: start_chip=32512, end_chip=36575, polarity=1,
+// correlation=1.0 (chip coordinates, 0-based).
+// ---------------------------------------------------------------------------
+bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
+                  const openuwb::hrp::rx::DemodConfig& profile,
+                  const std::vector<int8_t>& sfd_sequence,
+                  size_t chips_per_symbol,
+                  NsSfdResult& out,
+                  DemodWorkspace& workspace);
 
 } // namespace openuwb::hrp::rx

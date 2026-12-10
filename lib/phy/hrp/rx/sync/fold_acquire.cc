@@ -3,10 +3,10 @@
 // K-symbol periodic-fold acquisition engine for the HRP timing stage.
 // Split out of uwb_demod_timing.cc so the fold path (low-SNR fallback) can be
 // changed and tested without rebuilding the Stage-1 orchestration unit.
-// Every buffer used on the hot path is caller-owned (DemodScratch) so a warm
+// Every buffer used on the hot path is caller-owned (DemodWorkspace) so a warm
 // packet performs no heap allocation.
 #include "timing_sync.h"
-#include "../internal/stage_cir_cmf.h"
+#include "sfd_locator.h"
 
 #include <algorithm>
 #include <array>
@@ -20,6 +20,65 @@
 
 namespace openuwb::hrp::rx {
 namespace detail {
+namespace {
+
+#if UWB_SIMD_HAVE_AVX2
+inline void fold_accumulate_rotated_avx2(std::complex<float>* dst,
+                                         const std::complex<float>* src,
+                                         size_t count, float c, float s)
+{
+    // (re,im) * (c,s):  real = re*c - im*s, imag = im*c + re*s.
+    // addsub(a,b) subtracts on even lanes and adds on odd lanes, which is
+    // exactly the complex multiply; dst += product keeps the scalar order.
+    const __m256 vc = _mm256_set1_ps(c);
+    const __m256 vs = _mm256_set1_ps(s);
+    size_t j = 0;
+    const size_t limit = count & ~size_t(3);
+    for (; j < limit; j += 4) {
+        const __m256 v =
+            _mm256_loadu_ps(reinterpret_cast<const float*>(src + j));
+        const __m256 sw = _mm256_permute_ps(v, 0xB1);
+        const __m256 rot = _mm256_addsub_ps(_mm256_mul_ps(v, vc),
+                                            _mm256_mul_ps(sw, vs));
+        const __m256 d =
+            _mm256_loadu_ps(reinterpret_cast<const float*>(dst + j));
+        _mm256_storeu_ps(reinterpret_cast<float*>(dst + j),
+                         _mm256_add_ps(d, rot));
+    }
+    for (; j < count; ++j) {
+        const auto v = src[j];
+        dst[j] += std::complex<float>(c * v.real() - s * v.imag(),
+                                      s * v.real() + c * v.imag());
+    }
+}
+#endif
+
+inline void fold_accumulate(std::complex<float>* dst,
+                            const std::complex<float>* src,
+                            size_t count,
+                            double phase)
+{
+    if (phase == 0.0) {
+        vector_accumulate_complex(dst, src, count);
+        return;
+    }
+    const float c = static_cast<float>(std::cos(phase));
+    const float s = static_cast<float>(std::sin(phase));
+#if UWB_SIMD_HAVE_AVX2
+    if (count >= 4 && has_avx2_fma()) {
+        fold_accumulate_rotated_avx2(dst, src, count, c, s);
+        return;
+    }
+#endif
+    for (size_t j = 0; j < count; ++j) {
+        const auto v = src[j];
+        dst[j] += std::complex<float>(c * v.real() - s * v.imag(),
+                                      s * v.real() + c * v.imag());
+    }
+}
+
+} // namespace
+
 
 FoldPhaseProbe probe_fold_phase(const std::complex<float>* rx,
                                 size_t n,
@@ -257,7 +316,7 @@ FoldLeadingEdge disambiguate_fold_leading_edge(
     // One pass over the candidate grid: the same metrics are needed twice
     // (once for the strongest slot, once for the first crossing of the
     // leading-edge threshold), and each is a full single-SYMBOL correlation.
-    // Caching them halves this cost.  The buffer is caller-owned scratch, so
+    // Caching them halves this cost.  The buffer is caller-owned workspace, so
     // the candidate count stays bounded (radius <= 8192 -> 21 entries).
     const size_t ncand = static_cast<size_t>(2 * max_j + 1);
     if (cand_metric.size() < ncand)

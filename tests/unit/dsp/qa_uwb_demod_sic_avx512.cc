@@ -27,7 +27,7 @@
 
 #include <openuwb/dsp/simd_kernels_avx512.h>
 #include <openuwb/support/kernel_backend.h>
-#include "internal/stage_cir_cmf.h"
+#include "channel/cir_fir_kernels.h"
 #include "sync/timing_sync.h"
 #include <openuwb/support/simd.h>
 #include <openuwb/support/simd_config.h>

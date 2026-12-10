@@ -17,7 +17,7 @@ namespace hrp { namespace rx {
 // lives here instead.  Demodulate entry points fill this only when the
 // caller supplies a DemodDiagnostics; with diag == nullptr the hot path
 // maintains just the resident scratch counters (no vector copies).
-// Peak vectors are export copies of the resident DemodScratch peak buffers,
+// Peak vectors are export copies of the resident DemodWorkspace peak buffers,
 // rebased by window_start exactly as TimingResult::peak_samples was before
 // the split.
 // ---------------------------------------------------------------------------
@@ -108,23 +108,23 @@ struct TimingDiagnostics {
 
 // Fine-grained fused PHR / payload stage telemetry counters (optional).
 struct DemodTelemetry {
-    uint32_t stage_softchip_fallbacks = 0;
-    uint64_t stage_softchip_fallback_us = 0;
-    uint32_t stage_grid_rejects = 0;
-    uint32_t stage_fused_attempts = 0;
-    uint32_t stage_fused_fallbacks = 0;
-    uint32_t stage_fused_symbols = 0;
-    uint64_t stage_fused_template_us = 0;
-    uint64_t stage_fused_correlate_us = 0;
-    uint64_t stage_fused_decode_us = 0;
-    uint64_t stage_fused_decode_ns = 0;
-    uint32_t stage_phr_fused_attempts = 0;
-    uint32_t stage_phr_fused_fallbacks = 0;
-    uint32_t stage_phr_fused_symbols = 0;
-    uint64_t stage_phr_fused_template_us = 0;
-    uint64_t stage_phr_fused_correlate_us = 0;
-    uint64_t stage_phr_fused_decode_us = 0;
-    uint64_t stage_phr_fused_decode_ns = 0;
+    uint32_t softchip_fallbacks = 0;
+    uint64_t softchip_fallback_us = 0;
+    uint32_t grid_rejects = 0;
+    uint32_t payload_bpm_attempts = 0;
+    uint32_t payload_bpm_fallbacks = 0;
+    uint32_t payload_bpm_symbols = 0;
+    uint64_t payload_bpm_template_us = 0;
+    uint64_t payload_bpm_correlate_us = 0;
+    uint64_t payload_bpm_decode_us = 0;
+    uint64_t payload_bpm_decode_ns = 0;
+    uint32_t phr_bpm_attempts = 0;
+    uint32_t phr_bpm_fallbacks = 0;
+    uint32_t phr_bpm_symbols = 0;
+    uint64_t phr_bpm_template_us = 0;
+    uint64_t phr_bpm_correlate_us = 0;
+    uint64_t phr_bpm_decode_us = 0;
+    uint64_t phr_bpm_decode_ns = 0;
 
     void reset() { *this = DemodTelemetry{}; }
 };

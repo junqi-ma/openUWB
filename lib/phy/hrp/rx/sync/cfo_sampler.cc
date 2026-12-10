@@ -15,9 +15,8 @@
 //   * any other waveform   : openuwb::dsp::conjugate_dot() (vec_ops).
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
-// DemodScratch and are only rebuilt when their content key changes.
+// DemodWorkspace and are only rebuilt when their content key changes.
 #include "cfo_estimator.h"
-#include "../internal/stage_cir_cmf.h"
 
 #include <algorithm>
 #include <cmath>
@@ -104,7 +103,7 @@ size_t sample_sync_symbols_simd(
     size_t symbol_end,
     double period_samples,
     bool use_fractional_interp,
-    DemodScratch& scratch,
+    DemodWorkspace& workspace,
     std::complex<float>* out_z,
     size_t* out_first_symbol)
 {
@@ -129,15 +128,15 @@ size_t sample_sync_symbols_simd(
     // The full-symbol sparse template is only meaningful for the
     // 2 * openuwb::hrp::kHrpChipsPerSymbol (1016) HRP waveform.
     const SparseCirTemplate* sparse =
-        detail::prepare_sparse_sync_template(profile, L, scratch);
+        detail::prepare_sparse_sync_template(profile, L, workspace);
 
-    const RealSyncTemplate& real_tmpl = scratch.real_sync_template;
+    const RealSyncTemplate& real_tmpl = workspace.real_sync_template;
     SyncPath path = SyncPath::VecDot;
     if (sparse) {
         path = SyncPath::Sparse;
     } else {
         // Only the dense path needs the real-tap duplicate.
-        ensure_real_sync_template(template_wf, scratch.real_sync_template);
+        ensure_real_sync_template(template_wf, workspace.real_sync_template);
         if (real_tmpl.is_real && real_tmpl.taps_dup.size() >= 2 * L)
             path = SyncPath::Real;
     }

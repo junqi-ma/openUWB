@@ -80,7 +80,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
             shifted.metric = 0.04f;
             DemodScratch shifted_scratch;
             SfdResult shifted_sfd;
-            BOOST_REQUIRE(stage_sfd(rx.data(),
+            BOOST_REQUIRE(locate_sfd(rx.data(),
                                           rx.size(),
                                           prof,
                                           shifted,
@@ -98,7 +98,7 @@ void run_snr_sweep(double snr, bool check_shifted_backtrack)
         DemodScratch scratch;
         scratch.reserve(rx.size());
         SfdResult sr;
-        if (!stage_sfd(rx.data(),
+        if (!locate_sfd(rx.data(),
                              rx.size(),
                              prof,
                              tr,
@@ -138,7 +138,7 @@ void run_noise_sweep()
         DemodScratch scratch;
         scratch.reserve(rx.size());
         SfdResult sr;
-        if (stage_sfd(rx.data(),
+        if (locate_sfd(rx.data(),
                             rx.size(),
                             prof,
                             tr,

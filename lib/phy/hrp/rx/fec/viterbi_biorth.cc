@@ -19,6 +19,110 @@
 
 // Stage C1 split of stage_fec.cc: stage_fec_viterbi TU (zero semantic change).
 namespace openuwb::hrp::rx::detail {
+namespace {
+
+inline void cl3_trellis_tables(int o0[4][2], int o1[4][2], int nxt[4][2])
+{
+    for (int st = 0; st < 4; ++st) {
+        for (int u = 0; u < 2; ++u) {
+            const auto step = openuwb::hrp::codec::cl3_transition(st, u);
+            o0[st][u] = step.g0;
+            o1[st][u] = step.g1;
+            nxt[st][u] = step.next_state;
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Unrolled 4-state CL-3 ACS (poly2trellis(3,[2 5])).
+//
+// next = (u << 1) | (st >> 1), g0 = st >> 1, g1 = u ^ (st & 1).  Each target
+// state therefore has exactly two predecessor edges, and both share the same
+// u (so the old `for (st) for (u)` nested loop visited them in ascending st
+// order):
+//
+//   nst = 0: (st=0,u=0) code 0, (st=1,u=0) code 1
+//   nst = 1: (st=2,u=0) code 2, (st=3,u=0) code 3
+//   nst = 2: (st=0,u=1) code 4, (st=1,u=1) code 5
+//   nst = 3: (st=2,u=1) code 6, (st=3,u=1) code 7
+//
+// `code = (u << 2) | st` is exactly the survivor byte the reference loop
+// stored.  The eight edges below are emitted as explicit statements with the
+// same comparison (`strictly less`, i.e. the smaller (st, u) keeps an exact
+// tie) and the same per-target order as the reference, so the decoded bits are
+// bit-identical.  Targets that receive no improving edge keep the
+// zero-initialised back pointer, exactly like the reference.
+// ---------------------------------------------------------------------------
+inline constexpr size_t kCl3StackTraceMax = 2048;
+
+inline void cl3_acs_update(int m, int nst, int8_t code, int8_t* bslot, int* ns)
+{
+    if (m < ns[nst]) {
+        ns[nst] = m;
+        *bslot = code;
+    }
+}
+
+inline void cl3_acs_update_soft(float m, int nst, int8_t code, int8_t* bslot,
+                                float* ns)
+{
+    if (m < ns[nst]) {
+        ns[nst] = m;
+        *bslot = code;
+    }
+}
+
+// Tracing-ACS update: keeps the runner-up metric (`ns2`) and the competing
+// edge (`nalt`) alongside the survivor, matching the reference loop exactly.
+inline void cl3_trace_update(float m, int nst, int8_t code, int8_t* bslot,
+                             float* ns, float* ns2, uint8_t* nalt)
+{
+    if (m < ns[nst]) {
+        ns2[nst] = ns[nst];
+        nalt[nst] = static_cast<uint8_t>(*bslot);
+        ns[nst] = m;
+        *bslot = code;
+    } else if (m < ns2[nst]) {
+        ns2[nst] = m;
+        nalt[nst] = static_cast<uint8_t>(code);
+    }
+}
+
+// Traceback buffer: 8 KiB of stack covers every PSDU length used in practice
+// (N <= 2048); longer inputs fall back to a heap vector.  Both are
+// zero-filled, matching std::vector's value initialisation.
+struct Cl3BackBuffer {
+    int8_t stack[kCl3StackTraceMax * 4];
+    std::vector<int8_t> heap;
+    int8_t* get(size_t N)
+    {
+        const size_t n = N * 4;
+        if (n > sizeof(stack)) {
+            heap.assign(n, int8_t{0});
+            return heap.data();
+        }
+        std::fill_n(stack, n, int8_t{0});
+        return stack;
+    }
+};
+
+inline float cl3_soft_path_metric(float path, int o0, int o1,
+                                  float llr0, float llr1)
+{
+    const float c0 = (2.0f * static_cast<float>(o0) - 1.0f) * llr0;
+    const float c1 = (2.0f * static_cast<float>(o1) - 1.0f) * llr1;
+    return path + c0 + c1;
+}
+
+inline float cl3_biorth_branch(float m0, float m1, int o0, int o1)
+{
+    return (o0 == 0) ? (o1 ? m0 : -m0) : (o1 ? m1 : -m1);
+}
+
+
+} // namespace
+
 void vitdec_cl3(const int8_t* rx, size_t N, std::vector<int8_t>& out)
 {
     const int INF = 1000000;

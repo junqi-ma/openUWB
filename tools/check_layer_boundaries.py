@@ -105,9 +105,9 @@ DETAIL_INC_RE = re.compile(
 )
 RX_INTERNAL_INC_RE = re.compile(
     r'#\s*include\s+[<"](?:[^>"]*lib/phy/hrp/rx/[^>"]+|'
-    r'(?:\.\./)*(?:internal/(?:execution_plan|stage_aggregate|stage_cir_cmf)|'
-    r'bpm/bpm_simd_kernels|fec/frame_decoder|'
-    r'sync/(?:cfo_estimator|sfd_locator|timing_sync)|demodulator_internal)\.h)[>"]'
+    r'(?:[^>"]*/)?(?:execution_plan|rx_pipeline|cir_estimator|cir_fir_kernels|'
+    r'bpm_correlator|bpm_simd_kernels|frame_decoder|payload_timing|'
+    r'cfo_estimator|sfd_locator|timing_sync|demodulator_internal)\.h)[>"]'
 )
 
 # TX internal implementation headers are private to phy/hrp/tx and dedicated

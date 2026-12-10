@@ -4,7 +4,8 @@
 #pragma once
 
 #include "internal/execution_plan.h"
-#include "internal/stage_aggregate.h"
+
+#include <openuwb/phy/hrp/rx/demodulator.h>
 
 #include <chrono>
 #include <complex>
@@ -60,14 +61,14 @@ bool run_initial_cfo_and_bootstrap_sfd(
     const std::complex<float>* rx, size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf, StageClock& clock,
-    DemodScratch& scratch, DemodResult& res, SyncBootstrapState& sync_state);
+    DemodWorkspace& workspace, DemodResult& res, SyncBootstrapState& sync_state);
 bool anchor_and_verify_final_sfd(
     const std::complex<float>* rx, size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const std::vector<std::complex<float>>& template_wf,
     SyncBootstrapState& sync_state, StageClock& clock,
-    DemodScratch& scratch, DemodResult& res);
+    DemodWorkspace& workspace, DemodResult& res);
 void maybe_diagnose_fir(const openuwb::hrp::rx::DemodConfig& profile, size_t n,
-                        DemodScratch& scratch, DemodResult& res);
+                        DemodWorkspace& workspace, DemodResult& res);
 
 } // namespace openuwb::hrp::rx::demodulator_detail

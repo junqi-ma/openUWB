@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "../internal/stage_cir_cmf.h"
-
-// SPDX-License-Identifier: GPL-3.0-or-later
-#include <openuwb/phy/hrp/rx/demod_result.h>
-#include <openuwb/support/timing.h>
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <limits>
-#include <utility>
 #include <openuwb/phy/hrp/common/hrp_codec.h>
+#include <openuwb/phy/hrp/rx/demod_config.h>
+#include <openuwb/phy/hrp/rx/demod_result.h>
+
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace openuwb::hrp::rx {
 // ---------------------------------------------------------------------------
@@ -21,88 +17,7 @@ namespace openuwb::hrp::rx {
 // ---------------------------------------------------------------------------
 namespace detail {
 
-// ---------------------------------------------------------------------------
-// Payload sub-stage timing helpers (diagnostic only).
-//
-// `PayloadSubTimer` is an RAII scope guard over the whole payload stage: it
-// snapshots the four named child buckets on construction and, on destruction,
-// adds whatever is left of the enclosing interval to `other_us`.  The five
-// buckets are therefore exactly additive whatever early return the enclosing
-// function takes, and the guard costs two steady_clock reads per payload stage
-// with no allocation and no change to any algorithm path.
-//
-// `PayloadSubBucket` attributes the elapsed time of a nested scope to one named
-// bucket (e.g. the fused CMF plan + correlation).  Nested buckets are children
-// of the same struct, so the outer guard's remainder automatically shrinks by
-// the same amount: no double counting.
-// ---------------------------------------------------------------------------
-inline uint64_t payload_sub_total(const PayloadSubTimers& s)
-{
-    // Includes `other_us` so nested guards stay additive: an inner guard adds
-    // its remainder to `other_us`, and the outer guard subtracts everything
-    // already attributed (including that remainder) from its own interval.
-    return s.soft_us + s.viterbi_us + s.rs_us + s.crc_us + s.other_us;
-}
-
-// Elapsed microseconds since `t0`, truncated exactly like the parent laps.
-// Delegates to the support-layer primitive (openuwb::timing::elapsed_us_since,
-// same monotonic clock, same duration_cast truncation).
-inline uint64_t payload_elapsed_us(std::chrono::steady_clock::time_point t0)
-{
-    return openuwb::timing::elapsed_us_since(t0);
-}
-
-class PayloadSubTimer
-{
-public:
-    explicit PayloadSubTimer(PayloadSubTimers* s)
-        : s_(s),
-          t0_(s ? std::chrono::steady_clock::now()
-                : std::chrono::steady_clock::time_point()),
-          base_(s ? payload_sub_total(*s) : 0)
-    {
-    }
-    ~PayloadSubTimer()
-    {
-        if (!s_)
-            return;
-        const uint64_t total = payload_elapsed_us(t0_);
-        const uint64_t spent = payload_sub_total(*s_) - base_;
-        if (total > spent)
-            s_->other_us += total - spent;
-    }
-    PayloadSubTimer(const PayloadSubTimer&) = delete;
-    PayloadSubTimer& operator=(const PayloadSubTimer&) = delete;
-
-private:
-    PayloadSubTimers* s_;
-    std::chrono::steady_clock::time_point t0_;
-    uint64_t base_;
-};
-
-class PayloadSubBucket
-{
-public:
-    PayloadSubBucket(PayloadSubTimers* s, uint64_t PayloadSubTimers::*member)
-        : s_(s),
-          member_(member),
-          t0_(s ? std::chrono::steady_clock::now()
-                : std::chrono::steady_clock::time_point())
-    {
-    }
-    ~PayloadSubBucket()
-    {
-        if (s_)
-            s_->*member_ += payload_elapsed_us(t0_);
-    }
-    PayloadSubBucket(const PayloadSubBucket&) = delete;
-    PayloadSubBucket& operator=(const PayloadSubBucket&) = delete;
-
-private:
-    PayloadSubTimers* s_;
-    uint64_t PayloadSubTimers::*member_;
-    std::chrono::steady_clock::time_point t0_;
-};
+struct PayloadDecodeWorkspace;
 
 // IEEE 802.15.4a BPRF data-scrambler spreading (lrwpan.internal.createScrambler):
 // a 15-bit LFSR with s[i] = s[i-14] ^ s[i-15].  The initial state depends
@@ -114,112 +29,11 @@ private:
 // PHR active chips (21 symbols x 64 chips/burst = 1344).
 using openuwb::hrp::codec::bprf_spreading;
 
-inline void cl3_trellis_tables(int o0[4][2], int o1[4][2], int nxt[4][2])
-{
-    for (int st = 0; st < 4; ++st) {
-        for (int u = 0; u < 2; ++u) {
-            const auto step = openuwb::hrp::codec::cl3_transition(st, u);
-            o0[st][u] = step.g0;
-            o1[st][u] = step.g1;
-            nxt[st][u] = step.next_state;
-        }
-    }
-}
-
-
-// ---------------------------------------------------------------------------
-// Unrolled 4-state CL-3 ACS (poly2trellis(3,[2 5])).
-//
-// next = (u << 1) | (st >> 1), g0 = st >> 1, g1 = u ^ (st & 1).  Each target
-// state therefore has exactly two predecessor edges, and both share the same
-// u (so the old `for (st) for (u)` nested loop visited them in ascending st
-// order):
-//
-//   nst = 0: (st=0,u=0) code 0, (st=1,u=0) code 1
-//   nst = 1: (st=2,u=0) code 2, (st=3,u=0) code 3
-//   nst = 2: (st=0,u=1) code 4, (st=1,u=1) code 5
-//   nst = 3: (st=2,u=1) code 6, (st=3,u=1) code 7
-//
-// `code = (u << 2) | st` is exactly the survivor byte the reference loop
-// stored.  The eight edges below are emitted as explicit statements with the
-// same comparison (`strictly less`, i.e. the smaller (st, u) keeps an exact
-// tie) and the same per-target order as the reference, so the decoded bits are
-// bit-identical.  Targets that receive no improving edge keep the
-// zero-initialised back pointer, exactly like the reference.
-// ---------------------------------------------------------------------------
-inline constexpr size_t kCl3StackTraceMax = 2048;
-
-inline void cl3_acs_update(int m, int nst, int8_t code, int8_t* bslot, int* ns)
-{
-    if (m < ns[nst]) {
-        ns[nst] = m;
-        *bslot = code;
-    }
-}
-
-inline void cl3_acs_update_soft(float m, int nst, int8_t code, int8_t* bslot,
-                                float* ns)
-{
-    if (m < ns[nst]) {
-        ns[nst] = m;
-        *bslot = code;
-    }
-}
-
-// Tracing-ACS update: keeps the runner-up metric (`ns2`) and the competing
-// edge (`nalt`) alongside the survivor, matching the reference loop exactly.
-inline void cl3_trace_update(float m, int nst, int8_t code, int8_t* bslot,
-                             float* ns, float* ns2, uint8_t* nalt)
-{
-    if (m < ns[nst]) {
-        ns2[nst] = ns[nst];
-        nalt[nst] = static_cast<uint8_t>(*bslot);
-        ns[nst] = m;
-        *bslot = code;
-    } else if (m < ns2[nst]) {
-        ns2[nst] = m;
-        nalt[nst] = static_cast<uint8_t>(code);
-    }
-}
-
-// Traceback buffer: 8 KiB of stack covers every PSDU length used in practice
-// (N <= 2048); longer inputs fall back to a heap vector.  Both are
-// zero-filled, matching std::vector's value initialisation.
-struct Cl3BackBuffer {
-    int8_t stack[kCl3StackTraceMax * 4];
-    std::vector<int8_t> heap;
-    int8_t* get(size_t N)
-    {
-        const size_t n = N * 4;
-        if (n > sizeof(stack)) {
-            heap.assign(n, int8_t{0});
-            return heap.data();
-        }
-        std::fill_n(stack, n, int8_t{0});
-        return stack;
-    }
-};
-
 void vitdec_cl3(const int8_t* rx, size_t N, std::vector<int8_t>& out);
 
 // SECDED encode: 13 systematic bits -> 19-bit codeword (13 data + 6 parity).
 // Parity matrix rows from lrwpan.internal.hrpSECDED (verified against golden).
 using openuwb::hrp::codec::hrp_secded;
-
-// ---------------------------------------------------------------------------
-// Shared BPM-BPSK BPRF demod kernel (used by both the PHR and payload fields).
-// soft: chip-rate soft chips (0-based absolute).  start: field start chip.
-// nsym: number of BPM-BPSK symbols.  cpb: chips per burst.  cps: chips per
-// symbol (BPM half-symbol offset = cps/2).  scram_offset: LFSR start bit
-// (PHR=0, payload=1344).  pol: sfd polarity.  Fills g0 (BPM position bit) and
-// g1 (BPSK polarity bit), each nsym entries.  Mirrors helperUWBBPRFDemodKernel.
-inline float cl3_soft_path_metric(float path, int o0, int o1,
-                                  float llr0, float llr1)
-{
-    const float c0 = (2.0f * static_cast<float>(o0) - 1.0f) * llr0;
-    const float c1 = (2.0f * static_cast<float>(o1) - 1.0f) * llr1;
-    return path + c0 + c1;
-}
 
 // IEEE 802.15.4 CRC-16 (reflected polynomial 0x8408, init 0).  FCS algorithm
 // used by DW1000 / QM35 frames (matches uwbdecoder.ieee802154CRC16).
@@ -275,14 +89,6 @@ int rs_chien_search(const int* Lambda, int L, int* err_pos /* <=4 */);
 void rs_forney(const int* S8, const int* Lambda, int L,
                const int* err_pos, int nerr, int* err_val);
 
-inline bool rs_zero_syndromes(const int* syndromes)
-{
-    for (int i = 0; i < 8; ++i)
-        if (syndromes[i] != 0)
-            return false;
-    return true;
-}
-
 bool rs_apply_corrections(int* symbols, const int* syndromes,
                           const int* locator, int degree,
                           const int* positions, int count);
@@ -308,7 +114,7 @@ bool check_psdu_fcs(const std::vector<uint8_t>& bytes,
                     uint16_t& calculated, uint16_t& received);
 
 // Reusable buffers for the payload hard/soft decoders.  The fused payload
-// stage owns one of these in DemodScratch, so the per-packet work vectors keep
+// stage owns one of these in DemodWorkspace, so the per-packet work vectors keep
 // their capacity instead of being reallocated for every frame.  Passing
 // nullptr keeps the original self-allocating behaviour (legacy callers and QA).
 
@@ -327,8 +133,8 @@ bool finish_rs_crc_payload(const std::vector<int8_t>& rs_cw,
 // Shared hard-decision payload backend: concatenate the 21 PHR symbols and the
 // payload symbols, run the truncated CL-3 Viterbi, remove the 19 systematic PHR
 // bits and the two tail bits, RS-decode, pack LSB-first and compute the FCS.
-// This is the exact first attempt of stage_payload_fcs(); the fused payload
-// path calls it with g0/g1 produced by rxfusion, so both paths share the same
+// The payload decoder calls it with g0/g1 produced by BPM correlation and
+// uses the shared
 // FEC/FCS implementation and length conventions.
 bool decode_payload_hard(const std::vector<int8_t>& g0p,
                          const std::vector<int8_t>& g1p,
@@ -391,11 +197,6 @@ bool rs_decode_block_erasures(const int8_t* coded378,
 // this branch metric with the same 4-state 8-edge unrolled kernels, the same
 // edge order and the same strict `<` tie break as the legacy functions.
 // ===========================================================================
-inline float cl3_biorth_branch(float m0, float m1, int o0, int o1)
-{
-    return (o0 == 0) ? (o1 ? m0 : -m0) : (o1 ? m1 : -m1);
-}
-
 // ML counterpart of vitdec_cl3_soft(): same trellis, same edge order, same
 // traceback.  `terminated == true` forces the final state to 0 (the standard
 // appends two zero tail bits after the last RS codeword).
@@ -493,24 +294,10 @@ bool decode_phr_biorth_soft(const float* m0p,
 } // namespace openuwb::hrp::rx
 
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <openuwb/phy/hrp/rx/demod_scratch.h>
+
 
 namespace openuwb::hrp::rx {
-// ---------------------------------------------------------------------------
-// Stage 5 — NS-SFD location in the soft-chip stream (R3).
-// Matches MATLAB locateNsSfd: spread = kron(sfd_sequence, spread_code), search
-// a +/-8-chip window around expected = preamble_repetitions*chips_per_symbol
-// for the best normalized correlation, and gate acceptance by relative peak-to-
-// average power ratio (PAR) outside the mainlobe guard instead of a fixed
-// absolute threshold.  Golden: start_chip=32512, end_chip=36575, polarity=1,
-// correlation=1.0 (chip coordinates, 0-based).
-// ---------------------------------------------------------------------------
-bool stage_ns_sfd(const std::vector<float>& soft_chips,
-                  const openuwb::hrp::rx::DemodConfig& profile,
-                  const std::vector<int8_t>& sfd_sequence,
-                  size_t chips_per_symbol,
-                  NsSfdResult& out,
-                  DemodScratch& scratch);
+struct DemodWorkspace;
 
 // ---------------------------------------------------------------------------
 // Stage 6 — BPRF PHR demod + convolutional decode + SECDED (R3).
@@ -520,17 +307,10 @@ bool stage_ns_sfd(const std::vector<float>& soft_chips,
 //   * rate-1/2 CL-3 Viterbi (trunc), keep the 19 PHR bits.
 //   * SECDED single-bit correction / double-bit detection -> PSDU length.
 // Golden: coded/decoded PHR match MATLAB, psdu_length=127, secded_pass=1.
-// ---------------------------------------------------------------------------
-// Shared PHR SECDED/parser tail.  The legacy stage_phr(), the fused PHR kernel
-// and the soft-decision variants all feed their 21 decoded codeword bits here,
-// so the FEC convention and the SECDED tail-energy guard are identical and are
-// implemented exactly once.  `soft_chips` is only read by the guard when a
-// corrected length grows; callers with a short prefix therefore keep the same
-// ---------------------------------------------------------------------------
 // Build (or reuse) the PHR spreading stream.  The PN depends only on the code
 // index and the fixed 21-symbol geometry; the channel template is rebuilt per
-// packet by stage_phr_fused_cmf().
-bool prepare_fused_phr_pn(DemodScratch& scratch, size_t code_index);
+// packet by decode_phr_field().
+bool prepare_phr_pn_sequence(DemodWorkspace& workspace, size_t code_index);
 
 // Experimental fused PHR metrics + the shared PHR FEC/SECDED parser.  The PHR
 // field is generated directly from CFO-compensated IQ with 164-point templates
@@ -539,7 +319,7 @@ bool prepare_fused_phr_pn(DemodScratch& scratch, size_t code_index);
 // geometry, range violations, non-finite metrics or decode failure; the caller
 // retries the complete legacy stream once.  Timings are always reported when
 // the corresponding work was performed.
-bool stage_phr_fused_cmf(const std::complex<float>* rx,
+bool decode_phr_field(const std::complex<float>* rx,
                          size_t n,
                          const openuwb::hrp::rx::DemodConfig& profile,
                          const TimingResult& timing,
@@ -547,7 +327,7 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          const std::vector<float>& prefix_soft_chips,
                          const NsSfdResult& ns_sfd,
                          PhrResult& out,
-                         DemodScratch& scratch,
+                         DemodWorkspace& workspace,
                          uint64_t& template_us,
                          uint64_t& correlate_us,
                          uint64_t& decode_us,
@@ -576,7 +356,7 @@ namespace openuwb::hrp::rx {
 // The PN sequence depends only on the code index and the decoded symbol count,
 // so it is cached across packets; the channel template is still rebuilt for
 // every packet and counted separately.
-bool prepare_fused_payload_pn(DemodScratch& scratch,
+bool prepare_payload_pn_sequence(DemodWorkspace& workspace,
                               size_t code_index,
                               size_t symbols);
 
@@ -592,7 +372,7 @@ bool prepare_fused_payload_pn(DemodScratch& scratch,
 // once.
 // `template_us`, `correlate_us` and `decode_us` are populated even when a later
 // stage fails so the attempted work is not hidden.
-bool stage_payload_fused_cmf(const std::complex<float>* rx,
+bool decode_payload_field(const std::complex<float>* rx,
                              size_t n,
                              const openuwb::hrp::rx::DemodConfig& profile,
                              const TimingResult& timing,
@@ -601,7 +381,7 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
                              const NsSfdResult& ns_sfd,
                              const PhrResult& phr,
                              PayloadResult& out,
-                             DemodScratch& scratch,
+                             DemodWorkspace& workspace,
                              uint64_t& template_us,
                              uint64_t& correlate_us,
                              uint64_t& decode_us,

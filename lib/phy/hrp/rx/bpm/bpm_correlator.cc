@@ -1,482 +1,690 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-
-
-// Implementations for the RX soft-chip, PHR, payload and fused-CMF stages.
-// The headers keep only declarations; see include/openuwb/phy/hrp/rx/.
-#include "../internal/stage_cir_cmf.h"
-#include "../fec/frame_decoder.h"
-#include "../internal/execution_plan.h"
+#include "bpm_correlator.h"
+#include "bpm_simd_kernels.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
-#include <complex>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
 #include <limits>
-#include <utility>
-#include <vector>
 
-
-
-// Stage C1 split of stage_cmf_softchips.cc: CIR/channel preparation and
-// execution-plan cold path. The CMF merge + soft-chip hot kernels remain
-// in stage_cmf_softchips.cc (zero semantic change, hot loops unsplit).
 namespace openuwb::hrp::rx {
-bool stage_softchips_from_cir(const std::complex<float>* rx,
-                              size_t n,
-                              const openuwb::hrp::rx::DemodConfig& profile,
-                              const TimingResult& timing,
-                              CirResult& out,
-                              DemodScratch& scratch,
-                              size_t max_chips,
-                              size_t begin_chip)
+
+BpmDecision decide_bpm_symbol(const float* metrics, bool chip_stream)
 {
-    const bool on_demand = max_chips != 0;
-    const bool extending = on_demand && begin_chip != 0;
-    if (extending && !scratch.softchip.prepared)
-        return false;
-    if (on_demand && !extending)
-        scratch.softchip.reset();
-
-    const size_t pre = out.pre_samples;
-    const size_t post = out.post_samples;
-    const size_t tap_count = out.cir_filter_taps.size();
-    const double period = timing.measured_period;
-    const int64_t start = timing.preamble_start_sample;
-    if (!out.ok || period <= 0.0 || start < 0 || tap_count == 0 ||
-        tap_count != pre + post)
-        return false;
-
-    auto t_fir0 = std::chrono::steady_clock::now();
-
-    // ---- Soft-chip matched filter on the chip grid. ----
-    const double spc = period / static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol);
-    size_t n_chips = legacy_chip_budget(profile);
-    if (on_demand) {
-        if (max_chips < 2)
-            return false;
-        if (n_chips > max_chips)
-            n_chips = max_chips;
-    }
-
-    const int64_t chip_start = start + static_cast<int64_t>(tap_count) -
-                               static_cast<int64_t>(pre) - 1; // = start + post - 1
-    const int64_t last_by_budget =
-        chip_start + static_cast<int64_t>(std::ceil((double)(n_chips - 1) * spc));
-    const int64_t last_chip_sample = std::min<int64_t>(static_cast<int64_t>(n), last_by_budget);
-    const int64_t last_pos = last_chip_sample - 1; // inclusive, 0-based
-    if (last_pos < chip_start)
-        return false;
-    const int64_t spc_i = std::max<int64_t>(1, std::llround(spc));
-    // Integer grid unless the clock offset would drift the grid past the
-    // correlation tolerance across the longest frame (see integer_chip_grid).
-    // With fused SFO tracking the on-demand prefix may run on the fractional
-    // grid: only the payload needs the fractional-phase CMF, but the prefix
-    // path already supports interpolation, so admit it instead of falling
-    // back to the full stream.  The extension path reuses the prefix and must
-    // not be rejected for starting inside the fractional stream.
-    const bool fractional_grid =
-        !integer_chip_grid(spc, kIntegerGridCeilingPpm * 1e-6);
-    // Only a genuinely fractional grid needs the SFO-specific phase path.
-    const bool sfo_active = fractional_grid;
-    const size_t num_chips =
-        static_cast<size_t>(std::floor(
-            static_cast<double>(last_pos - chip_start) / spc)) + 1;
-    if (on_demand &&
-        num_chips > static_cast<size_t>(std::numeric_limits<uint32_t>::max()))
-        return false; // result chip counters are uint32_t
-
-    if (extending && num_chips <= begin_chip) {
-        // The PHR-derived range already fits in the prefix.  Nothing to do;
-        // the existing normalized prefix remains the final stream.
-        out.soft_chip_count = begin_chip;
-        out.initial_chip_count = static_cast<uint32_t>(begin_chip);
-        out.extended_chip_count = static_cast<uint32_t>(begin_chip);
-        out.on_demand_extended = 0;
-        out.samples_per_chip = spc;
-        out.ok = true;
-        return true;
-    }
-
-    // Causal FIR on the chip grid, rewritten for contiguous forward access:
-    //   chip = sum_k conj(values[T-1-k]) * rx[base-k]
-    //        = sum_q conj(values[q])     * rx[base-(T-1)+q]
-    // Pre-conjugated taps h[q]=conj(values[q]) once outside the chip loop.
-    // Kernels: multi-acc / fixed-38 AVX2 (see detail/cir_fir_simd.h).
-    //
-    std::vector<std::complex<float>>& fir_out = scratch.corr;
-    fir_out.resize(num_chips);
-    const int64_t fwd = static_cast<int64_t>(tap_count) - 1;
-
-    // Stack buffers — no heap alloc in the FIR hot path.
-    // h_conj[q] = conj(values[q]) for multi-acc / AVX2.
-    alignas(32) std::complex<float> h_conj[64];
-    alignas(32) std::complex<float> values_nat[64];
-    if (tap_count > 64)
-        return false;
-    for (size_t q = 0; q < tap_count; ++q) {
-        h_conj[q] = out.cir_filter_taps[q];
-        values_nat[q] = std::conj(h_conj[q]);
-    }
-    size_t peak_idx = 0;
-    float peak_mag = -1.0f;
-    for (size_t q = 0; q < tap_count; ++q) {
-        const float m = std::abs(values_nat[q]);
-        if (m > peak_mag) {
-            peak_mag = m;
-            peak_idx = q;
+    float magnitude[2] = { std::abs(metrics[0]), std::abs(metrics[1]) };
+    float best[2] = { metrics[0], metrics[1] };
+    for (int half = 0; half < 2; ++half) {
+        if (chip_stream && !(magnitude[half] > -1e30f)) {
+            magnitude[half] = -1e30f;
+            best[half] = 0.0f;
+        }
+        const float second = std::abs(metrics[half + 2]);
+        if (second > magnitude[half]) {
+            magnitude[half] = second;
+            best[half] = metrics[half + 2];
         }
     }
-    const bool bypass_filter =
-        profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass;
-    if (bypass_filter) {
-        // 1-tap strongest-path CMF: keeps phase alignment (including
-        // sync_phase_gain_from_tail) consistent with single-tap sampling.
-        std::fill(h_conj, h_conj + tap_count, std::complex<float>{});
-        std::fill(values_nat, values_nat + tap_count, std::complex<float>{});
-        h_conj[peak_idx] = std::complex<float>(1.0f, 0.0f);
-        values_nat[peak_idx] = std::complex<float>(1.0f, 0.0f);
-    }
-    if (scratch.cached_seq.code_index != profile.frame.code_index ||
-        scratch.cached_seq.sampled_pcode.empty()) {
-        scratch.cached_seq.update(profile.frame.code_index, profile.frame.sfd_mode.c_str());
-    }
-    const std::vector<int8_t>& spread = scratch.cached_seq.sampled_pcode;
+    const int8_t position = magnitude[0] >= magnitude[1] ? 0 : 1;
+    return { position, static_cast<int8_t>(best[position] < 0.0f),
+             magnitude[0] - magnitude[1] };
+}
 
-    // Optional sparse RAKE: choose the strongest complex CIR taps once per
-    // packet. Keep indices in ascending delay order for predictable loads;
-    // weights retain their estimated complex phases for coherent combining.
-    alignas(32) uint8_t rake_indices[64];
-    alignas(32) std::complex<float> rake_weights[64];
-    const size_t rake_k = 0;
-    if (rake_k > 0 && rake_k < tap_count) {
-        std::array<uint8_t, 64> order{};
-        for (size_t q = 0; q < tap_count; ++q)
-            order[q] = static_cast<uint8_t>(q);
-        std::partial_sort(order.begin(), order.begin() + rake_k,
-                          order.begin() + tap_count,
-                          [&](uint8_t a, uint8_t b) {
-                              return std::norm(values_nat[a]) > std::norm(values_nat[b]);
-                          });
-        std::sort(order.begin(), order.begin() + rake_k);
-        for (size_t i = 0; i < rake_k; ++i) {
-            rake_indices[i] = order[i];
-            rake_weights[i] = h_conj[order[i]];
-        }
-    }
-    // The on-demand experiment is limited to the production integer-grid,
-    // full-tap kernel.  The fused SFO path explicitly admits the fractional
-    // grid because its payload decoder has a fractional-phase CIR bank.
-    if (on_demand && ((fractional_grid && !sfo_active) || rake_k > 0))
-        return false;
+float bpm_polarity_llr(const float* metrics)
+{
+    const float positive = std::max(std::max(metrics[0], metrics[1]),
+                                    std::max(metrics[2], metrics[3]));
+    const float negative = std::max(std::max(-metrics[0], -metrics[1]),
+                                    std::max(-metrics[2], -metrics[3]));
+    return positive - negative;
+}
 
-    // Only NS-SFD still consumes a soft-chip stream on the fused PHR path.
-    // Keep its -8-chip search halo, not a filtered copy of every SYNC.
-    const bool skip_sync_fir = on_demand && !extending && spc_i == 2;
-    const size_t sync_end = profile.frame.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
-    // Phase alignment reads the last min(32, preamble) SYNCs.  The plain
-    // integer path can restore that gain from estimate_cir's tail average;
-    // under SFO the tail average is smeared by the fractional drift, so the
-    // SFO path instead keeps those SYNC chips in `fir_out` and reuses the
-    // normal gain estimator on the fractional grid.
-    const size_t phase_sync_chips =
-        (profile.frame.sync_repetitions -
-         std::min<size_t>(32, profile.frame.sync_repetitions)) *
-        openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t fir_first =
-        skip_sync_fir
-            ? (sfo_active
-                   ? std::min(sync_end > 8 ? sync_end - 8 : 0, phase_sync_chips)
-                   : (sync_end > 8 ? sync_end - 8 : 0))
-            : 0;
-    if (fir_first >= num_chips)
-        return false;
-    const bool sparse_rake = rake_k > 0 && rake_k < tap_count;
-    auto clipped_chip = [&](int64_t p) {
-        const int64_t window_start = p - fwd;
-        if (bypass_filter) {
-            const int64_t idx = window_start + static_cast<int64_t>(peak_idx);
-            return idx >= 0 && idx < static_cast<int64_t>(n)
-                ? rx[static_cast<size_t>(idx)] : std::complex<float>{};
-        }
-        return cir_fir::dot_clipped(rx, n, window_start, h_conj,
-                                    sparse_rake ? rake_k : tap_count,
-                                    sparse_rake ? rake_indices : nullptr);
-    };
-    size_t checked = 0;
-    if (fractional_grid) {
-        // MATLAB keeps measured_period/chips_per_symbol as a fractional
-        // position and linearly interpolates the CIR-filtered stream.  Keep
-        // the integer positions as FIR inputs and interpolate the two outputs.
-        auto dot_at = [&](int64_t p) {
-            if (bypass_filter)
-                return clipped_chip(p);
-            if (p >= fwd && p < static_cast<int64_t>(n)) {
-                const auto* window = rx + (p - fwd);
-                if (sparse_rake)
-                    return cir_fir::dot_topk(window, rake_indices, rake_weights, rake_k);
-                return cir_fir::dot(cir_fir::kDefaultKernel, window, h_conj,
-                                    values_nat, tap_count);
-            }
-            return clipped_chip(p);
-        };
-        const size_t frac_begin =
-            extending ? std::min(num_chips, begin_chip)
-                      : (skip_sync_fir ? fir_first : 0);
-        for (size_t i = frac_begin; i < num_chips; ++i) {
-            const double pd = static_cast<double>(chip_start) +
-                              static_cast<double>(i) * spc;
-            const int64_t p0 = static_cast<int64_t>(std::floor(pd));
-            const float frac = static_cast<float>(pd - static_cast<double>(p0));
-            const std::complex<float> y0 = dot_at(p0);
-            const std::complex<float> y1 = dot_at(p0 + 1);
-            fir_out[i] = y0 + frac * (y1 - y0);
-        }
-        checked = num_chips;
-        // The fractional loop already computed the full requested range
-        // [frac_begin, num_chips); skip the integer-grid main body below.
-    } else if (chip_start < fwd) {
-        const int64_t gap = fwd - chip_start;
-        checked = std::min(num_chips,
-                           static_cast<size_t>((gap + spc_i - 1) / spc_i));
-    }
-    if (!fractional_grid) {
-        if (extending && begin_chip < checked)
-            return false; // [begin_chip, checked) would never be generated
-        if (extending)
-            checked = std::min(num_chips, begin_chip);
-    }
-    // Edge chips: FIR window may clip below sample 0 (bounds-checked scalar).
-    // A prefix call handles them once; an extension starts after them.
-    for (size_t i = extending ? checked : 0;
-         !fractional_grid && !skip_sync_fir && i < checked; ++i) {
-        const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-        fir_out[i] = clipped_chip(p);
-    }
-    if (skip_sync_fir)
-        checked = std::max(checked, fir_first);
-    out.soft_fir_first_chip = static_cast<uint32_t>(checked);
-    out.soft_fir_computed_chips = static_cast<uint32_t>(
-        num_chips - (skip_sync_fir ? fir_first : (extending ? begin_chip : 0)));
-    // Main body: full tap window is in-bounds.  Call the selected kernel
-    // directly (no per-chip switch) so the fixed-38 AVX2 path fully inlines.
-    {
-        const cir_fir::Kernel fir_k = cir_fir::kDefaultKernel;
-        const std::complex<float>* rx0 = rx;
-        if (bypass_filter) {
-            for (size_t i = checked; i < num_chips; ++i) {
-                const int64_t p =
-                    chip_start + static_cast<int64_t>(i) * spc_i;
-                const size_t idx = static_cast<size_t>(
-                    p - fwd + static_cast<int64_t>(peak_idx));
-                fir_out[i] = rx0[idx];
-            }
-        } else if (rake_k > 0 && rake_k < tap_count) {
-            size_t i = checked;
+namespace {
+
+// Template construction for one symbol:
+//   t[q + samples_per_chip * c] += pn[c] * h[q].
+// `pn` points at chips_per_burst spreading chips.  h is the pre-conjugated
+// CMF vector (the same `h_conj` used by estimate_cir_and_softchips).
+inline void build_template_geometry(std::complex<float>* out,
+                                    const std::complex<float>* h,
+                                    size_t tap_count,
+                                    const int8_t* pn,
+                                    size_t chips_per_burst,
+                                    size_t samples_per_chip)
+{
+    const size_t len =
+        template_length(tap_count, samples_per_chip, chips_per_burst);
+    std::fill(out, out + len, std::complex<float>(0.0f, 0.0f));
 #if UWB_CIR_FIR_HAVE_AVX2
-            // Fixed Top-4/Top-8 fast path: vectorize across four outputs. The
-            // load helper reads through max_q+7; keep the final boundary on
-            // the scalar path when that speculative contiguous load is unsafe.
-            if ((rake_k == 4 || rake_k == 8) && spc_i == 2) {
-                const size_t max_q = rake_indices[rake_k - 1];
-                for (; i + 4 <= num_chips; i += 4) {
-                    const int64_t p =
-                        chip_start + static_cast<int64_t>(i) * spc_i;
-                    const size_t win = static_cast<size_t>(p - fwd);
-                    if (win + max_q + 7 >= n)
-                        break;
-                    if (rake_k == 4)
-                        cir_fir::dot_topk_x4_avx2<4>(
-                            rx0 + win, rake_indices, rake_weights,
-                            fir_out.data() + i);
-                    else
-                        cir_fir::dot_topk_x4_avx2<8>(
-                            rx0 + win, rake_indices, rake_weights,
-                            fir_out.data() + i);
-                }
-            }
+    const float* hp = reinterpret_cast<const float*>(h);
+    const size_t floats = 2 * tap_count;
+    for (size_t c = 0; c < chips_per_burst; ++c) {
+        const float sign = (pn[c] < 0) ? -1.0f : 1.0f;
+        float* dp = reinterpret_cast<float*>(out + samples_per_chip * c);
+        const __m256 vsign = _mm256_set1_ps(sign);
+        size_t k = 0;
+        for (; k + 8 <= floats; k += 8) {
+            const __m256 hv = _mm256_loadu_ps(hp + k);
+            const __m256 dv = _mm256_loadu_ps(dp + k);
+            _mm256_storeu_ps(dp + k, _mm256_fmadd_ps(vsign, hv, dv));
+        }
+        for (; k < floats; ++k)
+            dp[k] += sign * hp[k];
+    }
+#else
+    for (size_t c = 0; c < chips_per_burst; ++c) {
+        const float sign = (pn[c] < 0) ? -1.0f : 1.0f;
+        std::complex<float>* dst = out + samples_per_chip * c;
+        for (size_t q = 0; q < tap_count; ++q)
+            dst[q] += sign * h[q];
+    }
 #endif
-            for (; i < num_chips; ++i) {
-                const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-                const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] = cir_fir::dot_topk(
-                    rx0 + win, rake_indices, rake_weights, rake_k);
-            }
-        } else if (fir_k == cir_fir::Kernel::Avx2Fixed &&
-            tap_count == cir_fir::kDefaultTapCount) {
-            size_t i = checked;
-            // Four adjacent outputs share one h_conj traversal on the integer
-            // grid (spc_i == 2).  The batch is only taken while the LAST
-            // window (+6) stays inside the buffer; the remaining <4 chips use
-            // the single-output kernel.
-            if (spc_i == 2) {
-                for (; i + 4 <= num_chips; i += 4) {
-                    const int64_t p =
-                        chip_start + static_cast<int64_t>(i) * spc_i;
-                    const size_t win = static_cast<size_t>(p - fwd);
-                    if (win + cir_fir::kDefaultTapCount + 6 > n)
-                        break;
-                    cir_fir::dot_avx2_fixed38_x4(rx0 + win, h_conj,
-                                                 fir_out.data() + i);
-                }
-            }
-            for (; i < num_chips; ++i) {
-                const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-                const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] =
-                    cir_fir::dot_avx2_fixed38(rx0 + win, h_conj, tap_count);
-            }
-        } else {
-            for (size_t i = checked; i < num_chips; ++i) {
-                const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-                const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] =
-                    cir_fir::dot_multi_acc8(rx0 + win, h_conj, tap_count);
-            }
-        }
-    }
-    out.soft_fir_us = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now() - t_fir0)
-            .count());
-    auto t_post0 = std::chrono::steady_clock::now();
+}
 
-    // ---- Phase-align against the last min(32, preamble) SYNCs' spread code. ----
-    const size_t phase_reps = std::min<size_t>(32, profile.frame.sync_repetitions);
-    const size_t phase_first =
-        (profile.frame.sync_repetitions - phase_reps) * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t phase_len = phase_reps * openuwb::hrp::kHrpChipsPerSymbol;
-    if (phase_first + phase_len > num_chips)
-        return false; // chip stream shorter than the configured preamble
-    // spread[] is real ±1/0, so conj(spread)*corr = spread*corr.  Avoid % by
-    // walking the 508-chip period with a running index.
-    std::complex<float> rot(1.0f, 0.0f);
-    if (extending) {
-        // Frozen by the prefix pass: phase alignment runs once per packet.
-        rot = scratch.softchip.rot;
-    } else if (skip_sync_fir && !sfo_active) {
-        const auto phase_begin = std::chrono::steady_clock::now();
-        std::complex<float> gain{};
-        bool gain_ok = false;
-        // The fused CIR estimator already produced the coherent tail average
-        // (last 32 SYNCs, CFO-compensated) from the raw frame.  Contract it
-        // with the CIR taps instead of re-reading 32 x 1052 derotated samples.
-        if (scratch.cir_avg_tail_valid &&
-            scratch.cir_avg_tail.size() >= 2 * (spread.size() - 1) + tap_count) {
-            gain_ok = sync_phase_gain_from_tail(
-                scratch.cir_avg_tail.data(), h_conj, tap_count, spread, gain);
-        }
-        if (!gain_ok) {
-            gain_ok = sync_phase_gain(
-                rx, n,
-                chip_start - fwd + static_cast<int64_t>(2 * phase_first),
-                h_conj, tap_count, spread, phase_reps, scratch.work, gain);
-        }
-        if (!gain_ok)
+// Payload wrapper: eight spreading chips per burst, spc = 2.
+inline void build_template(std::complex<float>* out,
+                           const std::complex<float>* h,
+                           size_t tap_count,
+                           const int8_t* pn)
+{
+    build_template_geometry(out, h, tap_count, pn, kChipsPerBurst,
+                            kSamplesPerChip);
+}
+
+// Generic complex dot for a template of `len` complex values.  Full groups of
+// four complex samples use the AVX2/FMA kernel with two accumulators; the
+// remaining 0..3 complex samples use a scalar tail.  Only indices below `len`
+// are ever loaded, so a template tail never overreads the IQ window.
+inline std::complex<float>
+dot_generic(const std::complex<float>* rx_win,
+            const std::complex<float>* taps,
+            size_t len)
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* xp = reinterpret_cast<const float*>(rx_win);
+    const float* hp = reinterpret_cast<const float*>(taps);
+    const size_t groups = len / 4;
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    size_t g = 0;
+    // Two groups (8 complex) per iteration; both offsets stay below `groups`.
+    for (; g + 2 <= groups; g += 2) {
+        acc0 = _mm256_add_ps(
+            acc0, cir_fir::cir_fir_avx2_group4(
+                      xp, hp, static_cast<int>(8 * g)));
+        acc1 = _mm256_add_ps(
+            acc1, cir_fir::cir_fir_avx2_group4(
+                      xp, hp, static_cast<int>(8 * (g + 1))));
+    }
+    for (; g < groups; ++g)
+        acc0 = _mm256_add_ps(
+            acc0, cir_fir::cir_fir_avx2_group4(
+                      xp, hp, static_cast<int>(8 * g)));
+
+    const __m256 acc = _mm256_add_ps(acc0, acc1);
+    const __m128 lo = _mm256_castps256_ps128(acc);
+    const __m128 hi = _mm256_extractf128_ps(acc, 1);
+    const __m128 s = _mm_add_ps(lo, hi);
+    const __m128 s2 = _mm_add_ps(s, _mm_movehl_ps(s, s));
+    float re = _mm_cvtss_f32(s2);
+    float im = _mm_cvtss_f32(_mm_shuffle_ps(s2, s2, 1));
+    // Scalar tail: no speculative load past len.
+    for (size_t i = 4 * groups; i < len; ++i) {
+        re += rx_win[i].real() * taps[i].real() -
+              rx_win[i].imag() * taps[i].imag();
+        im += rx_win[i].real() * taps[i].imag() +
+              rx_win[i].imag() * taps[i].real();
+    }
+    return std::complex<float>(re, im);
+#else
+    return cir_fir::dot_multi_acc8(rx_win, taps, len);
+#endif
+}
+
+inline std::complex<float>
+dot_template(const std::complex<float>* rx_win,
+             const std::complex<float>* taps,
+             size_t len)
+{
+    if (len == 52)
+        return dot_fixed52(rx_win, taps);
+    return dot_generic(rx_win, taps, len);
+}
+
+// ---------------------------------------------------------------------------
+// Exact-CFO fused payload helpers.
+// ---------------------------------------------------------------------------
+
+// Reject any spreading chip outside {+1,-1}.  A zero must never be silently
+// treated as +1, so this check is kept even though production callers derive
+// the stream from prepare_payload_pn_sequence().  Vectorised over 32 chips; the
+// scan is O(symbols*8) bytes and negligible next to the correlation.
+inline bool pn_stream_is_pm1(const int8_t* pn, size_t count)
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const __m256i one = _mm256_set1_epi8(1);
+    const __m256i minus_one = _mm256_set1_epi8(-1);
+    size_t i = 0;
+    for (; i + 32 <= count; i += 32) {
+        const __m256i v =
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pn + i));
+        const __m256i ok = _mm256_or_si256(_mm256_cmpeq_epi8(v, one),
+                                           _mm256_cmpeq_epi8(v, minus_one));
+        if (_mm256_movemask_epi8(ok) != -1)
             return false;
-        const float ang = std::arg(gain);
-        rot = std::complex<float>(std::cos(-ang), std::sin(-ang));
-        scratch.softchip.rot = rot;
-        out.sync_phase_us = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - phase_begin).count());
-    } else {
-        std::complex<float> gain(0.0f, 0.0f);
-        size_t s = 0;
-        for (size_t i = 0; i < phase_len; ++i) {
-            gain += static_cast<float>(spread[s]) *
-                    fir_out[phase_first + i];
-            if (++s == openuwb::hrp::kHrpChipsPerSymbol)
-                s = 0;
-        }
-        const float ang = std::arg(gain);
-        rot = std::complex<float>(std::cos(-ang), std::sin(-ang));
-        if (on_demand)
-            scratch.softchip.rot = rot;
     }
-
-    // Merged postprocess: compute only the rotated real component and track
-    // max|real|, then normalize into soft_chips. No later stage consumes the
-    // rotated complex corr stream, so writing it back wastes ~1.2 MB/packet.
-    scratch.soft_chips.resize(num_chips);
-    if (!extending) {
-        // Preserve absolute chip coordinates; the skipped prefix is not data.
-        // NS-SFD uses normalized correlation, invariant to this common scale.
-        const size_t post_first = skip_sync_fir ? fir_first : 0;
-        std::fill(scratch.soft_chips.begin(),
-                  scratch.soft_chips.begin() + post_first, 0.0f);
-        const float mx = project_soft_chips(
-            fir_out.data() + post_first, scratch.soft_chips.data() + post_first,
-            num_chips - post_first, rot);
-        const float inv_denom = 1.0f / (mx + 1e-12f);
-        for (size_t i = post_first; i < num_chips; ++i)
-            scratch.soft_chips[i] *= inv_denom;
-        if (on_demand) {
-            scratch.softchip.prefix_max = mx;
-            scratch.softchip.generated = num_chips;
-            scratch.softchip.prepared = true;
-            out.initial_chip_count = static_cast<uint32_t>(num_chips);
-            out.extended_chip_count = 0;
-            out.on_demand_extended = 0;
-        }
-    } else {
-        // Extension: rotate only the new chips, then put the whole stream on
-        // one denominator.  rescale_prefix() multiplies the already-normalized
-        // prefix by (prefix_max+eps)/(final_max+eps); the new tail is scaled by
-        // 1/(final_max+eps).  This equals the one-shot raw/final_max result up
-        // to one float rounding on the prefix.
-        const float ext_mx = project_soft_chips(
-            fir_out.data() + begin_chip, scratch.soft_chips.data() + begin_chip,
-            num_chips - begin_chip, rot);
-        const float final_max = std::max(scratch.softchip.prefix_max, ext_mx);
-        rescale_prefix(scratch.soft_chips, begin_chip,
-                              scratch.softchip.prefix_max, final_max);
-        const float inv_denom = 1.0f / (final_max + 1e-12f);
-        for (size_t i = begin_chip; i < num_chips; ++i)
-            scratch.soft_chips[i] *= inv_denom;
-        scratch.softchip.prefix_max = final_max;
-        scratch.softchip.generated = num_chips;
-        out.initial_chip_count = static_cast<uint32_t>(begin_chip);
-        out.extended_chip_count = static_cast<uint32_t>(num_chips);
-        out.on_demand_extended = 1;
+    for (; i < count; ++i) {
+        if (pn[i] != 1 && pn[i] != -1)
+            return false;
     }
-    out.postprocess_us = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now() - t_post0)
-            .count());
+    return true;
+#else
+    for (size_t i = 0; i < count; ++i) {
+        if (pn[i] != 1 && pn[i] != -1)
+            return false;
+    }
+    return true;
+#endif
+}
 
-    out.soft_chip_count = num_chips;
-    out.samples_per_chip = spc;
-    out.ok = true;
+// dst[q] += (wr + j*wi) * src[q] for q < count.
+inline void accumulate_scaled_complex(std::complex<float>* dst,
+                                      const std::complex<float>* src,
+                                      size_t count,
+                                      float wr,
+                                      float wi)
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* sp = reinterpret_cast<const float*>(src);
+    float* dp = reinterpret_cast<float*>(dst);
+    const __m256 wre = _mm256_set1_ps(wr);
+    const __m256 wim = _mm256_set1_ps(wi);
+    size_t q = 0;
+    for (; q + 4 <= count; q += 4) {
+        const __m256 h = _mm256_loadu_ps(sp + 2 * q);
+        // [wr*hr - wi*hi, wr*hi + wi*hr, ...]
+        const __m256 prod =
+            _mm256_fmaddsub_ps(wre, h,
+                               _mm256_mul_ps(wim, _mm256_permute_ps(h, 0xB1)));
+        _mm256_storeu_ps(dp + 2 * q,
+                         _mm256_add_ps(_mm256_loadu_ps(dp + 2 * q), prod));
+    }
+    for (; q < count; ++q) {
+        const float sr = src[q].real();
+        const float si = src[q].imag();
+        dst[q] += std::complex<float>(wr * sr - wi * si, wr * si + wi * sr);
+    }
+#else
+    for (size_t q = 0; q < count; ++q) {
+        const float sr = src[q].real();
+        const float si = src[q].imag();
+        dst[q] += std::complex<float>(wr * sr - wi * si, wr * si + wi * sr);
+    }
+#endif
+}
+
+// dst[q] = (wr + j*wi) * src[q] for q < count.  dst may not alias src.
+inline void scale_complex_copy(std::complex<float>* dst,
+                               const std::complex<float>* src,
+                               size_t count,
+                               float wr,
+                               float wi)
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* sp = reinterpret_cast<const float*>(src);
+    float* dp = reinterpret_cast<float*>(dst);
+    const __m256 wre = _mm256_set1_ps(wr);
+    const __m256 wim = _mm256_set1_ps(wi);
+    size_t q = 0;
+    for (; q + 4 <= count; q += 4) {
+        const __m256 h = _mm256_loadu_ps(sp + 2 * q);
+        _mm256_storeu_ps(dp + 2 * q,
+                         _mm256_fmaddsub_ps(
+                             wre, h,
+                             _mm256_mul_ps(wim, _mm256_permute_ps(h, 0xB1))));
+    }
+    for (; q < count; ++q) {
+        const float sr = src[q].real();
+        const float si = src[q].imag();
+        dst[q] = std::complex<float>(wr * sr - wi * si, wr * si + wi * sr);
+    }
+#else
+    for (size_t q = 0; q < count; ++q) {
+        const float sr = src[q].real();
+        const float si = src[q].imag();
+        dst[q] = std::complex<float>(wr * sr - wi * si, wr * si + wi * sr);
+    }
+#endif
+}
+
+// h_w[q] = h[q] * exp(-j*w*q) and chip_phase[c] = exp(-j*w*2c), c = 0..chips_per_burst-1.
+// Both ramps are accumulated in double and rounded once to float.
+inline void build_cfo_tap_ramp(std::complex<float>* h_w,
+                                 const std::complex<float>* h,
+                                 size_t tap_count,
+                                 double w,
+                                 std::complex<float>* chip_phase,
+                                 size_t chips_per_burst = 8)
+{
+    if (w == 0.0) {
+        for (size_t q = 0; q < tap_count; ++q)
+            h_w[q] = h[q];
+        for (size_t c = 0; c < chips_per_burst; ++c)
+            chip_phase[c] = std::complex<float>(1.0f, 0.0f);
+        return;
+    }
+    const std::complex<double> h_step(std::cos(w), -std::sin(w));
+    std::complex<double> hp(1.0, 0.0);
+    for (size_t q = 0; q < tap_count; ++q) {
+        const double re = static_cast<double>(h[q].real());
+        const double im = static_cast<double>(h[q].imag());
+        h_w[q] = std::complex<float>(
+            static_cast<float>(re * hp.real() - im * hp.imag()),
+            static_cast<float>(re * hp.imag() + im * hp.real()));
+        hp *= h_step;
+    }
+    const std::complex<double> c_step(std::cos(2.0 * w), -std::sin(2.0 * w));
+    std::complex<double> cp(1.0, 0.0);
+    for (size_t c = 0; c < chips_per_burst; ++c) {
+        chip_phase[c] = std::complex<float>(static_cast<float>(cp.real()),
+                                            static_cast<float>(cp.imag()));
+        cp *= c_step;
+    }
+}
+
+// Build the 8 lo / 8 hi half templates.  Requires tap_count == kFusedFastTaps
+// and h_w/chip_phase from build_cfo_tap_ramp().
+inline void build_bpm_half_lut(std::complex<float>* lut_lo,
+                                 std::complex<float>* lut_hi,
+                                 const std::complex<float>* h_w,
+                                 const std::complex<float>* chip_phase)
+{
+    constexpr size_t kHalfChips = kChipsPerBurst / 2; // 4
+    for (size_t k = 0; k < kFusedHalfTemplates; ++k) {
+        std::complex<float>* bl = lut_lo + k * kFusedHalfSpan;
+        std::fill(bl, bl + kFusedHalfSpan, std::complex<float>(0.0f, 0.0f));
+        for (size_t c = 0; c < kHalfChips; ++c) {
+            // Pattern k: chip 0 is +1, bit (c-1) flips chip c.
+            const bool flip = (c != 0) && (((k >> (c - 1)) & 1u) != 0);
+            const float s = flip ? -1.0f : 1.0f;
+            accumulate_scaled_complex(bl + 2 * c, h_w, kFusedFastTaps,
+                                      s * chip_phase[c].real(),
+                                      s * chip_phase[c].imag());
+        }
+    }
+    // Upper half: same patterns, advanced 8 samples, phase exp(-j*w*8).
+    const std::complex<float> hi_phase = chip_phase[kHalfChips];
+    for (size_t k = 0; k < kFusedHalfTemplates; ++k) {
+        scale_complex_copy(lut_hi + k * kFusedHalfSpan,
+                           lut_lo + k * kFusedHalfSpan, kFusedHalfSpan,
+                           hi_phase.real(), hi_phase.imag());
+    }
+}
+
+// tpl[0..51] for one payload symbol from the two half-template indices.
+// Signs are exactly +/-1, so they are applied as a sign-bit XOR.
+inline void build_bpm_burst_template(std::complex<float>* tpl,
+                                        const std::complex<float>* lut_lo,
+                                        const std::complex<float>* lut_hi,
+                                        size_t idx_lo,
+                                        float sign_lo,
+                                        size_t idx_hi,
+                                        float sign_hi)
+{
+    const std::complex<float>* lo = lut_lo + idx_lo * kFusedHalfSpan;
+    const std::complex<float>* hi = lut_hi + idx_hi * kFusedHalfSpan;
+#if UWB_CIR_FIR_HAVE_AVX2
+    const __m256 mlo = (sign_lo < 0.0f) ? _mm256_set1_ps(-0.0f)
+                                        : _mm256_setzero_ps();
+    const __m256 mhi = (sign_hi < 0.0f) ? _mm256_set1_ps(-0.0f)
+                                        : _mm256_setzero_ps();
+    const float* lop = reinterpret_cast<const float*>(lo);
+    const float* hip = reinterpret_cast<const float*>(hi);
+    float* tp = reinterpret_cast<float*>(tpl);
+    // 0..7 from lo (2 vectors of 4 complex).
+    for (size_t v = 0; v < 2; ++v)
+        _mm256_storeu_ps(tp + 8 * v,
+                         _mm256_xor_ps(_mm256_loadu_ps(lop + 8 * v), mlo));
+    // 8..43: lo[8..43] + hi[0..35] (9 vectors).
+    for (size_t v = 0; v < 9; ++v)
+        _mm256_storeu_ps(
+            tp + 16 + 8 * v,
+            _mm256_add_ps(_mm256_xor_ps(_mm256_loadu_ps(lop + 16 + 8 * v), mlo),
+                          _mm256_xor_ps(_mm256_loadu_ps(hip + 8 * v), mhi)));
+    // 44..51 from hi[36..43] (2 vectors).
+    for (size_t v = 0; v < 2; ++v)
+        _mm256_storeu_ps(tp + 88 + 8 * v,
+                         _mm256_xor_ps(_mm256_loadu_ps(hip + 72 + 8 * v), mhi));
+#else
+    for (size_t u = 0; u < 8; ++u)
+        tpl[u] = lo[u] * sign_lo;
+    for (size_t u = 8; u < kFusedHalfSpan; ++u)
+        tpl[u] = lo[u] * sign_lo + hi[u - 8] * sign_hi;
+    for (size_t u = kFusedHalfSpan; u < kFusedFastLen; ++u)
+        tpl[u] = hi[u - 8] * sign_hi;
+#endif
+}
+
+#if UWB_CIR_FIR_HAVE_AVX2
+// One complex MAC of four samples against a shared template group.
+inline void bpm_mac_group(const float* xp,
+                            int off,
+                            __m256 ht,
+                            __m256 hsw,
+                            __m256& acc)
+{
+    const __m256 x = _mm256_loadu_ps(xp + off);
+    const __m256 t = _mm256_mul_ps(_mm256_movehdup_ps(x), hsw);
+    acc = _mm256_add_ps(acc, _mm256_fmaddsub_ps(_mm256_moveldup_ps(x), ht, t));
+}
+
+inline std::complex<float> bpm_hsum4(__m256 acc)
+{
+    const __m128 lo = _mm256_castps256_ps128(acc);
+    const __m128 hi = _mm256_extractf128_ps(acc, 1);
+    const __m128 s = _mm_add_ps(lo, hi);
+    const __m128 s2 = _mm_add_ps(s, _mm_movehl_ps(s, s));
+    return std::complex<float>(_mm_cvtss_f32(s2),
+                               _mm_cvtss_f32(_mm_shuffle_ps(s2, s2, 1)));
+}
+#endif
+
+// Four candidates sharing one 52-point template.  52 complex = 13 groups of
+// four with no scalar tail; the template group is loaded once per iteration
+// and reused by all four windows (two accumulators each to hide FMA latency).
+inline void dot4_shared_fixed52(const std::complex<float>* x0,
+                                const std::complex<float>* x1,
+                                const std::complex<float>* x2,
+                                const std::complex<float>* x3,
+                                const std::complex<float>* tpl,
+                                std::complex<float>* m)
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* hp = reinterpret_cast<const float*>(tpl);
+    const float* xp0 = reinterpret_cast<const float*>(x0);
+    const float* xp1 = reinterpret_cast<const float*>(x1);
+    const float* xp2 = reinterpret_cast<const float*>(x2);
+    const float* xp3 = reinterpret_cast<const float*>(x3);
+    const __m256 zero = _mm256_setzero_ps();
+    __m256 a0 = zero, a1 = zero, a2 = zero, a3 = zero;
+    __m256 b0 = zero, b1 = zero, b2 = zero, b3 = zero;
+    for (int g = 0; g < 12; g += 2) {
+        const int o0 = 8 * g;
+        const int o1 = o0 + 8;
+        const __m256 ht0 = _mm256_loadu_ps(hp + o0);
+        const __m256 hs0 = _mm256_permute_ps(ht0, 0xB1);
+        bpm_mac_group(xp0, o0, ht0, hs0, a0);
+        bpm_mac_group(xp1, o0, ht0, hs0, a1);
+        bpm_mac_group(xp2, o0, ht0, hs0, a2);
+        bpm_mac_group(xp3, o0, ht0, hs0, a3);
+        const __m256 ht1 = _mm256_loadu_ps(hp + o1);
+        const __m256 hs1 = _mm256_permute_ps(ht1, 0xB1);
+        bpm_mac_group(xp0, o1, ht1, hs1, b0);
+        bpm_mac_group(xp1, o1, ht1, hs1, b1);
+        bpm_mac_group(xp2, o1, ht1, hs1, b2);
+        bpm_mac_group(xp3, o1, ht1, hs1, b3);
+    }
+    {
+        const int o = 96; // group 12 of 13
+        const __m256 ht = _mm256_loadu_ps(hp + o);
+        const __m256 hs = _mm256_permute_ps(ht, 0xB1);
+        bpm_mac_group(xp0, o, ht, hs, a0);
+        bpm_mac_group(xp1, o, ht, hs, a1);
+        bpm_mac_group(xp2, o, ht, hs, a2);
+        bpm_mac_group(xp3, o, ht, hs, a3);
+    }
+    m[0] = bpm_hsum4(_mm256_add_ps(a0, b0));
+    m[1] = bpm_hsum4(_mm256_add_ps(a1, b1));
+    m[2] = bpm_hsum4(_mm256_add_ps(a2, b2));
+    m[3] = bpm_hsum4(_mm256_add_ps(a3, b3));
+#else
+    m[0] = cir_fir::dot_multi_acc8(x0, tpl, kFusedFastLen);
+    m[1] = cir_fir::dot_multi_acc8(x1, tpl, kFusedFastLen);
+    m[2] = cir_fir::dot_multi_acc8(x2, tpl, kFusedFastLen);
+    m[3] = cir_fir::dot_multi_acc8(x3, tpl, kFusedFastLen);
+#endif
+}
+
+// Two candidates sharing one 52-point template (known-hop payload kernel).
+// Same 13 groups of four complex and the same even/odd two-chain reduction as
+// dot4_shared_fixed52(), so each output follows the arithmetic path of the
+// corresponding column in the 4-candidate kernel and only the two windows
+// actually needed are read.  The template group is loaded once per iteration
+// and feeds both candidates.  Non-AVX2 platforms fall back to the scalar
+// multi-accumulator dot.
+inline void dot2_shared_fixed52(const std::complex<float>* x0,
+                                const std::complex<float>* x1,
+                                const std::complex<float>* tpl,
+                                std::complex<float> out[2])
+{
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* hp = reinterpret_cast<const float*>(tpl);
+    const float* xp0 = reinterpret_cast<const float*>(x0);
+    const float* xp1 = reinterpret_cast<const float*>(x1);
+    const __m256 zero = _mm256_setzero_ps();
+    __m256 a0 = zero, a1 = zero;
+    __m256 b0 = zero, b1 = zero;
+    for (int g = 0; g < 12; g += 2) {
+        const int o0 = 8 * g;
+        const int o1 = o0 + 8;
+        const __m256 ht0 = _mm256_loadu_ps(hp + o0);
+        const __m256 hs0 = _mm256_permute_ps(ht0, 0xB1);
+        bpm_mac_group(xp0, o0, ht0, hs0, a0);
+        bpm_mac_group(xp1, o0, ht0, hs0, a1);
+        const __m256 ht1 = _mm256_loadu_ps(hp + o1);
+        const __m256 hs1 = _mm256_permute_ps(ht1, 0xB1);
+        bpm_mac_group(xp0, o1, ht1, hs1, b0);
+        bpm_mac_group(xp1, o1, ht1, hs1, b1);
+    }
+    {
+        const int o = 96; // group 12 of 13
+        const __m256 ht = _mm256_loadu_ps(hp + o);
+        const __m256 hs = _mm256_permute_ps(ht, 0xB1);
+        bpm_mac_group(xp0, o, ht, hs, a0);
+        bpm_mac_group(xp1, o, ht, hs, a1);
+    }
+    out[0] = bpm_hsum4(_mm256_add_ps(a0, b0));
+    out[1] = bpm_hsum4(_mm256_add_ps(a1, b1));
+#else
+    out[0] = cir_fir::dot_multi_acc8(x0, tpl, kFusedFastLen);
+    out[1] = cir_fir::dot_multi_acc8(x1, tpl, kFusedFastLen);
+#endif
+}
+
+// Generic-length shared-template 2-window complex dot (used by fused PHR where
+// `len` varies with CIR tap count).  Loads each 4-complex template group once
+// and feeds both candidate windows.
+inline void dot2_shared_generic(const std::complex<float>* x0,
+                                const std::complex<float>* x1,
+                                const std::complex<float>* tpl,
+                                size_t len,
+                                std::complex<float> out[2])
+{
+    if (len == kFusedFastLen) {
+        dot2_shared_fixed52(x0, x1, tpl, out);
+        return;
+    }
+#if UWB_CIR_FIR_HAVE_AVX2
+    const float* hp = reinterpret_cast<const float*>(tpl);
+    const float* xp0 = reinterpret_cast<const float*>(x0);
+    const float* xp1 = reinterpret_cast<const float*>(x1);
+    const size_t groups = len / 4;
+    const __m256 zero = _mm256_setzero_ps();
+    __m256 a0 = zero, a1 = zero;
+    __m256 b0 = zero, b1 = zero;
+    size_t g = 0;
+    for (; g + 2 <= groups; g += 2) {
+        const int o0 = static_cast<int>(8 * g);
+        const int o1 = o0 + 8;
+        const __m256 ht0 = _mm256_loadu_ps(hp + o0);
+        const __m256 hs0 = _mm256_permute_ps(ht0, 0xB1);
+        bpm_mac_group(xp0, o0, ht0, hs0, a0);
+        bpm_mac_group(xp1, o0, ht0, hs0, a1);
+        const __m256 ht1 = _mm256_loadu_ps(hp + o1);
+        const __m256 hs1 = _mm256_permute_ps(ht1, 0xB1);
+        bpm_mac_group(xp0, o1, ht1, hs1, b0);
+        bpm_mac_group(xp1, o1, ht1, hs1, b1);
+    }
+    for (; g < groups; ++g) {
+        const int o = static_cast<int>(8 * g);
+        const __m256 ht = _mm256_loadu_ps(hp + o);
+        const __m256 hs = _mm256_permute_ps(ht, 0xB1);
+        bpm_mac_group(xp0, o, ht, hs, a0);
+        bpm_mac_group(xp1, o, ht, hs, a1);
+    }
+    std::complex<float> r0 = bpm_hsum4(_mm256_add_ps(a0, b0));
+    std::complex<float> r1 = bpm_hsum4(_mm256_add_ps(a1, b1));
+    for (size_t i = 4 * groups; i < len; ++i) {
+        const float hr = tpl[i].real();
+        const float hi = tpl[i].imag();
+        r0 += std::complex<float>(x0[i].real() * hr - x0[i].imag() * hi,
+                                  x0[i].real() * hi + x0[i].imag() * hr);
+        r1 += std::complex<float>(x1[i].real() * hr - x1[i].imag() * hi,
+                                  x1[i].real() * hi + x1[i].imag() * hr);
+    }
+    out[0] = r0;
+    out[1] = r1;
+#else
+    out[0] = cir_fir::dot_multi_acc8(x0, tpl, len);
+    out[1] = cir_fir::dot_multi_acc8(x1, tpl, len);
+#endif
+}
+
+// Nearest fractional-phase-bin decomposition with correct floor semantics for
+// positions on either side of zero:
+//   int_pos + bin/phase_bins  ==  round(pos_samples * phase_bins) / phase_bins
+// and the residual is always within +/-0.5/phase_bins of pos_samples.
+inline bool decompose_frac_position(double pos_samples,
+                                    size_t phase_bins,
+                                    int64_t& int_pos,
+                                    size_t& bin)
+{
+    if (phase_bins == 0 || !std::isfinite(pos_samples))
+        return false;
+    const double bins = static_cast<double>(phase_bins);
+    const double scaled = pos_samples * bins;
+    if (!std::isfinite(scaled) || std::fabs(scaled) > 9.0e15)
+        return false;
+    const double rounded = std::floor(scaled + 0.5);
+    const int64_t n = static_cast<int64_t>(rounded);
+    const int64_t ibins = static_cast<int64_t>(phase_bins);
+    int64_t q = n / ibins;
+    int64_t r = n % ibins;
+    if (r < 0) {
+        r += ibins;
+        --q;
+    }
+    int_pos = q;
+    bin = static_cast<size_t>(r);
     return true;
 }
 
-bool stage_cir_softchips(const std::complex<float>* rx,
-                         size_t n,
-                         const openuwb::hrp::rx::DemodConfig& profile,
-                         const TimingResult& timing,
-                         const std::vector<int8_t>& preamble_code,
-                         CirResult& out,
-                         DemodScratch& scratch,
-                         size_t max_chips,
-                         size_t begin_chip)
+// exp(-j*theta) for one DD-PLL correction step.  With the default gains
+// |theta| <= alpha*1 + max_freq_step ~ 0.13 rad, where the truncated series is
+// accurate to better than 1e-8; angles that large never happen on the
+// production path but still fall back to libm instead of degrading.
+inline std::complex<float> ddpll_rot_neg(float theta)
 {
-    if (!estimate_cir(rx, n, profile, timing, preamble_code, out, scratch))
-        return false;
-    return stage_softchips_from_cir(rx, n, profile, timing, out, scratch,
-                                    max_chips, begin_chip);
+    if (std::fabs(theta) <= 0.25f) {
+        const float t2 = theta * theta;
+        const float c = 1.0f - t2 * (0.5f - t2 * (1.0f / 24.0f));
+        const float s =
+            theta * (1.0f - t2 * (1.0f / 6.0f - t2 * (1.0f / 120.0f)));
+        return std::complex<float>(c, -s);
+    }
+    return std::complex<float>(std::cos(theta), -std::sin(theta));
 }
 
-} // namespace openuwb::hrp::rx
+// Chip budgets for the PHR and 6.81 Mb/s payload.
+// 802.15.4z NS-SFD is 8 symbols in every profile the RX supports today
+// (estimate_cir_and_softchips() hardcodes sfd_symbols = 8).
+inline constexpr size_t kSfdSymbols = 8;
+// Conservatively large PHR head used by the production budget formula
+// (40 symbols x 508 chips; the actual PHR is 21 x 512 chips).
+inline constexpr size_t kLegacyPhrHeadSymbols = 40;
+// Matches n_guard in estimate_cir_and_softchips().
+inline constexpr size_t kLegacyGuardSymbols = 8;
+// Matches n_extra in estimate_cir_and_softchips(): 1000 chips per byte of PSDU
+// budget above the 12-byte PHR/header allowance.
+inline constexpr double kLegacyExtraChipsPerByte = 1000.0;
+// Legacy budget safety factor (1.05).
+inline constexpr double kLegacyBudgetFactor = 1.05;
+// Tail guard added after the PHR-derived payload range.  It absorbs the
+// PSDU-length neighbourhood tried by the payload decoder (the caller already
+// budgets psdu_length+2; this is an extra cushion for the final symbol's
+// pulse/matched-filter tail).
+inline constexpr size_t kFinalGuardChips = 64;
 
-// ---- demod_phr.h ----
+} // namespace
 
+size_t payload_chips_needed(uint32_t psdu_len)
+{
+    const size_t psdu_bits = static_cast<size_t>(psdu_len) * 8;
+    const size_t num_blocks = (psdu_bits + 329) / 330;
+    const size_t nsym = psdu_bits + 48 * num_blocks;
+    return kPhrSymbols * kPhrChipsPerSymbol + nsym * kChipsPerSymbol;
+}
 
-namespace openuwb::hrp::rx::rxfusion {
-bool correlate_bpm_known_hop_fused_cfo(
+size_t full_frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
+{
+    const size_t n_shr =
+        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t extra_bytes =
+        (profile.frame.max_psdu_bytes > 12) ? (profile.frame.max_psdu_bytes - 12) : 0;
+    const size_t n_extra = static_cast<size_t>(
+        std::ceil(static_cast<double>(extra_bytes) *
+                  kLegacyExtraChipsPerByte));
+    const size_t n_guard = kLegacyGuardSymbols * openuwb::hrp::kHrpChipsPerSymbol;
+    size_t n_chips = n_shr + n_phr_head + n_extra + n_guard;
+    n_chips = static_cast<size_t>(
+        std::ceil(static_cast<double>(n_chips) * kLegacyBudgetFactor));
+    return n_chips;
+}
+
+size_t sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
+{
+    const size_t n_preamble =
+        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
+    size_t budget = static_cast<size_t>(
+        std::ceil(static_cast<double>(n_preamble + n_phr_head) *
+                  kLegacyBudgetFactor));
+    const size_t cap = full_frame_chip_budget(profile);
+    return std::min(budget, cap);
+}
+
+size_t phr_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
+{
+    const size_t expected =
+        profile.frame.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
+    const size_t ns_sfd_positive_shift = 8;
+    const size_t sfd_len = kSfdSymbols * openuwb::hrp::kHrpChipsPerSymbol;
+    size_t budget = expected + ns_sfd_positive_shift + sfd_len + 2;
+    const size_t cap = full_frame_chip_budget(profile);
+    return std::min(budget, cap);
+}
+
+size_t frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile,
+                         int64_t sfd_end_chip,
+                         uint32_t psdu_length)
+{
+    if (sfd_end_chip < 0)
+        return 0;
+    const uint64_t neighbourhood =
+        static_cast<uint64_t>(psdu_length) + 2u;
+    const uint64_t capped_len =
+        std::min<uint64_t>(neighbourhood,
+                           static_cast<uint64_t>(profile.frame.max_psdu_bytes));
+    uint64_t wanted = static_cast<uint64_t>(sfd_end_chip) + 1u;
+    wanted += static_cast<uint64_t>(
+        payload_chips_needed(static_cast<uint32_t>(capped_len)));
+    wanted += static_cast<uint64_t>(kFinalGuardChips);
+    const size_t cap = full_frame_chip_budget(profile);
+    return static_cast<size_t>(std::min<uint64_t>(
+        wanted, static_cast<uint64_t>(cap)));
+}
+
+bool correlate_bpm_field(
     const std::complex<float>* rx_raw,
     size_t n,
     const std::complex<float>* fir_taps,
@@ -490,7 +698,7 @@ bool correlate_bpm_known_hop_fused_cfo(
     double cfo_w_rad,
     const DdPllConfig& pll_cfg,
     Metrics2& out,
-    Scratch& scratch,
+    BpmCorrelatorWorkspace& workspace,
     Timings* timings,
     bool write_complex,
     const std::complex<float>* frac_cir_bank,
@@ -605,9 +813,9 @@ bool correlate_bpm_known_hop_fused_cfo(
         (void)last_bin;
     }
 
-    scratch.ensure_known_hop(tap_count, cpb);
+    workspace.ensure_known_hop(tap_count, cpb);
     if (sfo_path)
-        scratch.ensure_known_hop_sfo(tap_count, bins, cpb);
+        workspace.ensure_known_hop_sfo(tap_count, bins, cpb);
 
     using clock = std::chrono::steady_clock;
     clock::time_point t_begin{};
@@ -615,30 +823,30 @@ bool correlate_bpm_known_hop_fused_cfo(
     if (timings)
         t_begin = clock::now();
 
-    std::complex<float>* chip_phase = scratch.kh_chip_phase.data();
-    std::complex<float>* tpl = scratch.fused_tpl.data();
+    std::complex<float>* chip_phase = workspace.kh_chip_phase.data();
+    std::complex<float>* tpl = workspace.burst_tpl.data();
     if (!sfo_path) {
-        build_fused_tap_ramp(scratch.fused_h_w.data(), fir_taps, tap_count, w,
+        build_cfo_tap_ramp(workspace.cir_cfo.data(), fir_taps, tap_count, w,
                              chip_phase, cpb);
         if (fast) {
-            build_fused_half_lut(scratch.fused_lut_lo.data(),
-                                 scratch.fused_lut_hi.data(),
-                                 scratch.fused_h_w.data(), chip_phase);
+            build_bpm_half_lut(workspace.lut_lo.data(),
+                                 workspace.lut_hi.data(),
+                                 workspace.cir_cfo.data(), chip_phase);
         }
     } else {
         for (size_t b = 0; b < bins; ++b) {
-            build_fused_tap_ramp(scratch.kh_h_w.data() + b * tap_count,
+            build_cfo_tap_ramp(workspace.kh_h_w.data() + b * tap_count,
                                  frac_cir_bank + b * tap_count, tap_count, w,
                                  chip_phase, cpb);
         }
         if (fast) {
             for (size_t b = 0; b < bins; ++b) {
                 std::complex<float>* lo =
-                    scratch.kh_lut.data() + b * kKhLutPerBin;
+                    workspace.kh_lut.data() + b * kKhLutPerBin;
                 std::complex<float>* hi =
                     lo + kFusedHalfTemplates * kFusedHalfSpan;
-                build_fused_half_lut(lo, hi,
-                                     scratch.kh_h_w.data() + b * tap_count,
+                build_bpm_half_lut(lo, hi,
+                                     workspace.kh_h_w.data() + b * tap_count,
                                      chip_phase);
             }
         }
@@ -784,18 +992,18 @@ bool correlate_bpm_known_hop_fused_cfo(
             const std::complex<float>* lut_lo;
             const std::complex<float>* lut_hi;
             if (sfo_path) {
-                lut_lo = scratch.kh_lut.data() + bin * kKhLutPerBin;
+                lut_lo = workspace.kh_lut.data() + bin * kKhLutPerBin;
                 lut_hi = lut_lo + kFusedHalfTemplates * kFusedHalfSpan;
             } else {
-                lut_lo = scratch.fused_lut_lo.data();
-                lut_hi = scratch.fused_lut_hi.data();
+                lut_lo = workspace.lut_lo.data();
+                lut_hi = workspace.lut_hi.data();
             }
-            build_fused_symbol_template(tpl, lut_lo, lut_hi, idx_lo, sign_lo,
+            build_bpm_burst_template(tpl, lut_lo, lut_hi, idx_lo, sign_lo,
                                         idx_hi, sign_hi);
         } else {
             const std::complex<float>* hw =
-                sfo_path ? scratch.kh_h_w.data() + bin * tap_count
-                         : scratch.fused_h_w.data();
+                sfo_path ? workspace.kh_h_w.data() + bin * tap_count
+                         : workspace.cir_cfo.data();
             std::fill(tpl, tpl + len, std::complex<float>(0.0f, 0.0f));
             for (size_t c = 0; c < cpb; ++c) {
                 const float sgn = (ps[c] < 0) ? -1.0f : 1.0f;
@@ -891,82 +1099,6 @@ bool correlate_bpm_known_hop_fused_cfo(
     return true;
 }
 
-void denoise_cir_taps(const std::complex<float>* src,
-                      size_t tap_count,
-                      std::complex<float>* dst,
-                      float sigma_mult,
-                      size_t min_keep)
-{
-    if (!src || !dst || tap_count == 0)
-        return;
-    // The stack buffers below are sized for the fused kernels' tap ceiling.
-    if (tap_count > kMaxTapCount) {
-        std::copy(src, src + tap_count, dst);
-        return;
-    }
-
-    float power[kMaxTapCount];
-    float total = 0.0f;
-    for (size_t q = 0; q < tap_count; ++q) {
-        if (!std::isfinite(src[q].real()) || !std::isfinite(src[q].imag())) {
-            std::copy(src, src + tap_count, dst);
-            return;
-        }
-        const float p =
-            src[q].real() * src[q].real() + src[q].imag() * src[q].imag();
-        power[q] = p;
-        total += p;
-    }
-    // All-zero input (or a degenerate single tap) is copied verbatim.
-    if (!(total > 0.0f) || !std::isfinite(total) || tap_count < 2) {
-        std::copy(src, src + tap_count, dst);
-        return;
-    }
-
-    float sorted_p[kMaxTapCount];
-    std::copy(power, power + tap_count, sorted_p);
-    std::sort(sorted_p, sorted_p + tap_count);
-
-    // Average the weakest half as a robust noise-power estimate; true multipath
-    // taps sort into the upper half and never bias the floor upwards.
-    const size_t half = tap_count / 2;
-    float noise2 = 0.0f;
-    for (size_t q = 0; q < half; ++q)
-        noise2 += sorted_p[q];
-    noise2 /= static_cast<float>(half);
-
-    size_t keep = (min_keep == 0) ? 1 : min_keep;
-    if (keep > tap_count)
-        keep = tap_count;
-
-    // Mark the `keep` strongest taps explicitly so the threshold can never
-    // delete the main path(s) even when the whole CIR is noise.
-    bool retained[kMaxTapCount] = {};
-    for (size_t k = 0; k < keep; ++k) {
-        size_t best = tap_count;
-        float best_p = -1.0f;
-        for (size_t q = 0; q < tap_count; ++q) {
-            if (retained[q])
-                continue;
-            if (power[q] > best_p) {
-                best_p = power[q];
-                best = q;
-            }
-        }
-        if (best == tap_count)
-            break;
-        retained[best] = true;
-    }
-
-    const float threshold = sigma_mult * noise2;
-    for (size_t q = 0; q < tap_count; ++q) {
-        if (!retained[q] && power[q] < threshold)
-            dst[q] = std::complex<float>(0.0f, 0.0f);
-        else
-            dst[q] = src[q];
-    }
-}
-
 bool payload_window_bounds(size_t n,
                            size_t tap_count,
                            int64_t chip_start,
@@ -1012,145 +1144,4 @@ bool payload_window_bounds(size_t n,
     return true;
 }
 
-} // namespace openuwb::hrp::rx::rxfusion
-
-namespace openuwb::hrp::rx::detail {
-
-bool diagnose_softchip_fir_segments(
-    const std::complex<float>* rx,
-    size_t n,
-    const std::complex<float>* fir_taps,
-    size_t tap_count,
-    int64_t chip_start,
-    size_t total_chips,
-    double samples_per_chip,
-    const NsSfdResult& ns_sfd,
-    const PhrResult& phr,
-    size_t payload_symbols,
-    std::vector<std::complex<float>>& work,
-    SoftFirSegments& out)
-{
-    out = SoftFirSegments{};
-    if (!rx || !fir_taps || tap_count == 0 || tap_count > 64 ||
-        chip_start < 0 || total_chips == 0 ||
-        !(samples_per_chip > 0.0) || !std::isfinite(samples_per_chip) ||
-        !ns_sfd.ok || ns_sfd.sfd_start_chip < 0 ||
-        ns_sfd.sfd_end_chip < 0 || !phr.ok)
-        return false;
-
-    const int64_t phr_start = ns_sfd.sfd_end_chip + 1;
-    const int64_t payload_start =
-        phr_start + static_cast<int64_t>(rxfusion::kPhrSymbols) *
-                        static_cast<int64_t>(rxfusion::kPhrChipsPerSymbol);
-    if (phr_start < 0 || payload_start < 0)
-        return false;
-    const int64_t payload_end =
-        payload_start + static_cast<int64_t>(payload_symbols) *
-                            static_cast<int64_t>(rxfusion::kChipsPerSymbol);
-    if (payload_end < payload_start)
-        return false;
-
-    const int64_t total = static_cast<int64_t>(total_chips);
-    auto clip = [&](int64_t value) {
-        return std::min<int64_t>(total, std::max<int64_t>(0, value));
-    };
-    const int64_t b1 = clip(ns_sfd.sfd_start_chip);
-    const int64_t b2 = std::max(b1, clip(phr_start));
-    const int64_t b3 = std::max(b2, clip(payload_start));
-    const int64_t b4 = std::max(b3, clip(payload_end));
-
-    {
-        const size_t sum = static_cast<size_t>(b1) +
-                           static_cast<size_t>(b2 - b1) +
-                           static_cast<size_t>(b3 - b2) +
-                           static_cast<size_t>(b4 - b3) +
-                           static_cast<size_t>(total - b4);
-        if (sum != total_chips)
-            return false;
-    }
-
-    // The replay mirrors the production edge/main split and kernel choice.
-    const int64_t fwd = static_cast<int64_t>(tap_count) - 1;
-    const int64_t spc_i = std::max<int64_t>(1, std::llround(samples_per_chip));
-    const bool fractional =
-        std::abs(samples_per_chip - static_cast<double>(spc_i)) > 1e-9;
-    const cir_fir::Kernel fir_k = cir_fir::kDefaultKernel;
-
-    work.resize(total_chips);
-    auto scalar_dot = [&](int64_t p) {
-        std::complex<float> acc(0.0f, 0.0f);
-        for (size_t q = 0; q < tap_count; ++q) {
-            const int64_t idx = p - fwd + static_cast<int64_t>(q);
-            if (idx >= 0 && idx < static_cast<int64_t>(n))
-                acc += fir_taps[q] * rx[static_cast<size_t>(idx)];
-        }
-        return acc;
-    };
-
-    auto run = [&](int64_t lo, int64_t hi, uint64_t& elapsed_us,
-                   size_t& chips) {
-        chips = static_cast<size_t>(std::max<int64_t>(0, hi - lo));
-        if (hi <= lo) {
-            elapsed_us = 0;
-            return;
-        }
-        volatile double sink = 0.0;
-        const auto t0 = std::chrono::steady_clock::now();
-        for (int64_t i = lo; i < hi; ++i) {
-            const std::complex<float> value = [&]() {
-                if (fractional) {
-                    const double pd =
-                        static_cast<double>(chip_start) +
-                        static_cast<double>(i) * samples_per_chip;
-                    const int64_t p0 = static_cast<int64_t>(std::floor(pd));
-                    const float frac = static_cast<float>(pd - std::floor(pd));
-                    const std::complex<float> y0 = scalar_dot(p0);
-                    const std::complex<float> y1 = scalar_dot(p0 + 1);
-                    return y0 + frac * (y1 - y0);
-                }
-                // Guard arithmetic overflow on p
-                if (spc_i > 0 &&
-                    i > (std::numeric_limits<int64_t>::max() - 1000 - chip_start) /
-                            static_cast<int64_t>(spc_i))
-                    return scalar_dot(chip_start);
-                const int64_t p =
-                    chip_start + i * static_cast<int64_t>(spc_i);
-                if (p < fwd)
-                    return scalar_dot(p);
-                const int64_t p_sub_fwd = p - fwd;
-                if (static_cast<uint64_t>(p_sub_fwd) >
-                    std::numeric_limits<size_t>::max() - tap_count)
-                    return scalar_dot(p);
-                const size_t win = static_cast<size_t>(p_sub_fwd);
-                // Bounded edge calculation: if the FIR window extends past the right
-                // IQ bound (win + tap_count > n), safely fall back to scalar_dot()
-                // which only accumulates valid in-bounds samples.
-                if (win + tap_count > n)
-                    return scalar_dot(p);
-                if (fir_k == cir_fir::Kernel::Avx2Fixed &&
-                    tap_count == cir_fir::kDefaultTapCount)
-                    return cir_fir::dot_avx2_fixed38(
-                        rx + win, fir_taps, tap_count);
-                return cir_fir::dot_multi_acc8(rx + win, fir_taps, tap_count);
-            }();
-            work[static_cast<size_t>(i)] = value;
-            sink += value.real();
-        }
-        elapsed_us = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - t0)
-                .count());
-        if (!std::isfinite(static_cast<double>(sink)))
-            elapsed_us = 0; // keep the sink observable; unreachable in practice
-    };
-
-    run(0, b1, out.preamble_us, out.preamble_chips);
-    run(b1, b2, out.sfd_us, out.sfd_chips);
-    run(b2, b3, out.phr_us, out.phr_chips);
-    run(b3, b4, out.payload_us, out.payload_chips);
-    run(b4, total, out.extra_us, out.extra_chips);
-    out.valid = true;
-    return true;
-}
-
-} // namespace openuwb::hrp::rx::detail
+} // namespace openuwb::hrp::rx

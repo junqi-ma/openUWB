@@ -1,4 +1,4 @@
-#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
+#include "energy_preamble_detector.h"
 
 #include <algorithm>
 #include <chrono>

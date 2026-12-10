@@ -7,9 +7,9 @@
  * HRP energy-gate preamble detector and SC16 preamble verifier.
  *
  * The generic sliding-energy / normalized-correlation math lives in
- * <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>; this header adds the 802.15.4z frame-shape
- * knowledge (1016-sample symbols, 64 SYNC + 8 SFD symbols) used by the
- * capture/diagnostic path.
+ * <openuwb/dsp/sliding_energy.h>; this header adds the 802.15.4z
+ * frame-shape knowledge (1016-sample symbols, 64 SYNC + 8 SFD symbols) used
+ * by the capture/diagnostic path only.
  */
 
 #pragma once

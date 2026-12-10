@@ -24,7 +24,7 @@
  */
 
 #include <openuwb/support/defaults.h>
-#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
+#include "energy_preamble_detector.h"
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/runtime/core/resource_locator.h>
 

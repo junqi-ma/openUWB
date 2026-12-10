@@ -5,12 +5,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementation of UwbPreambleVerifierSc16 (declarations in
- * include/openuwb/phy/hrp/rx/acq/energy_preamble_detector.h).  The heavy
- * coarse/fine/backtrack path plus its template and scratch builders live here
- * so the public header only carries declarations and the small value types.
+ * apps/tools/energy_preamble_detector.h).  This is a diagnostic/capture-only
+ * helper: it is not part of the installed PHY library and only the capture tool
+ * and its benchmark compile it.
  */
 
-#include <openuwb/phy/hrp/rx/acq/energy_preamble_detector.h>
+#include "energy_preamble_detector.h"
 
 #include <algorithm>
 #include <cmath>

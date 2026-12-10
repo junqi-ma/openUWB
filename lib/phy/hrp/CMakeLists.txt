@@ -21,8 +21,6 @@ set(_uwb_phy_hrp_sources
     tx/sparse_kernels.cc)
 if(UWB_ENABLE_RX)
     list(APPEND _uwb_phy_hrp_sources
-        rx/energy_preamble_detector.cc
-        rx/delay_autocorr_acquirer.cc
         rx/periodic_lock_tracker.cc
         rx/folded_preamble_acquirer.cc
         rx/demodulator.cc

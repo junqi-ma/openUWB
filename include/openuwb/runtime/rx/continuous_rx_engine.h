@@ -12,7 +12,7 @@
  *   radio::IRxStreamSource (UHD / paced or unpaced replay / timed replay)
  *     -> optional fixed-tone cancel decorator
  *     -> power-of-two native SC16 ring
- *     -> DelayAutocorrAcquirer | FoldedPreambleAcquirer + ScanGate
+ *     -> FoldedPreambleAcquirer + ScanGate
  *     -> PeriodicLockTracker (target + interference windows)
  *     -> BoundedSlotPool<PacketJob>
  *     -> RxBurstProcessor per worker (resample -> optional SIC -> demod)
@@ -134,14 +134,10 @@ public:
     virtual void finish(const RxSubmissionSummary& summary) = 0;
 };
 
-/// Blind acquisition frontend selection and tuning.
+/// Blind acquisition frontend tuning.  The production frontend is always the
+/// folded-preamble cross-correlation acquirer; the delayed-autocorrelation
+/// scan was removed in the 2026-12-10 pruning pass.
 struct ContinuousRxAcquisitionConfig {
-    bool xcorr = false;                 // false = delayed autocorr (legacy)
-    int64_t span = 192000;
-    int64_t step = 64;
-    int64_t persist = 12000;
-    double low = 0.00015;
-    double peak = 0.00030;
     hrp::rx::PreambleXcorrConfig xcorr_config{};
     bool scan_suspend_when_locked = false;
     int64_t resume_lookback = -1;

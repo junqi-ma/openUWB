@@ -11,7 +11,7 @@
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
 
 #include <openuwb/phy/hrp/common/grid_math.h>
-#include <openuwb/phy/hrp/rx/acq/delay_autocorr_acquirer.h>
+#include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
 #include <openuwb/phy/hrp/tx/pulse.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
@@ -246,22 +246,13 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     // ---- frontend --------------------------------------------------------
     std::vector<std::complex<int16_t>> ring(history_size);
     std::vector<std::complex<int16_t>> incoming(block);
-    hrp::rx::DelayAutocorrAcquirer acq;
-    acq.configure(cfg_.acquisition.span, cfg_.acquisition.step,
-                  cfg_.acquisition.persist, cfg_.acquisition.low,
-                  cfg_.acquisition.peak);
-    std::unique_ptr<hrp::rx::FoldedPreambleAcquirer> xcorr_acq;
-    if (cfg_.acquisition.xcorr) {
-        xcorr_acq = std::make_unique<hrp::rx::FoldedPreambleAcquirer>();
-        xcorr_acq->configure(cfg_.acquisition.xcorr_config);
-    }
+    hrp::rx::FoldedPreambleAcquirer acq;
+    acq.configure(cfg_.acquisition.xcorr_config);
     ScanGate autocorr_gate;
     autocorr_gate.enabled = cfg_.acquisition.scan_suspend_when_locked;
     const int64_t autocorr_lookback =
         (cfg_.acquisition.resume_lookback == -1)
-            ? (xcorr_acq ? xcorr_acq->required_window_samples()
-                         : int64_t(cfg_.acquisition.span)) +
-                  int64_t(window)
+            ? acq.required_window_samples() + int64_t(window)
             : int64_t(cfg_.acquisition.resume_lookback);
 
     // ---- lock ------------------------------------------------------------
@@ -456,8 +447,6 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             end = meta.start_sample_abs;
             valid_begin = end;
             acq.reset(end);
-            if (xcorr_acq)
-                xcorr_acq->reset(end);
             if (n && direct && !tone_skipped) {
                 const size_t at = size_t(end) & (history_size - 1);
                 if (at + n <= history_size) {
@@ -493,33 +482,16 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     lock.scheduled(), end, valid_begin, autocorr_lookback, n);
                 if (gate_action.reset) {
                     acq.reset(gate_action.reset_at);
-                    if (xcorr_acq)
-                        xcorr_acq->reset(gate_action.reset_at);
                 }
                 if (gate_action.scan) {
-                    if (xcorr_acq) {
-                        while (xcorr_acq->probe() +
-                                   xcorr_acq->required_window_samples() <=
-                               end) {
-                            double metric = 0.0;
-                            const auto seed =
-                                xcorr_acq->scan(ring, valid_begin, &metric);
-                            if (seed < 0)
-                                continue;
-                            submissions.handle_autocorr_seed(
-                                seed, metric, valid_begin, cur_pre_guard);
-                        }
-                    } else {
-                        while (acq.probe + acq.step - 1 +
-                                   hrp::rx::DelayAutocorrAcquirer::lag <
-                               end) {
-                            double metric = 0.0;
-                            const auto seed = acq.scan(ring, &metric);
-                            if (seed < 0)
-                                continue;
-                            submissions.handle_autocorr_seed(
-                                seed, metric, valid_begin, cur_pre_guard);
-                        }
+                    while (acq.probe() + acq.required_window_samples() <= end) {
+                        double metric = 0.0;
+                        const auto seed =
+                            acq.scan(ring, valid_begin, &metric);
+                        if (seed < 0)
+                            continue;
+                        submissions.handle_autocorr_seed(
+                            seed, metric, valid_begin, cur_pre_guard);
                     }
                 }
                 if (submissions.submit_ready_acquire_window(
@@ -621,8 +593,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         costs << " tone_skipped_samples=" << st.skipped_samples
               << " tone_skip_us=" << st.skip_us;
     }
-    if (xcorr_acq) {
-        const auto& xs = xcorr_acq->stats();
+    {
+        const auto& xs = acq.stats();
         costs << " xcorr_windows=" << xs.windows_scanned
               << " xcorr_stage2=" << xs.stage2_promoted
               << " xcorr_seeds=" << xs.seeds_emitted;

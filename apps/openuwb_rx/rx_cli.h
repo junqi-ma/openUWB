@@ -171,12 +171,12 @@ struct LiveRxConfig {
     size_t acq_persist = 12000;
     double acq_low = 0.00015;
     double acq_peak = 0.00030;
-    // Streaming acquisition frontend selection.  `autocorr` (default) keeps
-    // the legacy delayed-autocorrelation scan exactly as it shipped; `xcorr`
-    // selects the folded preamble cross-correlation frontend (immune to the
-    // measured tonal residue but opt-in until the replay ABBA matrix accepts
-    // it).  The `acq_xcorr_*` fields below only take effect in `xcorr` mode.
-    std::string acq_mode = "autocorr"; // autocorr | xcorr
+    // Streaming acquisition frontend.  The historical delayed-autocorrelation
+    // scan was removed in the 2026-12-10 pruning pass; the folded-preamble
+    // cross-correlation acquirer is the only production frontend.  The
+    // `autocorr` spelling is accepted as a deprecated alias so existing
+    // scripts keep parsing, but it now selects the same folded frontend.
+    std::string acq_mode = "xcorr"; // xcorr | autocorr (deprecated alias)
     size_t acq_xcorr_k_coh = 4;       // coherent fold symbols (CFO budget)
     size_t acq_xcorr_g_fast = 6;      // Stage-1 early-exit groups
     size_t acq_xcorr_g_full = 16;     // Stage-2 confirmation groups

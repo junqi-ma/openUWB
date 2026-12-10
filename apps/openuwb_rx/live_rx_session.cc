@@ -215,26 +215,18 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.locked_profile = locked;
     cfg.auto_cir = (o.cir == "auto");
     cfg.cir_center_freq_hz = o.freq;
-    cfg.acquisition.xcorr = (o.acq_mode == "xcorr");
-    cfg.acquisition.span = int64_t(o.acq_span);
-    cfg.acquisition.step = int64_t(o.acq_step);
-    cfg.acquisition.persist = int64_t(o.acq_persist);
-    cfg.acquisition.low = o.acq_low;
-    cfg.acquisition.peak = o.acq_peak;
+    cfg.acquisition.xcorr_config.code_index = size_t(lock_cfg.code_index);
+    cfg.acquisition.xcorr_config.preamble_reps =
+        lock_cfg.preamble_repetitions;
+    cfg.acquisition.xcorr_config.k_coh = o.acq_xcorr_k_coh;
+    cfg.acquisition.xcorr_config.g_fast = o.acq_xcorr_g_fast;
+    cfg.acquisition.xcorr_config.g_full = o.acq_xcorr_g_full;
+    cfg.acquisition.xcorr_config.hop_symbols = o.acq_xcorr_hop;
+    cfg.acquisition.xcorr_config.par_fast_thr = o.acq_xcorr_par_fast;
+    cfg.acquisition.xcorr_config.par_thr = o.acq_xcorr_par;
     cfg.acquisition.scan_suspend_when_locked = o.autocorr_suspend;
     cfg.acquisition.resume_lookback = o.autocorr_resume_lookback;
     cfg.acquisition.interference_enabled = o.interference;
-    if (cfg.acquisition.xcorr) {
-        cfg.acquisition.xcorr_config.code_index = size_t(lock_cfg.code_index);
-        cfg.acquisition.xcorr_config.preamble_reps =
-            lock_cfg.preamble_repetitions;
-        cfg.acquisition.xcorr_config.k_coh = o.acq_xcorr_k_coh;
-        cfg.acquisition.xcorr_config.g_fast = o.acq_xcorr_g_fast;
-        cfg.acquisition.xcorr_config.g_full = o.acq_xcorr_g_full;
-        cfg.acquisition.xcorr_config.hop_symbols = o.acq_xcorr_hop;
-        cfg.acquisition.xcorr_config.par_fast_thr = o.acq_xcorr_par_fast;
-        cfg.acquisition.xcorr_config.par_thr = o.acq_xcorr_par;
-    }
     cfg.duration_s = o.seconds;
     cfg.stop_token = signal_guard.token();
     cfg.report_interference_events = true;
@@ -299,17 +291,14 @@ int run_live_rx(const LiveRxConfig& o)
     }
 
     // ---- console ---------------------------------------------------------
-    std::string acq_info = " acq_mode=" + o.acq_mode;
-    if (cfg.acquisition.xcorr) {
-        std::ostringstream s;
-        s << " acq_xcorr_k_coh=" << o.acq_xcorr_k_coh
-          << " acq_xcorr_g_fast=" << o.acq_xcorr_g_fast
-          << " acq_xcorr_g_full=" << o.acq_xcorr_g_full
-          << " acq_xcorr_hop=" << o.acq_xcorr_hop
-          << " acq_xcorr_par_fast=" << o.acq_xcorr_par_fast
-          << " acq_xcorr_par=" << o.acq_xcorr_par;
-        acq_info += s.str();
-    }
+    std::ostringstream acq_info;
+    acq_info << " acq_mode=folded"
+             << " acq_xcorr_k_coh=" << o.acq_xcorr_k_coh
+             << " acq_xcorr_g_fast=" << o.acq_xcorr_g_fast
+             << " acq_xcorr_g_full=" << o.acq_xcorr_g_full
+             << " acq_xcorr_hop=" << o.acq_xcorr_hop
+             << " acq_xcorr_par_fast=" << o.acq_xcorr_par_fast
+             << " acq_xcorr_par=" << o.acq_xcorr_par;
     ConsoleReporter report(o.summary, o.print == "packets", o.sic != "off");
     std::string sic_info;
     if (o.sic != "off") {
@@ -343,7 +332,7 @@ int run_live_rx(const LiveRxConfig& o)
         " acq_persist=" + std::to_string(o.acq_persist) +
         " acq_low=" + std::to_string(o.acq_low) +
         " acq_peak=" + std::to_string(o.acq_peak) +
-        acq_info +
+        acq_info.str() +
         " lock_fcs=" + o.lock_fcs +
         " stop_after_sfd=" + o.stop_after_sfd +
         " autocorr_when_locked=" +

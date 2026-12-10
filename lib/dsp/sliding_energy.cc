@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Out-of-line implementations of the standalone UWB detection core
- * (declarations in include/openuwb/phy/hrp/rx/acq/energy_preamble_detector.h):
+ * (declarations in apps/tools/energy_preamble_detector.h, a capture-only helper):
  *
  *   - the sliding-window power / energy and normalized-correlation helpers,
  *   - the candidate-range energy gates (full-rate and decimated),

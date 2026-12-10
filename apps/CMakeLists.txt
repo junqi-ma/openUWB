@@ -89,8 +89,11 @@ uwb_simd_apply(openuwb_radar)
 endif()
 
 if(UWB_ENABLE_RX_APPS)
-add_executable(openuwb_capture tools/uwb_uhd_sc16_capture.cc)
+add_executable(openuwb_capture
+    tools/uwb_uhd_sc16_capture.cc
+    tools/energy_preamble_detector.cc)
 target_link_libraries(openuwb_capture openuwb_runtime_rx Threads::Threads)
+target_include_directories(openuwb_capture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 uwb_simd_apply(openuwb_capture)
 
 # 2026-11-15: fixed-frequency CW cancellation replay driver.  It runs the real

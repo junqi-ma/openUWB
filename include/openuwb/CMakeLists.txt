@@ -43,8 +43,6 @@ install(FILES
 
 # --- phy/hrp/rx/acq (3 headers) ---
 install(FILES
-    ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/acq/delay_autocorr_acquirer.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/acq/energy_preamble_detector.h
     ${CMAKE_CURRENT_SOURCE_DIR}/phy/hrp/rx/acq/folded_preamble_acquirer.h
     DESTINATION include/openuwb/phy/hrp/rx/acq
 )

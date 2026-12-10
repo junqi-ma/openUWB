@@ -669,7 +669,10 @@ endif()
 
 if(UWB_ENABLE_BENCHMARKS)
 add_executable(benchmark_energy_gate_formats
-    ${UWB_BENCH_DIR}/benchmark_energy_gate_formats.cc)
+    ${UWB_BENCH_DIR}/benchmark_energy_gate_formats.cc
+    ${UWB_APPS_DIR}/tools/energy_preamble_detector.cc)
+target_include_directories(benchmark_energy_gate_formats
+    PRIVATE ${UWB_APPS_DIR}/tools)
 target_link_libraries(benchmark_energy_gate_formats
     openuwb_phy_hrp
 )

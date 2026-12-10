@@ -443,7 +443,6 @@ bool BistaticRadarEngine::run(
     ecfg.acquire_profile = acq_prof;
     ecfg.locked_profile = locked_prof;
     ecfg.auto_cir = false;
-    ecfg.acquisition.xcorr = true;
     ecfg.acquisition.xcorr_config = xcfg;
     ecfg.acquisition.scan_suspend_when_locked = true;
     {

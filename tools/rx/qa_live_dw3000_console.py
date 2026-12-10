@@ -2,11 +2,42 @@
 """Exercise the real threaded live receiver without hardware or private IQ."""
 from array import array
 from pathlib import Path
+import math
 import re
 import signal
 import subprocess
 import sys
 import tempfile
+
+# HRP Ipatov code 10 (frame_params.h kPreambleCode10).  The folded-preamble
+# acquisition frontend is code-selective, so the synthetic stimulus must be a
+# real preamble train instead of a plain energy burst.
+_IPATOV10 = [
+    1, 1, 0, 0, 1, 0, -1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0,
+    0, 0, -1, 0, 0, -1, -1, 0, 0, 0, -1, 0, 1, -1, 1, 0, -1, 0, 1, -1, 0, -1,
+    1, 0, 0, 0, 0, 0, 1, -1, 0, 0, 1, 1, 0, -1, 0, 1, 0, 0, -1, -1, 1, 0,
+    0, 1, 1, -1, 1, 0, 1, -1, 0, 1, 0, 0, 0, 0, -1, 0, -1, 0, -1, 0, -1, 1,
+    1, -1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, -1, 1, 0, 1, 1, 1, 0, 0, 0,
+    -1, -1, -1, -1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, -1, -1]
+_SYM_PERIOD = 1016.0 * 48.0 / 65.0
+_TAP_OFFSETS = [int(round(8 * c * 48.0 / 65.0)) % 750
+                for c in range(127)]
+
+
+def add_preamble(iq, start_sample, symbols, amplitude=3000):
+    """Write an SC16 (int32-packed I/Q) HRP code-10 preamble train.
+
+    Each int32 element is one complex sample: I in the low 16 bits, Q = 0.
+    The sparse chip grid matches FoldedPreambleAcquirer's ternary template, so
+    the frontend commits a leading-edge seed at ~start_sample.
+    """
+    for m in range(symbols):
+        sym = start_sample + int(round(m * _SYM_PERIOD))
+        for c, chip in enumerate(_IPATOV10):
+            if chip:
+                pos = sym + _TAP_OFFSETS[c]
+                if 0 <= pos < len(iq):
+                    iq[pos] = amplitude * chip
 
 # Phase 3: discover the receiver when no path is given, so the documented
 # `python3 tools/rx/qa_live_dw3000_console.py` works from a fresh preset build.
@@ -17,13 +48,13 @@ from _common.paths import find_app  # noqa: E402
 binary = (str(Path(sys.argv[1]).resolve()) if len(sys.argv) > 1
           else str(find_app("openuwb_rx")))
 with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
-    path = Path(temporary) / 'cw_burst.sc16'
-    # A finite 6 ms stream with one 0.3 ms DC burst. Autocorrelation sees a
-    # candidate; the real UWB matched template must reject it as timing_failed.
+    path = Path(temporary) / 'preamble_only.sc16'
+    # A finite 6 ms stream with one code-10 preamble train at 1 ms.  The folded
+    # frontend commits a candidate, then the missing SFD must reject the packet.
     count = round(737.28e6 * .006)
     iq = array('i', [0]) * count
-    start, length = round(737.28e6 * .001), round(737.28e6 * .0003)
-    iq[start:start+length] = array('i', [1000]) * length
+    start = round(737.28e6 * .001)
+    add_preamble(iq, start, 160)
     with path.open('wb') as f:
         iq.tofile(f)
     command = [binary, '--replay', str(path), '--summary', '1']
@@ -31,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     assert result.returncode == 0, result.stderr + result.stdout
     packets = re.findall(r'^PACKET .*$', result.stdout, re.M)
     assert len(packets) == 1, result.stdout
-    assert 'status=TIMING_FAILED' in packets[0], result.stdout
+    assert 'status=SFD_FAILED' in packets[0], result.stdout
     costs = dict(part.split('=', 1) for part in packets[0].split()[1:] if '=' in part)
     for key in ['queue_us', 'resample_us', 'demod_us', 'retry_us', 'compute_us', 'cpu_us']:
         assert float(costs[key]) >= 0, packets[0]
@@ -349,14 +380,13 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
         capture_only.stdout
 
     # ------------------------------------------------------------------
-    # Triangle-peak acquisition trigger.
+    # Folded-acquirer leading-edge seed.
     #
-    # The 0.3 ms DC burst is longer than the 192k window, so the delayed
-    # autocorrelation has a flat top over [burst_start, burst_start+len-span]
-    # and the reported seed must land inside that top plus half a lag.  The
-    # legacy leading-edge + span/2 seed would land ~96000 samples earlier.
+    # The delayed-autocorrelation frontend was removed in the 2026-12-10
+    # pruning pass; the code-10 preamble train must still commit one seed near
+    # its leading edge.  --acq-step is retained as a deprecated no-op, so both
+    # values must report the same seed.
     burst_start = start
-    burst_len = length
     seeds = {}
     for step in (64, 3):
         run = subprocess.run(
@@ -368,14 +398,9 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
                            run.stdout, re.M)
         assert len(found) == 1, run.stdout
         seeds[step] = round(float(found[0][0]) * 737.28e3)
-        assert found[0][1] == 'TIMING_FAILED', run.stdout
-        # Inside the flat top (plus half a lag for the centred seed).
-        assert burst_start - 750 <= seeds[step] <= burst_start + (burst_len - 192000) + 750, \
-            (step, seeds[step])
-        # Not the legacy leading-edge seed.
-        assert seeds[step] > burst_start - 60000, (step, seeds[step])
-    # The block kernel and the scalar tail must agree on one scale: any
-    # --acq-step (a multiple of 8 or not) reports the same seed within one step.
+        assert found[0][1] == 'SFD_FAILED', run.stdout
+        # Backtrack keeps the seed within one hop of the preamble start.
+        assert abs(seeds[step] - burst_start) <= 96000, (step, seeds[step])
     assert abs(seeds[64] - seeds[3]) <= 64, seeds
 
     # ------------------------------------------------------------------
@@ -386,14 +411,12 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     # guarantee queue saturation while fitting all 10 windows before EOF.
     # Every candidate ID must reach a unique terminal state and balance.
     # ------------------------------------------------------------------
-    overload_path = Path(temporary) / 'overload_10_bursts.sc16'
+    overload_path = Path(temporary) / 'overload_10_preambles.sc16'
     ov_count = round(737.28e6 * 0.016)
     ov_iq = array('i', [0]) * ov_count
-    ov_len = round(737.28e6 * 0.00028)
-    burst_val = array('i', [1000]) * ov_len
     for k in range(10):
         b_start = round(737.28e6 * (0.001 + k * 0.0011))
-        ov_iq[b_start:b_start + ov_len] = burst_val
+        add_preamble(ov_iq, b_start, 160)
     with overload_path.open('wb') as f:
         ov_iq.tofile(f)
 

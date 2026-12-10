@@ -145,7 +145,6 @@ CapSnapshot capacities(const DemodScratch& s)
     add(s.cir_taps.capacity());
     add(s.peaks.capacity());
     add(s.peak_values.capacity());
-    add(s.softchip_corr.capacity());
     add(s.sfd_template.capacity());
     add(s.fold_buf.capacity());
     add(s.fold_sup_buf.capacity());

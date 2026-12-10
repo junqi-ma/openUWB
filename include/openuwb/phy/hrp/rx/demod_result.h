@@ -286,24 +286,6 @@ struct DemodResult {
     uint32_t stage_cfo_rotation_kernels = 0; // bit0=initial block, bit1=refit block
     uint64_t stage_cfo_rotated_samples = 0; // total samples derotated across passes
     uint32_t stage_cfo_rotation_passes = 0;  // count of derotate_cfo_range invocations
-    uint32_t stage_softchip_fallbacks = 0;   // full-path retries (diagnostic)
-    uint64_t stage_softchip_fallback_us = 0; // separate total bucket (not a child)
-    // Experimental fused payload CMF/despread path.  The two sub-timers are
-    // CHILDREN of `stage_payload_us` and must never be added to the total.
-    // `stage_fused_fallbacks` counts a fused attempt that failed and then ran
-    // the full legacy stream once; that retry's wall time is recorded in the
-    // existing `stage_softchip_fallback_us` bucket (also not a child of CIR).
-    // Integer chip-grid admission refused this packet (see
-    // openuwb::hrp::rx::DemodConfig::fused_gate_ppm). The packet uses the full-stream soft-chip
-    // path with the requested CIR mode on the fractional grid.
-    uint32_t stage_grid_rejects = 0;
-    uint32_t stage_fused_attempts = 0;   // kernels actually run
-    uint32_t stage_fused_fallbacks = 0;  // fused attempt -> full legacy retry
-    uint32_t stage_fused_symbols = 0;    // BPRF payload symbols correlated
-    uint64_t stage_fused_template_us = 0; // per-packet template build
-    uint64_t stage_fused_correlate_us = 0; // four-candidate correlations
-    uint64_t stage_fused_decode_us = 0;  // PHR cache + BPM/FEC/FCS decode
-    uint64_t stage_fused_decode_ns = 0;  // same interval, nanosecond resolution
     // Diagnostic CHILD sub-timers of `stage_payload_us` (see PayloadSubTimers).
     // `stage_payload_other_us` is the exact remainder, so
     // soft+viterbi+rs+crc+other equals the in-function payload interval and the
@@ -322,15 +304,6 @@ struct DemodResult {
     uint64_t stage_payload_derotate_us = 0;
     uint32_t stage_payload_fused_calls = 0;
     uint32_t stage_payload_legacy_calls = 0;
-    // Experimental fused PHR CMF/despread path.  These sub-timers are
-    // CHILDREN of `stage_phr_us`, like the payload ones above.
-    uint32_t stage_phr_fused_attempts = 0;
-    uint32_t stage_phr_fused_fallbacks = 0;
-    uint32_t stage_phr_fused_symbols = 0;
-    uint64_t stage_phr_fused_template_us = 0;
-    uint64_t stage_phr_fused_correlate_us = 0;
-    uint64_t stage_phr_fused_decode_us = 0;
-    uint64_t stage_phr_fused_decode_ns = 0; // nanosecond resolution
     // Diagnostic-only FIR segmentation from the replay helper.  `valid=1`
     // means the ranges below partition `cir.soft_chip_count` at the decoded
     // boundaries.  These values are never production exact attribution.

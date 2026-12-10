@@ -130,8 +130,11 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         // Stage B4: experimental timing telemetry arrives via diag; a null
         // diag prints the same keys with zero values (stdout contract kept).
         static const openuwb::hrp::rx::TimingDiagnostics kEmptyTiming{};
+        static const openuwb::hrp::rx::DemodTelemetry kEmptyTelemetry{};
         const openuwb::hrp::rx::TimingDiagnostics& td =
             diag ? diag->timing : kEmptyTiming;
+        const openuwb::hrp::rx::DemodTelemetry& tel =
+            diag ? diag->telemetry : kEmptyTelemetry;
         const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
         std::lock_guard<std::mutex> l(mutex);
@@ -185,8 +188,8 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                  << " st_nssfd=" << r->stage_ns_sfd_us
                  << " st_phr=" << r->stage_phr_us
                  << " st_payload=" << r->stage_payload_us
-                 << " st_fallback=" << r->stage_softchip_fallback_us
-                 << " st_fb_count=" << r->stage_softchip_fallbacks
+                 << " st_fallback=" << tel.stage_softchip_fallback_us
+                 << " st_fb_count=" << tel.stage_softchip_fallbacks
                  << " ondemand_ext=" << r->cir.on_demand_extended
                  << " ondemand_fb=" << r->cir.on_demand_fallbacks
                  << " chips=" << r->cir.soft_chip_count
@@ -196,8 +199,8 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                                         ? (r->cir.samples_per_chip / 2.0 - 1.0) * 1e6
                                         : 0.0)
                  << " taps=" << r->cir.cir_filter_taps.size()
-                 << " grid_reject=" << r->stage_grid_rejects
-                 << " st_fused=" << r->stage_fused_attempts
+                 << " grid_reject=" << tel.stage_grid_rejects
+                 << " st_fused=" << tel.stage_fused_attempts
                  // Payload children (already inside st_payload; never added to
                  // st_total).  soft+viterbi+rs+crc+other equals the in-function
                  // payload interval, so st_payload minus their sum is only the

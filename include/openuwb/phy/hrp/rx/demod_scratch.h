@@ -99,46 +99,8 @@ inline constexpr Geometry kPhrGeometry = { kPhrChipsPerBurst,
                                            kCandidateCount,
                                            kPhrCandidateChipOffset };
 
-struct Metrics {
-    size_t symbols = 0;
-    // Raw complex correlation M(s,p), before rotation/polarity.  Kept for
-    // independent numerical verification and diagnostics.
-    std::vector<std::complex<float>> complex_value;
-    // signed_value = polarity * Re(rot * complex_value).  This is the exact
-    // quantity compared by bprf_demod() up to a common positive scale.
-    std::vector<float> signed_value;
-
-    // `want_complex == false` keeps complex_value empty (capacity retained) so
-    // the production path never touches the 16 bytes/symbol diagnostic buffer.
-    // signed_value is always sized and written in full.
-    void reset(size_t count, bool want_complex = true)
-    {
-        symbols = count;
-        if (want_complex)
-            complex_value.resize(kCandidateCount * count);
-        else
-            complex_value.clear();
-        signed_value.resize(kCandidateCount * count);
-    }
-};
-
-// Known-hop 2-candidate metrics (payload/D-PHY hop and BPM half are known to
-// be `hop = (pn[8*s] < 0) ? 1 : 0`, so only two of the four candidates above
-// are evaluated).  `m0` is BPM half 0 of the known hop and `m1` half 1.
-//
-// `z0/z1` are the raw complex correlations on the same phase basis as
-// `Metrics::complex_value`: the exact-CFO fusion already removed the modelled
-// CFO (window ramp + per-chip ramp), but neither `rot`, `polarity` nor the
-// DD-PLL tracking rotation is applied.  Wave 2 can therefore feed them
-// directly to the PHR pilot refinement and biorthogonal decoder.
-//
-// `m0/m1` are the final signed metrics and match the corresponding
-// `signed_value` entries of the 4-candidate path:
-//   m_half = polarity * Re(rot_cur * z_half)
-// with rot_cur = rot when the DD-PLL is disabled; with the loop enabled
-// rot_cur is the per-symbol tracked rotation (rot times the loop phase).
-// `z0/z1` are only written when `write_complex == true` (always for the PHR
-// known-hop helper).
+// Known-hop 2-candidate metrics.  `m0` is BPM half 0 of the known hop and `m1`
+// half 1.  `z0/z1` are raw complex correlations before rot/polarity.
 struct Metrics2 {
     size_t symbols = 0;
     std::vector<float> m0, m1;
@@ -275,7 +237,8 @@ struct Scratch {
 // Worker scratch: one per worker thread.  Pre-allocated at construction and
 // reused across jobs to avoid per-packet allocation in the hot path.
 // ---------------------------------------------------------------------------
-struct DemodScratch {
+struct DemodWorkspace {
+    // ---- [Sync / Shared] ---------------------------------------------------
     std::vector<std::complex<float>> work;     // cropped frame workspace
     std::vector<std::complex<float>> derotated; // CFO-derotated frame
     std::vector<float> energy;                  // per-sample |x|^2
@@ -283,26 +246,14 @@ struct DemodScratch {
     std::vector<std::complex<float>> corr;      // matched-filter output
     std::vector<float> soft_chips;              // soft-chip stream
     std::vector<float> cir_taps;                // CIR estimate
-    // Timing peak train (Stage B4: formerly TimingResult::peak_*).  These
-    // resident buffers are the pipeline-internal handoff to CFO fitting and
-    // the source for DemodDiagnostics export at finalize; capacities persist.
     std::vector<int64_t> peaks;                 // SYNC peak positions
     std::vector<float> peak_values;             // per-peak correlation metric
     std::vector<std::complex<float>> peak_corr; // per-peak complex correlation
-    // Resident timing experiment counters.  Maintained unconditionally by
-    // stage_timing (bounded_roi_samples feeds the locked drift gate) and
-    // exported into DemodDiagnostics only when a caller requests it.
     TimingDiagnostics timing_diag;
-    // On-demand soft-chip FIR output.  Kept separate from `corr` because the
-    // extension call re-runs the (cheap) CIR estimate, which temporarily uses
-    // `corr` for the coherent SYNC average while the prefix FIR values must
-    // survive.  Unused by the legacy path.
-    std::vector<std::complex<float>> softchip_corr;
+    DemodTelemetry telemetry;
 
     // Diagnostic-only replay of the legacy soft-chip FIR, segmented at the
-    // decoded SFD/PHR/payload boundaries.  Never part of a formal timing run
-    // and NOT part of the public openuwb::hrp::rx::DemodConfig production configuration:
-    // only the experiment wrappers set this on their private scratch.
+    // decoded SFD/PHR/payload boundaries.  Never part of a formal timing run.
     bool diagnose_fir_segments = false;
 
     // ---- Experimental RX fast-path state ---------------------------------
@@ -444,60 +395,28 @@ struct DemodScratch {
         void reset() { *this = SoftChipState{}; }
     } softchip;
 
-    // Experimental fused payload CMF/despread state.  PN depends only on the
-    // selected code and the decoded payload length, so it survives packets;
-    // the per-packet channel templates live in kernel.templates and are
-    // rebuilt for every packet (counted in stage_fused_template_us).
+    // ---- [BPM / FEC] -------------------------------------------------------
     struct FusedCmfState {
         size_t code_index = 0;
         size_t symbols = 0;
         std::vector<int8_t> pn;
-        rxfusion::Metrics metrics;
         rxfusion::Scratch kernel;
-        // Per-packet decision/LLR workspace reused by the fused payload stage
-        // and its FEC decoders (no per-frame malloc once warm).
         std::vector<int8_t> g0;
         std::vector<int8_t> g1;
-        std::vector<int8_t> soft_g0;
-        std::vector<int8_t> soft_g1;
-        std::vector<float> llr0;
-        std::vector<float> llr1;
         detail::PayloadDecodeWorkspace decode;
-        // Known-hop 2-candidate metrics (M1+).  m0/m1 are the signed real
-        // metrics; z0/z1 stay empty on the payload path (write_complex=false).
         rxfusion::Metrics2 metrics2;
         bool metrics2_valid = false;
-        // Payload m0/m1 projection when joint ML runs on the 4-candidate
-        // metrics (known-hop off).  Reserved once; never allocated per packet.
         std::vector<float> biorth_m0;
         std::vector<float> biorth_m1;
-
-        void reset_metrics()
-        {
-            rxfusion::Metrics empty;
-            metrics = std::move(empty);
-        }
     } fused;
 
-    // Experimental fused PHR CMF/despread state.  PN depends only on the
-    // selected code (fixed 21 symbols, scrambler offset 0); the per-packet
-    // channel templates live in kernel.templates.  The 21 raw g0/g1 decisions
-    // are cached for the joint payload Viterbi, which must not re-run the
-    // soft-chip PHR demod when the PHR was produced by the fused kernel.  The
-    // per-symbol LLRs are cached alongside them so a soft-decision payload
-    // retry can reuse the PHR soft information instead of re-demodulating it.
     struct FusedPhrState {
         size_t code_index = 0;
         std::vector<int8_t> pn;
         std::vector<int8_t> g0;
         std::vector<int8_t> g1;
-        std::vector<float> llr0;
-        std::vector<float> llr1;
         bool decisions_valid = false;
-        rxfusion::Metrics metrics;
         rxfusion::Scratch kernel;
-        // Known-hop PHR metrics + the 21 raw complex pilot values (z0/z1)
-        // consumed by the PHR phase/CFO refinement.
         rxfusion::Metrics2 metrics2;
         bool metrics2_valid = false;
 
@@ -506,27 +425,24 @@ struct DemodScratch {
             decisions_valid = false;
             g0.clear();
             g1.clear();
-            llr0.clear();
-            llr1.clear();
         }
     } fused_phr;
 
     // Fractional-phase CIR bank for fused SFO tracking (8 bins x tap_count).
-    // Built per packet from cir_filter_taps only when the SFO switch is on.
     std::vector<std::complex<float>> frac_cir_bank;
 
-    // Packet decisions cannot survive a retry/new packet. Template caches and
-    // allocated workspace capacities intentionally survive. Other phase state
-    // is reset by its owning stage, preserving legacy initialization order.
     void begin_packet()
     {
         fused_phr.reset_decisions();
         fused.metrics2_valid = false;
         fused_phr.metrics2_valid = false;
+        telemetry.reset();
     }
 
     void reserve(size_t n);
 };
+
+using DemodScratch = DemodWorkspace;
 
 
 } // namespace openuwb::hrp::rx

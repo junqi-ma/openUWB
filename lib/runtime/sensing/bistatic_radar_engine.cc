@@ -315,7 +315,7 @@ bool BistaticRadarEngine::run(
     }
 
     openuwb::hrp::rx::DemodConfig acq_prof =
-        openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+        openuwb::hrp::rx::DemodConfig::Default();
     acq_prof.frame.code_index = cfg_.radar_cfg.code_index;
     acq_prof.frame.sync_repetitions = cfg_.radar_cfg.sync_repetitions;
     acq_prof.frame.sfd_mode = sfd_str;

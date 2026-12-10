@@ -147,11 +147,12 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
         packet.iq.size());
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
                               21, Packet::seed, packet.sync);
+    openuwb::hrp::rx::DemodDiagnostics b_diag;
     const auto b = fast.run(packet.iq.data(), packet.iq.size(),
-                            22, Packet::seed, packet.sync);
+                            22, Packet::seed, packet.sync, &b_diag);
     BOOST_CHECK_EQUAL(int(a.status), int(b.status));
     BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
-    BOOST_CHECK_EQUAL(b.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(b_diag.telemetry.stage_softchip_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.cir.on_demand_fallbacks, 0u);
     BOOST_CHECK_EQUAL(b.ns_sfd.sfd_start_chip, a.ns_sfd.sfd_start_chip);
 }

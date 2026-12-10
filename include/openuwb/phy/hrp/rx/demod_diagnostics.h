@@ -106,11 +106,39 @@ struct TimingDiagnostics {
     }
 };
 
-// Per-packet diagnostics bundle handed to demodulate entry points.  Only
-// timing telemetry lives here today; future stage diagnostics join beside
-// `timing` without touching the production DemodResult contract.
+// Fine-grained fused PHR / payload stage telemetry counters (optional).
+struct DemodTelemetry {
+    uint32_t stage_softchip_fallbacks = 0;
+    uint64_t stage_softchip_fallback_us = 0;
+    uint32_t stage_grid_rejects = 0;
+    uint32_t stage_fused_attempts = 0;
+    uint32_t stage_fused_fallbacks = 0;
+    uint32_t stage_fused_symbols = 0;
+    uint64_t stage_fused_template_us = 0;
+    uint64_t stage_fused_correlate_us = 0;
+    uint64_t stage_fused_decode_us = 0;
+    uint64_t stage_fused_decode_ns = 0;
+    uint32_t stage_phr_fused_attempts = 0;
+    uint32_t stage_phr_fused_fallbacks = 0;
+    uint32_t stage_phr_fused_symbols = 0;
+    uint64_t stage_phr_fused_template_us = 0;
+    uint64_t stage_phr_fused_correlate_us = 0;
+    uint64_t stage_phr_fused_decode_us = 0;
+    uint64_t stage_phr_fused_decode_ns = 0;
+
+    void reset() { *this = DemodTelemetry{}; }
+};
+
+// Per-packet diagnostics bundle handed to demodulate entry points.
 struct DemodDiagnostics {
     TimingDiagnostics timing;
+    DemodTelemetry telemetry;
+
+    void reset()
+    {
+        timing.reset();
+        telemetry.reset();
+    }
 };
 
 } } // namespace hrp::rx

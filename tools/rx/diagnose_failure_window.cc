@@ -52,7 +52,7 @@ int main(int argc,char**argv) try {
     openuwb::dsp::RationalResampler65_48Core rs(taps);rs.set_fixed_phase_schedule(true);
     std::vector<std::complex<float>> y(rs.expected_output_length(count));
     const size_t made = openuwb::dsp::resample_sc16_window(rs, x.data(), count, 1.f / 32768, y);
-    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::Default();
     p.frame.code_index=10;p.frame.sync_repetitions=256;p.cir.repetitions=246;
     p.frame.sfd_mode="4z2";p.cir.soft_chip_mode=openuwb::hrp::rx::CirSoftChipMode::Full;
     p.timing.sync_strategy=openuwb::hrp::rx::SyncStrategy::Locked;p.timing.locked_roi_samples=256;

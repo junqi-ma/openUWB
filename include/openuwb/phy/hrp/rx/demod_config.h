@@ -109,14 +109,6 @@ struct DemodConfig {
     DecodeConfig decode{};
 
     static DemodConfig Default() { return DemodConfig{}; }
-
-    static DemodConfig RealtimeFastDefault(
-        openuwb::hrp::HrpFrameParams frame_params = {})
-    {
-        DemodConfig cfg;
-        cfg.frame = std::move(frame_params);
-        return cfg;
-    }
 };
 
 } // namespace rx

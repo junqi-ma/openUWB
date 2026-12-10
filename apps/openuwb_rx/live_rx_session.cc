@@ -101,7 +101,7 @@ int run_live_rx(const LiveRxConfig& o)
 
     // ---- demodulation profiles ------------------------------------------
     openuwb::hrp::rx::DemodConfig acq =
-        openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+        openuwb::hrp::rx::DemodConfig::Default();
     acq.frame.code_index = 10;
     acq.frame.sync_repetitions = 256;
     acq.cir.repetitions = 246;

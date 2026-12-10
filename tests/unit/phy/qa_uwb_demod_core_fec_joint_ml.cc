@@ -227,13 +227,14 @@ BOOST_AUTO_TEST_CASE(test_demod_core_softchip_fallback_timing_accounting)
 
     DemodScratch scratch;
     scratch.reserve(rx.size());
+    DemodDiagnostics diag;
     auto res = demodulate_burst(
-        rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
+        rx.data(), rx.size(), prof, 1, 9984, 0, load_reference_template(), scratch, &diag);
     // Fused failure returns directly without full-stream softchip fallback.
     BOOST_CHECK(res.status != DemodStatus::Success);
     BOOST_CHECK(!res.payload.fcs_pass);
-    BOOST_CHECK_EQUAL(res.stage_softchip_fallbacks, 0u);
-    BOOST_CHECK_EQUAL(res.stage_softchip_fallback_us, 0u);
+    BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallback_us, 0u);
 }
 
 BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
@@ -284,10 +285,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_payload_substage_timers_partition_parent)
         prof.frame.sfd_mode = "ieee";
         DemodScratch scratch;
         scratch.reserve(iq.size());
+        DemodDiagnostics diag;
         auto res = demodulate_burst(
-            iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch);
+            iq.data(), iq.size(), prof, 1, 9984, 0, load_reference_template(), scratch, &diag);
         check_partition(res, "fused");
-        BOOST_CHECK_EQUAL(res.stage_softchip_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(diag.telemetry.stage_softchip_fallbacks, 0u);
         BOOST_CHECK_GE(res.stage_payload_fused_calls, 1u);
     }
 }

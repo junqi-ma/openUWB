@@ -23,7 +23,6 @@ void DemodScratch::reserve(size_t n)
     energy.reserve(n);
     metric.reserve(n);
     corr.reserve(n);
-    softchip_corr.reserve(n);
     soft_chips.reserve(n);
     cir_taps.reserve(64);
     peaks.reserve(256);
@@ -51,20 +50,12 @@ void DemodScratch::reserve(size_t n)
     cached_seq.sfd_seq.reserve(64);
     cached_seq.sampled_pcode.reserve(2 * openuwb::hrp::kHrpChipsPerSymbol);
     fused.pn.reserve(8 * 2048);
-    fused.metrics.complex_value.reserve(
-        rxfusion::kCandidateCount * 2048);
-    fused.metrics.signed_value.reserve(
-        rxfusion::kCandidateCount * 2048);
     fused.kernel.templates.reserve(
         rxfusion::kBlockSymbols * (rxfusion::kMaxTapCount +
                                    rxfusion::kSamplesPerChip *
                                        (rxfusion::kChipsPerBurst - 1)));
     fused.g0.reserve(2048);
     fused.g1.reserve(2048);
-    fused.soft_g0.reserve(2048);
-    fused.soft_g1.reserve(2048);
-    fused.llr0.reserve(2048);
-    fused.llr1.reserve(2048);
     fused.decode.rx_bits.reserve(2 * (21 + 2048));
     fused.decode.decoded.reserve(21 + 2048);
     fused.decode.rs_cw.reserve(2048);
@@ -75,10 +66,6 @@ void DemodScratch::reserve(size_t n)
                          rxfusion::kPhrChipsPerBurst);
     fused_phr.g0.reserve(rxfusion::kPhrSymbols);
     fused_phr.g1.reserve(rxfusion::kPhrSymbols);
-    fused_phr.metrics.complex_value.reserve(
-        rxfusion::kCandidateCount * rxfusion::kPhrSymbols);
-    fused_phr.metrics.signed_value.reserve(
-        rxfusion::kCandidateCount * rxfusion::kPhrSymbols);
     fused_phr.kernel.templates.reserve(
         rxfusion::kBlockSymbols *
         (rxfusion::kMaxTapCount +
@@ -134,7 +121,7 @@ bool run_prefix_cir_ns_sfd_and_phr(
         const bool supported =
             !res.cir.cir_filter_taps.empty() && scratch.softchip.prepared;
         if (supported) {
-            ++res.stage_phr_fused_attempts;
+            ++scratch.telemetry.stage_phr_fused_attempts;
             uint64_t phr_template_us = 0;
             uint64_t phr_correlate_us = 0;
             uint64_t phr_decode_us = 0;
@@ -147,17 +134,17 @@ bool run_prefix_cir_ns_sfd_and_phr(
                 res.cir, scratch.soft_chips, res.ns_sfd, res.phr,
                 scratch, phr_template_us, phr_correlate_us,
                 phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
-            res.stage_phr_fused_template_us += phr_template_us;
-            res.stage_phr_fused_correlate_us += phr_correlate_us;
-            res.stage_phr_fused_decode_us += phr_decode_us;
-            res.stage_phr_fused_decode_ns += phr_decode_ns;
-            res.stage_phr_fused_symbols =
+            scratch.telemetry.stage_phr_fused_template_us += phr_template_us;
+            scratch.telemetry.stage_phr_fused_correlate_us += phr_correlate_us;
+            scratch.telemetry.stage_phr_fused_decode_us += phr_decode_us;
+            scratch.telemetry.stage_phr_fused_decode_ns += phr_decode_ns;
+            scratch.telemetry.stage_phr_fused_symbols =
                 static_cast<uint32_t>(phr_symbols);
             clock.lap(res.stage_phr_us, res.stage_total_us);
             if (fused_ok && res.phr.ok) {
                 out.phr_fused_used = true;
             } else {
-                ++res.stage_phr_fused_fallbacks;
+                ++scratch.telemetry.stage_phr_fused_fallbacks;
                 ok = false;
             }
         } else {
@@ -189,7 +176,7 @@ FusedPayloadOutcome try_fused_payload_decode(
     if (!fused_supported)
         return FusedPayloadOutcome::NotRun;
 
-    ++res.stage_fused_attempts;
+    ++scratch.telemetry.stage_fused_attempts;
     uint64_t fused_template_us = 0;
     uint64_t fused_correlate_us = 0;
     uint64_t fused_decode_us = 0;
@@ -203,16 +190,6 @@ FusedPayloadOutcome try_fused_payload_decode(
         (phr_fused_used && scratch.fused_phr.decisions_valid)
             ? &scratch.fused_phr.g1
             : nullptr;
-    // Same cache, soft form: the fused PHR LLRs feed the payload
-    // soft retry without re-demodulating the PHR field.
-    const std::vector<float>* cached_llr0 =
-        (phr_fused_used && scratch.fused_phr.decisions_valid)
-            ? &scratch.fused_phr.llr0
-            : nullptr;
-    const std::vector<float>* cached_llr1 =
-        (phr_fused_used && scratch.fused_phr.decisions_valid)
-            ? &scratch.fused_phr.llr1
-            : nullptr;
     const double cfo_w_rad =
         2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
     const bool fused_ok = stage_payload_fused_cmf(
@@ -220,20 +197,20 @@ FusedPayloadOutcome try_fused_payload_decode(
         scratch.soft_chips, res.ns_sfd, res.phr, res.payload,
         scratch, fused_template_us, fused_correlate_us,
         fused_decode_us, fused_decode_ns, fused_symbols,
-        cached_g0, cached_g1, &payload_sub, cached_llr0,
-        cached_llr1, cfo_w_rad);
-    res.stage_fused_template_us += fused_template_us;
-    res.stage_fused_correlate_us += fused_correlate_us;
-    res.stage_fused_decode_us += fused_decode_us;
-    res.stage_fused_decode_ns += fused_decode_ns;
-    res.stage_fused_symbols = static_cast<uint32_t>(fused_symbols);
+        cached_g0, cached_g1, &payload_sub, nullptr,
+        nullptr, cfo_w_rad);
+    scratch.telemetry.stage_fused_template_us += fused_template_us;
+    scratch.telemetry.stage_fused_correlate_us += fused_correlate_us;
+    scratch.telemetry.stage_fused_decode_us += fused_decode_us;
+    scratch.telemetry.stage_fused_decode_ns += fused_decode_ns;
+    scratch.telemetry.stage_fused_symbols = static_cast<uint32_t>(fused_symbols);
     clock.lap(res.stage_payload_us, res.stage_total_us);
     if (fused_ok && res.payload.fcs_pass) {
         res.status = DemodStatus::Success;
         demodulator_detail::maybe_diagnose_fir(profile, n, scratch, res);
         return FusedPayloadOutcome::Succeeded;
     }
-    ++res.stage_fused_fallbacks;
+    ++scratch.telemetry.stage_fused_fallbacks;
     return FusedPayloadOutcome::FailedToFallback;
 }
 

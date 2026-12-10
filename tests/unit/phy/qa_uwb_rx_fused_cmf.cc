@@ -262,16 +262,17 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_bypass)
 
         openuwb::hrp::rx::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
+        openuwb::hrp::rx::DemodDiagnostics r_diag;
         const auto r = openuwb::hrp::rx::demodulate_burst(
             packet.iq.data(), packet.iq.size(), profile, 61, Packet::seed, 0,
-            packet.sync, scratch);
+            packet.sync, scratch, &r_diag);
         BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(r.payload.fcs_pass);
         // Bypass is a 1-tap strongest-path CMF specialization on the unified
         // fused pipeline.
-        BOOST_CHECK_EQUAL(r.stage_fused_attempts, 1u);
-        BOOST_CHECK_EQUAL(r.stage_softchip_fallbacks, 0u);
-        BOOST_CHECK_EQUAL(r.stage_fused_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_attempts, 1u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_softchip_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_fallbacks, 0u);
     }
 }
 
@@ -288,17 +289,20 @@ BOOST_AUTO_TEST_CASE(fused_cmf_pipeline_decodes_same_psdu)
             packet.iq.size());
         const auto a = legacy.run(packet.iq.data(), packet.iq.size(), 31,
                                   Packet::seed, packet.sync);
+        openuwb::hrp::rx::DemodDiagnostics b_diag;
         const auto b = fast.run(packet.iq.data(), packet.iq.size(), 32,
-                                Packet::seed, packet.sync);
+                                Packet::seed, packet.sync, &b_diag);
         BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(a.payload.fcs_pass);
         BOOST_CHECK(b.payload.fcs_pass);
         BOOST_CHECK(a.payload.bytes == b.payload.bytes);
         BOOST_CHECK_EQUAL(a.phr.psdu_length, b.phr.psdu_length);
-        BOOST_CHECK_EQUAL(b.stage_fused_attempts, 1u);
-        BOOST_CHECK_EQUAL(b.stage_fused_fallbacks, 0u);
-        BOOST_CHECK_GT(b.stage_fused_template_us + b.stage_fused_correlate_us, 0u);
+        BOOST_CHECK_EQUAL(b_diag.telemetry.stage_fused_attempts, 1u);
+        BOOST_CHECK_EQUAL(b_diag.telemetry.stage_fused_fallbacks, 0u);
+        BOOST_CHECK_GT(b_diag.telemetry.stage_fused_template_us +
+                           b_diag.telemetry.stage_fused_correlate_us,
+                       0u);
         BOOST_CHECK_EQUAL(b.cir.extended_chip_count, 0u);
     }
 }
@@ -325,19 +329,20 @@ BOOST_AUTO_TEST_CASE(fused_cmf_corrupt_payload_falls_back_without_commit)
         packet.iq.size());
     const auto a = legacy.run(packet.iq.data(), packet.iq.size(), 41,
                               Packet::seed, packet.sync);
+    openuwb::hrp::rx::DemodDiagnostics b_diag;
     const auto b = fast.run(packet.iq.data(), packet.iq.size(), 42,
-                            Packet::seed, packet.sync);
+                            Packet::seed, packet.sync, &b_diag);
     BOOST_TEST_MESSAGE("corrupt payload: phr_ok=" << b.phr.ok
-                       << " fused_attempts=" << b.stage_fused_attempts
-                       << " fused_fallbacks=" << b.stage_fused_fallbacks
-                       << " softchip_fallbacks=" << b.stage_softchip_fallbacks
+                       << " fused_attempts=" << b_diag.telemetry.stage_fused_attempts
+                       << " fused_fallbacks=" << b_diag.telemetry.stage_fused_fallbacks
+                       << " softchip_fallbacks=" << b_diag.telemetry.stage_softchip_fallbacks
                        << " status=" << int(b.status));
     BOOST_CHECK_EQUAL(int(a.status), int(b.status));
     BOOST_REQUIRE_EQUAL(a.phr.ok, b.phr.ok);
     BOOST_REQUIRE(b.phr.ok); // the corruption starts after the PHR field
-    BOOST_CHECK_EQUAL(b.stage_fused_attempts, 1u);
-    BOOST_CHECK_EQUAL(b.stage_fused_fallbacks, 1u);
-    BOOST_CHECK_EQUAL(b.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(b_diag.telemetry.stage_fused_attempts, 1u);
+    BOOST_CHECK_EQUAL(b_diag.telemetry.stage_fused_fallbacks, 1u);
+    BOOST_CHECK_EQUAL(b_diag.telemetry.stage_softchip_fallbacks, 0u);
     // A corrupted packet must never be reported as a successful commit.
     BOOST_CHECK(!b.payload.fcs_pass);
     BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
@@ -353,12 +358,13 @@ BOOST_AUTO_TEST_CASE(fused_cmf_option_implies_prefix_path)
         rx_config(10, false, false, false,
                   0),
         packet.iq.size());
+    openuwb::hrp::rx::DemodDiagnostics r_diag;
     const auto r = fast.run(packet.iq.data(), packet.iq.size(), 51,
-                            Packet::seed, packet.sync);
+                            Packet::seed, packet.sync, &r_diag);
     BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(r.payload.fcs_pass);
     BOOST_CHECK(r.payload.bytes == packet.wire);
-    BOOST_CHECK_EQUAL(r.stage_fused_attempts, 1u);
+    BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_attempts, 1u);
     BOOST_CHECK_EQUAL(r.cir.extended_chip_count, 0u);
 }
 
@@ -484,16 +490,17 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         profile.timing.coarse_stride = 1;
         openuwb::hrp::rx::DemodScratch scratch;
         scratch.reserve(packet.iq.size());
+        openuwb::hrp::rx::DemodDiagnostics r_diag;
         const auto r = openuwb::hrp::rx::demodulate_burst(
             packet.iq.data(), packet.iq.size(), profile, 71, Packet::seed, 0,
-            packet.sync, scratch);
+            packet.sync, scratch, &r_diag);
         BOOST_REQUIRE_EQUAL(int(r.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_REQUIRE(r.payload.fcs_pass);
         BOOST_CHECK(r.payload.bytes == packet.wire);
-        BOOST_CHECK_EQUAL(r.stage_fused_attempts, 1u);
-        BOOST_CHECK_EQUAL(r.stage_fused_fallbacks, 0u);
-        BOOST_CHECK_EQUAL(r.stage_softchip_fallbacks, 0u);
-        BOOST_CHECK_EQUAL(r.stage_phr_fused_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_attempts, 1u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_softchip_fallbacks, 0u);
+        BOOST_CHECK_EQUAL(r_diag.telemetry.stage_phr_fused_fallbacks, 0u);
 
         // Hard-only baseline from the SAME four signed metrics the fused kernel
         // produced.  If this passes, the soft retry was not needed and the
@@ -645,17 +652,18 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
             profile.timing.coarse_stride = 1;
             openuwb::hrp::rx::DemodScratch scratch;
             scratch.reserve(noisy.size());
+            openuwb::hrp::rx::DemodDiagnostics r_diag;
             const auto r = openuwb::hrp::rx::demodulate_burst(
                 noisy.data(), noisy.size(), profile, 81, Packet::seed, 0,
-                packet.sync, scratch);
+                packet.sync, scratch, &r_diag);
             BOOST_TEST_MESSAGE("probe sigma=" << sigma << " trial=" << trial
                 << " status=" << int(r.status) << " phr_ok=" << r.phr.ok
                 << " len=" << r.phr.psdu_length
                 << " secded=" << r.phr.secded_corrected
                 << " uncorr=" << r.phr.secded_uncorrectable
                 << " fcs=" << r.payload.fcs_pass
-                << " fused_fb=" << r.stage_fused_fallbacks
-                << " soft_fb=" << r.stage_softchip_fallbacks);
+                << " fused_fb=" << r_diag.telemetry.stage_fused_fallbacks
+                << " soft_fb=" << r_diag.telemetry.stage_softchip_fallbacks);
             if (!r.payload.fcs_pass) {
                 if (!r.phr.ok) ++s_phrfail; else ++s_other;
                 continue;
@@ -663,8 +671,8 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
             ++committed;
             ++s_committed;
             BOOST_CHECK(r.payload.bytes == packet.wire);
-            BOOST_CHECK_EQUAL(r.stage_softchip_fallbacks, 0u);
-            BOOST_CHECK_EQUAL(r.stage_fused_fallbacks, 0u);
+            BOOST_CHECK_EQUAL(r_diag.telemetry.stage_softchip_fallbacks, 0u);
+            BOOST_CHECK_EQUAL(r_diag.telemetry.stage_fused_fallbacks, 0u);
             if (!scratch.fused_phr.decisions_valid ||
                 scratch.fused_phr.g0.size() != 21)
                 continue;

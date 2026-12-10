@@ -33,7 +33,6 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
     openuwb::hrp::rx::DemodScratch scratch;
     scratch.reserve(100);
     scratch.fused_phr.g0 = {1, 0};
-    scratch.fused_phr.llr0 = {1.f};
     scratch.fused_phr.decisions_valid = true;
     scratch.fused_phr.pn = {1, -1};
     scratch.sfd_template_key = 42;
@@ -41,7 +40,6 @@ BOOST_AUTO_TEST_CASE(packet_initialization_keeps_templates_and_workspace)
     scratch.begin_packet();
     BOOST_CHECK(!scratch.fused_phr.decisions_valid);
     BOOST_CHECK(scratch.fused_phr.g0.empty());
-    BOOST_CHECK(scratch.fused_phr.llr0.empty());
     BOOST_CHECK_EQUAL(scratch.fused_phr.pn.size(), 2u);
     BOOST_CHECK_EQUAL(scratch.sfd_template_key, 42u);
     BOOST_CHECK_EQUAL(scratch.work.capacity(), capacity);
@@ -350,15 +348,17 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
 
     // The fused PHR + payload CMF is the only execution path.
     auto fused_profile = base_profile;
+    openuwb::hrp::rx::DemodDiagnostics fused_diag;
     const auto fused_res = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), iq.size(), fused_profile, 101, kSeed, 0, sync, scratch);
+        iq.data(), iq.size(), fused_profile, 101, kSeed, 0, sync, scratch,
+        &fused_diag);
     BOOST_REQUIRE_EQUAL(static_cast<int>(fused_res.status),
                         static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_CHECK(fused_res.payload.fcs_pass);
     BOOST_CHECK(fused_res.payload.bytes == wire);
-    BOOST_CHECK_EQUAL(fused_res.stage_fused_attempts, 1u);
-    BOOST_CHECK_EQUAL(fused_res.stage_phr_fused_attempts, 1u);
-    BOOST_CHECK_EQUAL(fused_res.stage_softchip_fallbacks, 0u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_fused_attempts, 1u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_phr_fused_attempts, 1u);
+    BOOST_CHECK_EQUAL(fused_diag.telemetry.stage_softchip_fallbacks, 0u);
 
     // 5. SFD-only early exit.
     auto sfd_only_profile = fused_profile;

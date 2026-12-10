@@ -1137,7 +1137,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_sfd_child_subtimers_are_consistent)
     const uint64_t parent_sum = res.stage_timing_us + res.stage_cfo_us +
                                 res.stage_sfd_us + res.stage_cir_us +
                                 res.stage_ns_sfd_us + res.stage_phr_us +
-                                res.stage_payload_us + res.stage_softchip_fallback_us;
+                                res.stage_payload_us;
     BOOST_CHECK_EQUAL(res.stage_total_us, parent_sum);
 }
 

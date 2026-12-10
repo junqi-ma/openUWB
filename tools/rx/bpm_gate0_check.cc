@@ -106,7 +106,7 @@ try {
         throw std::runtime_error("only code 9 (bin) and 10 (cf32) templates exist");
     const auto tmpl = load_cf32_vec(tmpl_path);
 
-    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+    openuwb::hrp::rx::DemodConfig p = openuwb::hrp::rx::DemodConfig::Default();
     p.frame.code_index = code;
     p.frame.sync_repetitions = preamble;
     p.cir.repetitions = preamble > p.cir.skip_initial_repetitions

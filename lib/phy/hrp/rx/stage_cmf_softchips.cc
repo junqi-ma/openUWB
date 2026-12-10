@@ -107,10 +107,7 @@ bool stage_softchips_from_cir(const std::complex<float>* rx,
     // Pre-conjugated taps h[q]=conj(values[q]) once outside the chip loop.
     // Kernels: multi-acc / fixed-38 AVX2 (see detail/cir_fir_simd.h).
     //
-    // On-demand uses a separate output buffer: the prefix must survive the
-    // extension call's CIR re-estimate (which temporarily uses scratch.corr).
-    std::vector<std::complex<float>>& fir_out =
-        on_demand ? scratch.softchip_corr : scratch.corr;
+    std::vector<std::complex<float>>& fir_out = scratch.corr;
     fir_out.resize(num_chips);
     const int64_t fwd = static_cast<int64_t>(tap_count) - 1;
 

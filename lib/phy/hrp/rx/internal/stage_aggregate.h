@@ -29,6 +29,7 @@ inline void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payl
     // TimingResult::peak_samples were.
     if (diag && scratch) {
         diag->timing = scratch->timing_diag;
+        diag->telemetry = scratch->telemetry;
         diag->timing.peak_samples = scratch->peaks;
         diag->timing.peak_metrics = scratch->peak_values;
         diag->timing.peak_corr = scratch->peak_corr;

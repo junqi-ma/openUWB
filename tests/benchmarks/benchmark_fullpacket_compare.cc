@@ -83,6 +83,7 @@ void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r,
  const openuwb::hrp::rx::DemodDiagnostics* diag=nullptr){
  static const openuwb::hrp::rx::DemodDiagnostics kEmpty{};
  const auto& td=diag?diag->timing:kEmpty.timing;
+ const auto& tel=diag?diag->telemetry:kEmpty.telemetry;
  r.sfd_bootstrap_us=d.stage_sfd_bootstrap_us;
  r.sfd_cfo_refit_us=d.stage_sfd_cfo_refit_us;r.sfd_final_us=d.stage_sfd_final_us;
  r.sfd_other_us=d.stage_sfd_anchor_other_us;r.cfo_fit_us=d.stage_cfo_fit_us;r.cfo_rotate_us=d.stage_cfo_rotate_us;
@@ -91,19 +92,19 @@ void fill_rx_diag(const openuwb::hrp::rx::DemodResult& d,RxDiag& r,
  r.soft_extend_us=d.cir.soft_extend_us;r.seed_search_us=td.seed_search_us;
  r.rotation_kernels=d.stage_cfo_rotation_kernels;r.softchip_initial=d.cir.initial_chip_count;
  r.softchip_final=d.cir.extended_chip_count?d.cir.extended_chip_count:d.cir.soft_chip_count;
- r.softchip_fallbacks=d.stage_softchip_fallbacks;
+ r.softchip_fallbacks=tel.stage_softchip_fallbacks;
  r.seed_narrow_attempts=td.seed_refine_narrow_attempts;r.seed_narrow_success=td.seed_refine_narrow_success;
  r.seed_fallbacks=td.seed_refine_fallbacks;r.spc=d.cir.samples_per_chip;
- r.fused_attempts=d.stage_fused_attempts;r.fused_fallbacks=d.stage_fused_fallbacks;
- r.fused_symbols=d.stage_fused_symbols;
- r.fused_template_us=d.stage_fused_template_us;r.fused_correlate_us=d.stage_fused_correlate_us;
- r.fused_decode_us=d.stage_fused_decode_us;r.fused_decode_ns=d.stage_fused_decode_ns;
- r.phr_fused_attempts=d.stage_phr_fused_attempts;r.phr_fused_fallbacks=d.stage_phr_fused_fallbacks;
- r.phr_fused_symbols=d.stage_phr_fused_symbols;
- r.phr_fused_template_us=d.stage_phr_fused_template_us;
- r.phr_fused_correlate_us=d.stage_phr_fused_correlate_us;
- r.phr_fused_decode_us=d.stage_phr_fused_decode_us;
- r.phr_fused_decode_ns=d.stage_phr_fused_decode_ns;
+ r.fused_attempts=tel.stage_fused_attempts;r.fused_fallbacks=tel.stage_fused_fallbacks;
+ r.fused_symbols=tel.stage_fused_symbols;
+ r.fused_template_us=tel.stage_fused_template_us;r.fused_correlate_us=tel.stage_fused_correlate_us;
+ r.fused_decode_us=tel.stage_fused_decode_us;r.fused_decode_ns=tel.stage_fused_decode_ns;
+ r.phr_fused_attempts=tel.stage_phr_fused_attempts;r.phr_fused_fallbacks=tel.stage_phr_fused_fallbacks;
+ r.phr_fused_symbols=tel.stage_phr_fused_symbols;
+ r.phr_fused_template_us=tel.stage_phr_fused_template_us;
+ r.phr_fused_correlate_us=tel.stage_phr_fused_correlate_us;
+ r.phr_fused_decode_us=tel.stage_phr_fused_decode_us;
+ r.phr_fused_decode_ns=tel.stage_phr_fused_decode_ns;
  r.diag_fir_valid=d.diag_fir_valid;
  r.diag_fir_preamble_us=d.diag_fir_preamble_us;r.diag_fir_sfd_us=d.diag_fir_sfd_us;
  r.diag_fir_phr_us=d.diag_fir_phr_us;r.diag_fir_payload_us=d.diag_fir_payload_us;

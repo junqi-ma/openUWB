@@ -287,23 +287,17 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     template_us = plan_us + timings.template_update_us;
     correlate_us = timings.correlate_us;
 
-    // Decisions and LLRs from the two known-hop metrics.
+    // Decisions from the two known-hop metrics.
     auto& pg0 = scratch.fused_phr.g0;
     auto& pg1 = scratch.fused_phr.g1;
-    auto& pll0 = scratch.fused_phr.llr0;
-    auto& pll1 = scratch.fused_phr.llr1;
     pg0.resize(rxfusion::kPhrSymbols);
     pg1.resize(rxfusion::kPhrSymbols);
-    pll0.resize(rxfusion::kPhrSymbols);
-    pll1.resize(rxfusion::kPhrSymbols);
     for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
         const float a = pm.m0[s];
         const float b = pm.m1[s];
         pg0[s] = (std::abs(a) >= std::abs(b)) ? 0 : 1;
         const float best = (pg0[s] == 0) ? a : b;
         pg1[s] = (best < 0.0f) ? 1 : 0;
-        pll0[s] = std::abs(a) - std::abs(b);
-        pll1[s] = std::max(a, b) - std::max(-a, -b);
     }
 
     const auto t_decode0 = std::chrono::steady_clock::now();

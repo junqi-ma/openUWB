@@ -47,7 +47,7 @@ struct Observation {
 };
 
 Observation observe(const std::vector<cf>& y, const Packet& target, int64_t predicted=q) {
-    auto profile = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+    auto profile = openuwb::hrp::rx::DemodConfig::Default();
     profile.frame.code_index = target.cfg.code_index;
     profile.frame.sync_repetitions = target.cfg.sync_repetitions;
     profile.cir.repetitions=target.cfg.sync_repetitions-profile.cir.skip_initial_repetitions;

@@ -167,7 +167,7 @@ RadarBurstProcessor::RadarBurstProcessor(const MonostaticRadarConfig& cfg,
         prefix.begin() + static_cast<std::ptrdiff_t>(openuwb::hrp::kHrpSamplesPerSymbol));
     openuwb::dsp::uwb_l2_normalize(demod_tmpl_);
 
-    demod_profile_ = openuwb::hrp::rx::DemodConfig::RealtimeFastDefault();
+    demod_profile_ = openuwb::hrp::rx::DemodConfig::Default();
     demod_profile_.frame.code_index = radar_cfg_.code_index;
     demod_profile_.frame.sync_repetitions = radar_cfg_.sync_repetitions;
     demod_profile_.frame.sfd_mode = mod_cfg.sfd_mode;

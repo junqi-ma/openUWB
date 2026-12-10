@@ -1,11 +1,11 @@
-#include "internal/stage_decode.h"
+#include "fec/frame_decoder.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
 #include "internal/stage_cir_cmf.h"
-#include "internal/stage_cfo.h"
+#include "sync/cfo_estimator.h"
 
 #include <algorithm>
 #include <cmath>

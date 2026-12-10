@@ -10,13 +10,7 @@ namespace {
 using namespace openuwb;
 using cf = std::complex<float>;
 
-// Canonical test config: code-indexed, tight search window, optional fast
-// paths and CMF selector.  Replaces the retired BurstDemodulator constructor
-// that took an Options struct.
-openuwb::hrp::rx::DemodConfig rx_config(
-    size_t code, bool /*fast_sfd*/ = false, bool /*fast_cfo*/ = false,
-    bool /*seed_tail*/ = false,
-    int /*path*/ = 0)
+openuwb::hrp::rx::DemodConfig rx_config(size_t code)
 {
     auto cfg = openuwb::hrp::rx::DemodConfig::Default();
     cfg.frame.code_index = code;
@@ -94,24 +88,22 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_rejects_invalid_bounds_and_recovers)
     BOOST_CHECK(valid.payload.bytes == packet.wire);
 }
 
-BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
+BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_matches_direct_demodulation)
 {
-    // Fast SFD/CFO, narrow tail seed and on-demand soft chips are explicit
-    // opt-ins.  They may change intermediate ranges/normalization, but the
-    // decoded PSDU, FCS, field positions and CIR first path must match.
+    // The reusable receiver and the direct burst entry point share the
+    // same SFD prefix, field locations, CIR and decoded PSDU.
     for (const auto& spec : { std::pair<size_t, size_t>{ 32, 10 },
                               std::pair<size_t, size_t>{ 127, 9 } }) {
         Packet packet(spec.first, spec.second);
-        openuwb::hrp::rx::BurstDemodulator legacy(
-            rx_config(spec.second), packet.iq.size());
-        openuwb::hrp::rx::BurstDemodulator fast(
-            rx_config(spec.second, true, true, true,
-                      0),
-            packet.iq.size());
-        const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
-                                  11, Packet::seed, packet.sync);
-        const auto b = fast.run(packet.iq.data(), packet.iq.size(),
-                                12, Packet::seed, packet.sync);
+        const auto cfg = rx_config(spec.second);
+        openuwb::hrp::rx::DemodScratch scratch;
+        scratch.reserve(packet.iq.size());
+        openuwb::hrp::rx::BurstDemodulator receiver(cfg, packet.iq.size());
+        const auto a = openuwb::hrp::rx::demodulate_burst(
+            packet.iq.data(), packet.iq.size(), cfg, 11, Packet::seed, 0,
+            packet.sync, scratch);
+        const auto b = receiver.run(packet.iq.data(), packet.iq.size(),
+                                    12, Packet::seed, packet.sync);
         BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
         BOOST_CHECK(a.payload.fcs_pass);
@@ -123,33 +115,32 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_experiment_options_match_legacy)
         BOOST_CHECK_EQUAL(a.cir.samples_per_chip, b.cir.samples_per_chip);
         if (spec.first == 32) {
             BOOST_CHECK_GT(b.cir.initial_chip_count, 0u);
-            BOOST_CHECK_LT(b.cir.initial_chip_count, a.cir.soft_chip_count);
-            BOOST_CHECK_LE(b.cir.soft_chip_count, a.cir.soft_chip_count);
+            BOOST_CHECK_EQUAL(b.cir.initial_chip_count, b.cir.soft_chip_count);
+            BOOST_CHECK_EQUAL(b.cir.soft_chip_count, a.cir.soft_chip_count);
         }
     }
 }
 
-BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
+BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_corrupt_prefix_reports_failure)
 {
     Packet packet(127, 9);
-    // Destroy the SFD/PHR region after the preamble.  Both paths must report
-    // the same failure status; the on-demand path retries the full stream once.
+    // Destroy the SFD/PHR region after the preamble and compare failure
+    // status between the direct and reusable receiver entry points.
     const size_t corrupt_lo = Packet::seed + 64 * 1016;
     const size_t corrupt_hi =
         std::min(packet.iq.size(), corrupt_lo + 40 * 1016);
     for (size_t i = corrupt_lo; i < corrupt_hi; ++i)
         packet.iq[i] = cf(0.0f, 0.0f);
-    openuwb::hrp::rx::BurstDemodulator legacy(
-        rx_config(9), packet.iq.size());
-    openuwb::hrp::rx::BurstDemodulator fast(
-        rx_config(9, true, true, true,
-                  0),
-        packet.iq.size());
-    const auto a = legacy.run(packet.iq.data(), packet.iq.size(),
-                              21, Packet::seed, packet.sync);
+    const auto cfg = rx_config(9);
+    openuwb::hrp::rx::DemodScratch scratch;
+    scratch.reserve(packet.iq.size());
+    openuwb::hrp::rx::BurstDemodulator receiver(cfg, packet.iq.size());
+    const auto a = openuwb::hrp::rx::demodulate_burst(
+        packet.iq.data(), packet.iq.size(), cfg, 21, Packet::seed, 0,
+        packet.sync, scratch);
     openuwb::hrp::rx::DemodDiagnostics b_diag;
-    const auto b = fast.run(packet.iq.data(), packet.iq.size(),
-                            22, Packet::seed, packet.sync, &b_diag);
+    const auto b = receiver.run(packet.iq.data(), packet.iq.size(), 22,
+                                Packet::seed, packet.sync, &b_diag);
     BOOST_CHECK_EQUAL(int(a.status), int(b.status));
     BOOST_CHECK(b.status != openuwb::hrp::rx::DemodStatus::Success);
     BOOST_CHECK_EQUAL(b_diag.telemetry.stage_softchip_fallbacks, 0u);
@@ -157,12 +148,10 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_falls_back_on_phr_failure)
     BOOST_CHECK_EQUAL(b.ns_sfd.sfd_start_chip, a.ns_sfd.sfd_start_chip);
 }
 
-BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
+BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_sfd_prefix_is_stable_with_tail_padding)
 {
-    // On a long mixed window the legacy budget produces more chips than a 32 B
-    // frame needs.  The on-demand stream must match the legacy chip values over
-    // the produced prefix (up to the global positive normalization scale) and
-    // decode the same PSDU.
+    // Extra tail samples must preserve the SFD prefix (up to the global
+    // positive normalization scale) and the decoded PSDU.
     Packet packet(32, 10);
     const size_t n = 236416;
     std::vector<cf> iq(n, cf(0.0f, 0.0f));
@@ -172,27 +161,29 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     profile.frame.code_index = 10;
     profile.timing.search_margin = 256;
     profile.timing.coarse_stride = 1;
-    openuwb::hrp::rx::DemodScratch legacy_scratch;
-    openuwb::hrp::rx::DemodScratch fast_scratch;
-    legacy_scratch.reserve(n);
-    fast_scratch.reserve(n);
+    openuwb::hrp::rx::DemodScratch short_scratch;
+    openuwb::hrp::rx::DemodScratch padded_scratch;
+    short_scratch.reserve(packet.iq.size());
+    padded_scratch.reserve(n);
     const auto a = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), n, profile, 31, Packet::seed, 0, packet.sync, legacy_scratch);
-    auto fast_profile = profile;
+        packet.iq.data(), packet.iq.size(), profile, 31, Packet::seed, 0,
+        packet.sync, short_scratch);
     const auto b = openuwb::hrp::rx::demodulate_burst(
-        iq.data(), n, fast_profile, 32, Packet::seed, 0, packet.sync,
-        fast_scratch);
+        iq.data(), n, profile, 32, Packet::seed, 0, packet.sync,
+        padded_scratch);
     BOOST_REQUIRE_EQUAL(int(a.status), int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_REQUIRE_EQUAL(int(b.status), int(openuwb::hrp::rx::DemodStatus::Success));
+    BOOST_CHECK(a.payload.fcs_pass);
+    BOOST_CHECK(b.payload.fcs_pass);
     BOOST_CHECK(a.payload.bytes == b.payload.bytes);
     BOOST_REQUIRE_GT(b.cir.soft_chip_count, 0u);
-    BOOST_REQUIRE_LE(b.cir.soft_chip_count, legacy_scratch.soft_chips.size());
-    BOOST_CHECK_LT(b.cir.soft_chip_count, a.cir.soft_chip_count);
+    BOOST_REQUIRE_LE(b.cir.soft_chip_count, short_scratch.soft_chips.size());
+    BOOST_CHECK_EQUAL(b.cir.soft_chip_count, a.cir.soft_chip_count);
 
     double num = 0.0, den = 0.0;
     for (size_t i = 0; i < b.cir.soft_chip_count; ++i) {
-        const double x = legacy_scratch.soft_chips[i];
-        const double y = fast_scratch.soft_chips[i];
+        const double x = short_scratch.soft_chips[i];
+        const double y = padded_scratch.soft_chips[i];
         num += x * y;
         den += x * x;
     }
@@ -200,14 +191,14 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_on_demand_chips_match_legacy_prefix)
     BOOST_CHECK_GT(scale, 0.0);
     double max_err = 0.0;
     for (size_t i = 0; i < b.cir.soft_chip_count; ++i) {
-        const double d = std::abs(legacy_scratch.soft_chips[i] * scale -
-                                  fast_scratch.soft_chips[i]);
+        const double d = std::abs(short_scratch.soft_chips[i] * scale -
+                                  padded_scratch.soft_chips[i]);
         max_err = std::max(max_err, d);
     }
-    BOOST_TEST_MESSAGE("on-demand prefix scale=" << scale
+    BOOST_TEST_MESSAGE("SFD prefix scale=" << scale
                        << " max_err=" << max_err
                        << " prefix_chips=" << b.cir.soft_chip_count
-                       << " legacy_chips=" << a.cir.soft_chip_count);
+                       << " unpadded_chips=" << a.cir.soft_chip_count);
     BOOST_CHECK_LT(max_err, 1e-5);
 }
 

@@ -6,7 +6,7 @@
 // Scope
 // ---------------------------------------------------------------------------
 // Exercises the Phase 0 locked interface in
-//   lib/phy/hrp/rx/internal/stage_cfo.h
+//   lib/phy/hrp/rx/sync/cfo_estimator.h
 //       estimate_cfo_from_symbols_ml()
 //       estimate_cfo_ml()
 //       sample_sync_symbols_simd()
@@ -53,7 +53,7 @@
 
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
-#include "internal/stage_cfo.h"
+#include "sync/cfo_estimator.h"
 #include "internal/stage_cir_cmf.h"
 #include <openuwb/phy/hrp/tx/modulator.h>
 

@@ -8,8 +8,8 @@
 //                                             leading-edge localization
 //   Step 3: refine_anchors_robust()        -- <=16 K=2 super-anchors + 2-pass
 //                                             outlier-rejected linear fit
-#include "internal/stage_timing.h"
-#include "internal/stage_cir_cmf.h"
+#include "timing_sync.h"
+#include "../internal/stage_cir_cmf.h"
 
 #include <algorithm>
 #include <array>

@@ -97,16 +97,17 @@ BASEBAND_IO_RE = re.compile(
     r"\bstd::getenv\b|\bgetenv\s*\(|\bfopen\s*\(|\bstd::filesystem\b"
 )
 
-# Internal RX stage headers now live under lib/phy/hrp/rx/internal/ and are
-# private to the PHY RX implementation and white-box tests; include/openuwb/phy/hrp/rx/detail/
+# Headers under lib/phy/hrp/rx/ are private to the PHY RX implementation
+# and white-box tests; include/openuwb/phy/hrp/rx/detail/
 # must not exist and no code anywhere may include openuwb/phy/hrp/rx/detail/*.
 DETAIL_INC_RE = re.compile(
     r'#\s*include\s+[<"]openuwb/phy/hrp/rx/detail/[^>"]+[>"]'
 )
 RX_INTERNAL_INC_RE = re.compile(
-    r'#\s*include\s+[<"](?:lib/phy/hrp/rx/internal/[^>"]+|'
-    r'internal/(?:cir_fir_simd|execution_plan|stage_aggregate|stage_cfo|'
-    r'stage_cir_cmf|stage_decode|stage_sfd|stage_timing)\.h)[>"]'
+    r'#\s*include\s+[<"](?:[^>"]*lib/phy/hrp/rx/[^>"]+|'
+    r'(?:\.\./)*(?:internal/(?:execution_plan|stage_aggregate|stage_cir_cmf)|'
+    r'bpm/bpm_simd_kernels|fec/frame_decoder|'
+    r'sync/(?:cfo_estimator|sfd_locator|timing_sync)|demodulator_internal)\.h)[>"]'
 )
 
 # TX internal implementation headers are private to phy/hrp/tx and dedicated
@@ -405,11 +406,11 @@ def check_repo(root: Path) -> list[str]:
                 )
 
     # 4d. Retired include/openuwb/phy/hrp/rx/detail/ must not exist, and
-    # private lib/phy/hrp/rx/internal/ headers must not leak across domains/apps.
+    # private lib/phy/hrp/rx/ headers must not leak across domains/apps.
     if (root / "include/openuwb/phy/hrp/rx/detail").exists():
         errors.append(
             "[DETAIL] include/openuwb/phy/hrp/rx/detail/ must not exist "
-            "(RX internal headers live in lib/phy/hrp/rx/internal/)"
+            "(RX internal headers live under lib/phy/hrp/rx/)"
         )
     for rel, path in iter_cpp_files(root, ("include", "lib", "apps", "tests")):
         text = path.read_text(encoding="utf-8", errors="ignore")

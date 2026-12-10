@@ -13,7 +13,7 @@
  */
 #include <boost/test/unit_test.hpp>
 
-#include "internal/stage_timing.h"
+#include "sync/timing_sync.h"
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/runtime/core/timed_rx_plan.h>

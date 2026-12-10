@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "stage_sfd.h"
+#include "../sync/sfd_locator.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -346,7 +346,7 @@ inline void rescale_prefix(std::vector<float>& chips,
 
 
 
-#include "cir_fir_simd.h"
+#include "../bpm/bpm_simd_kernels.h"
 
 #include <chrono>
 #include <limits>

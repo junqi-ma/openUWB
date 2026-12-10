@@ -26,10 +26,10 @@
  * Usage: bench_demod_sic_kernels [--rounds N] [--iters N]
  */
 
-#include "internal/cir_fir_simd.h"
+#include "bpm/bpm_simd_kernels.h"
 #include <openuwb/support/kernel_backend.h>
 #include "internal/stage_cir_cmf.h"
-#include "internal/stage_timing.h"
+#include "sync/timing_sync.h"
 #include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
 

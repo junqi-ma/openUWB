@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "stage_cir_cmf.h"
+#include "../internal/stage_cir_cmf.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <openuwb/phy/hrp/rx/demod_result.h>

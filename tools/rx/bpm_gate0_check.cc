@@ -21,9 +21,9 @@
 //
 // Output: one JSON object on stdout.  Exit 0 when the frame decodes with FCS,
 // 2 on input errors, 1 when the frame does not decode (still prints JSON).
-#include "internal/stage_decode.h"
+#include "fec/frame_decoder.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
-#include "internal/stage_sfd.h"
+#include "sync/sfd_locator.h"
 
 #include <complex>
 #include <cstdint>

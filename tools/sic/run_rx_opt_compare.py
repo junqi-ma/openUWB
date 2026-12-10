@@ -251,7 +251,7 @@ def main() -> int:
                         ROOT / "include/openuwb/phy/hrp/rx/demod_result.h",
                         ROOT / "include/openuwb/phy/hrp/rx/demod_config.h",
                         ROOT / "include/openuwb/phy/hrp/common/sync_kernels.h",
-                        ROOT / "lib/phy/hrp/rx/internal/stage_cfo.h",
+                        ROOT / "lib/phy/hrp/rx/sync/cfo_estimator.h",
                         ROOT / "lib/phy/hrp/rx/internal/stage_cir_cmf.h",
                         Path(__file__).resolve(),
                     ] if path.is_file()},

@@ -3,7 +3,7 @@
 // and the SIMD kernel-equivalence/microbench cases.
 #include "demod_core_test_helpers.h"
 
-#include "internal/cir_fir_simd.h"
+#include "bpm/bpm_simd_kernels.h"
 #include <chrono>
 #include <iostream>
 

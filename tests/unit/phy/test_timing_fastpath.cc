@@ -11,7 +11,7 @@
 // directly comparable.
 #include "demod_core_test_helpers.h"
 
-#include "internal/stage_cfo.h"
+#include "sync/cfo_estimator.h"
 
 #include <algorithm>
 #include <array>

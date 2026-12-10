@@ -16,8 +16,8 @@
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
 // DemodScratch and are only rebuilt when their content key changes.
-#include "internal/stage_cfo.h"
-#include "internal/stage_cir_cmf.h"
+#include "cfo_estimator.h"
+#include "../internal/stage_cir_cmf.h"
 
 #include <algorithm>
 #include <cmath>

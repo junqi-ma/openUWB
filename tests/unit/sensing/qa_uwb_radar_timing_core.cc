@@ -13,7 +13,7 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include "internal/stage_cfo.h"
+#include "sync/cfo_estimator.h"
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/sensing/radar_timing_core.h>

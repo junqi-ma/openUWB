@@ -9,9 +9,9 @@
 //       path,
 //   S3  zero-allocation discrete grid (flat scratch slices) and a
 //       batch-derived sliding window energy.
-#include "internal/stage_sfd.h"
-#include "internal/stage_timing.h"
-#include "internal/stage_cfo.h"
+#include "sfd_locator.h"
+#include "timing_sync.h"
+#include "cfo_estimator.h"
 
 #include <algorithm>
 #include <array>

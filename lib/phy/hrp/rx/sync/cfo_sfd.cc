@@ -5,8 +5,8 @@
 // rx_phase_sfo.h); this translation unit hosts the CFO fit, the derotation
 // kernels' batch entry points, the SFD refinement stage and the phase/SFO
 // helpers.
-#include "internal/stage_cfo.h"
-#include "internal/stage_sfd.h"
+#include "cfo_estimator.h"
+#include "sfd_locator.h"
 
 #include <array>
 #include <cmath>

@@ -3,9 +3,9 @@
 
 // Implementations for the RX soft-chip, PHR, payload and fused-CMF stages.
 // The headers keep only declarations; see include/openuwb/phy/hrp/rx/.
-#include "internal/stage_cir_cmf.h"
-#include "internal/stage_decode.h"
-#include "internal/execution_plan.h"
+#include "../internal/stage_cir_cmf.h"
+#include "../fec/frame_decoder.h"
+#include "../internal/execution_plan.h"
 
 #include <algorithm>
 #include <array>

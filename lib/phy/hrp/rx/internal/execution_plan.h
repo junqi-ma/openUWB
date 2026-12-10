@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "stage_cfo.h"
-#include "stage_decode.h"
+#include "../sync/cfo_estimator.h"
+#include "../fec/frame_decoder.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>

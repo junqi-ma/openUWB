@@ -21,24 +21,24 @@ set(_uwb_phy_hrp_sources
     tx/sparse_kernels.cc)
 if(UWB_ENABLE_RX)
     list(APPEND _uwb_phy_hrp_sources
-        rx/periodic_lock_tracker.cc
-        rx/folded_preamble_acquirer.cc
-        rx/demodulator.cc
+        rx/tracking/periodic_lock_tracker.cc
+        rx/acq/folded_preamble_acquirer.cc
+        rx/burst_demodulator.cc
         rx/demodulator_plan.cc
         rx/demodulator_diag.cc
-        rx/stage_simd_utils.cc
-        rx/stage_timing.cc
-        rx/stage_timing_fold.cc
-        rx/stage_cfo_sfd.cc
-        rx/stage_sfd.cc
-        rx/stage_cfo_sampler.cc
-        rx/stage_cfo_ml.cc
-        rx/stage_cmf_prepare.cc
-        rx/stage_cmf_softchips.cc
-        rx/stage_phr_payload_decode.cc
-        rx/stage_fec_secded.cc
-        rx/stage_fec_viterbi.cc
-        rx/stage_fec_rs.cc)
+        rx/simd/rx_simd_ops.cc
+        rx/sync/timing_sync.cc
+        rx/sync/fold_acquire.cc
+        rx/sync/cfo_sfd.cc
+        rx/sync/sfd_locator.cc
+        rx/sync/cfo_sampler.cc
+        rx/sync/cfo_ml.cc
+        rx/channel/cir_estimator.cc
+        rx/bpm/bpm_correlator.cc
+        rx/fec/frame_decoder.cc
+        rx/fec/secded.cc
+        rx/fec/viterbi_biorth.cc
+        rx/fec/rs63_55.cc)
 endif()
 
 add_library(openuwb_phy_hrp ${UWB_LIBRARY_TYPE} ${_uwb_phy_hrp_sources})

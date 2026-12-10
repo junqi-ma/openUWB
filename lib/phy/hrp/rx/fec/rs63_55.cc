@@ -3,7 +3,7 @@
 
 // Implementations for the BPRF/CL-3 FEC and RS(63,55) stages.
 // The header (demod_fec.h) keeps only declarations and the inline kernels.
-#include "internal/stage_decode.h"
+#include "frame_decoder.h"
 
 #include <algorithm>
 #include <array>

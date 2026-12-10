@@ -7,7 +7,7 @@
 # Every installed header is listed by name below, grouped by directory, so a
 # new internal/detail header can never enter the install tree by accident.
 # Excluded on purpose: phy/hrp/tx/detail/* (private implementation headers;
-# phy/hrp/rx internal headers live in lib/phy/hrp/rx/internal/) and
+# phy/hrp/rx internal headers live under lib/phy/hrp/rx/) and
 # radio/fake_* (test-only mock backends).
 # When adding a public header, add it here as well; the install_consumer
 # gate verifies the installed tree carries no intrinsics includes.

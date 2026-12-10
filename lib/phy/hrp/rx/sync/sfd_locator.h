@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "stage_timing.h"
+#include "timing_sync.h"
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <cmath>

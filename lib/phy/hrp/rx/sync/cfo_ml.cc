@@ -3,7 +3,7 @@
 // Complex-domain ML CFO estimator + large-SFO orchestration.
 //
 // This translation unit implements the two entry points declared in
-// lib/phy/hrp/rx/internal/stage_cfo.h:
+// lib/phy/hrp/rx/sync/cfo_estimator.h:
 //   * estimate_cfo_from_symbols_ml() - zero-unwrap periodogram frequency
 //     estimator over an evenly spaced complex symbol sequence.
 //   * estimate_cfo_ml()              - two-step SFO bootstrap / drift-gated
@@ -16,7 +16,7 @@
 //     Only counts that exceed the reserved capacities grow them once.
 //   * No I/O, logging or timing here; the pipeline owns instrumentation.
 
-#include "internal/stage_cfo.h"
+#include "cfo_estimator.h"
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
 
 #include <algorithm>

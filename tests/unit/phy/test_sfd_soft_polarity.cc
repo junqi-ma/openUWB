@@ -16,8 +16,8 @@
 #include "common/test_fixtures.h"
 #include "demod_core_test_helpers.h"
 
-#include "internal/stage_cfo.h"
-#include "internal/stage_sfd.h"
+#include "sync/cfo_estimator.h"
+#include "sync/sfd_locator.h"
 
 #include <algorithm>
 #include <cmath>

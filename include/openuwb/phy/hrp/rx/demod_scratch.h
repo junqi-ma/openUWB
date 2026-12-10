@@ -217,6 +217,7 @@ struct Scratch {
     // path keeps using fused_lut_lo/fused_lut_hi and never touches these.
     std::vector<std::complex<float>> kh_lut;
     std::vector<std::complex<float>> kh_h_w;
+    std::vector<std::complex<float>> kh_chip_phase;
 
     void ensure(size_t block_symbols, size_t len)
     {
@@ -226,7 +227,8 @@ struct Scratch {
         }
     }
 
-    void ensure_fused_cfo(size_t tap_count)
+    void ensure_fused_cfo(size_t tap_count,
+                          size_t chips_per_burst = kChipsPerBurst)
     {
         const size_t lut = kFusedHalfTemplates * kFusedHalfSpan;
         if (fused_lut_lo.size() < lut)
@@ -235,21 +237,29 @@ struct Scratch {
             fused_lut_hi.resize(lut);
         if (fused_h_w.size() < tap_count)
             fused_h_w.resize(tap_count);
+        if (kh_chip_phase.size() < chips_per_burst)
+            kh_chip_phase.resize(chips_per_burst);
         const size_t tpl_len =
-            tap_count + kSamplesPerChip * (kChipsPerBurst - 1);
+            tap_count + kSamplesPerChip * (chips_per_burst - 1);
         if (fused_tpl.size() < tpl_len)
             fused_tpl.resize(tpl_len);
     }
 
     // Integer-grid known-hop kernel: identical template state to the
     // 4-candidate exact-CFO kernel, only the dot kernel differs.
-    void ensure_known_hop(size_t tap_count) { ensure_fused_cfo(tap_count); }
+    void ensure_known_hop(size_t tap_count,
+                          size_t chips_per_burst = kChipsPerBurst)
+    {
+        ensure_fused_cfo(tap_count, chips_per_burst);
+    }
 
     // Fractional-phase (SFO) known-hop kernel: one lo/hi half-template LUT and
     // one h*exp(-j*w*q) ramp per phase bin.  Allocated once per packet.
-    void ensure_known_hop_sfo(size_t tap_count, size_t phase_bins)
+    void ensure_known_hop_sfo(size_t tap_count,
+                              size_t phase_bins,
+                              size_t chips_per_burst = kChipsPerBurst)
     {
-        ensure_fused_cfo(tap_count);
+        ensure_fused_cfo(tap_count, chips_per_burst);
         const size_t lut = phase_bins * kKhLutPerBin;
         if (kh_lut.size() < lut)
             kh_lut.resize(lut);

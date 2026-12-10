@@ -614,18 +614,19 @@ inline void scale_complex_copy(std::complex<float>* dst,
 #endif
 }
 
-// h_w[q] = h[q] * exp(-j*w*q) and chip_phase[c] = exp(-j*w*2c), c = 0..7.
+// h_w[q] = h[q] * exp(-j*w*q) and chip_phase[c] = exp(-j*w*2c), c = 0..chips_per_burst-1.
 // Both ramps are accumulated in double and rounded once to float.
 inline void build_fused_tap_ramp(std::complex<float>* h_w,
                                  const std::complex<float>* h,
                                  size_t tap_count,
                                  double w,
-                                 std::complex<float>* chip_phase)
+                                 std::complex<float>* chip_phase,
+                                 size_t chips_per_burst = 8)
 {
     if (w == 0.0) {
         for (size_t q = 0; q < tap_count; ++q)
             h_w[q] = h[q];
-        for (size_t c = 0; c < 8; ++c)
+        for (size_t c = 0; c < chips_per_burst; ++c)
             chip_phase[c] = std::complex<float>(1.0f, 0.0f);
         return;
     }
@@ -641,7 +642,7 @@ inline void build_fused_tap_ramp(std::complex<float>* h_w,
     }
     const std::complex<double> c_step(std::cos(2.0 * w), -std::sin(2.0 * w));
     std::complex<double> cp(1.0, 0.0);
-    for (size_t c = 0; c < 8; ++c) {
+    for (size_t c = 0; c < chips_per_burst; ++c) {
         chip_phase[c] = std::complex<float>(static_cast<float>(cp.real()),
                                             static_cast<float>(cp.imag()));
         cp *= c_step;
@@ -1177,6 +1178,49 @@ inline std::complex<float> ddpll_rot_neg(float theta)
 // unsupported fractional request, PN chip outside {+1,-1}, zero symbols, or a
 // candidate window that is not fully readable.  The caller keeps the legacy /
 // 4-candidate fallback; this entry never truncates or zero-pads a field.
+// Unified BPM field geometry specification shared by PHR and Payload.
+struct BpmFieldSpec {
+    size_t symbols = 0;
+    size_t chips_per_burst = 0;
+    size_t chips_per_symbol = 0;
+    int64_t field_start_chip = 0;
+
+    static constexpr BpmFieldSpec Phr(int64_t phr_start_chip) noexcept
+    {
+        return BpmFieldSpec{
+            kPhrSymbols, kPhrChipsPerBurst, kPhrChipsPerSymbol, phr_start_chip};
+    }
+
+    static constexpr BpmFieldSpec Payload(int64_t payload_start_chip,
+                                          size_t symbol_count) noexcept
+    {
+        return BpmFieldSpec{
+            symbol_count, kChipsPerBurst, kChipsPerSymbol, payload_start_chip};
+    }
+};
+
+// Unified known-hop 2-candidate BPM correlation with fused CFO derotation and
+// optional fractional-CIR SFO tracking (shared by PHR and Payload).
+bool correlate_bpm_known_hop_fused_cfo(
+    const std::complex<float>* rx_raw,
+    size_t n,
+    const std::complex<float>* fir_taps,
+    size_t tap_count,
+    int64_t chip_start,
+    double samples_per_chip_actual,
+    const BpmFieldSpec& spec,
+    const int8_t* pn,
+    int8_t polarity,
+    std::complex<float> rot,
+    double cfo_w_rad,
+    const DdPllConfig& pll_cfg,
+    Metrics2& out,
+    Scratch& scratch,
+    Timings* timings,
+    bool write_complex,
+    const std::complex<float>* frac_cir_bank,
+    size_t frac_phase_bins);
+
 bool correlate_payload_known_hop_fused_cfo(
     const std::complex<float>* rx_raw,
     size_t n,

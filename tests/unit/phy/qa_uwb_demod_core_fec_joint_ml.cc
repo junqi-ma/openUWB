@@ -767,6 +767,9 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfd_anchored_cfo_uses_full_preamble)
                         rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch,
                         &diag);
                     BOOST_REQUIRE(r.status == DemodStatus::Success);
+                    BOOST_REQUIRE(r.phr.ok);
+                    BOOST_CHECK_CLOSE(r.phr.data_rate_mbps, 6.81f, 0.1f);
+                    BOOST_CHECK_EQUAL(r.phr.psdu_length, uint32_t(r.payload.bytes.size()));
                     BOOST_REQUIRE(r.payload.fcs_pass);
                     BOOST_CHECK_EQUAL(r.payload.received_fcs, uint16_t(0x584b));
                     // Full-preamble SFD-anchored fit: skip the startup
@@ -2962,6 +2965,65 @@ BOOST_AUTO_TEST_CASE(test_w4_payload_low_snr_deterministic_regression_guard)
                        << ", " << ms << " ms");
     BOOST_CHECK_LE(ms, 500.0);
     BOOST_CHECK_GE(passes, kBaselinePasses);
+}
+
+BOOST_AUTO_TEST_CASE(test_demod_core_standalone_phr_sfo_cfo_stability)
+{
+    std::vector<std::complex<float>> golden;
+    BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", golden));
+    const auto tmpl = load_reference_template();
+    constexpr size_t start = 9984;
+    constexpr size_t sym = openuwb::hrp::kHrpSamplesPerSymbol;
+    constexpr size_t original_reps = 64;
+    constexpr size_t reps = 256;
+    const size_t sfd = start + original_reps * sym;
+    BOOST_REQUIRE_GT(golden.size(), sfd);
+    const std::vector<std::complex<float>> stable_symbol(
+        golden.begin() + sfd - sym, golden.begin() + sfd);
+    std::vector<std::complex<float>> base(golden.begin(), golden.begin() + start);
+    for (size_t k = original_reps; k < reps; ++k)
+        base.insert(base.end(), stable_symbol.begin(), stable_symbol.end());
+    base.insert(base.end(), golden.begin() + start, golden.end());
+
+    for (double hz : { -25000.0, 25000.0 }) {
+        const double rate =
+            1.0 + hz / openuwb::hrp::rx::DemodConfig::Default().cfo.carrier_freq_hz;
+        std::vector<std::complex<float>> rx(base.size(), std::complex<float>(0.0f, 0.0f));
+        for (size_t k = 0; k < base.size(); ++k) {
+            const double x = static_cast<double>(k) * rate;
+            const size_t i0 = static_cast<size_t>(x);
+            std::complex<float> s(0.0f, 0.0f);
+            if (i0 + 1 < base.size()) {
+                const double frac = x - static_cast<double>(i0);
+                s = base[i0] * static_cast<float>(1.0 - frac) +
+                    base[i0 + 1] * static_cast<float>(frac);
+            } else if (i0 < base.size()) {
+                s = base[i0];
+            }
+            const double phase =
+                2.0 * M_PI * hz * k / openuwb::hrp::kHrpWorkSampleRateHz;
+            rx[k] = s * std::complex<float>(std::cos(phase), std::sin(phase));
+        }
+
+        auto p = openuwb::hrp::rx::DemodConfig::Default();
+        p.frame.sync_repetitions = reps;
+        p.cir.repetitions = reps - p.cir.skip_initial_repetitions;
+        p.frame.sfd_mode = "ieee";
+        p.cfo.refit_skip_rad = 0.0;
+
+        DemodScratch scratch;
+        auto r = demodulate_burst(rx.data(), rx.size(), p, 0, start, 0, tmpl, scratch);
+        BOOST_TEST_CONTEXT("standalone PHR reps=256 hz=" << hz)
+        {
+            BOOST_REQUIRE(r.phr.ok);
+            BOOST_CHECK_CLOSE(r.phr.data_rate_mbps, 6.81f, 0.1f);
+            BOOST_CHECK_EQUAL(r.phr.psdu_length, 127u);
+            BOOST_CHECK(!r.phr.secded_corrected);
+            BOOST_CHECK(!r.phr.secded_uncorrectable);
+            BOOST_REQUIRE(r.status == DemodStatus::Success);
+            BOOST_REQUIRE(r.payload.fcs_pass);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

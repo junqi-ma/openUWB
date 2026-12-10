@@ -371,7 +371,8 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          uint64_t& correlate_us,
                          uint64_t& decode_us,
                          uint64_t& decode_ns,
-                         size_t& symbols_out)
+                         size_t& symbols_out,
+                         double cfo_w_rad)
 {
     out = PhrResult{};
     template_us = 0;
@@ -401,6 +402,10 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
         taps = bypass_taps;
     }
+    const bool sfo_track =
+        !integer_chip_grid_at(cir.samples_per_chip,
+                              rxfusion::kSamplesPerChip,
+                              kIntegerGridCeilingPpm * 1e-6);
     if (profile.cir.pre_samples > tap_count)
         return false;
     if (!scratch.softchip.prepared || !std::isfinite(scratch.softchip.rot.real()) ||
@@ -410,17 +415,6 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     const int64_t chip_start =
         timing.preamble_start_sample + static_cast<int64_t>(tap_count) -
         static_cast<int64_t>(profile.cir.pre_samples) - 1;
-    // Under SFO the chip grid accumulates (spc - 2) samples per chip, so the
-    // PHR window origin computed on the nominal 2-sample grid is off by
-    // phr_start*(spc-2) samples.  Shift the integer origin by the rounded
-    // drift; the residual (< 0.5 sample) is well inside the 64-chip PHR burst
-    // tolerance.  The payload uses the exact fractional bank instead.
-    int64_t phr_chip_start = chip_start;
-    if (cir.samples_per_chip > 0.0) {
-        const double drift =
-            static_cast<double>(phr_start) * (cir.samples_per_chip - 2.0);
-        phr_chip_start += static_cast<int64_t>(std::llround(drift));
-    }
     if (chip_start < 0 || static_cast<int64_t>(n) <= chip_start)
         return false;
 
@@ -432,16 +426,30 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
         std::chrono::duration_cast<std::chrono::microseconds>(t_plan1 - t_plan0)
             .count());
 
+    const std::complex<float>* bank = nullptr;
+    size_t bins = 0;
+    if (sfo_track) {
+        bins = kSfoPhaseBins;
+        scratch.frac_cir_bank.resize(bins * tap_count);
+        if (!build_fractional_cir_bank(
+                taps, tap_count, bins, scratch.frac_cir_bank.data()))
+            return false;
+        bank = scratch.frac_cir_bank.data();
+    }
+
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
     rxfusion::Timings timings;
     rxfusion::Metrics2& pm = scratch.fused_phr.metrics2;
-    // Known-hop 2-candidate PHR: the hop comes from pn[64*s], so only the
-    // two BPM halves are correlated.
-    if (!rxfusion::correlate_phr_known_hop(
-            rx, n, taps,
-            tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
-            scratch.fused_phr.pn.data(), pol, scratch.softchip.rot, pm,
-            scratch.fused_phr.kernel, &timings))
+    const rxfusion::DdPllConfig pll{};
+    // Known-hop 2-candidate PHR on raw IQ with fused CFO + optional SFO bank.
+    if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
+            rx, n, taps, tap_count, chip_start,
+            sfo_track ? cir.samples_per_chip
+                      : static_cast<double>(rxfusion::kSamplesPerChip),
+            rxfusion::BpmFieldSpec::Phr(phr_start),
+            scratch.fused_phr.pn.data(), pol, scratch.softchip.rot,
+            cfo_w_rad, pll, pm, scratch.fused_phr.kernel, &timings,
+            /*write_complex=*/true, bank, bins))
         return false;
     scratch.fused_phr.metrics2_valid = true;
     template_us = plan_us + timings.template_update_us;
@@ -828,12 +836,13 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
             bank = scratch.frac_cir_bank.data();
         }
         const rxfusion::DdPllConfig pll{};
-        if (!rxfusion::correlate_payload_known_hop_fused_cfo(
+        if (!rxfusion::correlate_bpm_known_hop_fused_cfo(
                 rx, n, taps, tap_count, chip_start,
                 sfo_track
                     ? cir.samples_per_chip
                     : static_cast<double>(rxfusion::kSamplesPerChip),
-                payload_start, scratch.fused.pn.data(), symbols, pol, rot,
+                rxfusion::BpmFieldSpec::Payload(payload_start, symbols),
+                scratch.fused.pn.data(), pol, rot,
                 cfo_eff, pll, scratch.fused.metrics2,
                 scratch.fused.kernel, &timings, /*write_complex=*/false,
                 bank, bins))

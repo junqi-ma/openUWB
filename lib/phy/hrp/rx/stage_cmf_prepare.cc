@@ -195,30 +195,10 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
         req_lo = std::min<int64_t>(req_lo, phase_lo);
     }
 
-    constexpr bool phr_fusion = true;
-    const size_t chip_prefix = phr_fusion
-        ? fused_phr_prefix_budget(profile)
-        : initial_chip_budget(profile);
+    const size_t chip_prefix = fused_phr_prefix_budget(profile);
     const int64_t chip_start = frame_start + static_cast<int64_t>(post) - 1;
     int64_t req_hi = chip_start + static_cast<int64_t>(chip_prefix) * 2 +
                      static_cast<int64_t>(tap_count) + 128;
-    if (phr_fusion) {
-        const int64_t sfd_end_chip_est =
-            static_cast<int64_t>(profile.frame.sync_repetitions +
-                                 kSfdSymbols) *
-                static_cast<int64_t>(openuwb::hrp::kHrpChipsPerSymbol) + 8;
-        const int64_t phr_start_est = sfd_end_chip_est + 1;
-        const int64_t phr_len =
-            static_cast<int64_t>(tap_count) +
-            2 * static_cast<int64_t>(rxfusion::kPhrChipsPerBurst - 1);
-        const int64_t phr_hi = chip_start +
-            (phr_start_est +
-             static_cast<int64_t>((rxfusion::kPhrSymbols - 1) *
-                                  rxfusion::kPhrChipsPerSymbol) +
-             static_cast<int64_t>(rxfusion::kPhrCandidateChipOffset[3])) * 2 +
-            phr_len + 64;
-        req_hi = std::max(req_hi, phr_hi);
-    }
     req_hi = std::max<int64_t>(req_hi, static_cast<int64_t>(sfd_range.hi));
     return {req_lo, req_hi};
 }

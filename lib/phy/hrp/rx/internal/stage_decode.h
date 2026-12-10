@@ -619,7 +619,8 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
                          uint64_t& correlate_us,
                          uint64_t& decode_us,
                          uint64_t& decode_ns,
-                         size_t& symbols_out);
+                         size_t& symbols_out,
+                         double cfo_w_rad = 0.0);
 
 } // namespace openuwb::hrp::rx
 

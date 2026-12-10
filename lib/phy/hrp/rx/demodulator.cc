@@ -109,6 +109,7 @@ struct PrefixPhrAttempt {
 };
 
 bool run_prefix_cir_ns_sfd_and_phr(
+    const std::complex<float>* rx,
     size_t n,
     const openuwb::hrp::rx::DemodConfig& profile,
     const openuwb::hrp::rx::DemodConfig& eff,
@@ -149,11 +150,13 @@ bool run_prefix_cir_ns_sfd_and_phr(
                 uint64_t phr_decode_us = 0;
                 uint64_t phr_decode_ns = 0;
                 size_t phr_symbols = 0;
+                const double cfo_w_rad =
+                    2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
                 const bool fused_ok = stage_phr_fused_cmf(
-                    scratch.derotated.data(), n, profile, res.timing,
+                    rx, n, profile, res.timing,
                     res.cir, scratch.soft_chips, res.ns_sfd, res.phr,
                     scratch, phr_template_us, phr_correlate_us,
-                    phr_decode_us, phr_decode_ns, phr_symbols);
+                    phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
                 res.stage_phr_fused_template_us += phr_template_us;
                 res.stage_phr_fused_correlate_us += phr_correlate_us;
                 res.stage_phr_fused_decode_us += phr_decode_us;
@@ -277,7 +280,7 @@ void run_on_demand_with_full_stream_fallback(
 {
     PrefixPhrAttempt prefix_phr;
     bool ok = run_prefix_cir_ns_sfd_and_phr(
-        n, profile, eff, integer_grid_ok, clock, scratch, res, prefix_phr);
+        rx, n, profile, eff, integer_grid_ok, clock, scratch, res, prefix_phr);
     if (ok) {
         const FusedPayloadOutcome fused_outcome = try_fused_payload_decode(
             rx, n, profile, integer_grid_ok, prefix_phr.phr_fused_used,

@@ -906,16 +906,15 @@ void decide_bpm_soft(const Metrics& metrics,
     decide_bpm_impl(metrics, g0, g1, &llr0, &llr1);
 }
 
-bool correlate_payload_known_hop_fused_cfo(
+bool correlate_bpm_known_hop_fused_cfo(
     const std::complex<float>* rx_raw,
     size_t n,
     const std::complex<float>* fir_taps,
     size_t tap_count,
     int64_t chip_start,
     double samples_per_chip_actual,
-    int64_t payload_start,
+    const BpmFieldSpec& spec,
     const int8_t* pn,
-    size_t symbols,
     int8_t polarity,
     std::complex<float> rot,
     double cfo_w_rad,
@@ -936,9 +935,12 @@ bool correlate_payload_known_hop_fused_cfo(
         return false;
     if (tap_count == 0 || tap_count > kMaxTapCount)
         return false;
-    if (symbols == 0 || symbols > (static_cast<size_t>(1) << 20))
+    if (spec.symbols == 0 || spec.symbols > (static_cast<size_t>(1) << 20))
         return false;
-    if (chip_start < 0 || payload_start < 0)
+    if (spec.chips_per_burst == 0 || spec.chips_per_symbol == 0 ||
+        (spec.chips_per_symbol % 2) != 0)
+        return false;
+    if (chip_start < 0 || spec.field_start_chip < 0)
         return false;
     if (!std::isfinite(samples_per_chip_actual) ||
         !(samples_per_chip_actual > 0.0))
@@ -950,6 +952,12 @@ bool correlate_payload_known_hop_fused_cfo(
             pll_cfg.max_freq_step < 0.0f || pll_cfg.min_mag_ratio < 0.0f)
             return false;
     }
+
+    const size_t symbols = spec.symbols;
+    const size_t cpb = spec.chips_per_burst;
+    const size_t cps = spec.chips_per_symbol;
+    const size_t half_cps = cps / 2;
+    const int64_t field_start = spec.field_start_chip;
 
     const bool sfo = (frac_cir_bank != nullptr);
     if (sfo) {
@@ -963,14 +971,13 @@ bool correlate_payload_known_hop_fused_cfo(
 
     // The hop is taken from the same chip as the first half template sign, so
     // the +/-1 scan also protects the hop rule from a zero chip.
-    if (!pn_stream_is_pm1(pn, symbols * kChipsPerBurst))
+    if (!pn_stream_is_pm1(pn, symbols * cpb))
         return false;
 
-    const size_t len =
-        template_length(tap_count, kSamplesPerChip, kChipsPerBurst);
+    const size_t len = template_length(tap_count, kSamplesPerChip, cpb);
     const double w = cfo_w_rad;
     const bool has_cfo = (w != 0.0);
-    const bool fast = (tap_count == kFusedFastTaps);
+    const bool fast = (cpb == kChipsPerBurst && tap_count == kFusedFastTaps);
     const bool sfo_path = sfo;
     const double spc_d =
         sfo_path ? samples_per_chip_actual
@@ -979,22 +986,22 @@ bool correlate_payload_known_hop_fused_cfo(
 
     int64_t base0 = 0;
     double base_d = 0.0;
-    const int64_t stride_i =
-        static_cast<int64_t>(kChipsPerSymbol) *
-        static_cast<int64_t>(kSamplesPerChip); // 128
-    const double stride_d = static_cast<double>(kChipsPerSymbol) * spc_d;
+    const int64_t spc_i = static_cast<int64_t>(kSamplesPerChip);
+    const int64_t hop_i = static_cast<int64_t>(cpb) * spc_i;
+    const int64_t half_i = static_cast<int64_t>(half_cps) * spc_i;
+    const int64_t stride_i = static_cast<int64_t>(cps) * spc_i;
+    const double stride_d = static_cast<double>(cps) * spc_d;
 
     if (!sfo_path) {
-        const int64_t spc = static_cast<int64_t>(kSamplesPerChip);
-        if (payload_start >
-            (std::numeric_limits<int64_t>::max() - chip_start) / spc)
+        if (field_start >
+            (std::numeric_limits<int64_t>::max() - chip_start) / spc_i)
             return false;
-        const int64_t window0 = chip_start + payload_start * spc;
+        const int64_t window0 = chip_start + field_start * spc_i;
         base0 = window0 - static_cast<int64_t>(tap_count) + 1;
         if (base0 < 0)
             return false;
-        // Furthest window: known hop 1, BPM half 1 = 16 + 64 samples.
-        const int64_t max_off = 16 + 64;
+        // Furthest window: known hop 1, BPM half 1.
+        const int64_t max_off = hop_i + half_i;
         const uint64_t add =
             static_cast<uint64_t>(symbols - 1) *
                 static_cast<uint64_t>(stride_i) +
@@ -1006,13 +1013,13 @@ bool correlate_payload_known_hop_fused_cfo(
         base_d = static_cast<double>(base0);
     } else {
         base_d = static_cast<double>(chip_start) +
-                 static_cast<double>(payload_start) * spc_d -
+                 static_cast<double>(field_start) * spc_d -
                  static_cast<double>(tap_count) + 1.0;
         if (base_d < 0.0 || !std::isfinite(base_d))
             return false;
-        const double last_d = base_d +
-                              static_cast<double>(symbols - 1) * stride_d +
-                              40.0 * spc_d; // hop 1 + half 1 = 40 chips
+        const double last_d =
+            base_d + static_cast<double>(symbols - 1) * stride_d +
+            static_cast<double>(cpb + half_cps) * spc_d;
         if (!std::isfinite(last_d) || last_d > 9.0e15)
             return false;
         int64_t last_int = 0;
@@ -1028,9 +1035,9 @@ bool correlate_payload_known_hop_fused_cfo(
         (void)last_bin;
     }
 
-    scratch.ensure_known_hop(tap_count);
+    scratch.ensure_known_hop(tap_count, cpb);
     if (sfo_path)
-        scratch.ensure_known_hop_sfo(tap_count, bins);
+        scratch.ensure_known_hop_sfo(tap_count, bins, cpb);
 
     using clock = std::chrono::steady_clock;
     clock::time_point t_begin{};
@@ -1038,11 +1045,11 @@ bool correlate_payload_known_hop_fused_cfo(
     if (timings)
         t_begin = clock::now();
 
-    std::complex<float> chip_phase[kChipsPerBurst];
+    std::complex<float>* chip_phase = scratch.kh_chip_phase.data();
     std::complex<float>* tpl = scratch.fused_tpl.data();
     if (!sfo_path) {
         build_fused_tap_ramp(scratch.fused_h_w.data(), fir_taps, tap_count, w,
-                             chip_phase);
+                             chip_phase, cpb);
         if (fast) {
             build_fused_half_lut(scratch.fused_lut_lo.data(),
                                  scratch.fused_lut_hi.data(),
@@ -1052,7 +1059,7 @@ bool correlate_payload_known_hop_fused_cfo(
         for (size_t b = 0; b < bins; ++b) {
             build_fused_tap_ramp(scratch.kh_h_w.data() + b * tap_count,
                                  frac_cir_bank + b * tap_count, tap_count, w,
-                                 chip_phase);
+                                 chip_phase, cpb);
         }
         if (fast) {
             for (size_t b = 0; b < bins; ++b) {
@@ -1069,20 +1076,18 @@ bool correlate_payload_known_hop_fused_cfo(
     if (timings)
         t_templ = clock::now();
 
-    // Per-packet constants.  hop_phase[1] and half_phase are the same
-    // single-rounded values as the 4-candidate cand_phase[] entries for chip
-    // offsets 8 and 32, so the integer path stays close to bit-identical.
+    // Per-packet constants.
     std::complex<float> hop_phase[2] = {
         std::complex<float>(1.0f, 0.0f), std::complex<float>(1.0f, 0.0f)
     };
     std::complex<float> half_phase(1.0f, 0.0f);
     if (!sfo_path && has_cfo) {
         hop_phase[1] = std::complex<float>(
-            static_cast<float>(std::cos(-w * 16.0)),
-            static_cast<float>(std::sin(-w * 16.0)));
+            static_cast<float>(std::cos(-w * static_cast<double>(hop_i))),
+            static_cast<float>(std::sin(-w * static_cast<double>(hop_i))));
         half_phase = std::complex<float>(
-            static_cast<float>(std::cos(-w * 64.0)),
-            static_cast<float>(std::sin(-w * 64.0)));
+            static_cast<float>(std::cos(-w * static_cast<double>(half_i))),
+            static_cast<float>(std::sin(-w * static_cast<double>(half_i))));
     }
     const double dphi = -w * static_cast<double>(stride_i);
     const std::complex<double> ramp_step(std::cos(dphi), std::sin(dphi));
@@ -1096,7 +1101,8 @@ bool correlate_payload_known_hop_fused_cfo(
             const double ds =
                 -w * static_cast<double>(stride_i + idx - 1);
             sfo_step_lut[idx] = std::complex<double>(std::cos(ds), std::sin(ds));
-            const double dh = -w * static_cast<double>(63 + idx);
+            const double dh =
+                -w * static_cast<double>(half_i + idx - 1);
             sfo_half_lut[idx] = std::complex<double>(std::cos(dh), std::sin(dh));
         }
     }
@@ -1115,10 +1121,8 @@ bool correlate_payload_known_hop_fused_cfo(
     size_t pll_updates = 0;
 
     for (size_t s = 0; s < symbols; ++s) {
-        const int8_t* ps = pn + s * kChipsPerBurst;
+        const int8_t* ps = pn + s * cpb;
         const int hop = (ps[0] < 0) ? 1 : 0;
-        const float sign_lo = (ps[0] < 0) ? -1.0f : 1.0f;
-        const float sign_hi = (ps[4] < 0) ? -1.0f : 1.0f;
 
         int64_t win0 = 0;
         int64_t win1 = 0;
@@ -1134,21 +1138,22 @@ bool correlate_payload_known_hop_fused_cfo(
                                  base0 + static_cast<int64_t>(s) * stride_i);
                     ramp = std::complex<double>(std::cos(ang), std::sin(ang));
                 }
-                // Anchor at win0 + hop*16, i.e. the true half-0 window.
+                // Anchor at win0 + hop*hop_i, i.e. the true half-0 window.
                 phase0 = std::complex<float>(static_cast<float>(ramp.real()),
                                              static_cast<float>(ramp.imag())) *
                          hop_phase[hop];
                 phase1 = phase0 * half_phase;
                 ramp *= ramp_step;
             }
-            win0 = base0 + static_cast<int64_t>(s) * stride_i + hop * 16;
-            win1 = win0 + 64;
+            win0 = base0 + static_cast<int64_t>(s) * stride_i +
+                   static_cast<int64_t>(hop) * hop_i;
+            win1 = win0 + half_i;
         } else {
-            // Half 0 starts at the known-hop offset (hop*8 chips); half 1 is
-            // another 32 chips later, matching the integer path.
+            // Half 0 starts at the known-hop offset (hop*cpb chips); half 1 is
+            // half_cps chips later.
             const double pos0 =
                 base_d + static_cast<double>(s) * stride_d +
-                static_cast<double>(hop * 8) * spc_d;
+                static_cast<double>(hop * cpb) * spc_d;
             int64_t int0 = 0;
             int64_t int1 = 0;
             size_t bin0 = 0;
@@ -1156,7 +1161,7 @@ bool correlate_payload_known_hop_fused_cfo(
             if (!decompose_frac_position(pos0, bins, int0, bin0))
                 return false;
             if (!decompose_frac_position(
-                    pos0 + static_cast<double>(kChipsPerSymbol / 2) * spc_d,
+                    pos0 + static_cast<double>(half_cps) * spc_d,
                     bins, int1, bin1))
                 return false;
             win0 = int0;
@@ -1181,9 +1186,9 @@ bool correlate_payload_known_hop_fused_cfo(
                 phase0 = std::complex<float>(static_cast<float>(ramp.real()),
                                              static_cast<float>(ramp.imag()));
                 const int64_t d1 = int1 - int0;
-                if (d1 >= 63 && d1 <= 65) {
+                if (d1 >= half_i - 1 && d1 <= half_i + 1) {
                     const std::complex<double> p1 =
-                        ramp * sfo_half_lut[d1 - 63];
+                        ramp * sfo_half_lut[d1 - (half_i - 1)];
                     phase1 = std::complex<float>(static_cast<float>(p1.real()),
                                                  static_cast<float>(p1.imag()));
                 } else {
@@ -1196,6 +1201,8 @@ bool correlate_payload_known_hop_fused_cfo(
         }
 
         if (fast) {
+            const float sign_lo = (ps[0] < 0) ? -1.0f : 1.0f;
+            const float sign_hi = (ps[4] < 0) ? -1.0f : 1.0f;
             size_t idx_lo = 0;
             size_t idx_hi = 0;
             for (size_t c = 1; c < 4; ++c) {
@@ -1220,7 +1227,7 @@ bool correlate_payload_known_hop_fused_cfo(
                 sfo_path ? scratch.kh_h_w.data() + bin * tap_count
                          : scratch.fused_h_w.data();
             std::fill(tpl, tpl + len, std::complex<float>(0.0f, 0.0f));
-            for (size_t c = 0; c < kChipsPerBurst; ++c) {
+            for (size_t c = 0; c < cpb; ++c) {
                 const float sgn = (ps[c] < 0) ? -1.0f : 1.0f;
                 accumulate_scaled_complex(
                     tpl + kSamplesPerChip * c, hw, tap_count,
@@ -1232,8 +1239,7 @@ bool correlate_payload_known_hop_fused_cfo(
         if (fast) {
             dot2_shared_fixed52(rx_raw + win0, rx_raw + win1, tpl, m);
         } else {
-            m[0] = dot_generic(rx_raw + win0, tpl, len);
-            m[1] = dot_generic(rx_raw + win1, tpl, len);
+            dot2_shared_generic(rx_raw + win0, rx_raw + win1, tpl, len, m);
         }
         // Raw complex correlation on the same phase basis as
         // Metrics::complex_value: CFO fusion applied, rot/polarity/PLL not.
@@ -1313,6 +1319,34 @@ bool correlate_payload_known_hop_fused_cfo(
                 .count());
     }
     return true;
+}
+
+bool correlate_payload_known_hop_fused_cfo(
+    const std::complex<float>* rx_raw,
+    size_t n,
+    const std::complex<float>* fir_taps,
+    size_t tap_count,
+    int64_t chip_start,
+    double samples_per_chip_actual,
+    int64_t payload_start,
+    const int8_t* pn,
+    size_t symbols,
+    int8_t polarity,
+    std::complex<float> rot,
+    double cfo_w_rad,
+    const DdPllConfig& pll_cfg,
+    Metrics2& out,
+    Scratch& scratch,
+    Timings* timings,
+    bool write_complex,
+    const std::complex<float>* frac_cir_bank,
+    size_t frac_phase_bins)
+{
+    return correlate_bpm_known_hop_fused_cfo(
+        rx_raw, n, fir_taps, tap_count, chip_start, samples_per_chip_actual,
+        BpmFieldSpec::Payload(payload_start, symbols), pn, polarity, rot,
+        cfo_w_rad, pll_cfg, out, scratch, timings, write_complex,
+        frac_cir_bank, frac_phase_bins);
 }
 
 bool correlate_phr_known_hop(const std::complex<float>* rx,

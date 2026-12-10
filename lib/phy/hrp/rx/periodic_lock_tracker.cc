@@ -356,11 +356,10 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
             if (consecutive_residual_outliers_ >=
                 cfg_.residual_outlier_count) {
                 enter_reacquire();
-                return false;
             }
-        } else {
-            consecutive_residual_outliers_ = 0;
+            return false;
         }
+        consecutive_residual_outliers_ = 0;
     }
 
     // Accept: refresh the learning buffer and the fit.

@@ -124,7 +124,7 @@ struct CirResult {
     size_t pre_samples = 0;             // CIR window before first path
     size_t post_samples = 0;            // CIR window after first path
     float cir_peak_metric = 0.0f;       // peak CIR magnitude
-    std::vector<float> cir_values;      // CIR tap magnitudes (legacy diagnostics only)
+    std::vector<float> cir_values;      // Real part of normalized CIR taps (legacy golden diagnostics only; use cir_norm_taps for complex CIR)
     // Pre-conjugated CMF coefficients h[q] = conj(values[q]) exactly as used by
     // the soft-chip FIR.  Populated for the experimental fused payload path and
     // for diagnostics; the default path does not read it.

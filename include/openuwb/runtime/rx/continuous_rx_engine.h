@@ -102,7 +102,11 @@ UWB_API LiveRxGeometry validate_live_rx_geometry(
     size_t post_guard,
     size_t window_capacity,
     size_t locked_roi,
-    size_t resampler_taps);
+    size_t resampler_taps,
+    size_t sync_repetitions = 256,
+    size_t sfd_symbols = 8,
+    size_t max_psdu_bytes = 127,
+    double native_sample_rate_hz = 737.28e6);
 
 /// Result-returning form of `validate_live_rx_geometry` (Stage C2):
 /// InvalidArgument carries the same message the throwing form raises.
@@ -112,7 +116,11 @@ UWB_API support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t post_guard,
     size_t window_capacity,
     size_t locked_roi,
-    size_t resampler_taps);
+    size_t resampler_taps,
+    size_t sync_repetitions = 256,
+    size_t sfd_symbols = 8,
+    size_t max_psdu_bytes = 127,
+    double native_sample_rate_hz = 737.28e6);
 
 /// Receiver event sink.  The engine never writes to stdout itself; the app
 /// (ConsoleReporter) and the radar engines implement this interface.

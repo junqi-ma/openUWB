@@ -587,17 +587,19 @@ bool decode_phr_biorth_soft(const float* m0p,
     for (int i = 1; i < 6; ++i)
         idx |= (synd[i] << (i - 1));
     if (idx > 0) {
-        static const int kAddresses[13] = { 3, 5, 6, 7, 9, 10, 11,
-                                            12, 13, 14, 15, 17, 18 };
-        for (int j = 0; j < 13; ++j) {
-            if (kAddresses[j] == idx) {
-                phr19[j] ^= 1;
-                out.secded_corrected = true;
-                break;
+        if (!synd[0]) {
+            secded_pass = false; // DED: uncorrectable double-bit error; do not flip
+        } else {
+            static const int kAddresses[13] = { 3, 5, 6, 7, 9, 10, 11,
+                                                12, 13, 14, 15, 17, 18 };
+            for (int j = 0; j < 13; ++j) {
+                if (kAddresses[j] == idx) {
+                    phr19[j] ^= 1;
+                    out.secded_corrected = true;
+                    break;
+                }
             }
         }
-        if (!synd[0])
-            secded_pass = false; // DED
     }
     out.secded_uncorrectable = !secded_pass;
 

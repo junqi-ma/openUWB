@@ -358,6 +358,35 @@ BOOST_AUTO_TEST_CASE(live_rx_geometry_bounds)
         openuwb::runtime::rx::validate_live_rx_geometry(
             36864, 8192, /*post_guard=*/400000, 450000, 256, 1039),
         std::runtime_error);
+
+    // Parameterized frame/rate geometry: 1024-SYNC + 64-SFD requires a larger
+    // native span than 256-SYNC + 8-SFD and must fail a 450k window buffer.
+    const auto geom_long = openuwb::runtime::rx::try_validate_live_rx_geometry(
+        36864, 8192, 8192, /*window_capacity=*/1200000, 256, 1039,
+        /*sync_repetitions=*/1024, /*sfd_symbols=*/64,
+        /*max_psdu_bytes=*/127, /*native_sample_rate_hz=*/737.28e6);
+    BOOST_REQUIRE(static_cast<bool>(geom_long));
+    BOOST_CHECK_GT(geom_long.value().native_span, geom.native_span);
+
+    const auto too_small_for_long =
+        openuwb::runtime::rx::try_validate_live_rx_geometry(
+            36864, 8192, 8192, /*window_capacity=*/450000, 256, 1039,
+            1024, 64, 127, 737.28e6);
+    BOOST_CHECK(!too_small_for_long);
+    BOOST_CHECK_EQUAL(static_cast<int>(too_small_for_long.error().code),
+                      static_cast<int>(openuwb::support::ErrorCode::InvalidArgument));
+
+    const auto bad_rate = openuwb::runtime::rx::try_validate_live_rx_geometry(
+        36864, 8192, 8192, 450000, 256, 1039, 256, 8, 127, 0.0);
+    BOOST_CHECK(!bad_rate);
+    BOOST_CHECK_EQUAL(static_cast<int>(bad_rate.error().code),
+                      static_cast<int>(openuwb::support::ErrorCode::InvalidArgument));
+
+    const auto bad_sync = openuwb::runtime::rx::try_validate_live_rx_geometry(
+        36864, 8192, 8192, 450000, 256, 1039, 0, 8, 127, 737.28e6);
+    BOOST_CHECK(!bad_sync);
+    BOOST_CHECK_EQUAL(static_cast<int>(bad_sync.error().code),
+                      static_cast<int>(openuwb::support::ErrorCode::InvalidArgument));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

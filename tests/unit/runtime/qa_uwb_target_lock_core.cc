@@ -817,4 +817,52 @@ BOOST_AUTO_TEST_CASE(verify_poisoned_seed_recovers_via_reacquire)
     BOOST_CHECK_LE(std::abs(lock.predicted(6) - true_origin(10)), 2);
 }
 
+// ===========================================================================
+// 19. Locked residual outliers are rejected without biasing the fit
+// ===========================================================================
+BOOST_AUTO_TEST_CASE(locked_residual_outlier_rejected_without_biasing_fit)
+{
+    openuwb::hrp::rx::PeriodicLockTracker lock(make_config());
+    for (uint64_t k = 0; k < 8; ++k)
+        feed(lock, good_obs(lock, k, true_origin(k)));
+    BOOST_REQUIRE_EQUAL(static_cast<int>(lock.state()),
+                        static_cast<int>(openuwb::hrp::rx::LockState::Locked));
+
+    const int64_t pred_before_8 = lock.predicted(8);
+    const int64_t pred_before_9 = lock.predicted(9);
+    const int64_t pred_before_10 = lock.predicted(10);
+
+    // 1st and 2nd outliers (< residual_outlier_count = 3): must be rejected
+    // without entering Reacquire and without pulling the predicted grid.
+    feed(lock, good_obs(lock, 8, true_origin(8) + 20000));
+    BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
+                      static_cast<int>(openuwb::hrp::rx::LockState::Locked));
+    BOOST_CHECK_EQUAL(lock.stats().residual_outliers, 1u);
+    BOOST_CHECK_EQUAL(lock.predicted(9), pred_before_9);
+
+    feed(lock, good_obs(lock, 9, true_origin(9) + 20000));
+    BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
+                      static_cast<int>(openuwb::hrp::rx::LockState::Locked));
+    BOOST_CHECK_EQUAL(lock.stats().residual_outliers, 2u);
+    BOOST_CHECK_EQUAL(lock.predicted(10), pred_before_10);
+    BOOST_CHECK_EQUAL(lock.predicted(8), pred_before_8);
+
+    // A valid on-grid observation resets the consecutive outlier counter.
+    feed(lock, good_obs(lock, 10, true_origin(10)));
+    BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
+                      static_cast<int>(openuwb::hrp::rx::LockState::Locked));
+
+    // Subsequent 2 outliers still stay Locked; the 3rd triggers Reacquire.
+    feed(lock, good_obs(lock, 11, true_origin(11) + 20000));
+    feed(lock, good_obs(lock, 12, true_origin(12) + 20000));
+    BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
+                      static_cast<int>(openuwb::hrp::rx::LockState::Locked));
+    BOOST_CHECK_EQUAL(lock.stats().residual_outliers, 4u);
+
+    feed(lock, good_obs(lock, 13, true_origin(13) + 20000));
+    BOOST_CHECK_EQUAL(static_cast<int>(lock.state()),
+                      static_cast<int>(openuwb::hrp::rx::LockState::Reacquire));
+    BOOST_CHECK_EQUAL(lock.stats().residual_outliers, 5u);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

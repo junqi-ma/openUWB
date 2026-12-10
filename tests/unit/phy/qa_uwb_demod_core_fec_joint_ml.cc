@@ -2402,6 +2402,28 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
     PhrResult bad_phr;
     BOOST_CHECK(!decode_phr_biorth_soft(nullptr, pm1.data(), empty_soft, ns, bad_phr));
     BOOST_CHECK(!decode_phr_biorth_soft(pm0.data(), nullptr, empty_soft, ns, bad_phr));
+
+    // DED: flipping 2 systematic bits in the encoded PHR must report
+    // secded_uncorrectable == true and must NOT flip any systematic bit.
+    {
+        std::vector<int8_t> phr_u2 = phr_u;
+        phr_u2[6] ^= 1;
+        phr_u2[9] ^= 1;
+        std::vector<int8_t> dg0, dg1;
+        qa_cl3_encode(phr_u2, dg0, dg1);
+        std::vector<float> dm0, dm1;
+        qa_map_bpm(dg0, dg1, 1.0f, dm0, dm1);
+        PhrResult ded_out;
+        BOOST_REQUIRE(decode_phr_biorth_soft(
+            dm0.data(), dm1.data(), empty_soft, ns, ded_out));
+        BOOST_REQUIRE(ded_out.ok);
+        BOOST_CHECK(ded_out.secded_uncorrectable);
+        BOOST_CHECK(!ded_out.secded_corrected);
+        BOOST_REQUIRE_EQUAL(ded_out.phr_bits.size(), size_t(19));
+        for (size_t i = 0; i < 13; ++i)
+            BOOST_CHECK_EQUAL(ded_out.phr_bits[i],
+                              static_cast<uint8_t>(phr_u2[i]));
+    }
 }
 
 namespace {

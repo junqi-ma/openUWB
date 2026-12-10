@@ -656,7 +656,7 @@ BOOST_AUTO_TEST_CASE(phr_fused_decode_phr_decisions_secded)
 
     // Two codeword bits flipped (length bit 6 and ranging bit 9): their parity
     // columns have even combined weight, so the decoder must report an
-    // uncorrectable error.
+    // uncorrectable error without flipping any systematic bit.
     {
         std::vector<int8_t> u2 = u;
         u2[6] ^= 1;
@@ -665,8 +665,12 @@ BOOST_AUTO_TEST_CASE(phr_fused_decode_phr_decisions_secded)
         std::vector<int8_t> g0, g1;
         BOOST_REQUIRE(decode(u2, out, g0, g1));
         BOOST_REQUIRE(out.ok);
+        BOOST_CHECK(!out.secded_corrected);
         BOOST_CHECK(out.secded_uncorrectable);
-        BOOST_CHECK_EQUAL(out.phr_bits.size(), size_t(19));
+        BOOST_REQUIRE_EQUAL(out.phr_bits.size(), size_t(19));
+        for (size_t i = 0; i < 13; ++i)
+            BOOST_CHECK_EQUAL(out.phr_bits[i],
+                              static_cast<uint8_t>(u2[i]));
     }
 }
 

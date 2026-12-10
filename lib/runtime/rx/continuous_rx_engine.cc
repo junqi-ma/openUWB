@@ -83,25 +83,33 @@ std::string format_request_tag(const PacketRequest& req, bool include_residual,
 
 support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
-    size_t window_capacity, size_t locked_roi, size_t resampler_taps)
+    size_t window_capacity, size_t locked_roi, size_t resampler_taps,
+    size_t sync_repetitions, size_t sfd_symbols, size_t max_psdu_bytes,
+    double native_sample_rate_hz)
 {
-    // Packet window on the native grid: 998.4 -> 737.28 MS/s is 48/65.
-    const size_t work_span =
-        openuwb::hrp::tx::packet_samples_998p4(256, 8, 127);
+    if (sync_repetitions == 0 || sfd_symbols == 0 || max_psdu_bytes == 0 ||
+        !std::isfinite(native_sample_rate_hz) || native_sample_rate_hz <= 0.0) {
+        return support::Result<LiveRxGeometry>::Err(
+            support::ErrorCode::InvalidArgument,
+            "invalid live RX frame/rate geometry parameters");
+    }
+    const double rate_ratio = native_sample_rate_hz / 998.4e6;
+    const size_t work_span = openuwb::hrp::tx::packet_samples_998p4(
+        sync_repetitions, sfd_symbols, max_psdu_bytes);
     const size_t native_span =
-        size_t(std::llround(double(work_span) * 48.0 / 65.0)) + 1024;
+        size_t(std::llround(double(work_span) * rate_ratio)) + 1024;
     if (pre_guard + native_span + post_guard > window_capacity)
         return support::Result<LiveRxGeometry>::Err(
             support::ErrorCode::InvalidArgument,
             "target window geometry exceeds the job buffer");
 
     const size_t locked_roi_native =
-        size_t(std::llround(double(locked_roi) * 48.0 / 65.0));
+        size_t(std::llround(double(locked_roi) * rate_ratio));
     const size_t resampler_delay_native =
         resampler_taps == 0
             ? 0
-            : size_t(std::llround(0.5 * double(resampler_taps - 1) * 48.0 /
-                                  65.0));
+            : size_t(std::llround(0.5 * double(resampler_taps - 1) *
+                                  rate_ratio));
     const size_t locked_pre_guard_min =
         locked_roi_native + resampler_delay_native + 1024;
     if (locked_pre_guard < locked_pre_guard_min)
@@ -125,11 +133,14 @@ support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
 
 LiveRxGeometry validate_live_rx_geometry(
     size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
-    size_t window_capacity, size_t locked_roi, size_t resampler_taps)
+    size_t window_capacity, size_t locked_roi, size_t resampler_taps,
+    size_t sync_repetitions, size_t sfd_symbols, size_t max_psdu_bytes,
+    double native_sample_rate_hz)
 {
     auto result = try_validate_live_rx_geometry(
         pre_guard, locked_pre_guard, post_guard, window_capacity,
-        locked_roi, resampler_taps);
+        locked_roi, resampler_taps, sync_repetitions, sfd_symbols,
+        max_psdu_bytes, native_sample_rate_hz);
     if (!result)
         throw std::runtime_error(result.error().message);
     return result.value();

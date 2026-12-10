@@ -431,54 +431,17 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
             .count());
 
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
-    const double spc_phr =
-        (cir.samples_per_chip > 0.0) ? cir.samples_per_chip
-                                     : static_cast<double>(rxfusion::kSamplesPerChip);
     rxfusion::Timings timings;
     rxfusion::Metrics2& pm = scratch.fused_phr.metrics2;
-    if (profile.decode.bpm_known_hop) {
-        // Known-hop 2-candidate PHR: the hop comes from pn[64*s], so only the
-        // two BPM halves are correlated.  z0/z1 are raw complex values on the
-        // same phase basis as Metrics::complex_value, ready for the pilot
-        // refinement below.
-        if (!rxfusion::correlate_phr_known_hop(
-                rx, n, taps,
-                tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
-                scratch.fused_phr.pn.data(), pol, scratch.softchip.rot, pm,
-                scratch.fused_phr.kernel, &timings))
-            return false;
-        scratch.fused_phr.metrics2_valid = true;
-    } else {
-        if (!rxfusion::correlate_phr(
-                rx, n, taps,
-                tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
-                scratch.fused_phr.pn.data(), pol, scratch.softchip.rot,
-                scratch.fused_phr.metrics, scratch.fused_phr.kernel,
-                &timings))
-            return false;
-        for (float v : scratch.fused_phr.metrics.signed_value) {
-            if (!std::isfinite(v))
-                return false;
-        }
-        // Project the four candidates onto the two known-hop metrics by
-        // picking the hop with the larger half energy.  The 21 raw complex
-        // values are kept for the pilot refinement.
-        pm.reset(rxfusion::kPhrSymbols, true);
-        const auto& sv = scratch.fused_phr.metrics.signed_value;
-        const auto& cv = scratch.fused_phr.metrics.complex_value;
-        for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
-            const float h0 = std::max(std::abs(sv[4 * s + 0]),
-                                      std::abs(sv[4 * s + 1]));
-            const float h1 = std::max(std::abs(sv[4 * s + 2]),
-                                      std::abs(sv[4 * s + 3]));
-            const size_t h = (h1 > h0) ? 1 : 0;
-            pm.m0[s] = sv[4 * s + 2 * h + 0];
-            pm.m1[s] = sv[4 * s + 2 * h + 1];
-            pm.z0[s] = cv[4 * s + 2 * h + 0];
-            pm.z1[s] = cv[4 * s + 2 * h + 1];
-        }
-        scratch.fused_phr.metrics2_valid = true;
-    }
+    // Known-hop 2-candidate PHR: the hop comes from pn[64*s], so only the
+    // two BPM halves are correlated.
+    if (!rxfusion::correlate_phr_known_hop(
+            rx, n, taps,
+            tap_count, phr_chip_start, rxfusion::kSamplesPerChip, phr_start,
+            scratch.fused_phr.pn.data(), pol, scratch.softchip.rot, pm,
+            scratch.fused_phr.kernel, &timings))
+        return false;
+    scratch.fused_phr.metrics2_valid = true;
     template_us = plan_us + timings.template_update_us;
     correlate_us = timings.correlate_us;
 
@@ -502,87 +465,8 @@ bool stage_phr_fused_cmf(const std::complex<float>* rx,
     }
 
     const auto t_decode0 = std::chrono::steady_clock::now();
-    const bool decoded =
-        profile.decode.bpm_joint_ml
-            ? detail::decode_phr_biorth_soft(
-                  pm.m0.data(), pm.m1.data(), prefix_soft_chips, ns_sfd, out)
-            : decode_phr_decisions_soft(pll0, pll1, prefix_soft_chips, ns_sfd,
-                                        out);
-
-    // PHR pilot refinement: only after a valid PHR decode, and only when the
-    // 21 winning complex pilot values are available.  A failed coherence gate
-    // leaves `applied=false` and the payload keeps the original rotation.
-    if (decoded && profile.decode.phr_phase_refine &&
-        scratch.fused_phr.metrics2_valid) {
-        std::array<std::complex<float>, rxfusion::kPhrSymbols> win_pilots{};
-        for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
-            win_pilots[s] = (pg0[s] == 0) ? pm.z0[s] : pm.z1[s];
-        }
-        const double phr_symbol_samples =
-            static_cast<double>(rxfusion::kPhrChipsPerSymbol) * spc_phr;
-        // Last PHR symbol window start -> payload s=0 window start is one PHR
-        // symbol; the refine helper adds the centre-symbol offset itself.
-        scratch.phr_refine = refine_phase_cfo_from_phr(
-            win_pilots.data(), rxfusion::kPhrSymbols, pg1.data(), pol,
-            scratch.softchip.rot, phr_symbol_samples, phr_symbol_samples);
-        // Reliability gate: the lag-1 phase-difference slope is extrapolated
-        // over ~11 PHR symbols, so a noisy estimate hurts marginal packets.
-        // Only accept the correction when the polarity-stripped adjacent
-        // products are nearly collinear, i.e. the pilot really follows one
-        // phase ramp.  UWB_BPM_REFINE_PROD overrides the 0.997 default.
-        double prod_re = 0.0, prod_abs = 0.0;
-        for (size_t k = 0; k + 1 < rxfusion::kPhrSymbols; ++k) {
-            const float s0 = static_cast<float>(
-                (1 - 2 * static_cast<int>(pg1[k])) *
-                static_cast<int>(pol));
-            const float s1 = static_cast<float>(
-                (1 - 2 * static_cast<int>(pg1[k + 1])) *
-                static_cast<int>(pol));
-            const std::complex<float> p = (s1 * win_pilots[k + 1]) *
-                                          std::conj(s0 * win_pilots[k]);
-            prod_re += p.real();
-            prod_abs += std::abs(p);
-        }
-        const double prod = (prod_abs > 0.0) ? prod_re / prod_abs : 0.0;
-        // Two independent gates.  The extrapolated lag-1 CFO slope is only
-        // trusted when the adjacent products are nearly collinear (0.997);
-        // a marginal pilot in [0.90, 0.997) still supports the constant
-        // mean-phase rotation, whose error does not scale with d.  Both gates
-        // are env-overridable for ablation; the defaults keep the production
-        // (rx_phr_phase_refine off) behaviour untouched.
-        const double cfo_prod_gate = profile.decode.bpm_refine_prod_gate;
-        const double phase_prod_gate = profile.decode.bpm_refine_phase_gate;
-        if (prod < phase_prod_gate) {
-            scratch.phr_refine.applied = false;
-            scratch.phr_refine.rot_at_payload_start = scratch.softchip.rot;
-            scratch.phr_refine.delta_cfo_w_rad = 0.0;
-        } else if (prod < cfo_prod_gate) {
-            // Mean-phase-only refinement: apply the centre-symbol constant
-            // phase and disable the noisy CFO extrapolation.
-            scratch.phr_refine.applied = true;
-            scratch.phr_refine.rot_at_payload_start =
-                scratch.phr_refine.rot_mean_phase;
-            scratch.phr_refine.delta_cfo_w_rad = 0.0;
-        }
-        // prod >= cfo_prod_gate: keep the full helper result (phase + CFO).
-        if (scratch.phr_refine.applied) {
-            // Re-express the 21 PHR metrics in the refined payload phase so
-            // the joint ML Viterbi sees one consistent frame.
-            const std::complex<float> corr =
-                std::conj(scratch.softchip.rot) *
-                scratch.phr_refine.rot_at_payload_start;
-            for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
-                const std::complex<float> y0 =
-                    scratch.softchip.rot * pm.z0[s];
-                const std::complex<float> y1 =
-                    scratch.softchip.rot * pm.z1[s];
-                const float r0 = (corr * y0).real();
-                const float r1 = (corr * y1).real();
-                pm.m0[s] = (pol < 0) ? -r0 : r0;
-                pm.m1[s] = (pol < 0) ? -r1 : r1;
-            }
-        }
-    }
+    const bool decoded = detail::decode_phr_biorth_soft(
+        pm.m0.data(), pm.m1.data(), prefix_soft_chips, ns_sfd, out);
 
     // Only publish the cache once the decode succeeded: a failed PHR must not
     // leave decisions/LLRs that a later stage could mistake for this packet's.
@@ -859,16 +743,10 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
         bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
         taps = bypass_taps;
     }
-    const bool known_hop = profile.decode.bpm_known_hop;
-    const bool joint_ml = profile.decode.bpm_joint_ml;
-    const bool terminated = profile.decode.bpm_terminated_viterbi;
     const bool sfo_track =
         !integer_chip_grid_at(cir.samples_per_chip,
                               rxfusion::kSamplesPerChip,
                               kIntegerGridCeilingPpm * 1e-6);
-    // The fractional-phase path is implemented by the 2-candidate kernel only.
-    if (sfo_track && !known_hop)
-        return false;
     if (profile.cir.pre_samples > tap_count)
         return false;
     if (!scratch.softchip.prepared || std::norm(scratch.softchip.rot) <= 0.0f ||
@@ -918,18 +796,11 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
         return false;
 
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
-    // PHR pilot refinement (M3): the refined rotation already includes the
-    // frozen preamble rotation, and its residual CFO is added to the kernel's
-    // exact-CFO ramp.
-    std::complex<float> rot = scratch.softchip.rot;
-    double cfo_eff = cfo_w_rad;
-    if (profile.decode.phr_phase_refine && scratch.phr_refine.applied) {
-        rot = scratch.phr_refine.rot_at_payload_start;
-        cfo_eff += scratch.phr_refine.delta_cfo_w_rad;
-    }
+    const std::complex<float> rot = scratch.softchip.rot;
+    const double cfo_eff = cfo_w_rad;
     rxfusion::Timings timings;
     {
-        // PN build + four-candidate correlation is the fused "soft bit"
+        // PN build + known-hop 2-candidate correlation is the fused "soft bit"
         // generation; it is the soft bucket of this path.
         detail::PayloadSubBucket soft_bucket(sub, &PayloadSubTimers::soft_us);
         const auto t_plan0 = std::chrono::steady_clock::now();
@@ -943,51 +814,35 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
 
         if (sub)
             ++sub->fused_metric_passes;
-        if (known_hop) {
-            const std::complex<float>* bank = nullptr;
-            size_t bins = 0;
-            if (sfo_track) {
-                bins = kSfoPhaseBins;
-                scratch.frac_cir_bank.resize(bins * tap_count);
-                if (!build_fractional_cir_bank(
-                        taps, tap_count, bins,
-                        scratch.frac_cir_bank.data()))
-                    return false;
-                bank = scratch.frac_cir_bank.data();
-            }
-            rxfusion::DdPllConfig pll;
-            pll.enable = profile.decode.bpm_ddpll;
-            if (!rxfusion::correlate_payload_known_hop_fused_cfo(
-                    rx, n, taps, tap_count, chip_start,
-                    sfo_track
-                        ? cir.samples_per_chip
-                        : static_cast<double>(rxfusion::kSamplesPerChip),
-                    payload_start, scratch.fused.pn.data(), symbols, pol, rot,
-                    cfo_eff, pll, scratch.fused.metrics2,
-                    scratch.fused.kernel, &timings, /*write_complex=*/false,
-                    bank, bins))
+        const std::complex<float>* bank = nullptr;
+        size_t bins = 0;
+        if (sfo_track) {
+            bins = kSfoPhaseBins;
+            scratch.frac_cir_bank.resize(bins * tap_count);
+            if (!build_fractional_cir_bank(
+                    taps, tap_count, bins,
+                    scratch.frac_cir_bank.data()))
                 return false;
-            scratch.fused.metrics2_valid = true;
-            for (float v : scratch.fused.metrics2.m0)
-                if (!std::isfinite(v))
-                    return false;
-            for (float v : scratch.fused.metrics2.m1)
-                if (!std::isfinite(v))
-                    return false;
-        } else {
-            if (!rxfusion::correlate_payload_fused_cfo(
-                    rx, n, taps, tap_count, chip_start,
-                    rxfusion::kSamplesPerChip, payload_start,
-                    scratch.fused.pn.data(), symbols, pol, rot, cfo_eff,
-                    scratch.fused.metrics, scratch.fused.kernel, &timings,
-                    /*write_complex=*/false))
-                return false;
-            scratch.fused.metrics2_valid = false;
-            for (float v : scratch.fused.metrics.signed_value) {
-                if (!std::isfinite(v))
-                    return false;
-            }
+            bank = scratch.frac_cir_bank.data();
         }
+        const rxfusion::DdPllConfig pll{};
+        if (!rxfusion::correlate_payload_known_hop_fused_cfo(
+                rx, n, taps, tap_count, chip_start,
+                sfo_track
+                    ? cir.samples_per_chip
+                    : static_cast<double>(rxfusion::kSamplesPerChip),
+                payload_start, scratch.fused.pn.data(), symbols, pol, rot,
+                cfo_eff, pll, scratch.fused.metrics2,
+                scratch.fused.kernel, &timings, /*write_complex=*/false,
+                bank, bins))
+            return false;
+        scratch.fused.metrics2_valid = true;
+        for (float v : scratch.fused.metrics2.m0)
+            if (!std::isfinite(v))
+                return false;
+        for (float v : scratch.fused.metrics2.m1)
+            if (!std::isfinite(v))
+                return false;
         template_us = plan_us + timings.template_update_us;
         correlate_us = timings.correlate_us;
     }
@@ -1024,187 +879,89 @@ bool stage_payload_fused_cmf(const std::complex<float>* rx,
             g0p = &local_g0p;
             g1p = &local_g1p;
         }
-        if (known_hop) {
-            const auto& a = scratch.fused.metrics2.m0;
-            const auto& b = scratch.fused.metrics2.m1;
-            g0.resize(symbols);
-            g1.resize(symbols);
-            for (size_t s = 0; s < symbols; ++s) {
-                g0[s] = (std::abs(a[s]) >= std::abs(b[s])) ? 0 : 1;
-                const float best = (g0[s] == 0) ? a[s] : b[s];
-                g1[s] = (best < 0.0f) ? 1 : 0;
-            }
-        } else {
-            rxfusion::decide_bpm(scratch.fused.metrics, g0, g1);
+        const auto& a = scratch.fused.metrics2.m0;
+        const auto& b = scratch.fused.metrics2.m1;
+        g0.resize(symbols);
+        g1.resize(symbols);
+        for (size_t s = 0; s < symbols; ++s) {
+            g0[s] = (std::abs(a[s]) >= std::abs(b[s])) ? 0 : 1;
+            const float best = (g0[s] == 0) ? a[s] : b[s];
+            g1[s] = (best < 0.0f) ? 1 : 0;
         }
     }
 
-    // Attempt 1 — the unchanged hard-decision path.  On success this is the
-    // whole cost of a high-SNR packet: nothing below runs.
+    // Attempt 1 — hard-decision fast path.  On success this is the whole cost
+    // of a high-SNR packet: nothing below runs.  If RS succeeds without a valid
+    // FCS (e.g. non-FCS diagnostic payloads), preserve it as a fallback payload
+    // while soft retries attempt to find a valid-FCS codeword.
+    PayloadResult best_rs_out;
+    bool have_rs_out = false;
     const bool decoded = detail::decode_payload_hard(
         *g0p, *g1p, g0, g1, psdu_bits, out, sub, &scratch.fused.decode);
     if (decoded && out.fcs_pass) {
         stamp_decode();
         return true;
     }
+    if (decoded && out.ok) {
+        best_rs_out = out;
+        have_rs_out = true;
+    }
 
-    // Attempt 2 (M2) — joint bi-orthogonal ML Viterbi on the same metrics.
-    // The PHR metrics come from the fused PHR stage (already in the same
-    // rotation frame when the pilot refinement ran).  `joint_ml_ran` records
-    // that attempts 2/2b actually executed: when they did, the split-LLR
-    // attempt 3 below is mathematically dominated by this decoder and is
-    // skipped.
-    const bool joint_ml_ran = joint_ml && scratch.fused_phr.metrics2_valid &&
-                              scratch.fused_phr.metrics2.m0.size() == 21;
-    if (joint_ml_ran) {
-        const float* bm0 = nullptr;
-        const float* bm1 = nullptr;
-        if (known_hop) {
-            bm0 = scratch.fused.metrics2.m0.data();
-            bm1 = scratch.fused.metrics2.m1.data();
-        } else {
-            auto& v0 = scratch.fused.biorth_m0;
-            auto& v1 = scratch.fused.biorth_m1;
-            v0.resize(symbols);
-            v1.resize(symbols);
-            const auto& sv = scratch.fused.metrics.signed_value;
-            for (size_t s = 0; s < symbols; ++s) {
-                const float h0 = std::max(std::abs(sv[4 * s + 0]),
-                                          std::abs(sv[4 * s + 1]));
-                const float h1 = std::max(std::abs(sv[4 * s + 2]),
-                                          std::abs(sv[4 * s + 3]));
-                const size_t h = (h1 > h0) ? 1 : 0;
-                v0[s] = sv[4 * s + 2 * h + 0];
-                v1[s] = sv[4 * s + 2 * h + 1];
-            }
-            bm0 = v0.data();
-            bm1 = v1.data();
-        }
+    // Attempt 2 (M4) — joint bi-orthogonal ML Viterbi (terminated tail) on the
+    // same known-hop metrics.
+    if (scratch.fused_phr.metrics2_valid &&
+        scratch.fused_phr.metrics2.m0.size() == 21) {
+        const float* bm0 = scratch.fused.metrics2.m0.data();
+        const float* bm1 = scratch.fused.metrics2.m1.data();
+        PayloadResult ml_out;
         const bool ml_decoded = detail::decode_payload_biorth_soft(
             scratch.fused_phr.metrics2.m0.data(),
             scratch.fused_phr.metrics2.m1.data(), bm0, bm1, symbols,
-            psdu_bits, out, sub, &scratch.fused.decode, terminated,
+            psdu_bits, ml_out, sub, &scratch.fused.decode, /*terminated=*/true,
             /*enable_clip=*/true);
-        if (ml_decoded && out.fcs_pass) {
+        if (ml_decoded && ml_out.fcs_pass) {
+            out = std::move(ml_out);
             stamp_decode();
             return true;
         }
-    }
+        if (ml_decoded && ml_out.ok && !have_rs_out) {
+            best_rs_out = std::move(ml_out);
+            have_rs_out = true;
+        }
 
-    // Attempt 2b — failure-path-only `-pol` retry.  A polarity slip negates
-    // every signed metric, so the exact same observations with their sign
-    // removed are a correct-polarity decode attempt: no complex correlation is
-    // redone, no PHR is re-demodulated, and the only added work is one Viterbi
-    // pass (~10 us).  This is visible ONLY after Attempts 1 and 2 both failed;
-    // a high-SNR packet that passes on Attempt 1 never reaches it.  Failure
-    // here returns false: because the ML decoder ran, Attempt 3 is skipped and
-    // the caller may still enter the full-stream fallback.
-    if (joint_ml_ran) {
+        // Attempt 2b — failure-path-only `-pol` retry: negate the metrics
+        // without re-running correlation.
         auto& v0 = scratch.fused.biorth_m0;
         auto& v1 = scratch.fused.biorth_m1;
         v0.resize(symbols);
         v1.resize(symbols);
-        if (known_hop) {
-            const auto& a = scratch.fused.metrics2.m0;
-            const auto& b = scratch.fused.metrics2.m1;
-            for (size_t s = 0; s < symbols; ++s) {
-                v0[s] = -a[s];
-                v1[s] = -b[s];
-            }
-        } else {
-            const auto& sv = scratch.fused.metrics.signed_value;
-            for (size_t s = 0; s < symbols; ++s) {
-                const float h0 = std::max(std::abs(sv[4 * s + 0]),
-                                          std::abs(sv[4 * s + 1]));
-                const float h1 = std::max(std::abs(sv[4 * s + 2]),
-                                          std::abs(sv[4 * s + 3]));
-                const size_t h = (h1 > h0) ? 1 : 0;
-                v0[s] = -sv[4 * s + 2 * h + 0];
-                v1[s] = -sv[4 * s + 2 * h + 1];
-            }
+        const auto& ma = scratch.fused.metrics2.m0;
+        const auto& mb = scratch.fused.metrics2.m1;
+        for (size_t s = 0; s < symbols; ++s) {
+            v0[s] = -ma[s];
+            v1[s] = -mb[s];
         }
-        // PHR side stays local on the stack so the cached metrics2 (used only
-        // here as the negated reference) is never modified in place.
         float np0[rxfusion::kPhrSymbols];
         float np1[rxfusion::kPhrSymbols];
         for (size_t s = 0; s < rxfusion::kPhrSymbols; ++s) {
             np0[s] = -scratch.fused_phr.metrics2.m0[s];
             np1[s] = -scratch.fused_phr.metrics2.m1[s];
         }
+        PayloadResult pol_out;
         const bool pol_decoded = detail::decode_payload_biorth_soft(
-            np0, np1, v0.data(), v1.data(), symbols, psdu_bits, out, sub,
-            &scratch.fused.decode, terminated, /*enable_clip=*/true);
-        if (pol_decoded && out.fcs_pass) {
+            np0, np1, v0.data(), v1.data(), symbols, psdu_bits, pol_out, sub,
+            &scratch.fused.decode, /*terminated=*/true, /*enable_clip=*/true);
+        if (pol_decoded && pol_out.fcs_pass) {
+            out = std::move(pol_out);
             stamp_decode();
             return true;
         }
     }
 
-    // Attempt 3 — in-place soft-decision retry on the SAME four signed metrics.
-    // No extra correlation and no extra derotation: the LLRs are a by-product
-    // of the metrics the fused kernel already produced.  The PHR LLRs come from
-    // the fused PHR cache when it is valid, otherwise from one bprf_demod_soft()
-    // pass over the legacy prefix.  This is what keeps a marginal packet out of
-    // the ~15 ms full-stream stage_softchip_fallbacks retry.
-    //
-    // This path is retained only when Attempts 2/2b did not run: on M0/M1 (or a
-    // non-fused PHR) it is the only soft-decision decoder.  When the joint ML
-    // decoder ran, its Viterbi on the same observations dominates the split
-    // LLRs, so a further pass would only add failure-path latency.
-    if (!joint_ml_ran) {
-        std::vector<int8_t>& soft_g0 = scratch.fused.soft_g0;
-        std::vector<int8_t>& soft_g1 = scratch.fused.soft_g1;
-        std::vector<float>& llr0 = scratch.fused.llr0;
-        std::vector<float>& llr1 = scratch.fused.llr1;
-        std::vector<int8_t> local_soft_g0p, local_soft_g1p;
-        std::vector<float> local_llr0p, local_llr1p;
-        const std::vector<float>* llr0p = phr_llr0;
-        const std::vector<float>* llr1p = phr_llr1;
-        {
-            detail::PayloadSubBucket soft_bucket(sub,
-                                                &PayloadSubTimers::soft_us);
-            if (known_hop) {
-                const auto& a = scratch.fused.metrics2.m0;
-                const auto& b = scratch.fused.metrics2.m1;
-                llr0.resize(symbols);
-                llr1.resize(symbols);
-                for (size_t s = 0; s < symbols; ++s) {
-                    llr0[s] = std::abs(a[s]) - std::abs(b[s]);
-                    llr1[s] = std::max(a[s], b[s]) - std::max(-a[s], -b[s]);
-                }
-            } else {
-                rxfusion::decide_bpm_soft(scratch.fused.metrics, soft_g0,
-                                          soft_g1, llr0, llr1);
-            }
-            if (!llr0p || !llr1p || llr0p->size() != 21 ||
-                llr1p->size() != 21) {
-                llr0p = nullptr;
-                llr1p = nullptr;
-                if (detail::bprf_demod_soft(prefix_soft_chips, phr_start,
-                                            profile.frame.code_index, 21, 64, 512, 0,
-                                            pol, local_soft_g0p,
-                                            local_soft_g1p, local_llr0p,
-                                            local_llr1p)) {
-                    llr0p = &local_llr0p;
-                    llr1p = &local_llr1p;
-                }
-            }
-        }
-        if (llr0p && llr1p) {
-            const bool soft_decoded = detail::decode_payload_soft(
-                *llr0p, *llr1p, llr0, llr1, psdu_bits, out, sub,
-                &scratch.fused.decode);
-            if (soft_decoded && out.fcs_pass) {
-                stamp_decode();
-                return true;
-            }
-        }
-    }
-
-    // Every in-place attempt failed.  Returning false lets the caller's
-    // run_on_demand_with_full_stream_fallback() contract decide whether to pay
-    // for the full-stream retry (stage_fused_fallbacks); the retired M0
-    // four-candidate replay must not run here.
+    if (have_rs_out)
+        out = std::move(best_rs_out);
+    (void)phr_llr0;
+    (void)phr_llr1;
     stamp_decode();
     return false;
 }

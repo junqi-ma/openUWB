@@ -2297,24 +2297,16 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
     using namespace openuwb::hrp::rx::detail;
     using openuwb::hrp::rx::decode_phr_decisions;
 
-    // ---- Payload: biorth must agree with decode_payload_soft() ------------
+    // ---- Payload: biorth end-to-end (truncated & terminated) --------------
     QaFrame frame;
     BOOST_REQUIRE(qa_build_frame(24, 777u, frame));
     std::vector<float> phr0(frame.m0.begin(), frame.m0.begin() + 21);
     std::vector<float> phr1(frame.m1.begin(), frame.m1.begin() + 21);
     std::vector<float> pay0(frame.m0.begin() + 21, frame.m0.end());
     std::vector<float> pay1(frame.m1.begin() + 21, frame.m1.end());
-    std::vector<float> l0, l1;
-    qa_split_llrs(pay0, pay1, l0, l1);
-    std::vector<float> l0p, l1p;
-    qa_split_llrs(phr0, phr1, l0p, l1p);
 
-    PayloadResult soft_out, biorth_out, term_out;
+    PayloadResult biorth_out, term_out;
     PayloadDecodeWorkspace ws;
-    BOOST_REQUIRE(
-        decode_payload_soft(l0p, l1p, l0, l1, frame.psdu_bits, soft_out, nullptr, &ws));
-    BOOST_REQUIRE(soft_out.fcs_pass);
-    BOOST_CHECK(soft_out.bytes == frame.bytes);
     BOOST_REQUIRE(decode_payload_biorth_soft(phr0.data(),
                                              phr1.data(),
                                              pay0.data(),
@@ -2325,9 +2317,7 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
                                              nullptr,
                                              &ws));
     BOOST_CHECK(biorth_out.fcs_pass);
-    BOOST_CHECK(biorth_out.bytes == soft_out.bytes);
-    BOOST_CHECK_EQUAL(biorth_out.received_fcs, soft_out.received_fcs);
-    BOOST_CHECK_EQUAL(biorth_out.calculated_fcs, soft_out.calculated_fcs);
+    BOOST_CHECK(biorth_out.bytes == frame.bytes);
     BOOST_REQUIRE(decode_payload_biorth_soft(phr0.data(),
                                              phr1.data(),
                                              pay0.data(),
@@ -2340,6 +2330,8 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_end_to_end_and_boundaries)
                                              true));
     BOOST_CHECK(term_out.fcs_pass);
     BOOST_CHECK(term_out.bytes == frame.bytes);
+    BOOST_CHECK_EQUAL(term_out.received_fcs, biorth_out.received_fcs);
+    BOOST_CHECK_EQUAL(term_out.calculated_fcs, biorth_out.calculated_fcs);
 
     // ---- PHR: biorth vs decode_phr_decisions() on the same 21 symbols -----
     const std::vector<int8_t> sys13 = { 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1 };

@@ -103,36 +103,6 @@ namespace {
 // Full-stream legacy decode retired: both Full and Bypass (1-tap CMF) use the
 // unified fused PHR + payload path below.
 
-uint64_t rotate_uncovered_tail_range(
-    const std::complex<float>* rx,
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const SampleRange& pay_range,
-    DerotatedSpan& derotated_span,
-    DemodScratch& scratch,
-    DemodResult& res)
-{
-    uint64_t rot_pay_us = 0;
-    uint32_t rk_pay = 0;
-    derotate_cfo_range(rx, n, profile, res.cfo.cfo_hz,
-                       pay_range.lo, pay_range.hi, scratch,
-                       rot_pay_us, rk_pay);
-    res.stage_cfo_rotate_us += rot_pay_us;
-    res.stage_cfo_rotated_samples += pay_range.size();
-    ++res.stage_cfo_rotation_passes;
-    if (!derotated_span.valid ||
-        derotated_span.cfo_hz != res.cfo.cfo_hz) {
-        derotated_span = DerotatedSpan{
-            pay_range, res.cfo.cfo_hz, 0, true};
-    } else {
-        derotated_span.range.lo = std::min(
-            derotated_span.range.lo, pay_range.lo);
-        derotated_span.range.hi = std::max(
-            derotated_span.range.hi, pay_range.hi);
-    }
-    return rot_pay_us;
-}
-
 struct PrefixPhrAttempt {
     size_t prefix_chips = 0;
     bool phr_fused_used = false;
@@ -293,66 +263,6 @@ FusedPayloadOutcome try_fused_payload_decode(
     return FusedPayloadOutcome::FailedToFallback;
 }
 
-bool try_ondemand_extension_and_payload_decode(
-    const std::complex<float>* rx,
-    size_t n,
-    const openuwb::hrp::rx::DemodConfig& profile,
-    const openuwb::hrp::rx::DemodConfig& eff,
-    size_t prefix_chips,
-    DerotatedSpan& derotated_span,
-    StageClock& clock,
-    PayloadSubTimers& payload_sub,
-    DemodScratch& scratch,
-    DemodResult& res)
-{
-    const size_t final_budget = final_chip_budget(
-        profile, res.ns_sfd.sfd_end_chip, res.phr.psdu_length);
-    if (final_budget > prefix_chips) {
-        // Compensate extension interval with refit CFO (Task A1)
-        const size_t covered_hi =
-            derotated_span.covers_with_cfo(
-                derotated_span.range, res.cfo.cfo_hz, 0)
-                ? derotated_span.range.hi
-                : 0;
-        const SampleRange pay_range =
-            compute_ondemand_extension_rotation_range(
-                n, profile, res.timing, res.cir.cir_filter_taps.size(),
-                final_budget, covered_hi);
-        if (!pay_range.empty()) {
-            (void)rotate_uncovered_tail_range(
-                rx, n, profile, pay_range, derotated_span, scratch, res);
-        }
-
-        CirResult ext = res.cir;
-        const bool ext_ok = stage_softchips_from_cir(
-            scratch.derotated.data(), n, eff, res.timing,
-            ext, scratch, final_budget, prefix_chips);
-        clock.add_elapsed(res.stage_cir_us, res.stage_total_us);
-        if (!ext_ok)
-            return false;
-
-        res.cir.soft_extend_us =
-            ext.soft_fir_us + ext.postprocess_us;
-        res.cir.soft_fir_us += ext.soft_fir_us;
-        res.cir.postprocess_us += ext.postprocess_us;
-        res.cir.soft_chip_count = ext.soft_chip_count;
-        res.cir.extended_chip_count = ext.extended_chip_count;
-        res.cir.on_demand_extended = ext.on_demand_extended;
-        res.cir.samples_per_chip = ext.samples_per_chip;
-    }
-
-    const bool ok = stage_payload_fcs(
-        scratch.soft_chips, profile, res.phr, res.ns_sfd,
-        openuwb::hrp::kHrpChipsPerSymbol, res.payload, scratch, &payload_sub);
-    clock.lap(res.stage_payload_us, res.stage_total_us);
-    if (!ok || !res.payload.fcs_pass)
-        return false;
-
-    res.status = DemodStatus::Success;
-    demodulator_detail::maybe_diagnose_fir(profile, n, scratch, res);
-    return true;
-}
-
 void run_on_demand_with_full_stream_fallback(
     const std::complex<float>* rx,
     size_t n,
@@ -374,11 +284,7 @@ void run_on_demand_with_full_stream_fallback(
             derotated_span, clock, payload_sub, scratch, res);
         if (fused_outcome == FusedPayloadOutcome::Succeeded)
             return;
-        // Fail-open: both a not-admitted and a failed fused payload attempt
-        // fall back to the prefix-extension + legacy payload decoder.
-        ok = try_ondemand_extension_and_payload_decode(
-            rx, n, profile, eff, prefix_phr.prefix_chips,
-            derotated_span, clock, payload_sub, scratch, res);
+        ok = false;
     }
     if (!ok) {
         if (!res.cir.ok)

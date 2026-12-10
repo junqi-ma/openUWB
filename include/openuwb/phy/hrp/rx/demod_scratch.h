@@ -20,20 +20,6 @@ namespace openuwb::hrp::rx {
 
 inline constexpr size_t kSfoPhaseBins = 8;
 
-struct PhrPhaseRefineResult {
-    bool applied = false;
-    std::complex<float> rot_at_payload_start{ 1.0f, 0.0f };
-    // Mean-phase-only rotation at the payload start, rot_init * exp(-j*theta_c):
-    // the constant pilot phase WITHOUT the lag-1 CFO slope extrapolation.
-    // Populated on every path where `rot_at_payload_start` is populated
-    // (including every rejection path, where both equal rot_init).  Consumers
-    // can apply this rotation with delta_cfo_w_rad forced to 0 to remove a
-    // static residual phase when the extrapolated CFO is not trustworthy.
-    std::complex<float> rot_mean_phase{ 1.0f, 0.0f };
-    double delta_cfo_w_rad = 0.0;
-    float coherence = 0.0f;
-};
-
 namespace detail {
 struct PayloadDecodeWorkspace {
     std::vector<int8_t> rx_bits;
@@ -518,8 +504,6 @@ struct DemodScratch {
     // Fractional-phase CIR bank for fused SFO tracking (8 bins x tap_count).
     // Built per packet from cir_filter_taps only when the SFO switch is on.
     std::vector<std::complex<float>> frac_cir_bank;
-    // PHR 21-symbol pilot refinement for the current packet.
-    PhrPhaseRefineResult phr_refine;
 
     // Packet decisions cannot survive a retry/new packet. Template caches and
     // allocated workspace capacities intentionally survive. Other phase state
@@ -529,7 +513,6 @@ struct DemodScratch {
         fused_phr.reset_decisions();
         fused.metrics2_valid = false;
         fused_phr.metrics2_valid = false;
-        phr_refine = PhrPhaseRefineResult{};
     }
 
     void reserve(size_t n);

@@ -14,7 +14,6 @@
 #include "live_rx_session.h"
 
 #include "console_reporter.h"
-#include "../common/bpm_ablation_env.h"
 #include "../common/app_exit.h"
 #include "../common/cli_parse.h"
 
@@ -111,7 +110,6 @@ int run_live_rx(const LiveRxConfig& o)
         ? openuwb::hrp::rx::CirSoftChipMode::Full
         : openuwb::hrp::rx::CirSoftChipMode::Bypass;
     acq.cfo.carrier_freq_hz = o.freq;
-    apps::apply_bpm_ablation(acq, true);
     acq.cfo.refit_skip_rad = (o.cfo_refit == "always" || o.cfo_refit == "legacy")
         ? 0.0
         : o.cfo_refit_skip_rad;

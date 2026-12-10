@@ -94,13 +94,6 @@ struct CirConfig {
 };
 
 struct DecodeConfig {
-    bool bpm_known_hop = false;
-    bool bpm_joint_ml = false;
-    bool bpm_terminated_viterbi = false;
-    bool bpm_ddpll = false;
-    bool phr_phase_refine = false;
-    double bpm_refine_prod_gate = 0.997;
-    double bpm_refine_phase_gate = 0.90;
     bool stop_after_sfd = false;
     bool stop_after_cir = false;
 };
@@ -116,14 +109,6 @@ struct DemodConfig {
     DecodeConfig decode{};
 
     static DemodConfig Default() { return DemodConfig{}; }
-
-    static DemodConfig ReferenceMatlabDefault(
-        openuwb::hrp::HrpFrameParams frame_params = {})
-    {
-        DemodConfig cfg;
-        cfg.frame = std::move(frame_params);
-        return cfg;
-    }
 
     static DemodConfig RealtimeFastDefault(
         openuwb::hrp::HrpFrameParams frame_params = {})

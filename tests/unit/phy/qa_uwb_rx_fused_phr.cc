@@ -991,15 +991,12 @@ struct PolFlipRun {
     size_t phr_metrics_size = 0;
 };
 
-PolFlipRun neg_polarity_run(const Packet& packet, bool joint_ml)
+PolFlipRun neg_polarity_run(const Packet& packet)
 {
     openuwb::hrp::rx::DemodConfig profile = openuwb::hrp::rx::DemodConfig::Default();
     profile.frame.code_index = 9;
     profile.timing.search_margin = 256;
     profile.timing.coarse_stride = 1;
-    profile.decode.bpm_known_hop = true;
-    profile.decode.bpm_joint_ml = joint_ml;
-    profile.decode.bpm_terminated_viterbi = true;
 
     PolFlipRun run;
     openuwb::hrp::rx::DemodScratch scratch;
@@ -1024,8 +1021,7 @@ PolFlipRun neg_polarity_run(const Packet& packet, bool joint_ml)
         v = -v;
 
     // The fused PHR decisions are the ones the PHR stage decoded; only the
-    // payload side observes the flipped polarity here (see the reachability
-    // note in the task report).
+    // payload side observes the flipped polarity here.
     run.ok = openuwb::hrp::rx::stage_payload_fused_cmf(
         packet.iq.data(), packet.iq.size(), profile, run.res.timing,
         run.res.cir, scratch.soft_chips, flipped, run.res.phr, run.out,
@@ -1041,7 +1037,7 @@ BOOST_AUTO_TEST_CASE(fused_payload_neg_polarity_retry_recovers)
 {
     Packet packet(127, 9);
 
-    const PolFlipRun retry = neg_polarity_run(packet, /*joint_ml=*/true);
+    const PolFlipRun retry = neg_polarity_run(packet);
     BOOST_REQUIRE_EQUAL(int(retry.res.status),
                         int(openuwb::hrp::rx::DemodStatus::Success));
     BOOST_REQUIRE(retry.res.payload.fcs_pass);
@@ -1058,17 +1054,6 @@ BOOST_AUTO_TEST_CASE(fused_payload_neg_polarity_retry_recovers)
     BOOST_CHECK(retry.ok);
     BOOST_CHECK(retry.out.fcs_pass);
     BOOST_CHECK(retry.out.bytes == packet.wire);
-
-    // Control: identical flipped metrics, but the 2b retry is gated off.
-    const PolFlipRun control = neg_polarity_run(packet, /*joint_ml=*/false);
-    BOOST_REQUIRE_EQUAL(int(control.res.status),
-                        int(openuwb::hrp::rx::DemodStatus::Success));
-    BOOST_REQUIRE(control.res.payload.fcs_pass);
-    BOOST_TEST_MESSAGE("neg-pol control (joint_ml off): ok=" << control.ok
-                       << " fcs=" << control.out.fcs_pass
-                       << " bytes=" << control.out.bytes.size());
-    BOOST_CHECK(!control.ok);
-    BOOST_CHECK(!control.out.fcs_pass);
 }
 
 

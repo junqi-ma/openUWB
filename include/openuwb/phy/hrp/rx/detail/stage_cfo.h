@@ -342,17 +342,6 @@ inline std::pair<size_t, size_t> compute_sfd_search_range(
 namespace openuwb {
 namespace hrp { namespace rx {
 
-PhrPhaseRefineResult refine_phase_cfo_from_phr(
-    const std::complex<float>* phr_z_win,
-    size_t nsym,
-    const int8_t* phr_g1,
-    int8_t sfd_polarity,
-    std::complex<float> rot_init,
-    double phr_symbol_samples,
-    double phr_last_to_payload_samples,
-    float min_coherence = 0.65f,
-    double max_delta_w_rad = 2.5e-5);
-
 // Number of sub-sample phases in the fractional CIR template bank.
 
 // Build `phase_bins` CIR templates from `fir_taps`; the output is contiguous,

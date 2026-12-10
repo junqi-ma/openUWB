@@ -706,9 +706,17 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         // early return in stage_payload_fused_cmf() was taken.
         BOOST_REQUIRE(scratch.fused_phr.decisions_valid);
         BOOST_REQUIRE_EQUAL(scratch.fused_phr.g0.size(), size_t(21));
-        BOOST_REQUIRE_EQUAL(scratch.fused_phr.llr0.size(), size_t(21));
-        std::vector<int8_t> g0, g1;
-        rxfusion::decide_bpm(scratch.fused.metrics, g0, g1);
+        BOOST_REQUIRE(scratch.fused_phr.metrics2_valid);
+        BOOST_REQUIRE(scratch.fused.metrics2_valid);
+        const auto& m0 = scratch.fused.metrics2.m0;
+        const auto& m1 = scratch.fused.metrics2.m1;
+        const size_t nsym = m0.size();
+        std::vector<int8_t> g0(nsym), g1(nsym);
+        for (size_t s = 0; s < nsym; ++s) {
+            g0[s] = (std::abs(m0[s]) >= std::abs(m1[s])) ? 0 : 1;
+            const float best = (g0[s] == 0) ? m0[s] : m1[s];
+            g1[s] = (best < 0.0f) ? 1 : 0;
+        }
         openuwb::hrp::rx::PayloadResult hard;
         const size_t psdu_bits = static_cast<size_t>(r.phr.psdu_length) * 8;
         BOOST_REQUIRE(openuwb::hrp::rx::detail::decode_payload_hard(
@@ -721,14 +729,14 @@ BOOST_AUTO_TEST_CASE(fused_cmf_high_snr_psdu_matches_hard_baseline)
         BOOST_CHECK_EQUAL(hard.received_fcs, r.payload.received_fcs);
         BOOST_CHECK_EQUAL(hard.calculated_fcs, r.payload.calculated_fcs);
 
-        // The soft path on the same LLRs must agree byte-for-byte as well.
-        std::vector<int8_t> sg0, sg1;
-        std::vector<float> llr0, llr1;
-        rxfusion::decide_bpm_soft(scratch.fused.metrics, sg0, sg1, llr0, llr1);
+        // The M4 bi-orthogonal soft path on the same metrics must agree
+        // byte-for-byte as well.
         openuwb::hrp::rx::PayloadResult soft;
-        BOOST_REQUIRE(openuwb::hrp::rx::detail::decode_payload_soft(
-            scratch.fused_phr.llr0, scratch.fused_phr.llr1, llr0, llr1,
-            psdu_bits, soft));
+        BOOST_REQUIRE(openuwb::hrp::rx::detail::decode_payload_biorth_soft(
+            scratch.fused_phr.metrics2.m0.data(),
+            scratch.fused_phr.metrics2.m1.data(),
+            m0.data(), m1.data(), nsym, psdu_bits, soft, nullptr, nullptr,
+            /*terminated=*/true, /*enable_clip=*/true));
         BOOST_CHECK(soft.fcs_pass);
         BOOST_CHECK(soft.bytes == packet.wire);
     }
@@ -763,33 +771,33 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_llr_rescues_hard_viterbi_failure)
     size_t total_hard = 0, total_soft = 0, total_rescued = 0;
     const size_t kTrials = 200;
 
-    for (float sigma : { 0.60f, 0.70f, 0.80f, 0.90f, 1.00f, 1.10f }) {
+    for (float sigma : { 0.35f, 0.40f, 0.45f, 0.50f, 0.55f, 0.60f }) {
         size_t hard_ok = 0, soft_ok = 0, rescued = 0;
         for (size_t trial = 0; trial < kTrials; ++trial) {
-            std::vector<float> llr0(geom.n_enc_sym), llr1(geom.n_enc_sym);
+            std::vector<float> m0(geom.n_enc_sym), m1(geom.n_enc_sym);
             for (size_t s = 0; s < geom.n_enc_sym; ++s) {
-                llr0[s] = (mod_scratch.g0[s] ? -1.0f : 1.0f) + sigma * nd(rng);
-                llr1[s] = (mod_scratch.g1[s] ? -1.0f : 1.0f) + sigma * nd(rng);
+                const float pol = mod_scratch.g1[s] ? -1.0f : 1.0f;
+                m0[s] = (mod_scratch.g0[s] == 0 ? pol : 0.0f) + sigma * nd(rng);
+                m1[s] = (mod_scratch.g0[s] == 1 ? pol : 0.0f) + sigma * nd(rng);
             }
             std::vector<int8_t> h0(geom.n_enc_sym), h1(geom.n_enc_sym);
             for (size_t s = 0; s < geom.n_enc_sym; ++s) {
-                h0[s] = (llr0[s] >= 0.0f) ? 0 : 1;
-                h1[s] = (llr1[s] >= 0.0f) ? 0 : 1;
+                h0[s] = (std::abs(m0[s]) >= std::abs(m1[s])) ? 0 : 1;
+                const float best = (h0[s] == 0) ? m0[s] : m1[s];
+                h1[s] = (best < 0.0f) ? 1 : 0;
             }
             const std::vector<int8_t> h0p(h0.begin(), h0.begin() + 21);
             const std::vector<int8_t> h1p(h1.begin(), h1.begin() + 21);
             const std::vector<int8_t> h0d(h0.begin() + 21, h0.end());
             const std::vector<int8_t> h1d(h1.begin() + 21, h1.end());
-            const std::vector<float> l0p(llr0.begin(), llr0.begin() + 21);
-            const std::vector<float> l1p(llr1.begin(), llr1.begin() + 21);
-            const std::vector<float> l0d(llr0.begin() + 21, llr0.end());
-            const std::vector<float> l1d(llr1.begin() + 21, llr1.end());
 
             openuwb::hrp::rx::PayloadResult hard, soft;
             const bool hd = openuwb::hrp::rx::detail::decode_payload_hard(
                 h0p, h1p, h0d, h1d, psdu_bits, hard);
-            const bool sd = openuwb::hrp::rx::detail::decode_payload_soft(
-                l0p, l1p, l0d, l1d, psdu_bits, soft);
+            const bool sd = openuwb::hrp::rx::detail::decode_payload_biorth_soft(
+                m0.data(), m1.data(), m0.data() + 21, m1.data() + 21,
+                geom.nsym, psdu_bits, soft, nullptr, nullptr,
+                /*terminated=*/true, /*enable_clip=*/false);
             const bool hpass = hd && hard.fcs_pass;
             const bool spass = sd && soft.fcs_pass;
             hard_ok += hpass ? 1 : 0;
@@ -867,8 +875,14 @@ BOOST_AUTO_TEST_CASE(fused_cmf_soft_retry_decodes_without_stream_fallback)
                 scratch.fused_phr.g0.size() != 21)
                 continue;
 
-            std::vector<int8_t> g0, g1;
-            rxfusion::decide_bpm(scratch.fused.metrics, g0, g1);
+            const auto& ma = scratch.fused.metrics2.m0;
+            const auto& mb = scratch.fused.metrics2.m1;
+            std::vector<int8_t> g0(ma.size()), g1(ma.size());
+            for (size_t s = 0; s < ma.size(); ++s) {
+                g0[s] = (std::abs(ma[s]) >= std::abs(mb[s])) ? 0 : 1;
+                const float best = (g0[s] == 0) ? ma[s] : mb[s];
+                g1[s] = (best < 0.0f) ? 1 : 0;
+            }
             openuwb::hrp::rx::PayloadResult hard;
             const bool hd = openuwb::hrp::rx::detail::decode_payload_hard(
                 scratch.fused_phr.g0, scratch.fused_phr.g1, g0, g1,
@@ -919,20 +933,23 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
     const size_t total = geom.n_enc_sym;
     const size_t nsym = geom.nsym;
     const size_t psdu_bits = packet.wire.size() * 8;
-    std::vector<float> llr0p(21), llr1p(21), llr0(nsym), llr1(nsym);
+    std::vector<float> m0p(21), m1p(21), m0(nsym), m1(nsym);
     for (size_t s = 0; s < 21; ++s) {
-        llr0p[s] = mod_scratch.g0[s] ? -1.0f : 1.0f;
-        llr1p[s] = mod_scratch.g1[s] ? -1.0f : 1.0f;
+        const float pol = mod_scratch.g1[s] ? -1.0f : 1.0f;
+        m0p[s] = (mod_scratch.g0[s] == 0) ? pol : 0.0f;
+        m1p[s] = (mod_scratch.g0[s] == 1) ? pol : 0.0f;
     }
     for (size_t s = 0; s < nsym; ++s) {
-        llr0[s] = mod_scratch.g0[21 + s] ? -1.0f : 1.0f;
-        llr1[s] = mod_scratch.g1[21 + s] ? -1.0f : 1.0f;
+        const float pol = mod_scratch.g1[21 + s] ? -1.0f : 1.0f;
+        m0[s] = (mod_scratch.g0[21 + s] == 0) ? pol : 0.0f;
+        m1[s] = (mod_scratch.g0[21 + s] == 1) ? pol : 0.0f;
     }
 
-    // Perturb 6 isolated 2-symbol spans inside RS block 0 with low-confidence
-    // inverted LLRs: enough to force >4 decoded RS symbol errors in single-pass
-    // vitdec_cl3_soft() while keeping trellis Chase + RS erasure rescue within reach.
-    std::vector<float> mod0 = llr0, mod1 = llr1;
+    // Perturb 6 isolated 3-symbol spans inside RS block 0 with low-confidence
+    // inverted bi-orthogonal metrics: enough to force >4 decoded RS symbol
+    // errors in single-pass vitdec_cl3_biorth() while keeping rescue_payload_biorth()
+    // within reach.
+    std::vector<float> mod0 = m0, mod1 = m1;
     for (int k = 0; k < 6; ++k) {
         const size_t base = 30 + size_t(k) * 48;
         for (size_t d = 0; d < 3 && base + d < mod0.size(); ++d) {
@@ -941,14 +958,14 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
         }
     }
 
-    // Baseline single-pass soft Viterbi + hard RS must not pass FCS on this block.
+    // Baseline single-pass biorth Viterbi + hard RS must not pass FCS on this block.
     std::vector<float> j0(total), j1(total);
-    std::copy(llr0p.begin(), llr0p.end(), j0.begin());
-    std::copy(llr1p.begin(), llr1p.end(), j1.begin());
+    std::copy(m0p.begin(), m0p.end(), j0.begin());
+    std::copy(m1p.begin(), m1p.end(), j1.begin());
     std::copy(mod0.begin(), mod0.end(), j0.begin() + 21);
     std::copy(mod1.begin(), mod1.end(), j1.begin() + 21);
     std::vector<int8_t> sp_dec;
-    openuwb::hrp::rx::detail::vitdec_cl3_soft(j0.data(), j1.data(), total, sp_dec);
+    openuwb::hrp::rx::detail::vitdec_cl3_biorth(j0.data(), j1.data(), total, sp_dec, true);
     std::vector<int8_t> sp_cw(sp_dec.begin() + 19,
                               sp_dec.begin() + (total - 2));
     openuwb::hrp::rx::PayloadResult sp_pay;
@@ -956,26 +973,29 @@ BOOST_AUTO_TEST_CASE(fused_cmf_trellis_chase_and_rs_erasure_rescue)
         openuwb::hrp::rx::detail::finish_rs_crc_payload(sp_cw, psdu_bits, sp_pay);
     BOOST_CHECK(!(sp_rs_ok && sp_pay.fcs_pass));
 
-    // decode_payload_soft() must rescue the exact wire bytes via Step 2.
+    // decode_payload_biorth_soft() must rescue the exact wire bytes via rescue_payload_biorth().
     openuwb::hrp::rx::PayloadResult rescued;
-    BOOST_REQUIRE(openuwb::hrp::rx::detail::decode_payload_soft(
-        llr0p, llr1p, mod0, mod1, psdu_bits, rescued));
+    BOOST_REQUIRE(openuwb::hrp::rx::detail::decode_payload_biorth_soft(
+        m0p.data(), m1p.data(), mod0.data(), mod1.data(), nsym, psdu_bits,
+        rescued, nullptr, nullptr, /*terminated=*/true, /*enable_clip=*/false));
     BOOST_CHECK(rescued.fcs_pass);
     BOOST_CHECK(rescued.bytes == packet.wire);
 
-    // Pure-noise LLRs must produce zero false CRC passes.
+    // Pure-noise metrics must produce zero false CRC passes.
     std::mt19937 rng(20261117);
     std::normal_distribution<float> nd(0.0f, 1.0f);
-    std::vector<float> nl0p(21), nl1p(21), nl0(nsym), nl1(nsym);
+    std::vector<float> nm0p(21), nm1p(21), nm0(nsym), nm1(nsym);
     size_t false_crc = 0;
     for (int trial = 0; trial < 100; ++trial) {
-        for (float& x : nl0p) x = nd(rng);
-        for (float& x : nl1p) x = nd(rng);
-        for (float& x : nl0) x = nd(rng);
-        for (float& x : nl1) x = nd(rng);
+        for (float& x : nm0p) x = nd(rng);
+        for (float& x : nm1p) x = nd(rng);
+        for (float& x : nm0) x = nd(rng);
+        for (float& x : nm1) x = nd(rng);
         openuwb::hrp::rx::PayloadResult nres;
-        if (openuwb::hrp::rx::detail::decode_payload_soft(
-                nl0p, nl1p, nl0, nl1, psdu_bits, nres) &&
+        if (openuwb::hrp::rx::detail::decode_payload_biorth_soft(
+                nm0p.data(), nm1p.data(), nm0.data(), nm1.data(), nsym,
+                psdu_bits, nres, nullptr, nullptr, /*terminated=*/true,
+                /*enable_clip=*/true) &&
             nres.fcs_pass) {
             ++false_crc;
         }

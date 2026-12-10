@@ -187,295 +187,6 @@ bool decode_payload_hard(const std::vector<int8_t>& g0p,
     return finish_rs_crc_payload(rs_cw, psdu_bits, out, sub, ws);
 }
 
-bool rescue_payload_soft(const float* llr0,
-                         const float* llr1,
-                         size_t total,
-                         size_t psdu_bits,
-                         const Cl3TrellisTrace& tr,
-                         PayloadResult& out,
-                         PayloadSubTimers* /*sub*/)
-{
-    if (psdu_bits == 0 || (psdu_bits % 8) != 0)
-        return false;
-    if (tr.bits.size() < total)
-        return false;
-    const size_t num_blocks = (psdu_bits + 329) / 330;
-    struct BlockCands {
-        std::vector<std::array<int8_t, 330>> cands;
-    };
-    std::vector<BlockCands> bc(num_blocks);
-    // Per-block geometry, hoisted so both phases can extract a codeword.
-    std::vector<size_t> blk_data_start(num_blocks, 0);
-    std::vector<size_t> blk_coded_start(num_blocks, 0);
-    std::vector<size_t> blk_this_data(num_blocks, 0);
-    std::vector<size_t> blk_this_coded(num_blocks, 0);
-    std::vector<uint8_t> need_flips(num_blocks, 0);
-    {
-        size_t coded_off = 0;
-        size_t data_off = 0;
-        for (size_t b = 0; b < num_blocks; ++b) {
-            const size_t this_data = std::min<size_t>(330, psdu_bits - data_off);
-            const size_t this_coded = this_data + 48;
-            if (19 + coded_off + this_coded > total)
-                return false;
-            blk_data_start[b] = 330 - this_data;
-            blk_coded_start[b] = 19 + coded_off;
-            blk_this_data[b] = this_data;
-            blk_this_coded[b] = this_coded;
-            coded_off += this_coded;
-            data_off += this_data;
-        }
-    }
-
-    auto extract_block = [&](size_t b, const std::vector<int8_t>& dec,
-                             int8_t* block378) {
-        expand_rs_codeword(dec.data() + blk_coded_start[b], blk_this_data[b], block378);
-    };
-    auto try_append = [&](size_t b, const std::array<int8_t, 330>& cand) {
-        for (const auto& ex : bc[b].cands)
-            if (ex == cand)
-                return;
-        bc[b].cands.push_back(cand);
-    };
-
-    // ---- Phase 1: RS only (no Trellis-Chase) ------------------------------
-    for (size_t b = 0; b < num_blocks; ++b) {
-        int8_t blk[378];
-        std::array<int8_t, 330> d330{};
-        extract_block(b, tr.bits, blk);
-        if (rs_decode_block(blk, d330.data())) {
-            bc[b].cands.push_back(d330);
-            continue;
-        }
-        need_flips[b] = 1;
-        // Rank the RS symbols (6 bits each) by their least-reliable bit and
-        // erase the worst 2/4/6/8.  `data_start`-relative bits that fall in the
-        // 48 parity bits map to the parity region of the codeword.
-        const size_t data_start = blk_data_start[b];
-        const size_t this_data = blk_this_data[b];
-        const size_t t_b = blk_coded_start[b];
-        struct SymRel {
-            int sym;
-            float min_m;
-        };
-        std::vector<SymRel> srel;
-        const int first_sym = static_cast<int>(data_start / 6);
-        for (int sy = first_sym; sy < 63; ++sy) {
-            float mm = 1e30f;
-            for (int bit = 0; bit < 6; ++bit) {
-                const size_t pos = static_cast<size_t>(sy * 6 + bit);
-                size_t vt = 0;
-                if (pos >= data_start && pos < 330)
-                    vt = t_b + (pos - data_start);
-                else if (pos >= 330)
-                    vt = t_b + this_data + (pos - 330);
-                else
-                    continue;
-                mm = std::min(mm, tr.margins[vt]);
-            }
-            srel.push_back({ sy, mm });
-        }
-        std::sort(srel.begin(), srel.end(),
-                  [](const SymRel& a, const SymRel& c) {
-                      return a.min_m < c.min_m;
-                  });
-        for (int v : { 2, 4, 6, 8 }) {
-            if (static_cast<int>(srel.size()) < v)
-                break;
-            int ep[8];
-            for (int k = 0; k < v; ++k)
-                ep[k] = srel[k].sym;
-            if (rs_decode_block_erasures(blk, ep, v, d330.data())) {
-                try_append(b, d330);
-                break;
-            }
-        }
-    }
-
-    std::vector<size_t> idx(num_blocks, 0);
-    std::vector<int8_t> psdu_out(psdu_bits);
-    std::vector<uint8_t> bytes(psdu_bits / 8);
-    // Combined-candidate CRC search.  Returns true and fills `out` on a match.
-    auto combine_and_crc = [&](size_t max_iter) -> bool {
-        std::fill(idx.begin(), idx.end(), 0);
-        size_t iter = 0;
-        while (iter < max_iter) {
-            size_t doff = 0;
-            for (size_t b = 0; b < num_blocks; ++b) {
-                const size_t this_data = blk_this_data[b];
-                const size_t data_start = blk_data_start[b];
-                const auto& c = bc[b].cands[idx[b]];
-                for (size_t i = 0; i < this_data; ++i)
-                    psdu_out[doff + i] = c[data_start + i];
-                doff += this_data;
-            }
-            pack_psdu_bytes(psdu_out, bytes);
-            uint16_t calculated = 0, received = 0;
-            if (check_psdu_fcs(bytes, calculated, received)) {
-                out = PayloadResult{};
-                out.ok = true;
-                out.fcs_pass = true;
-                out.bytes = bytes;
-                out.bits.assign(psdu_out.begin(), psdu_out.end());
-                out.calculated_fcs = calculated;
-                out.received_fcs = received;
-                return true;
-            }
-            ++iter;
-            size_t pos = num_blocks;
-            while (pos-- > 0) {
-                if (++idx[pos] < bc[pos].cands.size())
-                    break;
-                idx[pos] = 0;
-            }
-            if (pos == static_cast<size_t>(-1))
-                break;
-        }
-        return false;
-    };
-
-    bool all_have_cands = true;
-    for (size_t b = 0; b < num_blocks; ++b)
-        if (bc[b].cands.empty())
-            all_have_cands = false;
-    if (all_have_cands && combine_and_crc(64))
-        return true;
-
-    // ---- Phase 2: local Trellis-Chase on the still-failing blocks ---------
-    std::vector<int8_t> work_bits;
-    for (size_t b = 0; b < num_blocks; ++b) {
-        if (!need_flips[b])
-            continue;
-        int8_t blk[378];
-        std::array<int8_t, 330> d330{};
-        const size_t t_b = blk_coded_start[b];
-        const size_t t_e = t_b + blk_this_coded[b];
-        struct StepM {
-            size_t t;
-            float m;
-        };
-        std::vector<StepM> sm;
-        sm.reserve(blk_this_coded[b]);
-        for (size_t t = t_b; t < t_e; ++t)
-            sm.push_back({ t, tr.margins[t] });
-        std::sort(sm.begin(), sm.end(),
-                  [](const StepM& a, const StepM& c) { return a.m < c.m; });
-        std::vector<size_t> weak;
-        for (const auto& s : sm) {
-            bool near = false;
-            for (size_t w : weak) {
-                if (std::llabs(static_cast<int64_t>(s.t) -
-                               static_cast<int64_t>(w)) < 3) {
-                    near = true;
-                    break;
-                }
-            }
-            if (!near) {
-                weak.push_back(s.t);
-                if (weak.size() >= 6)
-                    break;
-            }
-        }
-        if (work_bits.empty())
-            work_bits = tr.bits;
-        for (size_t i = 0; i < weak.size() && bc[b].cands.size() < 4; ++i) {
-            const size_t t = weak[i];
-            const size_t lo = (t > 12) ? (t - 12) : 0;
-            const size_t hi = std::min(total, t + 13);
-            std::copy(tr.bits.begin() + lo, tr.bits.begin() + hi,
-                      work_bits.begin() + lo);
-            const uint8_t fu = tr.lose_u[t];
-            local_cl3_trellis_flip(llr0, llr1, lo, hi, tr.states[lo],
-                                   tr.states[hi], &t, &fu, 1, work_bits);
-            extract_block(b, work_bits, blk);
-            if (rs_decode_block(blk, d330.data()))
-                try_append(b, d330);
-        }
-        for (size_t i = 0; i < weak.size() && bc[b].cands.size() < 4; ++i) {
-            for (size_t j = i + 1;
-                 j < weak.size() && bc[b].cands.size() < 4; ++j) {
-                const size_t t0 = std::min(weak[i], weak[j]);
-                const size_t t1 = std::max(weak[i], weak[j]);
-                const size_t lo = (t0 > 12) ? (t0 - 12) : 0;
-                const size_t hi = std::min(total, t1 + 13);
-                std::copy(tr.bits.begin() + lo, tr.bits.begin() + hi,
-                          work_bits.begin() + lo);
-                const size_t ft[2] = { t0, t1 };
-                const uint8_t fu[2] = { tr.lose_u[t0], tr.lose_u[t1] };
-                local_cl3_trellis_flip(llr0, llr1, lo, hi, tr.states[lo],
-                                       tr.states[hi], ft, fu, 2, work_bits);
-                extract_block(b, work_bits, blk);
-                if (rs_decode_block(blk, d330.data()))
-                    try_append(b, d330);
-            }
-        }
-        if (bc[b].cands.empty())
-            return false;
-    }
-
-    if (combine_and_crc(64))
-        return true;
-    return false;
-}
-
-bool decode_payload_soft(const std::vector<float>& llr0p,
-                         const std::vector<float>& llr1p,
-                         const std::vector<float>& llr0,
-                         const std::vector<float>& llr1,
-                         size_t psdu_bits,
-                         PayloadResult& out,
-                         PayloadSubTimers* sub,
-                         PayloadDecodeWorkspace* ws)
-{
-    PayloadSubTimer sub_guard(sub);
-    out = PayloadResult{};
-    if (llr0p.size() != 21 || llr1p.size() != 21 || llr0.empty() ||
-        llr0.size() != llr1.size())
-        return false;
-
-    const size_t total = 21 + llr0.size();
-    std::vector<float> local_llr0j, local_llr1j;
-    std::vector<float>& llr0j = ws ? ws->llr0_joint : local_llr0j;
-    std::vector<float>& llr1j = ws ? ws->llr1_joint : local_llr1j;
-    llr0j.resize(total);
-    llr1j.resize(total);
-    for (size_t s = 0; s < 21; ++s) {
-        llr0j[s] = llr0p[s];
-        llr1j[s] = llr1p[s];
-    }
-    for (size_t s = 0; s < llr0.size(); ++s) {
-        llr0j[s + 21] = llr0[s];
-        llr1j[s + 21] = llr1[s];
-    }
-    Cl3TrellisTrace tr;
-    const auto t_vit = std::chrono::steady_clock::now();
-    // One tracing Viterbi serves both the first attempt and the rescue.  The
-    // rescue needs the per-step path-metric margins, and recomputing them with
-    // a second full-length pass was pure duplication: `tr.bits` is bit-identical
-    // to what vitdec_cl3_soft() produces (same state/back-pointer updates).
-    vitdec_cl3_soft_trace(llr0j.data(), llr1j.data(), total, tr);
-    if (sub)
-        sub->viterbi_us += payload_elapsed_us(t_vit);
-    if (tr.bits.size() < total)
-        return false;
-
-    std::vector<int8_t> local_rs_cw;
-    std::vector<int8_t>& rs_cw = ws ? ws->rs_cw : local_rs_cw;
-    rs_cw.assign(tr.bits.begin() + 19, tr.bits.begin() + (total - 2));
-    if (rs_cw.size() != llr0.size())
-        return false;
-    if (finish_rs_crc_payload(rs_cw, psdu_bits, out, sub, ws) && out.fcs_pass)
-        return true;
-
-    PayloadResult rescued;
-    if (rescue_payload_soft(llr0j.data(), llr1j.data(), total, psdu_bits, tr,
-                            rescued, sub)) {
-        out = std::move(rescued);
-        return true;
-    }
-    return out.ok;
-}
-
 bool rescue_payload_biorth(const float* m0,
                            const float* m1,
                            size_t total,
@@ -485,20 +196,38 @@ bool rescue_payload_biorth(const float* m0,
                            PayloadSubTimers* sub)
 {
     (void)sub;
+    constexpr size_t kMaxRescueBlocks = 8;
+    constexpr size_t kMaxBlockCands = 4;
+    constexpr int kMaxRsSymbols = 63;
+    constexpr size_t kMaxBlockCoded = 378;
+    constexpr size_t kMaxWeakSteps = 6;
+
     if (psdu_bits == 0 || (psdu_bits % 8) != 0)
         return false;
     if (tr.bits.size() < total)
         return false;
     const size_t num_blocks = (psdu_bits + 329) / 330;
+    if (num_blocks == 0 || num_blocks > kMaxRescueBlocks)
+        return false;
+
     struct BlockCands {
-        std::vector<std::array<int8_t, 330>> cands;
+        std::array<int8_t, 330> cands[kMaxBlockCands];
+        size_t count = 0;
     };
-    std::vector<BlockCands> bc(num_blocks);
-    std::vector<size_t> blk_data_start(num_blocks, 0);
-    std::vector<size_t> blk_coded_start(num_blocks, 0);
-    std::vector<size_t> blk_this_data(num_blocks, 0);
-    std::vector<size_t> blk_this_coded(num_blocks, 0);
-    std::vector<uint8_t> need_flips(num_blocks, 0);
+    struct SymRel {
+        int sym;
+        float min_m;
+    };
+
+    BlockCands bc[kMaxRescueBlocks];
+    size_t blk_data_start[kMaxRescueBlocks]{};
+    size_t blk_coded_start[kMaxRescueBlocks]{};
+    size_t blk_this_data[kMaxRescueBlocks]{};
+    size_t blk_this_coded[kMaxRescueBlocks]{};
+    uint8_t need_flips[kMaxRescueBlocks]{};
+    SymRel blk_srel[kMaxRescueBlocks][kMaxRsSymbols];
+    int blk_nsrel[kMaxRescueBlocks]{};
+
     {
         size_t coded_off = 0;
         size_t data_off = 0;
@@ -521,10 +250,11 @@ bool rescue_payload_biorth(const float* m0,
         expand_rs_codeword(dec.data() + blk_coded_start[b], blk_this_data[b], block378);
     };
     auto try_append = [&](size_t b, const std::array<int8_t, 330>& cand) {
-        for (const auto& ex : bc[b].cands)
-            if (ex == cand)
+        for (size_t i = 0; i < bc[b].count; ++i)
+            if (bc[b].cands[i] == cand)
                 return;
-        bc[b].cands.push_back(cand);
+        if (bc[b].count < kMaxBlockCands)
+            bc[b].cands[bc[b].count++] = cand;
     };
 
     // ---- Phase 1: RS only (no Trellis-Chase) ------------------------------
@@ -533,20 +263,17 @@ bool rescue_payload_biorth(const float* m0,
         std::array<int8_t, 330> d330{};
         extract_block(b, tr.bits, blk);
         if (rs_decode_block(blk, d330.data())) {
-            bc[b].cands.push_back(d330);
+            try_append(b, d330);
             continue;
         }
         need_flips[b] = 1;
         const size_t data_start = blk_data_start[b];
         const size_t this_data = blk_this_data[b];
         const size_t t_b = blk_coded_start[b];
-        struct SymRel {
-            int sym;
-            float min_m;
-        };
-        std::vector<SymRel> srel;
+        SymRel* srel = blk_srel[b];
+        int nsrel = 0;
         const int first_sym = static_cast<int>(data_start / 6);
-        for (int sy = first_sym; sy < 63; ++sy) {
+        for (int sy = first_sym; sy < kMaxRsSymbols; ++sy) {
             float mm = 1e30f;
             for (int bit = 0; bit < 6; ++bit) {
                 const size_t pos = static_cast<size_t>(sy * 6 + bit);
@@ -559,14 +286,15 @@ bool rescue_payload_biorth(const float* m0,
                     continue;
                 mm = std::min(mm, tr.margins[vt]);
             }
-            srel.push_back({ sy, mm });
+            srel[nsrel++] = { sy, mm };
         }
-        std::sort(srel.begin(), srel.end(),
+        std::sort(srel, srel + nsrel,
                   [](const SymRel& a, const SymRel& c) {
                       return a.min_m < c.min_m;
                   });
+        blk_nsrel[b] = nsrel;
         for (int v : { 2, 4, 6, 8 }) {
-            if (static_cast<int>(srel.size()) < v)
+            if (nsrel < v)
                 break;
             int ep[8];
             for (int k = 0; k < v; ++k)
@@ -578,11 +306,12 @@ bool rescue_payload_biorth(const float* m0,
         }
     }
 
-    std::vector<size_t> idx(num_blocks, 0);
-    std::vector<int8_t> psdu_out(psdu_bits);
-    std::vector<uint8_t> bytes(psdu_bits / 8);
+    size_t idx[kMaxRescueBlocks]{};
+    int8_t psdu_out[kMaxRescueBlocks * 330];
+    uint8_t bytes[(kMaxRescueBlocks * 330) / 8];
+    const size_t nbytes = psdu_bits / 8;
     auto combine_and_crc = [&](size_t max_iter) -> bool {
-        std::fill(idx.begin(), idx.end(), 0);
+        std::fill(idx, idx + num_blocks, size_t{ 0 });
         size_t iter = 0;
         while (iter < max_iter) {
             size_t doff = 0;
@@ -594,22 +323,32 @@ bool rescue_payload_biorth(const float* m0,
                     psdu_out[doff + i] = c[data_start + i];
                 doff += this_data;
             }
-            pack_psdu_bytes(psdu_out, bytes);
-            uint16_t calculated = 0, received = 0;
-            if (check_psdu_fcs(bytes, calculated, received)) {
-                out = PayloadResult{};
-                out.ok = true;
-                out.fcs_pass = true;
-                out.bytes = bytes;
-                out.bits.assign(psdu_out.begin(), psdu_out.end());
-                out.calculated_fcs = calculated;
-                out.received_fcs = received;
-                return true;
+            for (size_t i = 0; i < nbytes; ++i) {
+                uint8_t byte_val = 0;
+                for (int bit = 0; bit < 8; ++bit)
+                    byte_val |= static_cast<uint8_t>(psdu_out[8 * i + bit]) << bit;
+                bytes[i] = byte_val;
+            }
+            if (nbytes >= 2) {
+                const uint16_t calculated = crc16_802154(bytes, nbytes - 2);
+                const uint16_t received =
+                    static_cast<uint16_t>(bytes[nbytes - 2]) |
+                    (static_cast<uint16_t>(bytes[nbytes - 1]) << 8);
+                if (received == calculated) {
+                    out = PayloadResult{};
+                    out.ok = true;
+                    out.fcs_pass = true;
+                    out.bytes.assign(bytes, bytes + nbytes);
+                    out.bits.assign(psdu_out, psdu_out + psdu_bits);
+                    out.calculated_fcs = calculated;
+                    out.received_fcs = received;
+                    return true;
+                }
             }
             ++iter;
             size_t pos = num_blocks;
             while (pos-- > 0) {
-                if (++idx[pos] < bc[pos].cands.size())
+                if (++idx[pos] < bc[pos].count)
                     break;
                 idx[pos] = 0;
             }
@@ -621,7 +360,7 @@ bool rescue_payload_biorth(const float* m0,
 
     bool all_have_cands = true;
     for (size_t b = 0; b < num_blocks; ++b)
-        if (bc[b].cands.empty())
+        if (bc[b].count == 0)
             all_have_cands = false;
     if (all_have_cands && combine_and_crc(64))
         return true;
@@ -637,51 +376,16 @@ bool rescue_payload_biorth(const float* m0,
         const size_t t_e = t_b + blk_this_coded[b];
         const size_t data_start = blk_data_start[b];
         const size_t this_data = blk_this_data[b];
-        // Same per-RS-symbol reliability ranking as Phase 1 (least-reliable
-        // bit margin per 6-bit symbol), recomputed here because the Phase 1
-        // table is scoped to its loop body.
-        struct SymRel {
-            int sym;
-            float min_m;
-        };
-        // Fixed-capacity stack table: no heap traffic is added on the failure
-        // path (max 63 RS symbols).
-        SymRel srel[63];
-        int nsrel = 0;
-        {
-            const int first_sym = static_cast<int>(data_start / 6);
-            for (int sy = first_sym; sy < 63; ++sy) {
-                float mm = 1e30f;
-                for (int bit = 0; bit < 6; ++bit) {
-                    const size_t pos = static_cast<size_t>(sy * 6 + bit);
-                    size_t vt = 0;
-                    if (pos >= data_start && pos < 330)
-                        vt = t_b + (pos - data_start);
-                    else if (pos >= 330)
-                        vt = t_b + this_data + (pos - 330);
-                    else
-                        continue;
-                    mm = std::min(mm, tr.margins[vt]);
-                }
-                srel[nsrel++] = { sy, mm };
-            }
-            std::sort(srel, srel + nsrel,
-                      [](const SymRel& a, const SymRel& c) {
-                          return a.min_m < c.min_m;
-                      });
-        }
-        // Re-decode the block after one local Trellis-Chase flip.  The plain RS
-        // path stays first; on failure (and only while this block still has
-        // candidate room) retry with a joint RS erasure decode that erases the
-        // four weakest RS symbols *outside* the flipped window [lo, hi), then
-        // the two weakest.  High-SNR packets never reach this loop.
+        const SymRel* srel = blk_srel[b];
+        const int nsrel = blk_nsrel[b];
+
         auto try_flip_candidate = [&](size_t lo, size_t hi) {
             extract_block(b, work_bits, blk);
             if (rs_decode_block(blk, d330.data())) {
                 try_append(b, d330);
                 return;
             }
-            if (bc[b].cands.size() >= 4)
+            if (bc[b].count >= kMaxBlockCands)
                 return;
             int ep[4];
             int nev = 0;
@@ -718,31 +422,33 @@ bool rescue_payload_biorth(const float* m0,
             size_t t;
             float m;
         };
-        std::vector<StepM> sm;
-        sm.reserve(blk_this_coded[b]);
-        for (size_t t = t_b; t < t_e; ++t)
-            sm.push_back({ t, tr.margins[t] });
-        std::sort(sm.begin(), sm.end(),
+        StepM sm[kMaxBlockCoded];
+        size_t nsm = 0;
+        for (size_t t = t_b; t < t_e && nsm < kMaxBlockCoded; ++t)
+            sm[nsm++] = { t, tr.margins[t] };
+        std::sort(sm, sm + nsm,
                   [](const StepM& a, const StepM& c) { return a.m < c.m; });
-        std::vector<size_t> weak;
-        for (const auto& s : sm) {
+        size_t weak[kMaxWeakSteps];
+        size_t nweak = 0;
+        for (size_t si = 0; si < nsm; ++si) {
+            const StepM& s = sm[si];
             bool near = false;
-            for (size_t w : weak) {
+            for (size_t wi = 0; wi < nweak; ++wi) {
                 if (std::llabs(static_cast<int64_t>(s.t) -
-                               static_cast<int64_t>(w)) < 3) {
+                               static_cast<int64_t>(weak[wi])) < 3) {
                     near = true;
                     break;
                 }
             }
             if (!near) {
-                weak.push_back(s.t);
-                if (weak.size() >= 6)
+                weak[nweak++] = s.t;
+                if (nweak >= kMaxWeakSteps)
                     break;
             }
         }
         if (work_bits.empty())
             work_bits = tr.bits;
-        for (size_t i = 0; i < weak.size() && bc[b].cands.size() < 4; ++i) {
+        for (size_t i = 0; i < nweak && bc[b].count < kMaxBlockCands; ++i) {
             const size_t t = weak[i];
             const size_t lo = (t > 12) ? (t - 12) : 0;
             const size_t hi = std::min(total, t + 13);
@@ -753,9 +459,9 @@ bool rescue_payload_biorth(const float* m0,
                                           tr.states[hi], &t, &fu, 1, work_bits);
             try_flip_candidate(lo, hi);
         }
-        for (size_t i = 0; i < weak.size() && bc[b].cands.size() < 4; ++i) {
+        for (size_t i = 0; i < nweak && bc[b].count < kMaxBlockCands; ++i) {
             for (size_t j = i + 1;
-                 j < weak.size() && bc[b].cands.size() < 4; ++j) {
+                 j < nweak && bc[b].count < kMaxBlockCands; ++j) {
                 const size_t t0 = std::min(weak[i], weak[j]);
                 const size_t t1 = std::max(weak[i], weak[j]);
                 const size_t lo = (t0 > 12) ? (t0 - 12) : 0;
@@ -770,7 +476,7 @@ bool rescue_payload_biorth(const float* m0,
                 try_flip_candidate(lo, hi);
             }
         }
-        if (bc[b].cands.empty())
+        if (bc[b].count == 0)
             return false;
     }
 

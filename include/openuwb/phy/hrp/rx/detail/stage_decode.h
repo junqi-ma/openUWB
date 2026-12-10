@@ -399,47 +399,6 @@ bool rs_decode_block_erasures(const int8_t* coded378,
                               int v,
                               int8_t* data330);
 
-// Failure-path-only per-RS-block rescue.  Two phases, ordered so the cheapest
-// candidate generator runs first:
-//
-//   Phase 1 (zero Viterbi cost): every block whose trellis-decoded codeword
-//   fails RS gets up to four RS(63,55) errors-and-erasures attempts (v = 2, 4,
-//   6, 8) built from the eight least-reliable RS symbols of that block.  If
-//   every block produced at least one candidate, one combined CRC-16 check
-//   decides the packet immediately -- the 21 local Trellis-Chase re-decodes
-//   are then never run.
-//
-//   Phase 2 (only if phase 1 could not close the frame): 6 single and 15 pair
-//   local trellis flips on the weakest merges of each still-failing block.
-//
-// Only a full-frame CRC-16 match is accepted.  Never invoked when standard soft
-// Viterbi + RS/CRC already passes.
-//
-// `tr` is the caller's single soft-Viterbi trace: passing it in removes the
-// second full-length Viterbi pass this function used to run itself.
-bool rescue_payload_soft(const float* llr0,
-                         const float* llr1,
-                         size_t total,
-                         size_t psdu_bits,
-                         const Cl3TrellisTrace& tr,
-                         PayloadResult& out,
-                         PayloadSubTimers* sub = nullptr);
-
-// Soft-decision twin of decode_payload_hard(): the same joint [21 PHR | payload]
-// symbol stream, but each of the two coded bits arrives as an LLR (positive
-// favours bit 0, the bprf_demod_soft()/rxfusion::decide_bpm_soft() convention)
-// instead of a hard bit.  Everything after the Viterbi is the shared
-// finish_rs_crc_payload(), so the RS/CRC/FCS contract cannot diverge, and the
-// diagnostic buckets are the same (viterbi_us / rs_us / crc_us).
-bool decode_payload_soft(const std::vector<float>& llr0p,
-                         const std::vector<float>& llr1p,
-                         const std::vector<float>& llr0,
-                         const std::vector<float>& llr1,
-                         size_t psdu_bits,
-                         PayloadResult& out,
-                         PayloadSubTimers* sub = nullptr,
-                         PayloadDecodeWorkspace* ws = nullptr);
-
 // ===========================================================================
 // Joint bi-orthogonal ML CL-3 decoding (Wave 1 / JOINT-ML-VITERBI).
 //

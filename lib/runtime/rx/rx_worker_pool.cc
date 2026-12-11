@@ -394,23 +394,6 @@ bool PacketWorkerPool::wait_drained_or_timeout(
     return pool_.wait_drained_or_timeout(timeout);
 }
 
-bool PacketWorkerPool::submit(
-    const PacketRequest& req, size_t count,
-    const std::vector<std::complex<int16_t>>& ring)
-{
-    return pool_.submit([&](RingJob& job) {
-        static_cast<PacketRequest&>(job) = req;
-        job.count = std::min(count, cfg_.window_capacity);
-        job.ready = std::chrono::steady_clock::now();
-        if (job.count > 0 && !ring.empty()) {
-            const size_t mask = ring.size() - 1;
-            const size_t offset = static_cast<size_t>(req.window_start) & mask;
-            copy_ring_window(ring.data(), ring.size(), offset, job.iq.data(),
-                             job.count);
-        }
-    });
-}
-
 bool PacketWorkerPool::submit_zero_copy(
     const PacketRequest& req, size_t count, const MirroredSc16Ring& ring,
     int64_t written_samples)
@@ -421,6 +404,7 @@ bool PacketWorkerPool::submit_zero_copy(
     const uint64_t age = static_cast<uint64_t>(written_samples) -
                          static_cast<uint64_t>(req.window_start);
     return pool_.submit([&](RingJob& job) {
+        job.ring_view = nullptr;
         static_cast<PacketRequest&>(job) = req;
         job.count = count;
         job.ready = steady_clock::now();

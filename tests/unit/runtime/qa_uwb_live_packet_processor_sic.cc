@@ -628,6 +628,8 @@ BOOST_AUTO_TEST_CASE(long_sfd_prefix_and_rebased_cir_continuation)
     BOOST_REQUIRE(decoded_ok(direct));
     require_same_decode(direct, continued);
     BOOST_CHECK(continued.payload.bytes == packet.wire);
+    BOOST_CHECK_EQUAL(continued.sfd_initial_predicted_sample,
+                      direct.sfd_initial_predicted_sample);
     BOOST_CHECK_EQUAL(continued.sfd_bootstrap_detected_sample,
                       direct.sfd_bootstrap_detected_sample);
     BOOST_CHECK_EQUAL(continued.cfo.fit_first_peak_sample,
@@ -635,6 +637,9 @@ BOOST_AUTO_TEST_CASE(long_sfd_prefix_and_rebased_cir_continuation)
     BOOST_CHECK_EQUAL(continued.ns_sfd.metric, direct.ns_sfd.metric);
     BOOST_CHECK_EQUAL(continued.cir.soft_fir_computed_chips, 32 * 508 + 17);
     BOOST_CHECK_EQUAL(continued.stage_cfo_rotation_passes, 0u);
+    BOOST_CHECK_EQUAL(continued.cfo_refit_action, 0u);
+    BOOST_CHECK_EQUAL(continued.cfo_refit_peaks, 0u);
+    BOOST_CHECK_EQUAL(continued.cfo_refit_span_samples, 0u);
 
     const auto invalid = demodulate_burst_from_cir(work.data(), work.size(),
         full, origin, DemodResult{}, workspace);

@@ -608,20 +608,6 @@ size_t full_frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
     return n_chips;
 }
 
-size_t sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
-{
-    const size_t n_preamble =
-        (profile.frame.sync_repetitions + std::max<size_t>(
-            kSfdSymbols, openuwb::hrp::GetSfdSequenceView(
-                profile.frame.sfd_mode.c_str()).size)) * openuwb::hrp::kHrpChipsPerSymbol;
-    const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    size_t budget = static_cast<size_t>(
-        std::ceil(static_cast<double>(n_preamble + n_phr_head) *
-                  kLegacyBudgetFactor));
-    const size_t cap = full_frame_chip_budget(profile);
-    return std::min(budget, cap);
-}
-
 size_t ns_sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
 {
     const size_t expected =
@@ -652,29 +638,29 @@ size_t frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile,
         wanted, static_cast<uint64_t>(cap)));
 }
 
-bool correlate_bpm_field(
-    const std::complex<float>* rx_raw,
-    size_t n,
-    const std::complex<float>* fir_taps,
-    size_t tap_count,
-    int64_t chip_start,
-    double samples_per_chip_actual,
-    const BpmFieldSpec& spec,
-    const int8_t* pn,
-    int8_t polarity,
-    std::complex<float> rot,
-    double cfo_w_rad,
-    const DdPllConfig& pll_cfg,
-    Metrics2& out,
-    BpmCorrelatorWorkspace& workspace,
-    Timings* timings,
-    bool write_complex,
-    const std::complex<float>* frac_cir_bank,
-    size_t frac_phase_bins,
-    const WorkSampleProvider* provider,
-    size_t full_tap_count,
-    size_t tap_offset)
+bool correlate_bpm_field(const BpmCorrelateRequest& req,
+                         Metrics2& out,
+                         BpmCorrelatorWorkspace& workspace,
+                         Timings* timings)
 {
+    const auto* rx_raw = req.rx_raw;
+    const size_t n = req.rx_size;
+    const auto* provider = req.provider;
+    const auto* fir_taps = req.cir.taps;
+    const size_t tap_count = req.cir.count;
+    const size_t full_tap_count = req.cir.full_count ? req.cir.full_count : tap_count;
+    const size_t tap_offset = req.cir.offset;
+    const auto* frac_cir_bank = req.cir.frac_cir_bank;
+    const size_t frac_phase_bins = req.cir.frac_phase_bins;
+    const int64_t chip_start = req.chip_start;
+    const double samples_per_chip_actual = req.samples_per_chip_actual;
+    const auto& spec = req.spec;
+    const auto* pn = req.pn;
+    const int8_t polarity = req.polarity;
+    const auto rot = req.rot;
+    const double cfo_w_rad = req.cfo_w_rad;
+    const auto& pll_cfg = req.pll_cfg;
+    const bool write_complex = req.write_complex;
     if (!rx_raw || !fir_taps || !pn)
         return false;
     if (polarity != 1 && polarity != -1)
@@ -684,8 +670,6 @@ bool correlate_bpm_field(
         return false;
     if (tap_count == 0 || tap_count > kMaxTapCount)
         return false;
-    if (full_tap_count == 0)
-        full_tap_count = tap_count;
     if (full_tap_count < tap_count || full_tap_count > kMaxTapCount ||
         tap_offset > full_tap_count - tap_count)
         return false;

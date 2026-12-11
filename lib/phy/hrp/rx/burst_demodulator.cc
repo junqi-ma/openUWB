@@ -133,24 +133,19 @@ bool run_prefix_cir_ns_sfd_and_phr(
             !res.cir.cir_filter_taps.empty() && workspace.softchip.prepared;
         if (supported) {
             ++workspace.telemetry.phr_bpm_attempts;
-            uint64_t phr_template_us = 0;
-            uint64_t phr_correlate_us = 0;
-            uint64_t phr_decode_us = 0;
-            uint64_t phr_decode_ns = 0;
-            size_t phr_symbols = 0;
+            BpmFieldMetrics metrics;
             const double cfo_w_rad =
                 2.0 * M_PI * res.cfo.cfo_hz / profile.sample_rate;
             const bool bpm_ok = decode_phr_field(
                 rx, n, profile, res.timing,
                 res.cir, workspace.soft_chips, res.ns_sfd, res.phr,
-                workspace, phr_template_us, phr_correlate_us,
-                phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad, provider);
-            workspace.telemetry.phr_bpm_template_us += phr_template_us;
-            workspace.telemetry.phr_bpm_correlate_us += phr_correlate_us;
-            workspace.telemetry.phr_bpm_decode_us += phr_decode_us;
-            workspace.telemetry.phr_bpm_decode_ns += phr_decode_ns;
+                workspace, metrics, cfo_w_rad, provider);
+            workspace.telemetry.phr_bpm_template_us += metrics.template_us;
+            workspace.telemetry.phr_bpm_correlate_us += metrics.correlate_us;
+            workspace.telemetry.phr_bpm_decode_us += metrics.decode_us;
+            workspace.telemetry.phr_bpm_decode_ns += metrics.decode_ns;
             workspace.telemetry.phr_bpm_symbols =
-                static_cast<uint32_t>(phr_symbols);
+                static_cast<uint32_t>(metrics.symbols);
             clock.lap(res.stage_phr_us, res.stage_total_us);
             if (bpm_ok && res.phr.ok) {
                 out.phr_bpm_used = true;
@@ -189,11 +184,7 @@ PayloadDecodeOutcome try_decode_payload_field(
         return PayloadDecodeOutcome::NotRun;
 
     ++workspace.telemetry.payload_bpm_attempts;
-    uint64_t template_us = 0;
-    uint64_t correlate_us = 0;
-    uint64_t decode_us = 0;
-    uint64_t decode_ns = 0;
-    size_t symbols = 0;
+    BpmFieldMetrics metrics;
     const std::vector<int8_t>* cached_g0 =
         (phr_bpm_used && workspace.bpm_phr.decisions_valid)
             ? &workspace.bpm_phr.g0
@@ -207,15 +198,14 @@ PayloadDecodeOutcome try_decode_payload_field(
     const bool bpm_ok = decode_payload_field(
         rx, n, profile, res.timing, res.cir,
         workspace.soft_chips, res.ns_sfd, res.phr, res.payload,
-        workspace, template_us, correlate_us,
-        decode_us, decode_ns, symbols,
+        workspace, metrics,
         cached_g0, cached_g1, &payload_sub, nullptr,
         nullptr, cfo_w_rad, provider);
-    workspace.telemetry.payload_bpm_template_us += template_us;
-    workspace.telemetry.payload_bpm_correlate_us += correlate_us;
-    workspace.telemetry.payload_bpm_decode_us += decode_us;
-    workspace.telemetry.payload_bpm_decode_ns += decode_ns;
-    workspace.telemetry.payload_bpm_symbols = static_cast<uint32_t>(symbols);
+    workspace.telemetry.payload_bpm_template_us += metrics.template_us;
+    workspace.telemetry.payload_bpm_correlate_us += metrics.correlate_us;
+    workspace.telemetry.payload_bpm_decode_us += metrics.decode_us;
+    workspace.telemetry.payload_bpm_decode_ns += metrics.decode_ns;
+    workspace.telemetry.payload_bpm_symbols = static_cast<uint32_t>(metrics.symbols);
     clock.lap(res.stage_payload_us, res.stage_total_us);
     if (bpm_ok && res.payload.fcs_pass) {
         res.status = DemodStatus::Success;
@@ -374,36 +364,13 @@ DemodResult demodulate_burst_from_cir(const std::complex<float>* rx, size_t n,
     }
 
     DemodResult res = std::move(prior);
-    res.timing.preamble_start_sample -= window_start;
-    res.timing.preamble_start_uncropped -= window_start;
-    res.cfo.fit_first_peak_sample -= window_start;
-    res.cfo.fit_last_peak_sample -= window_start;
-    res.sfd.sfd_start_sample -= window_start;
-    res.sfd.sfd_end_sample -= window_start;
-    res.cir.first_path_sample -= window_start;
-
-    // Bootstrap diagnostic coordinates are already absolute. Leave them
-    // intact even if the window's absolute origin is negative.
-    const int64_t initial_sfd = res.sfd_initial_predicted_sample;
-    const int64_t bootstrap_sfd = res.sfd_bootstrap_detected_sample;
-    res.sfd_initial_predicted_sample = -1;
-    res.sfd_bootstrap_detected_sample = -1;
+    // The bootstrap SFD coordinates are already absolute.
+    shift_demod_result_coordinates(res, -window_start,
+                                   /*include_bootstrap_sfd=*/false);
     res.ns_sfd = {};
     res.phr = {};
     res.payload = {};
-    res.stage_total_us = 0;
-    res.stage_timing_us = res.stage_timing_coarse_us = res.stage_timing_fine_track_us = 0;
-    res.stage_cfo_us = res.stage_cfo_fit_us = res.stage_cfo_rotate_us = 0;
-    res.stage_cfo_rotation_passes = res.stage_cfo_rotation_kernels = 0;
-    res.stage_cfo_rotated_samples = 0;
-    res.stage_sfd_us = res.stage_sfd_bootstrap_us = res.stage_sfd_cfo_refit_us = 0;
-    res.stage_sfd_final_us = res.stage_sfd_anchor_other_us = 0;
-    res.cfo.fit_us = res.cfo.rotate_us = 0;
-    res.cfo_refit_fit_us = res.cfo_refit_rotate_us = 0;
-    res.stage_cir_us = res.cir.cir_estimate_us = 0;
-    res.cir.soft_fir_us = res.cir.postprocess_us = res.cir.sync_phase_us = 0;
-    res.stage_ns_sfd_us = res.stage_phr_us = res.stage_payload_us = 0;
-    res.diag_fir_valid = 0;
+    reset_demod_stage_timers(res);
     workspace.begin_packet();
     workspace.softchip.reset();
 
@@ -415,9 +382,8 @@ DemodResult demodulate_burst_from_cir(const std::complex<float>* rx, size_t n,
     PayloadSubTimers payload_sub;
     run_decode_from_cir(rx, n, profile, clock, payload_sub, sync_state,
                         workspace, res, provider);
-    finalize_demod_result(res, payload_sub, window_start, &workspace, diag);
-    res.sfd_initial_predicted_sample = initial_sfd;
-    res.sfd_bootstrap_detected_sample = bootstrap_sfd;
+    finalize_demod_result(res, payload_sub, window_start, &workspace, diag,
+                          /*rebase_bootstrap_sfd=*/false);
     return res;
 }
 

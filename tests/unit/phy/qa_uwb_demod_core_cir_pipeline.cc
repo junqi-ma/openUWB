@@ -167,10 +167,10 @@ BOOST_AUTO_TEST_CASE(test_demod_core_second_rotation_stops_at_payload_start)
     BOOST_CHECK(res.payload.fcs_pass);
     BOOST_CHECK_EQUAL(res.payload.received_fcs, uint16_t(0x584b));
 
-    // The legacy budget would need 2 * sfd_prefix_chip_budget samples; the real
-    // requirement is smaller because the fused PHR reads raw IQ.
-    const size_t legacy_span = 2 * sfd_prefix_chip_budget(prof);
-    BOOST_CHECK_LT(res.cfo_refit_span_samples, legacy_span);
+    // A prefix that also filtered the PHR would need this many samples.
+    const size_t phr_inclusive_span = 2 * (ns_sfd_prefix_chip_budget(prof) +
+                                           kPhrSymbols * kPhrChipsPerSymbol);
+    BOOST_CHECK_LT(res.cfo_refit_span_samples, phr_inclusive_span);
     BOOST_CHECK_GT(res.cfo_refit_span_samples, uint64_t(0));
 }
 
@@ -230,14 +230,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r3_bad_input_fails_cleanly)
     bad_ns.sfd_end_chip = 100000;
     bad_ns.polarity = 1;
     PhrResult phr;
-    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
-    size_t phr_syms = 0;
+    BpmFieldMetrics metrics;
     const std::complex<float> dummy_rx(0.0f, 0.0f);
     TimingResult timing;
     CirResult cir;
     BOOST_CHECK(!decode_phr_field(
         &dummy_rx, 1, prof, timing, cir, short_soft, bad_ns, phr, scratch,
-        t_tpl, t_corr, t_dec, t_dec_ns, phr_syms, 0.0));
+        metrics, 0.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -296,14 +295,13 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_bad_input_fails_cleanly)
     ns.ok = true;
     ns.sfd_end_chip = 100000; // PHR end beyond the buffer
     PayloadResult pay;
-    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
-    size_t pay_syms = 0;
+    BpmFieldMetrics metrics;
     const std::complex<float> dummy_rx(0.0f, 0.0f);
     TimingResult timing;
     CirResult cir;
     BOOST_CHECK(!decode_payload_field(
         &dummy_rx, 1, prof, timing, cir, short_soft, ns, phr, pay, scratch,
-        t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, nullptr, nullptr, nullptr,
+        metrics, nullptr, nullptr, nullptr,
         nullptr, nullptr, 0.0));
 }
 
@@ -348,12 +346,11 @@ BOOST_AUTO_TEST_CASE(test_demod_core_r4_payload_soft_retry_only_reported_length)
     scratch.softchip.rot = std::complex<float>(1.0f, 0.0f);
     PayloadResult pay;
     PayloadSubTimers sub;
-    uint64_t t_tpl = 0, t_corr = 0, t_dec = 0, t_dec_ns = 0;
-    size_t pay_syms = 0;
+    BpmFieldMetrics metrics;
     std::vector<int8_t> g0p(21, 0), g1p(21, 0);
     const bool ok = decode_payload_field(
         rx.data(), rx.size(), prof, timing, cir, prefix_soft, ns, phr, pay,
-        scratch, t_tpl, t_corr, t_dec, t_dec_ns, pay_syms, &g0p, &g1p,
+        scratch, metrics, &g0p, &g1p,
         &sub, nullptr, nullptr, 0.0);
     BOOST_CHECK(!ok || !pay.fcs_pass);
     BOOST_CHECK_EQUAL(sub.fused_calls, 1u);

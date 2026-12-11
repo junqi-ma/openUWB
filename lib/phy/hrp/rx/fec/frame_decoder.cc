@@ -48,6 +48,11 @@ struct FrameTapWindow {
     const std::complex<float>* bank = nullptr;
     size_t bins = 0;
 
+    BpmTapWindowView view(size_t full_count) const
+    {
+        return {taps, active.count, full_count, active.offset, bank, bins};
+    }
+
     bool prepare(const CirResult& cir, const CirConfig& config, bool sfo,
                  DemodWorkspace& workspace)
     {
@@ -107,20 +112,12 @@ bool decode_phr_field(const std::complex<float>* rx,
                          const NsSfdResult& ns_sfd,
                          PhrResult& out,
                          DemodWorkspace& workspace,
-                         uint64_t& template_us,
-                         uint64_t& correlate_us,
-                         uint64_t& decode_us,
-                         uint64_t& decode_ns,
-                         size_t& symbols_out,
+                         BpmFieldMetrics& metrics,
                          double cfo_w_rad,
                          const WorkSampleProvider* provider)
 {
     out = PhrResult{};
-    template_us = 0;
-    correlate_us = 0;
-    decode_us = 0;
-    decode_ns = 0;
-    symbols_out = 0;
+    metrics = {};
     if (!rx || !ns_sfd.ok || ns_sfd.sfd_end_chip < 0)
         return false;
     const int64_t phr_start = ns_sfd.sfd_end_chip + 1;
@@ -164,20 +161,16 @@ bool decode_phr_field(const std::complex<float>* rx,
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
     Timings timings;
     Metrics2& pm = workspace.bpm_phr.metrics2;
-    const DdPllConfig pll{};
-    // Known-hop 2-candidate PHR on raw IQ with fused CFO + optional SFO bank.
-    if (!correlate_bpm_field(
-            rx, n, window.taps, window.active.count, chip_start,
-            sfo_track ? cir.samples_per_chip
-                      : static_cast<double>(kSamplesPerChip),
-            BpmFieldSpec::Phr(phr_start),
-            workspace.bpm_phr.pn.data(), pol, workspace.softchip.rot,
-            cfo_w_rad, pll, pm, workspace.bpm_phr.kernel, &timings,
-            /*write_complex=*/true, window.bank, window.bins, provider, tap_count, window.active.offset))
+    const BpmCorrelateRequest request{
+        rx, n, provider, window.view(tap_count), chip_start,
+        sfo_track ? cir.samples_per_chip : static_cast<double>(kSamplesPerChip),
+        BpmFieldSpec::Phr(phr_start), workspace.bpm_phr.pn.data(),
+        pol, workspace.softchip.rot, cfo_w_rad, {}, /*write_complex=*/true};
+    if (!correlate_bpm_field(request, pm, workspace.bpm_phr.kernel, &timings))
         return false;
     workspace.bpm_phr.metrics2_valid = true;
-    template_us = plan_us + timings.template_update_us;
-    correlate_us = timings.correlate_us;
+    metrics.template_us = plan_us + timings.template_update_us;
+    metrics.correlate_us = timings.correlate_us;
 
     // Decisions from the two known-hop metrics.
     auto& pg0 = workspace.bpm_phr.g0;
@@ -199,12 +192,12 @@ bool decode_phr_field(const std::complex<float>* rx,
     // Only publish the cache once the decode succeeded: a failed PHR must not
     // leave decisions/LLRs that a later stage could mistake for this packet's.
     workspace.bpm_phr.decisions_valid = decoded;
-    decode_ns = static_cast<uint64_t>(
+    metrics.decode_ns = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - t_decode0)
             .count());
-    decode_us = decode_ns / 1000;
-    symbols_out = kPhrSymbols;
+    metrics.decode_us = metrics.decode_ns / 1000;
+    metrics.symbols = kPhrSymbols;
     if (!decoded) {
         workspace.bpm_phr.reset_decisions();
         return false;
@@ -247,11 +240,7 @@ bool decode_payload_field(const std::complex<float>* rx,
                              const PhrResult& phr,
                              PayloadResult& out,
                              DemodWorkspace& workspace,
-                             uint64_t& template_us,
-                             uint64_t& correlate_us,
-                             uint64_t& decode_us,
-                             uint64_t& decode_ns,
-                             size_t& symbols_out,
+                             BpmFieldMetrics& metrics,
                              const std::vector<int8_t>* phr_g0,
                              const std::vector<int8_t>* phr_g1,
                              PayloadSubTimers* sub,
@@ -265,11 +254,7 @@ bool decode_payload_field(const std::complex<float>* rx,
     if (sub)
         ++sub->fused_calls;
     out = PayloadResult{};
-    template_us = 0;
-    correlate_us = 0;
-    decode_us = 0;
-    decode_ns = 0;
-    symbols_out = 0;
+    metrics = {};
     if (!rx || !phr.ok || !ns_sfd.ok || phr.psdu_length == 0 ||
         phr.psdu_length > profile.frame.max_psdu_bytes)
         return false;
@@ -295,7 +280,7 @@ bool decode_payload_field(const std::complex<float>* rx,
     const size_t symbols = psdu_bits + 48 * num_blocks;
     if (symbols == 0)
         return false;
-    symbols_out = symbols;
+    metrics.symbols = symbols;
 
     const size_t tap_count = cir.cir_filter_taps.size();
     if (tap_count == 0 || tap_count > kMaxTapCount)
@@ -356,7 +341,6 @@ bool decode_payload_field(const std::complex<float>* rx,
 
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
     const std::complex<float> rot = workspace.softchip.rot;
-    const double cfo_eff = cfo_w_rad;
     Timings timings;
     {
         // PN build + known-hop 2-candidate correlation is the fused "soft bit"
@@ -376,17 +360,13 @@ bool decode_payload_field(const std::complex<float>* rx,
         FrameTapWindow window;
         if (!window.prepare(cir, profile.cir, sfo_track, workspace))
             return false;
-        const DdPllConfig pll{};
-        if (!correlate_bpm_field(
-                rx, n, window.taps, window.active.count, chip_start,
-                sfo_track
-                    ? cir.samples_per_chip
-                    : static_cast<double>(kSamplesPerChip),
-                BpmFieldSpec::Payload(payload_start, symbols),
-                workspace.bpm_payload.pn.data(), pol, rot,
-                cfo_eff, pll, workspace.bpm_payload.metrics2,
-                workspace.bpm_payload.kernel, &timings, /*write_complex=*/false,
-                window.bank, window.bins, provider, tap_count, window.active.offset))
+        const BpmCorrelateRequest request{
+            rx, n, provider, window.view(tap_count), chip_start,
+            sfo_track ? cir.samples_per_chip : static_cast<double>(kSamplesPerChip),
+            BpmFieldSpec::Payload(payload_start, symbols),
+            workspace.bpm_payload.pn.data(), pol, rot, cfo_w_rad};
+        if (!correlate_bpm_field(request, workspace.bpm_payload.metrics2,
+                                 workspace.bpm_payload.kernel, &timings))
             return false;
         workspace.bpm_payload.metrics2_valid = true;
         for (float v : workspace.bpm_payload.metrics2.m0)
@@ -395,17 +375,17 @@ bool decode_payload_field(const std::complex<float>* rx,
         for (float v : workspace.bpm_payload.metrics2.m1)
             if (!std::isfinite(v))
                 return false;
-        template_us = plan_us + timings.template_update_us;
-        correlate_us = timings.correlate_us;
+        metrics.template_us = plan_us + timings.template_update_us;
+        metrics.correlate_us = timings.correlate_us;
     }
 
     const auto t_decode0 = std::chrono::steady_clock::now();
     auto stamp_decode = [&]() {
-        decode_ns = static_cast<uint64_t>(
+        metrics.decode_ns = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - t_decode0)
                 .count());
-        decode_us = decode_ns / 1000;
+        metrics.decode_us = metrics.decode_ns / 1000;
     };
     std::vector<int8_t>& g0 = workspace.bpm_payload.g0;
     std::vector<int8_t>& g1 = workspace.bpm_payload.g1;

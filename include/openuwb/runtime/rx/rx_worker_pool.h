@@ -165,10 +165,6 @@ public:
     bool wait_for_free_slot(std::chrono::milliseconds timeout);
     bool wait_drained_or_timeout(std::chrono::milliseconds timeout);
 
-    [[nodiscard]] bool submit(
-        const PacketRequest& req, size_t count,
-        const std::vector<std::complex<int16_t>>& ring);
-
     // Ring methods are called by the single RX producer. The ring must
     // outlive all submitted jobs.
     [[nodiscard]] bool submit_zero_copy(

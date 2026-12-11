@@ -325,13 +325,16 @@ struct DemodWorkspace;
 // packet by decode_phr_field().
 bool prepare_phr_pn_sequence(DemodWorkspace& workspace, size_t code_index);
 
-// Experimental fused PHR metrics + the shared PHR FEC/SECDED parser.  The PHR
-// field is generated directly from CFO-compensated IQ with 164-point templates
-// (38 taps), so no PHR soft-chip FIR is required.  The 21 raw g0/g1 decisions
-// are cached for the payload joint Viterbi.  Returns false on unsupported
-// geometry, range violations, non-finite metrics or decode failure; the caller
-// retries the complete legacy stream once.  Timings are always reported when
-// the corresponding work was performed.
+struct BpmFieldMetrics {
+    uint64_t template_us = 0;
+    uint64_t correlate_us = 0;
+    uint64_t decode_us = 0;
+    uint64_t decode_ns = 0;
+    size_t symbols = 0;
+};
+
+// Decode PHR directly from IQ and cache its 21 g0/g1 decisions for joint
+// payload Viterbi. Timings report the work performed even on failure.
 bool decode_phr_field(const std::complex<float>* rx,
                          size_t n,
                          const openuwb::hrp::rx::DemodConfig& profile,
@@ -341,11 +344,7 @@ bool decode_phr_field(const std::complex<float>* rx,
                          const NsSfdResult& ns_sfd,
                          PhrResult& out,
                          DemodWorkspace& workspace,
-                         uint64_t& template_us,
-                         uint64_t& correlate_us,
-                         uint64_t& decode_us,
-                         uint64_t& decode_ns,
-                         size_t& symbols_out,
+                         BpmFieldMetrics& metrics,
                          double cfo_w_rad = 0.0,
                          const WorkSampleProvider* provider = nullptr);
 
@@ -374,18 +373,9 @@ bool prepare_payload_pn_sequence(DemodWorkspace& workspace,
                               size_t code_index,
                               size_t symbols);
 
-// Experimental fused payload metrics + FEC/FCS decode.  Reuses the PHR
-// decisions and the CIR/phase frozen by the prefix pass.  When `phr_g0`/
-// `phr_g1` are supplied by the fused PHR stage, the joint Viterbi consumes
-// those raw 21 decisions directly and the prefix does not need PHR soft chips;
-// otherwise it re-runs bprf_demod() from the legacy prefix.  The optional
-// `phr_llr0`/`phr_llr1` pair carries the same 21 PHR symbols as soft LLRs and
-// is only consumed by the in-place soft retry (attempt 2).  Returns false on
-// any unsupported configuration, range/short-window violation, fused-decode
-// failure or FCS failure; the caller then retries the complete legacy stream
-// once.
-// `template_us`, `correlate_us` and `decode_us` are populated even when a later
-// stage fails so the attempted work is not hidden.
+// Decode payload from IQ with the CIR/phase and 21 PHR decisions from the
+// prefix pass. The optional PHR LLR pair supplies soft inputs for the retry.
+// Timings report the work performed even on failure.
 bool decode_payload_field(const std::complex<float>* rx,
                              size_t n,
                              const openuwb::hrp::rx::DemodConfig& profile,
@@ -396,11 +386,7 @@ bool decode_payload_field(const std::complex<float>* rx,
                              const PhrResult& phr,
                              PayloadResult& out,
                              DemodWorkspace& workspace,
-                             uint64_t& template_us,
-                             uint64_t& correlate_us,
-                             uint64_t& decode_us,
-                             uint64_t& decode_ns,
-                             size_t& symbols_out,
+                             BpmFieldMetrics& metrics,
                              const std::vector<int8_t>* phr_g0 = nullptr,
                              const std::vector<int8_t>* phr_g1 = nullptr,
                              PayloadSubTimers* sub = nullptr,

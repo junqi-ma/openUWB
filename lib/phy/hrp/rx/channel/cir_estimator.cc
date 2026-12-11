@@ -50,15 +50,7 @@ bool sync_phase_gain(const std::complex<float>* rx, size_t n,
                 sum[m] += rx[static_cast<size_t>(first + static_cast<int64_t>(m))];
         }
     }
-    for (size_t c = 0; c < spread.size(); ++c) {
-        if (!spread[c])
-            continue;
-        std::complex<float> v{};
-        for (size_t q = 0; q < taps; ++q)
-            v += h[q] * sum[2 * c + q];
-        gain += static_cast<float>(spread[c]) * v;
-    }
-    return std::isfinite(gain.real()) && std::isfinite(gain.imag());
+    return sync_phase_gain_from_tail(sum.data(), h, taps, spread, gain);
 }
 
 bool sync_phase_gain_from_tail(const std::complex<float>* tail,

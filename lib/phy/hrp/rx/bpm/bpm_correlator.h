@@ -30,9 +30,6 @@ size_t payload_chips_needed(uint32_t psdu_len);
 // Maximum stream budget, including the PHR head allowance and guard chips.
 size_t full_frame_chip_budget(const DemodConfig& profile);
 
-// Prefix covering SYNC alignment, nonstandard SFD and PHR.
-size_t sfd_prefix_chip_budget(const DemodConfig& profile);
-
 // Short prefix for IQ-based PHR decoding. Only SYNC and SFD need soft chips.
 size_t ns_sfd_prefix_chip_budget(const DemodConfig& profile);
 
@@ -74,29 +71,36 @@ struct BpmFieldSpec {
     }
 };
 
+struct BpmTapWindowView {
+    const std::complex<float>* taps = nullptr;
+    size_t count = 0;
+    size_t full_count = 0; // 0 uses count
+    size_t offset = 0;
+    const std::complex<float>* frac_cir_bank = nullptr;
+    size_t frac_phase_bins = 0;
+};
+
+struct BpmCorrelateRequest {
+    const std::complex<float>* rx_raw = nullptr;
+    size_t rx_size = 0;
+    const WorkSampleProvider* provider = nullptr;
+    BpmTapWindowView cir{};
+    int64_t chip_start = 0;
+    double samples_per_chip_actual = 0.0;
+    BpmFieldSpec spec{};
+    const int8_t* pn = nullptr;
+    int8_t polarity = 1;
+    std::complex<float> rot{1.0f, 0.0f};
+    double cfo_w_rad = 0.0;
+    DdPllConfig pll_cfg{};
+    bool write_complex = false;
+};
+
 // Unified known-hop 2-candidate BPM correlation with fused CFO derotation and
 // optional fractional-CIR SFO tracking (shared by PHR and Payload).
-bool correlate_bpm_field(
-    const std::complex<float>* rx_raw,
-    size_t n,
-    const std::complex<float>* fir_taps,
-    size_t tap_count,
-    int64_t chip_start,
-    double samples_per_chip_actual,
-    const BpmFieldSpec& spec,
-    const int8_t* pn,
-    int8_t polarity,
-    std::complex<float> rot,
-    double cfo_w_rad,
-    const DdPllConfig& pll_cfg,
-    Metrics2& out,
-    BpmCorrelatorWorkspace& workspace,
-    Timings* timings,
-    bool write_complex,
-    const std::complex<float>* frac_cir_bank,
-    size_t frac_phase_bins,
-    const WorkSampleProvider* provider = nullptr,
-    size_t full_tap_count = 0,
-    size_t tap_offset = 0);
+bool correlate_bpm_field(const BpmCorrelateRequest& req,
+                         Metrics2& out,
+                         BpmCorrelatorWorkspace& workspace,
+                         Timings* timings = nullptr);
 
 } // namespace openuwb::hrp::rx

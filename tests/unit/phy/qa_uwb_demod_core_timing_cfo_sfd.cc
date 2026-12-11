@@ -353,7 +353,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_rxopt_on_demand_rejects_fractional_grid)
                                           pcode,
                                           prefix,
                                           scratch,
-                                          sfd_prefix_chip_budget(prof),
+                                          ns_sfd_prefix_chip_budget(prof),
                                           0));
     BOOST_CHECK(scratch.softchip.prepared);
     BOOST_CHECK_GT(prefix.samples_per_chip, 2.0);

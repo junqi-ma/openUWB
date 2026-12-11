@@ -68,11 +68,9 @@ void maybe_diagnose_fir(
 
 namespace openuwb::hrp::rx {
 
-void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payload_sub,
-                                   int64_t window_start,
-                                   const DemodWorkspace* workspace,
-                                   DemodDiagnostics* diag) {
-
+namespace {
+void set_payload_stage_timers(DemodResult& res, const PayloadSubTimers& payload_sub)
+{
     res.stage_payload_soft_us = payload_sub.soft_us;
     res.stage_payload_viterbi_us = payload_sub.viterbi_us;
     res.stage_payload_rs_us = payload_sub.rs_us;
@@ -81,6 +79,62 @@ void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payload_sub
     res.stage_payload_derotate_us = payload_sub.other_derotate_us;
     res.stage_payload_fused_calls = payload_sub.fused_calls;
     res.stage_payload_legacy_calls = payload_sub.legacy_calls;
+}
+} // namespace
+
+void shift_demod_result_coordinates(DemodResult& res, int64_t delta,
+                                   bool include_bootstrap_sfd)
+{
+    if (delta == 0)
+        return;
+    if (res.timing.ok) {
+        res.timing.preamble_start_sample += delta;
+        res.timing.preamble_start_uncropped += delta;
+    }
+    if (res.cfo.ok) {
+        res.cfo.fit_first_peak_sample += delta;
+        res.cfo.fit_last_peak_sample += delta;
+    }
+    if (res.sfd.ok) {
+        res.sfd.sfd_start_sample += delta;
+        res.sfd.sfd_end_sample += delta;
+    }
+    if (include_bootstrap_sfd) {
+        if (res.sfd_initial_predicted_sample >= 0)
+            res.sfd_initial_predicted_sample += delta;
+        if (res.sfd_bootstrap_detected_sample >= 0)
+            res.sfd_bootstrap_detected_sample += delta;
+    }
+    if (res.cir.ok)
+        res.cir.first_path_sample += delta;
+}
+
+void reset_demod_stage_timers(DemodResult& res)
+{
+    res.stage_total_us = 0;
+    res.stage_timing_us = res.stage_timing_coarse_us = res.stage_timing_fine_track_us = 0;
+    res.stage_cfo_us = res.stage_cfo_fit_us = res.stage_cfo_rotate_us = 0;
+    res.stage_cfo_rotation_passes = res.stage_cfo_rotation_kernels = 0;
+    res.stage_cfo_rotated_samples = 0;
+    res.stage_sfd_us = res.stage_sfd_bootstrap_us = res.stage_sfd_cfo_refit_us = 0;
+    res.stage_sfd_final_us = res.stage_sfd_anchor_other_us = 0;
+    res.cfo.fit_us = res.cfo.rotate_us = 0;
+    res.cfo_refit_fit_us = res.cfo_refit_rotate_us = 0;
+    res.cfo_refit_hz = res.cfo_refit_phase_drift_rad = 0.0;
+    res.cfo_refit_peaks = res.cfo_refit_action = 0;
+    res.cfo_refit_span_samples = 0;
+    res.stage_cir_us = res.cir.cir_estimate_us = 0;
+    res.cir.soft_fir_us = res.cir.postprocess_us = res.cir.sync_phase_us = 0;
+    res.stage_ns_sfd_us = res.stage_phr_us = res.stage_payload_us = 0;
+    res.diag_fir_valid = 0;
+    set_payload_stage_timers(res, {});
+}
+
+void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payload_sub,
+                           int64_t window_start, const DemodWorkspace* workspace,
+                           DemodDiagnostics* diag, bool rebase_bootstrap_sfd)
+{
+    set_payload_stage_timers(res, payload_sub);
     // Stage B4 diagnostics export (single point covering every exit path):
     // counters come from the resident workspace copy; peak trains are copied
     // from the resident workspace buffers and rebased exactly as the former
@@ -96,26 +150,7 @@ void finalize_demod_result(DemodResult& res, const PayloadSubTimers& payload_sub
                 p += window_start;
         }
     }
-    if (window_start == 0)
-        return;
-    if (res.timing.ok) {
-        res.timing.preamble_start_sample += window_start;
-        res.timing.preamble_start_uncropped += window_start;
-    }
-    if (res.cfo.ok) {
-        res.cfo.fit_first_peak_sample += window_start;
-        res.cfo.fit_last_peak_sample += window_start;
-    }
-    if (res.sfd.ok) {
-        res.sfd.sfd_start_sample += window_start;
-        res.sfd.sfd_end_sample += window_start;
-    }
-    if (res.sfd_initial_predicted_sample >= 0)
-        res.sfd_initial_predicted_sample += window_start;
-    if (res.sfd_bootstrap_detected_sample >= 0)
-        res.sfd_bootstrap_detected_sample += window_start;
-    if (res.cir.ok)
-        res.cir.first_path_sample += window_start;
+    shift_demod_result_coordinates(res, window_start, rebase_bootstrap_sfd);
 }
 
 } // namespace openuwb::hrp::rx

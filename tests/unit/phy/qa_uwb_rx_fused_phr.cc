@@ -196,10 +196,10 @@ BOOST_AUTO_TEST_CASE(phr_fused_kernel_matches_double_double_sum)
             BpmCorrelatorWorkspace scratch;
             const DdPllConfig pll{};
             BOOST_REQUIRE(correlate_bpm_field(
-                in.rx.data(), in.rx.size(), in.taps.data(), in.taps.size(),
-                in.chip_start, static_cast<double>(kSamplesPerChip),
-                BpmFieldSpec::Phr(in.phr_start), in.pn.data(), pol,
-                in.rot, 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+                {in.rx.data(), in.rx.size(), nullptr, {in.taps.data(), in.taps.size()},
+                 in.chip_start, static_cast<double>(kSamplesPerChip), BpmFieldSpec::Phr(in.phr_start),
+                 in.pn.data(), pol, in.rot, 0.0, pll, true},
+                out, scratch));
             BOOST_REQUIRE_EQUAL(out.symbols, kPhrSymbols);
 
             const cd r(in.rot.real(), in.rot.imag());
@@ -268,11 +268,10 @@ BOOST_AUTO_TEST_CASE(phr_fused_decision_matches_bprf_demod)
             BpmCorrelatorWorkspace scratch;
             const DdPllConfig pll{};
             BOOST_REQUIRE(correlate_bpm_field(
-                rx.data(), rx.size(), h.data(), h.size(), chip_start,
-                static_cast<double>(kSamplesPerChip),
-                BpmFieldSpec::Phr(phr_start), pn.data(), pol,
-                cf(1.0f, 0.0f), 0.0, pll, metrics, scratch, nullptr, true,
-                nullptr, 0));
+                {rx.data(), rx.size(), nullptr, {h.data(), h.size()},
+                 chip_start, static_cast<double>(kSamplesPerChip), BpmFieldSpec::Phr(phr_start),
+                 pn.data(), pol, cf(1.0f, 0.0f), 0.0, pll, true},
+                metrics, scratch));
 
             for (size_t s = 0; s < kPhrSymbols; ++s) {
                 const int8_t* ps = &pn[s * kPhrChipsPerBurst];
@@ -309,19 +308,19 @@ BOOST_AUTO_TEST_CASE(phr_fused_unaligned_address_matches)
     BpmCorrelatorWorkspace scratch;
     const DdPllConfig pll{};
     BOOST_REQUIRE(correlate_bpm_field(
-        in.rx.data(), in.rx.size(), in.taps.data(), in.taps.size(),
-        in.chip_start, static_cast<double>(kSamplesPerChip),
-        BpmFieldSpec::Phr(in.phr_start), in.pn.data(), 1, in.rot,
-        0.0, pll, aligned, scratch, nullptr, true, nullptr, 0));
+        {in.rx.data(), in.rx.size(), nullptr, {in.taps.data(), in.taps.size()},
+         in.chip_start, static_cast<double>(kSamplesPerChip), BpmFieldSpec::Phr(in.phr_start),
+         in.pn.data(), 1, in.rot, 0.0, pll, true},
+        aligned, scratch));
 
     std::vector<cf> copy(in.rx.size() + 1);
     copy[0] = cf(0.0f, 0.0f);
     std::copy(in.rx.begin(), in.rx.end(), copy.begin() + 1);
     BOOST_REQUIRE(correlate_bpm_field(
-        copy.data() + 1, in.rx.size(), in.taps.data(), in.taps.size(),
-        in.chip_start, static_cast<double>(kSamplesPerChip),
-        BpmFieldSpec::Phr(in.phr_start), in.pn.data(), 1, in.rot,
-        0.0, pll, shifted, scratch, nullptr, true, nullptr, 0));
+        {copy.data() + 1, in.rx.size(), nullptr, {in.taps.data(), in.taps.size()},
+         in.chip_start, static_cast<double>(kSamplesPerChip), BpmFieldSpec::Phr(in.phr_start),
+         in.pn.data(), 1, in.rot, 0.0, pll, true},
+        shifted, scratch));
 
     BOOST_CHECK(aligned.z0 == shifted.z0);
     BOOST_CHECK(aligned.z1 == shifted.z1);
@@ -359,15 +358,15 @@ BOOST_AUTO_TEST_CASE(phr_fused_tail_boundary_exact)
     BpmCorrelatorWorkspace scratch;
     const DdPllConfig pll{};
     BOOST_CHECK(correlate_bpm_field(
-        in.rx.data(), static_cast<size_t>(needed + 1), in.taps.data(),
-        in.taps.size(), in.chip_start, 2.0,
-        BpmFieldSpec::Phr(in.phr_start), in.pn.data(), 1, in.rot,
-        0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+        {in.rx.data(), static_cast<size_t>(needed + 1), nullptr, {in.taps.data(), in.taps.size()},
+         in.chip_start, 2.0, BpmFieldSpec::Phr(in.phr_start),
+         in.pn.data(), 1, in.rot, 0.0, pll, true},
+        out, scratch));
     BOOST_CHECK(!correlate_bpm_field(
-        in.rx.data(), static_cast<size_t>(needed), in.taps.data(),
-        in.taps.size(), in.chip_start, 2.0,
-        BpmFieldSpec::Phr(in.phr_start), in.pn.data(), 1, in.rot,
-        0.0, pll, out, scratch, nullptr, true, nullptr, 0));
+        {in.rx.data(), static_cast<size_t>(needed), nullptr, {in.taps.data(), in.taps.size()},
+         in.chip_start, 2.0, BpmFieldSpec::Phr(in.phr_start),
+         in.pn.data(), 1, in.rot, 0.0, pll, true},
+        out, scratch));
 }
 
 // ---------------------------------------------------------------------------
@@ -378,73 +377,36 @@ BOOST_AUTO_TEST_CASE(phr_fused_rejects_invalid_geometry)
     PhrInput in(10, 10417);
     Metrics2 out;
     BpmCorrelatorWorkspace scratch;
-    const DdPllConfig pll{};
-    const cf* rx = in.rx.data();
-    const size_t n = in.rx.size();
-    const cf* h = in.taps.data();
-    const int8_t* pn = in.pn.data();
-    const size_t tap = in.taps.size();
-    const auto spec = BpmFieldSpec::Phr(in.phr_start);
+    const BpmCorrelateRequest request{
+        in.rx.data(), in.rx.size(), nullptr, {in.taps.data(), in.taps.size()},
+        in.chip_start, 2.0, BpmFieldSpec::Phr(in.phr_start),
+        in.pn.data(), 1, in.rot, 0.0, {}, true};
+    const auto rejects = [&](auto change) {
+        auto invalid = request;
+        change(invalid);
+        return !correlate_bpm_field(invalid, out, scratch);
+    };
 
-    // Null pointers.
-    BOOST_CHECK(!correlate_bpm_field(
-        nullptr, n, h, tap, in.chip_start, 2.0, spec, pn, 1, in.rot, 0.0, pll,
-        out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, nullptr, tap, in.chip_start, 2.0, spec, pn, 1, in.rot, 0.0, pll,
-        out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0, spec, nullptr, 1, in.rot, 0.0, pll,
-        out, scratch, nullptr, true, nullptr, 0));
-
-    // Unsupported tap count / grid / polarity / indices.
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, 0, in.chip_start, 2.0, spec, pn, 1, in.rot, 0.0, pll, out,
-        scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, kMaxTapCount + 1, in.chip_start, 2.0, spec, pn, 1,
-        in.rot, 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 1.0, spec, pn, 1, in.rot, 0.0, pll, out,
-        scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, -1, 2.0, spec, pn, 1, in.rot, 0.0, pll, out, scratch,
-        nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0, BpmFieldSpec::Phr(-1), pn,
-        1, in.rot, 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0, spec, pn, 0, in.rot, 0.0, pll, out,
-        scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, 0, h, tap, in.chip_start, 2.0, spec, pn, 1, in.rot, 0.0, pll, out,
-        scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(rejects([](auto& r) { r.rx_raw = nullptr; }));
+    BOOST_CHECK(rejects([](auto& r) { r.cir.taps = nullptr; }));
+    BOOST_CHECK(rejects([](auto& r) { r.pn = nullptr; }));
+    BOOST_CHECK(rejects([](auto& r) { r.cir.count = 0; }));
+    BOOST_CHECK(rejects([](auto& r) { r.cir.count = kMaxTapCount + 1; }));
+    BOOST_CHECK(rejects([](auto& r) { r.samples_per_chip_actual = 1.0; }));
+    BOOST_CHECK(rejects([](auto& r) { r.chip_start = -1; }));
+    BOOST_CHECK(rejects([](auto& r) { r.spec.field_start_chip = -1; }));
+    BOOST_CHECK(rejects([](auto& r) { r.polarity = 0; }));
+    BOOST_CHECK(rejects([](auto& r) { r.rx_size = 0; }));
 
     // PN must be strictly +/-1.
     std::vector<int8_t> bad_pn = in.pn;
     bad_pn[7] = 0;
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0, spec, bad_pn.data(), 1, in.rot, 0.0,
-        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(rejects([&](auto& r) { r.pn = bad_pn.data(); }));
 
-    // Symbols and geometry bounds.
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0,
-        BpmFieldSpec{0, 64, 512, in.phr_start}, pn, 1, in.rot, 0.0,
-        pll, out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0,
-        BpmFieldSpec{(static_cast<size_t>(1) << 20) + 1, 64, 512,
-                               in.phr_start},
-        pn, 1, in.rot, 0.0, pll, out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0,
-        BpmFieldSpec{21, 0, 512, in.phr_start}, pn, 1, in.rot, 0.0,
-        pll, out, scratch, nullptr, true, nullptr, 0));
-    BOOST_CHECK(!correlate_bpm_field(
-        rx, n, h, tap, in.chip_start, 2.0,
-        BpmFieldSpec{21, 64, 0, in.phr_start}, pn, 1, in.rot, 0.0,
-        pll, out, scratch, nullptr, true, nullptr, 0));
+    BOOST_CHECK(rejects([](auto& r) { r.spec.symbols = 0; }));
+    BOOST_CHECK(rejects([](auto& r) { r.spec.symbols = (size_t{1} << 20) + 1; }));
+    BOOST_CHECK(rejects([](auto& r) { r.spec.chips_per_burst = 0; }));
+    BOOST_CHECK(rejects([](auto& r) { r.spec.chips_per_symbol = 0; }));
 
     // Geometry template lengths.
     BOOST_CHECK_EQUAL(
@@ -891,8 +853,7 @@ struct PolFlipRun {
     openuwb::hrp::rx::DemodResult res;
     bool ok = false;
     openuwb::hrp::rx::PayloadResult out;
-    uint64_t template_us = 0, correlate_us = 0, decode_us = 0, decode_ns = 0;
-    size_t symbols_out = 0;
+    BpmFieldMetrics metrics;
     bool phr_metrics_valid = false;
     size_t phr_metrics_size = 0;
 };
@@ -931,8 +892,7 @@ PolFlipRun neg_polarity_run(const Packet& packet)
     run.ok = openuwb::hrp::rx::decode_payload_field(
         packet.iq.data(), packet.iq.size(), profile, run.res.timing,
         run.res.cir, scratch.soft_chips, flipped, run.res.phr, run.out,
-        scratch, run.template_us, run.correlate_us, run.decode_us,
-        run.decode_ns, run.symbols_out, &scratch.bpm_phr.g0,
+        scratch, run.metrics, &scratch.bpm_phr.g0,
         &scratch.bpm_phr.g1, nullptr, nullptr, nullptr, 0.0);
     return run;
 }
@@ -952,11 +912,11 @@ BOOST_AUTO_TEST_CASE(fused_payload_neg_polarity_retry_recovers)
     BOOST_TEST_MESSAGE("neg-pol retry: ok=" << retry.ok
                        << " fcs=" << retry.out.fcs_pass
                        << " bytes=" << retry.out.bytes.size()
-                       << " symbols=" << retry.symbols_out
-                       << " template_us=" << retry.template_us
-                       << " correlate_us=" << retry.correlate_us
-                       << " decode_us=" << retry.decode_us
-                       << " decode_ns=" << retry.decode_ns);
+                       << " symbols=" << retry.metrics.symbols
+                       << " template_us=" << retry.metrics.template_us
+                       << " correlate_us=" << retry.metrics.correlate_us
+                       << " decode_us=" << retry.metrics.decode_us
+                       << " decode_ns=" << retry.metrics.decode_ns);
     BOOST_CHECK(retry.ok);
     BOOST_CHECK(retry.out.fcs_pass);
     BOOST_CHECK(retry.out.bytes == packet.wire);

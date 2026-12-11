@@ -142,6 +142,9 @@ public:
     int64_t scan(const std::vector<std::complex<int16_t>>& ring,
                  int64_t valid_begin, double* out_metric = nullptr);
 
+    int64_t scan(const std::complex<int16_t>* ring, size_t ring_size,
+                 int64_t valid_begin, double* out_metric = nullptr);
+
     // QA/diagnostics entry: full G_full evaluation at win_start without
     // touching probe_/holdoff_/stats_.  Returns false when the window is not
     // addressable (win_start before valid_begin, negative, or a ring too small

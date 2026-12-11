@@ -147,7 +147,7 @@ dot_template(const std::complex<float>* rx_win,
              size_t len)
 {
     if (len == 52)
-        return dot_fixed52(rx_win, taps);
+        return dot_fixed<52>(rx_win, taps);
     return dot_generic(rx_win, taps, len);
 }
 
@@ -292,77 +292,74 @@ inline void build_cfo_tap_ramp(std::complex<float>* h_w,
     }
 }
 
-// Build the 8 lo / 8 hi half templates.  Requires tap_count == kFusedFastTaps
-// and h_w/chip_phase from build_cfo_tap_ramp().
+// Build the eight half templates for each PN sign and hop half.
 inline void build_bpm_half_lut(std::complex<float>* lut_lo,
-                                 std::complex<float>* lut_hi,
-                                 const std::complex<float>* h_w,
-                                 const std::complex<float>* chip_phase)
+                               std::complex<float>* lut_hi,
+                               const std::complex<float>* h_w,
+                               const std::complex<float>* chip_phase,
+                               size_t tap_count, size_t half_span)
 {
-    constexpr size_t kHalfChips = kChipsPerBurst / 2; // 4
+    constexpr size_t half_chips = kChipsPerBurst / 2;
     for (size_t k = 0; k < kFusedHalfTemplates; ++k) {
-        std::complex<float>* bl = lut_lo + k * kFusedHalfSpan;
-        std::fill(bl, bl + kFusedHalfSpan, std::complex<float>(0.0f, 0.0f));
-        for (size_t c = 0; c < kHalfChips; ++c) {
-            // Pattern k: chip 0 is +1, bit (c-1) flips chip c.
+        std::complex<float>* lo = lut_lo + k * half_span;
+        std::fill_n(lo, half_span, std::complex<float>{});
+        for (size_t c = 0; c < half_chips; ++c) {
             const bool flip = (c != 0) && (((k >> (c - 1)) & 1u) != 0);
-            const float s = flip ? -1.0f : 1.0f;
-            accumulate_scaled_complex(bl + 2 * c, h_w, kFusedFastTaps,
-                                      s * chip_phase[c].real(),
-                                      s * chip_phase[c].imag());
+            const float sign = flip ? -1.0f : 1.0f;
+            accumulate_scaled_complex(lo + 2 * c, h_w, tap_count,
+                                      sign * chip_phase[c].real(),
+                                      sign * chip_phase[c].imag());
         }
-    }
-    // Upper half: same patterns, advanced 8 samples, phase exp(-j*w*8).
-    const std::complex<float> hi_phase = chip_phase[kHalfChips];
-    for (size_t k = 0; k < kFusedHalfTemplates; ++k) {
-        scale_complex_copy(lut_hi + k * kFusedHalfSpan,
-                           lut_lo + k * kFusedHalfSpan, kFusedHalfSpan,
+        const auto hi_phase = chip_phase[half_chips];
+        scale_complex_copy(lut_hi + k * half_span, lo, half_span,
                            hi_phase.real(), hi_phase.imag());
     }
 }
 
-// tpl[0..51] for one payload symbol from the two half-template indices.
-// Signs are exactly +/-1, so they are applied as a sign-bit XOR.
 inline void build_bpm_burst_template(std::complex<float>* tpl,
-                                        const std::complex<float>* lut_lo,
-                                        const std::complex<float>* lut_hi,
-                                        size_t idx_lo,
-                                        float sign_lo,
-                                        size_t idx_hi,
-                                        float sign_hi)
+                                     const std::complex<float>* lut_lo,
+                                     const std::complex<float>* lut_hi,
+                                     size_t idx_lo, float sign_lo,
+                                     size_t idx_hi, float sign_hi,
+                                     size_t half_span)
 {
-    const std::complex<float>* lo = lut_lo + idx_lo * kFusedHalfSpan;
-    const std::complex<float>* hi = lut_hi + idx_hi * kFusedHalfSpan;
+    constexpr size_t shift = kSamplesPerChip * (kChipsPerBurst / 2);
+    const auto* lo = lut_lo + idx_lo * half_span;
+    const auto* hi = lut_hi + idx_hi * half_span;
+    const size_t lo_end = std::min(shift, half_span);
+    const size_t hi_start = std::max(shift, half_span);
+
+    // With one tap, the half templates are disjoint with one sample between them.
+    if (half_span < shift)
+        std::fill(tpl + half_span, tpl + shift, std::complex<float>{});
+    size_t i = shift;
+    size_t lo_i = 0;
+    size_t hi_i = hi_start;
 #if UWB_CIR_FIR_HAVE_AVX2
-    const __m256 mlo = (sign_lo < 0.0f) ? _mm256_set1_ps(-0.0f)
-                                        : _mm256_setzero_ps();
-    const __m256 mhi = (sign_hi < 0.0f) ? _mm256_set1_ps(-0.0f)
-                                        : _mm256_setzero_ps();
+    const __m256 mlo = _mm256_set1_ps(sign_lo < 0.0f ? -0.0f : 0.0f);
+    const __m256 mhi = _mm256_set1_ps(sign_hi < 0.0f ? -0.0f : 0.0f);
     const float* lop = reinterpret_cast<const float*>(lo);
     const float* hip = reinterpret_cast<const float*>(hi);
     float* tp = reinterpret_cast<float*>(tpl);
-    // 0..7 from lo (2 vectors of 4 complex).
-    for (size_t v = 0; v < 2; ++v)
-        _mm256_storeu_ps(tp + 8 * v,
-                         _mm256_xor_ps(_mm256_loadu_ps(lop + 8 * v), mlo));
-    // 8..43: lo[8..43] + hi[0..35] (9 vectors).
-    for (size_t v = 0; v < 9; ++v)
+    for (; lo_i + 4 <= lo_end; lo_i += 4)
+        _mm256_storeu_ps(tp + 2 * lo_i,
+            _mm256_xor_ps(_mm256_loadu_ps(lop + 2 * lo_i), mlo));
+    for (; hi_i + 4 <= half_span + shift; hi_i += 4)
+        _mm256_storeu_ps(tp + 2 * hi_i,
+            _mm256_xor_ps(_mm256_loadu_ps(hip + 2 * (hi_i - shift)), mhi));
+    for (; i + 4 <= half_span; i += 4) {
         _mm256_storeu_ps(
-            tp + 16 + 8 * v,
-            _mm256_add_ps(_mm256_xor_ps(_mm256_loadu_ps(lop + 16 + 8 * v), mlo),
-                          _mm256_xor_ps(_mm256_loadu_ps(hip + 8 * v), mhi)));
-    // 44..51 from hi[36..43] (2 vectors).
-    for (size_t v = 0; v < 2; ++v)
-        _mm256_storeu_ps(tp + 88 + 8 * v,
-                         _mm256_xor_ps(_mm256_loadu_ps(hip + 72 + 8 * v), mhi));
-#else
-    for (size_t u = 0; u < 8; ++u)
-        tpl[u] = lo[u] * sign_lo;
-    for (size_t u = 8; u < kFusedHalfSpan; ++u)
-        tpl[u] = lo[u] * sign_lo + hi[u - 8] * sign_hi;
-    for (size_t u = kFusedHalfSpan; u < kFusedFastLen; ++u)
-        tpl[u] = hi[u - 8] * sign_hi;
+            tp + 2 * i,
+            _mm256_add_ps(_mm256_xor_ps(_mm256_loadu_ps(lop + 2 * i), mlo),
+                          _mm256_xor_ps(_mm256_loadu_ps(hip + 2 * (i - shift)), mhi)));
+    }
 #endif
+    for (; i < half_span; ++i)
+        tpl[i] = lo[i] * sign_lo + hi[i - shift] * sign_hi;
+    for (; lo_i < lo_end; ++lo_i)
+        tpl[lo_i] = lo[lo_i] * sign_lo;
+    for (; hi_i < half_span + shift; ++hi_i)
+        tpl[hi_i] = hi[hi_i - shift] * sign_hi;
 }
 
 #if UWB_CIR_FIR_HAVE_AVX2
@@ -445,65 +442,16 @@ inline void dot4_shared_fixed52(const std::complex<float>* x0,
 #endif
 }
 
-// Two candidates sharing one 52-point template (known-hop payload kernel).
-// Same 13 groups of four complex and the same even/odd two-chain reduction as
-// dot4_shared_fixed52(), so each output follows the arithmetic path of the
-// corresponding column in the 4-candidate kernel and only the two windows
-// actually needed are read.  The template group is loaded once per iteration
-// and feeds both candidates.  Non-AVX2 platforms fall back to the scalar
-// multi-accumulator dot.
-inline void dot2_shared_fixed52(const std::complex<float>* x0,
+// Two windows share each loaded template group. A compile-time length lets
+// the SIMD loop specialize for the CIR tiers while retaining arbitrary spans.
+template <size_t Len = 0>
+inline void dot2_shared(const std::complex<float>* x0,
                                 const std::complex<float>* x1,
                                 const std::complex<float>* tpl,
+                                size_t runtime_len,
                                 std::complex<float> out[2])
 {
-#if UWB_CIR_FIR_HAVE_AVX2
-    const float* hp = reinterpret_cast<const float*>(tpl);
-    const float* xp0 = reinterpret_cast<const float*>(x0);
-    const float* xp1 = reinterpret_cast<const float*>(x1);
-    const __m256 zero = _mm256_setzero_ps();
-    __m256 a0 = zero, a1 = zero;
-    __m256 b0 = zero, b1 = zero;
-    for (int g = 0; g < 12; g += 2) {
-        const int o0 = 8 * g;
-        const int o1 = o0 + 8;
-        const __m256 ht0 = _mm256_loadu_ps(hp + o0);
-        const __m256 hs0 = _mm256_permute_ps(ht0, 0xB1);
-        bpm_mac_group(xp0, o0, ht0, hs0, a0);
-        bpm_mac_group(xp1, o0, ht0, hs0, a1);
-        const __m256 ht1 = _mm256_loadu_ps(hp + o1);
-        const __m256 hs1 = _mm256_permute_ps(ht1, 0xB1);
-        bpm_mac_group(xp0, o1, ht1, hs1, b0);
-        bpm_mac_group(xp1, o1, ht1, hs1, b1);
-    }
-    {
-        const int o = 96; // group 12 of 13
-        const __m256 ht = _mm256_loadu_ps(hp + o);
-        const __m256 hs = _mm256_permute_ps(ht, 0xB1);
-        bpm_mac_group(xp0, o, ht, hs, a0);
-        bpm_mac_group(xp1, o, ht, hs, a1);
-    }
-    out[0] = bpm_hsum4(_mm256_add_ps(a0, b0));
-    out[1] = bpm_hsum4(_mm256_add_ps(a1, b1));
-#else
-    out[0] = cir_fir::dot_multi_acc8(x0, tpl, kFusedFastLen);
-    out[1] = cir_fir::dot_multi_acc8(x1, tpl, kFusedFastLen);
-#endif
-}
-
-// Generic-length shared-template 2-window complex dot (used by fused PHR where
-// `len` varies with CIR tap count).  Loads each 4-complex template group once
-// and feeds both candidate windows.
-inline void dot2_shared_generic(const std::complex<float>* x0,
-                                const std::complex<float>* x1,
-                                const std::complex<float>* tpl,
-                                size_t len,
-                                std::complex<float> out[2])
-{
-    if (len == kFusedFastLen) {
-        dot2_shared_fixed52(x0, x1, tpl, out);
-        return;
-    }
+    const size_t len = Len ? Len : runtime_len;
 #if UWB_CIR_FIR_HAVE_AVX2
     const float* hp = reinterpret_cast<const float*>(tpl);
     const float* xp0 = reinterpret_cast<const float*>(x0);
@@ -548,6 +496,22 @@ inline void dot2_shared_generic(const std::complex<float>* x0,
     out[0] = cir_fir::dot_multi_acc8(x0, tpl, len);
     out[1] = cir_fir::dot_multi_acc8(x1, tpl, len);
 #endif
+}
+
+inline void dot2_bpm(const std::complex<float>* x0,
+                      const std::complex<float>* x1,
+                      const std::complex<float>* tpl, size_t len,
+                      std::complex<float> out[2])
+{
+    switch (len) {
+    case 15: return dot2_shared<15>(x0, x1, tpl, len, out);
+    case 18: return dot2_shared<18>(x0, x1, tpl, len, out);
+    case 22: return dot2_shared<22>(x0, x1, tpl, len, out);
+    case 30: return dot2_shared<30>(x0, x1, tpl, len, out);
+    case 38: return dot2_shared<38>(x0, x1, tpl, len, out);
+    case 52: return dot2_shared<52>(x0, x1, tpl, len, out);
+    default: return dot2_shared(x0, x1, tpl, len, out);
+    }
 }
 
 // Nearest fractional-phase-bin decomposition with correct floor semantics for
@@ -707,7 +671,9 @@ bool correlate_bpm_field(
     bool write_complex,
     const std::complex<float>* frac_cir_bank,
     size_t frac_phase_bins,
-    const WorkSampleProvider* provider)
+    const WorkSampleProvider* provider,
+    size_t full_tap_count,
+    size_t tap_offset)
 {
     if (!rx_raw || !fir_taps || !pn)
         return false;
@@ -717,6 +683,11 @@ bool correlate_bpm_field(
         !std::isfinite(rot.imag()))
         return false;
     if (tap_count == 0 || tap_count > kMaxTapCount)
+        return false;
+    if (full_tap_count == 0)
+        full_tap_count = tap_count;
+    if (full_tap_count < tap_count || full_tap_count > kMaxTapCount ||
+        tap_offset > full_tap_count - tap_count)
         return false;
     if (spec.symbols == 0 || spec.symbols > (static_cast<size_t>(1) << 20))
         return false;
@@ -758,9 +729,15 @@ bool correlate_bpm_field(
         return false;
 
     const size_t len = template_length(tap_count, kSamplesPerChip, cpb);
+    const size_t full_len = len + full_tap_count - tap_count;
+    const int64_t offset = static_cast<int64_t>(tap_offset);
     const double w = cfo_w_rad;
     const bool has_cfo = (w != 0.0);
-    const bool fast = (cpb == kChipsPerBurst && tap_count == kFusedFastTaps);
+    const bool fast = cpb == kChipsPerBurst &&
+        (tap_count == 1 || tap_count == 4 || tap_count == 8 ||
+         tap_count == 16 || tap_count == 24 || tap_count == kFusedFastTaps);
+    const size_t half_span = bpm_half_span(tap_count);
+    const size_t half_lut_size = kFusedHalfTemplates * half_span;
     const bool sfo_path = sfo;
     const double spc_d =
         sfo_path ? samples_per_chip_actual
@@ -780,7 +757,7 @@ bool correlate_bpm_field(
             (std::numeric_limits<int64_t>::max() - chip_start) / spc_i)
             return false;
         const int64_t window0 = chip_start + field_start * spc_i;
-        base0 = window0 - static_cast<int64_t>(tap_count) + 1;
+        base0 = window0 - static_cast<int64_t>(full_tap_count) + 1;
         if (base0 < 0)
             return false;
         // Furthest window: known hop 1, BPM half 1.
@@ -788,18 +765,20 @@ bool correlate_bpm_field(
         const uint64_t add =
             static_cast<uint64_t>(symbols - 1) *
                 static_cast<uint64_t>(stride_i) +
-            static_cast<uint64_t>(max_off) + static_cast<uint64_t>(len) - 1;
+            static_cast<uint64_t>(max_off) + static_cast<uint64_t>(full_len) - 1;
         const uint64_t last = static_cast<uint64_t>(base0) + add;
         if (last < static_cast<uint64_t>(base0) ||
             last >= static_cast<uint64_t>(n))
             return false;
+        // Keep the same materialized range for Bypass and an auto Full retry.
         if (provider)
             provider->ensure(static_cast<size_t>(base0), static_cast<size_t>(last) + 1);
+        base0 += offset;
         base_d = static_cast<double>(base0);
     } else {
         base_d = static_cast<double>(chip_start) +
                  static_cast<double>(field_start) * spc_d -
-                 static_cast<double>(tap_count) + 1.0;
+                 static_cast<double>(full_tap_count) + 1.0;
         if (base_d < 0.0 || !std::isfinite(base_d))
             return false;
         const double last_d =
@@ -814,7 +793,7 @@ bool correlate_bpm_field(
         if (last_int < 0)
             return false;
         const uint64_t last =
-            static_cast<uint64_t>(last_int) + static_cast<uint64_t>(len) - 1;
+            static_cast<uint64_t>(last_int) + static_cast<uint64_t>(full_len) - 1;
         if (last >= static_cast<uint64_t>(n))
             return false;
         if (provider) {
@@ -823,6 +802,7 @@ bool correlate_bpm_field(
             provider->ensure(static_cast<size_t>(base_d),
                              std::min(n, static_cast<size_t>(last) + 2));
         }
+        base_d += static_cast<double>(offset);
     }
 
     workspace.ensure_known_hop(tap_count, cpb);
@@ -843,7 +823,8 @@ bool correlate_bpm_field(
         if (fast) {
             build_bpm_half_lut(workspace.lut_lo.data(),
                                  workspace.lut_hi.data(),
-                                 workspace.cir_cfo.data(), chip_phase);
+                                 workspace.cir_cfo.data(), chip_phase,
+                                 tap_count, half_span);
         }
     } else {
         for (size_t b = 0; b < bins; ++b) {
@@ -854,12 +835,12 @@ bool correlate_bpm_field(
         if (fast) {
             for (size_t b = 0; b < bins; ++b) {
                 std::complex<float>* lo =
-                    workspace.kh_lut.data() + b * kKhLutPerBin;
+                    workspace.kh_lut.data() + b * 2 * half_lut_size;
                 std::complex<float>* hi =
-                    lo + kFusedHalfTemplates * kFusedHalfSpan;
+                    lo + half_lut_size;
                 build_bpm_half_lut(lo, hi,
                                      workspace.kh_h_w.data() + b * tap_count,
-                                     chip_phase);
+                                     chip_phase, tap_count, half_span);
             }
         }
     }
@@ -1004,14 +985,14 @@ bool correlate_bpm_field(
             const std::complex<float>* lut_lo;
             const std::complex<float>* lut_hi;
             if (sfo_path) {
-                lut_lo = workspace.kh_lut.data() + bin * kKhLutPerBin;
-                lut_hi = lut_lo + kFusedHalfTemplates * kFusedHalfSpan;
+                lut_lo = workspace.kh_lut.data() + bin * 2 * half_lut_size;
+                lut_hi = lut_lo + half_lut_size;
             } else {
                 lut_lo = workspace.lut_lo.data();
                 lut_hi = workspace.lut_hi.data();
             }
             build_bpm_burst_template(tpl, lut_lo, lut_hi, idx_lo, sign_lo,
-                                        idx_hi, sign_hi);
+                                        idx_hi, sign_hi, half_span);
         } else {
             const std::complex<float>* hw =
                 sfo_path ? workspace.kh_h_w.data() + bin * tap_count
@@ -1026,11 +1007,7 @@ bool correlate_bpm_field(
         }
 
         std::complex<float> m[2];
-        if (fast) {
-            dot2_shared_fixed52(rx_raw + win0, rx_raw + win1, tpl, m);
-        } else {
-            dot2_shared_generic(rx_raw + win0, rx_raw + win1, tpl, len, m);
-        }
+        dot2_bpm(rx_raw + win0, rx_raw + win1, tpl, len, m);
         // Raw complex correlation on the same phase basis as
         // Metrics::complex_value: CFO fusion applied, rot/polarity/PLL not.
         const std::complex<float> v0 = has_cfo ? phase0 * m[0] : m[0];

@@ -22,14 +22,22 @@
 #include <openuwb/phy/hrp/common/frame_params.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 #include <openuwb/phy/hrp/tx/modulator.h>
+#include <openuwb/runtime/rx/continuous_rx_engine.h>
+#include <openuwb/runtime/rx/lock_feedback_queue.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
+#include <openuwb/runtime/rx/rx_worker_pool.h>
 #include <openuwb/sic/sic_unified.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
+#include <future>
+#include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -631,6 +639,147 @@ BOOST_AUTO_TEST_CASE(long_sfd_prefix_and_rebased_cir_continuation)
     const auto invalid = demodulate_burst_from_cir(work.data(), work.size(),
         full, origin, DemodResult{}, workspace);
     BOOST_CHECK_EQUAL(int(invalid.status), int(DemodStatus::InvalidInput));
+}
+
+BOOST_AUTO_TEST_CASE(mirrored_sc16_history_matches_wrapped_copy)
+{
+    using openuwb::runtime::rx::MirroredSc16Ring;
+    constexpr size_t capacity = 32;
+    constexpr size_t mirror = 8;
+    MirroredSc16Ring ring(capacity, mirror);
+    std::vector<sc16> data(2 * capacity + 8);
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = sc16(static_cast<int16_t>(i + 1), -static_cast<int16_t>(2 * i));
+
+    ring.write_block(0, data.data(), capacity - 3);
+    ring.write_block(capacity - 3, data.data() + capacity - 3, 12);
+    auto* dst = ring.direct_write_view(capacity + 9, capacity - 9);
+    BOOST_REQUIRE(dst);
+    std::copy_n(data.data() + capacity + 9, capacity - 9, dst);
+    ring.publish_direct_write(capacity + 9, capacity - 9);
+    dst = ring.direct_write_view(2 * capacity, mirror);
+    BOOST_REQUIRE(dst);
+    std::copy_n(data.data() + 2 * capacity, mirror, dst);
+    ring.publish_direct_write(2 * capacity, mirror);
+
+    for (size_t start = capacity + mirror; start <= 2 * capacity; ++start) {
+        const auto* view = ring.contiguous_view(start, mirror);
+        BOOST_REQUIRE(view);
+        sc16 copy[mirror]{};
+        ring.copy_window(start, copy, mirror);
+        BOOST_CHECK_EQUAL(std::memcmp(view, copy, sizeof(copy)), 0);
+        BOOST_CHECK_EQUAL(std::memcmp(view, data.data() + start, sizeof(copy)), 0);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(ring_headroom_waits_for_queued_reader_before_overwrite)
+{
+    using namespace openuwb::runtime::rx;
+    using namespace std::chrono_literals;
+
+    struct SlowSink final : ContinuousRxEventSink {
+        std::mutex mutex;
+        openuwb::support::ConditionVariable cv;
+        size_t blocked = 0;
+        bool proceed = false;
+        std::array<openuwb::hrp::rx::DemodResult, 4> results;
+
+        void info(std::string) override {}
+        void snapshot(const FixedToneCancelStats&, uint64_t, size_t) override {}
+        void finish(const RxSubmissionSummary&) override {}
+        void result(uint64_t id, int64_t, const std::string&,
+                    const openuwb::hrp::rx::DemodResult* value, double, bool,
+                    const PacketCost*, const std::string&,
+                    const openuwb::hrp::rx::DemodDiagnostics*) override
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            if (value)
+                results.at(id - 1) = *value;
+            if (id <= 2) {
+                ++blocked;
+                cv.notify_all();
+                cv.wait_for(lock, 5s, [&] { return proceed; });
+            }
+        }
+    } sink;
+
+    constexpr size_t seed = 4096;
+    const auto packet = make_packet({9, 64, "4z2", 16, 0x31b2u});
+    std::vector<cf> work(seed + packet.wave.size() + 12000);
+    std::copy(packet.wave.begin(), packet.wave.end(), work.begin() + seed);
+    const auto samples = to_native_sc16(work);
+    ContinuousRxConfig cfg;
+    cfg.worker_count = 2;
+    cfg.pool_capacity = 3;
+    cfg.window_capacity = samples.size();
+    cfg.acquire_profile = target_profile();
+    cfg.resampler_taps = rx_taps();
+    constexpr size_t capacity = 1u << 19;
+    MirroredSc16Ring ring(capacity, cfg.window_capacity);
+    LockFeedbackQueue feedback(8);
+    PacketWorkerPool workers(cfg, sink, reference_sync(), feedback);
+    workers.start();
+
+    auto req = request_at(seed, 1);
+    req.window_start = capacity - 32; // crosses the physical end of the ring
+    const int64_t written = req.window_start + static_cast<int64_t>(samples.size());
+    ring.write_block(req.window_start, samples.data(), samples.size());
+    BOOST_REQUIRE(workers.submit_zero_copy(req, samples.size(), ring, written));
+    req.id = 2;
+    BOOST_REQUIRE(workers.submit_zero_copy(req, samples.size(), ring, written));
+    {
+        std::unique_lock<std::mutex> lock(sink.mutex);
+        BOOST_REQUIRE(sink.cv.wait_for(lock, 5s, [&] { return sink.blocked == 2; }));
+    }
+    BOOST_CHECK_EQUAL(workers.min_active_ring_start(),
+                      std::numeric_limits<int64_t>::max());
+    req.id = 3;
+    BOOST_REQUIRE(workers.submit_zero_copy(req, samples.size(), ring, written));
+    BOOST_CHECK_EQUAL(workers.min_active_ring_start(), req.window_start);
+
+    // Reserve an incoming block whose physical range contains the old packet.
+    // The producer must block while the third job is queued behind both workers.
+    const int64_t overwrite = req.window_start + capacity;
+    std::vector<sc16> next(samples.size());
+    std::promise<void> checking;
+    auto started = checking.get_future();
+    auto writer = std::async(std::launch::async, [&] {
+        checking.set_value();
+        if (!workers.wait_ring_headroom(overwrite + static_cast<int64_t>(next.size()) -
+                                       static_cast<int64_t>(ring.ring_size() -
+                                                            ring.mirror_size())))
+            return false;
+        ring.write_block(overwrite, next.data(), next.size());
+        return true;
+    });
+    started.wait();
+    const auto blocked = writer.wait_for(10ms);
+    {
+        std::lock_guard<std::mutex> lock(sink.mutex);
+        sink.proceed = true;
+        sink.cv.notify_all();
+    }
+    BOOST_CHECK(blocked == std::future_status::timeout);
+    BOOST_REQUIRE(writer.get());
+    BOOST_REQUIRE(workers.wait_drained_or_timeout(5s));
+
+    // The smaller history only permits a copying submit, including across wrap.
+    MirroredSc16Ring small_ring(capacity / 2, cfg.window_capacity);
+    req.id = 4;
+    small_ring.write_block(req.window_start, samples.data(), samples.size());
+    BOOST_REQUIRE(workers.submit_zero_copy(req, samples.size(), small_ring, written));
+    BOOST_CHECK_EQUAL(workers.min_active_ring_start(),
+                      std::numeric_limits<int64_t>::max());
+    small_ring.write_block(req.window_start, next.data(), next.size());
+    workers.stop();
+    BOOST_CHECK(workers.failure().empty());
+
+    for (const auto& result : sink.results) {
+        BOOST_REQUIRE(decoded_ok(result));
+        BOOST_CHECK(result.payload.bytes == packet.wire);
+        require_same_decode(result, sink.results.front());
+        BOOST_CHECK(result.cir.cir_filter_taps == sink.results.front().cir.cir_filter_taps);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

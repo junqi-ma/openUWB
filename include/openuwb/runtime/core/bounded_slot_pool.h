@@ -17,7 +17,6 @@
 
 #include <openuwb/support/condition_variable.h>
 #include <cstddef>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -62,10 +61,24 @@ public:
     }
 
     BoundedSlotPool(size_t capacity, std::function<SlotT()> make_slot)
+        : pending_(capacity)
     {
         slots_.reserve(capacity);
+        free_.reserve(capacity);
         for (size_t i = 0; i < capacity; ++i) {
             slots_.push_back(std::make_unique<SlotT>(make_slot()));
+            free_.push_back(i);
+        }
+    }
+
+    template <class... Args>
+    BoundedSlotPool(size_t capacity, std::in_place_t, const Args&... args)
+        : pending_(capacity)
+    {
+        slots_.reserve(capacity);
+        free_.reserve(capacity);
+        for (size_t i = 0; i < capacity; ++i) {
+            slots_.push_back(std::make_unique<SlotT>(args...));
             free_.push_back(i);
         }
     }
@@ -85,13 +98,14 @@ public:
             std::lock_guard<std::mutex> l(mutex_);
             if (stopping_ || free_.empty())
                 return false;
-            slot = free_.front();
-            free_.pop_front();
+            slot = free_.back();
+            free_.pop_back();
         }
         fill(*slots_[slot]);
         {
             std::lock_guard<std::mutex> l(mutex_);
-            pending_.push_back(slot);
+            pending_[(pending_head_ + pending_count_) % pending_.size()] = slot;
+            ++pending_count_;
         }
         cv_.notify_one();
         return true;
@@ -119,12 +133,14 @@ public:
                             error_ = e.what();
                         stopping_ = true;
                         cv_.notify_all();
+                        state_cv_.notify_all();
                     } catch (...) {
                         std::lock_guard<std::mutex> l(mutex_);
                         if (error_.empty())
                             error_ = "worker raised a non-standard exception";
                         stopping_ = true;
                         cv_.notify_all();
+                        state_cv_.notify_all();
                     }
                 });
             }
@@ -186,6 +202,33 @@ public:
         });
     }
 
+    // Slots are immutable as a collection. Visitors may read only fields
+    // that are independently synchronized.
+    template <class Visit>
+    void visit_slots(Visit&& visit) const
+    {
+        for (const auto& slot : slots_)
+            visit(static_cast<const SlotT&>(*slot));
+    }
+
+    template <class Predicate>
+    bool wait_for_state(Predicate&& ready)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        state_cv_.wait(lock, [&] { return stopping_ || ready(); });
+        return ready();
+    }
+
+    template <class Update>
+    void publish_state(Update&& update)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            update();
+        }
+        state_cv_.notify_all();
+    }
+
 private:
     void mark_ready()
     {
@@ -197,11 +240,12 @@ private:
     bool pop_pending(size_t& slot)
     {
         std::unique_lock<std::mutex> l(mutex_);
-        cv_.wait(l, [&] { return stopping_ || !pending_.empty(); });
-        if (pending_.empty())
+        cv_.wait(l, [&] { return stopping_ || pending_count_ != 0; });
+        if (pending_count_ == 0)
             return false;
-        slot = pending_.front();
-        pending_.pop_front();
+        slot = pending_[pending_head_];
+        pending_head_ = (pending_head_ + 1) % pending_.size();
+        --pending_count_;
         return true;
     }
 
@@ -218,7 +262,9 @@ private:
     support::ConditionVariable cv_;
     support::ConditionVariable state_cv_;
     std::vector<std::unique_ptr<SlotT>> slots_;
-    std::deque<size_t> free_, pending_;
+    std::vector<size_t> free_, pending_;
+    size_t pending_head_ = 0;
+    size_t pending_count_ = 0;
     std::vector<std::thread> threads_;
     size_t ready_ = 0;
     bool stopping_ = false;

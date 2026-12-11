@@ -95,6 +95,8 @@ bool correlate_bpm_field(
     bool write_complex,
     const std::complex<float>* frac_cir_bank,
     size_t frac_phase_bins,
-    const WorkSampleProvider* provider = nullptr);
+    const WorkSampleProvider* provider = nullptr,
+    size_t full_tap_count = 0,
+    size_t tap_offset = 0);
 
 } // namespace openuwb::hrp::rx

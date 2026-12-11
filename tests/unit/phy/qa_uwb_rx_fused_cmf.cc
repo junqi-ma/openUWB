@@ -10,10 +10,12 @@
 #include "sync/cfo_estimator.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <utility>
 #include <vector>
@@ -276,6 +278,153 @@ BOOST_AUTO_TEST_CASE(fused_cmf_skips_bypass)
         BOOST_CHECK_EQUAL(r_diag.telemetry.softchip_fallbacks, 0u);
         BOOST_CHECK_EQUAL(r_diag.telemetry.payload_bpm_fallbacks, 0u);
     }
+}
+
+BOOST_AUTO_TEST_CASE(bypass_slice_matches_zero_padded_metrics)
+{
+    RandomInput in;
+    for (auto& sample : in.rx)
+        sample *= 0.25f;
+    BpmCorrelatorWorkspace workspace;
+
+    for (size_t peak : {0u, 7u, 19u, 37u}) {
+        std::array<cf, kTap> full{};
+        full[peak] = {1.0f, 0.0f};
+        for (double spc : {2.0, 2.00037}) {
+            const bool sfo = spc != 2.0;
+            const size_t offset = sfo && peak ? peak - 1 : peak;
+            const size_t count = sfo ? std::min(kTap, peak + 3) - offset : 1;
+            const size_t bins = sfo ? kSfoPhaseBins : 0;
+            std::array<cf, kTap * kSfoPhaseBins> full_bank{};
+            std::array<cf, 4 * kSfoPhaseBins> sliced_bank{};
+            if (sfo) {
+                BOOST_REQUIRE(build_fractional_cir_bank(full.data(), kTap, bins,
+                                                        full_bank.data()));
+                BOOST_REQUIRE(build_fractional_cir_bank(full.data() + offset,
+                                                        count, bins,
+                                                        sliced_bank.data()));
+                for (size_t bin = 0; bin < bins; ++bin) {
+                    BOOST_CHECK(std::equal(sliced_bank.data() + bin * count,
+                                           sliced_bank.data() + (bin + 1) * count,
+                                           full_bank.data() + bin * kTap + offset));
+                }
+            }
+            for (double cfo : {0.0, 0.0012}) {
+                const auto spec = BpmFieldSpec::Payload(in.payload_start, in.symbols);
+                Metrics2 reference, sliced;
+                BOOST_REQUIRE(correlate_bpm_field(
+                    in.rx.data(), in.rx.size(), full.data(), kTap, in.chip_start,
+                    spc, spec, in.pn.data(), 1, in.rot[0], cfo, {}, reference,
+                    workspace, nullptr, true, sfo ? full_bank.data() : nullptr, bins));
+                BOOST_REQUIRE(correlate_bpm_field(
+                    in.rx.data(), in.rx.size(), full.data() + offset, count,
+                    in.chip_start, spc, spec, in.pn.data(), 1, in.rot[0], cfo, {},
+                    sliced, workspace, nullptr, true,
+                    sfo ? sliced_bank.data() : nullptr, bins, nullptr, kTap, offset));
+                for (size_t sym = 0; sym < in.symbols; ++sym) {
+                    BOOST_CHECK_SMALL(sliced.m0[sym] - reference.m0[sym], 1e-6f);
+                    BOOST_CHECK_SMALL(sliced.m1[sym] - reference.m1[sym], 1e-6f);
+                    BOOST_CHECK_EQUAL(std::abs(sliced.m0[sym]) >= std::abs(sliced.m1[sym]),
+                                      std::abs(reference.m0[sym]) >=
+                                          std::abs(reference.m1[sym]));
+                    BOOST_CHECK_EQUAL(sliced.m0[sym] < 0.0f, reference.m0[sym] < 0.0f);
+                    BOOST_CHECK_EQUAL(sliced.m1[sym] < 0.0f, reference.m1[sym] < 0.0f);
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(active_cir_tap_tiers_keep_significant_paths)
+{
+    std::array<cf, kTap> taps;
+    taps.fill({0.01f, -0.01f});
+    constexpr size_t peak = 8;
+    taps[peak] = {1.0f, 0.0f};
+    for (const auto& test : {std::pair<size_t, size_t>{10, 8}, {18, 16},
+                             {26, 24}, {34, 38}}) {
+        const auto [last, count] = test;
+        taps[last] = {0.12f, 0.04f};
+        const auto window = select_active_tap_window(taps.data(), taps.size(), 8, peak);
+        BOOST_CHECK_EQUAL(window.count, count);
+        BOOST_CHECK_LE(window.offset, peak - 1);
+        BOOST_CHECK_GT(window.offset + window.count, last);
+    }
+
+    // The pre-path estimate is unaffected by a majority of occupied taps.
+    std::fill(taps.begin() + 10, taps.end(), cf{0.7f, 0.0f});
+    taps[31] = {0.05f, 0.0f};
+    std::array<cf, kTap> filtered;
+    denoise_cir_taps(taps.data(), taps.size(), filtered.data(), 4.0f, 1, 8, peak);
+    BOOST_CHECK(filtered[31] == taps[31]);
+    BOOST_CHECK(filtered[0] == cf{});
+
+    auto count_for = [&] {
+        return select_active_tap_window(taps.data(), taps.size(), 8, peak).count;
+    };
+    taps.fill({0.01f, 0.01f});
+    BOOST_CHECK_EQUAL(count_for(), kTap);
+    taps.fill({});
+    BOOST_CHECK_EQUAL(count_for(), kTap);
+    taps[peak] = {std::numeric_limits<float>::quiet_NaN(), 0.0f};
+    BOOST_CHECK_EQUAL(count_for(), kTap);
+}
+
+BOOST_AUTO_TEST_CASE(adaptive_cir_decodes_los_multipath_and_low_snr)
+{
+    const Packet packet(16, 9);
+    auto full = rx_config(9);
+    auto adaptive = full;
+    adaptive.cir.adaptive_taps = true;
+    DemodScratch full_scratch, adaptive_scratch;
+    full_scratch.reserve(packet.iq.size());
+    adaptive_scratch.reserve(packet.iq.size());
+
+    for (size_t extent : {0u, 10u, 24u, 29u}) {
+        std::vector<cf> rx = packet.iq;
+        for (size_t delay = 2; delay <= extent; delay += 2) {
+            const cf gain = (delay == 10) ? cf{0.22f, 0.12f} : cf{0.015f, -0.01f};
+            for (size_t i = delay; i < rx.size(); ++i)
+                rx[i] += gain * packet.iq[i - delay];
+        }
+        const auto a = demodulate_burst(rx.data(), rx.size(), full, 1, Packet::seed,
+                                        0, packet.sync, full_scratch);
+        const auto b = demodulate_burst(rx.data(), rx.size(), adaptive, 2, Packet::seed,
+                                        0, packet.sync, adaptive_scratch);
+        BOOST_TEST_CONTEXT("echo extent=" << extent) {
+            BOOST_REQUIRE(a.payload.fcs_pass);
+            BOOST_REQUIRE(b.payload.fcs_pass);
+            BOOST_CHECK(b.payload.bytes == packet.wire);
+            BOOST_CHECK(a.cir.cir_filter_taps == b.cir.cir_filter_taps);
+            BOOST_CHECK_EQUAL(a.timing.preamble_start_sample, b.timing.preamble_start_sample);
+            BOOST_CHECK_EQUAL(a.cfo.cfo_hz, b.cfo.cfo_hz);
+            BOOST_CHECK_EQUAL(a.sfd.sfd_start_sample, b.sfd.sfd_start_sample);
+        }
+    }
+
+    // Paired deterministic low-SNR LOS packets, sharing each noise realization.
+    const double power = std::accumulate(packet.iq.begin(), packet.iq.end(), 0.0,
+        [](double sum, cf x) { return sum + std::norm(x); }) / packet.iq.size();
+    const float sigma = static_cast<float>(std::sqrt(power * std::pow(10., 0.8) / 2));
+    std::mt19937 rng(264903);
+    std::normal_distribution<float> noise(0.0f, sigma);
+    size_t adaptive_ok = 0, full_ok = 0;
+    for (size_t trial = 0; trial < 4; ++trial) {
+        auto rx = packet.iq;
+        for (auto& x : rx) {
+            const float re = noise(rng);
+            const float im = noise(rng);
+            x += cf{re, im};
+        }
+        const auto a = demodulate_burst(rx.data(), rx.size(), full, 3, Packet::seed,
+                                        0, packet.sync, full_scratch);
+        const auto b = demodulate_burst(rx.data(), rx.size(), adaptive, 4, Packet::seed,
+                                        0, packet.sync, adaptive_scratch);
+        full_ok += a.payload.fcs_pass && a.payload.bytes == packet.wire;
+        adaptive_ok += b.payload.fcs_pass && b.payload.bytes == packet.wire;
+    }
+    BOOST_CHECK_GT(adaptive_ok, 0u);
+    BOOST_CHECK_GE(adaptive_ok, full_ok);
 }
 
 BOOST_AUTO_TEST_CASE(fused_cmf_pipeline_decodes_same_psdu)
@@ -1183,8 +1332,12 @@ BOOST_AUTO_TEST_CASE(fused_cfo_rejects_unsupported_and_out_of_range)
     BOOST_REQUIRE_LE(needed, in.rx.size());
     BOOST_CHECK(call(rx, needed, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
     BOOST_CHECK(!call(rx, needed - 1, h, kTap, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
-    BOOST_CHECK(call(rx, needed, h, 48, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
-    BOOST_CHECK(!call(rx, needed - 1, h, 48, kQaChipStart, 2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    std::array<cf, 48> wide_taps{};
+    std::copy(in.taps.begin(), in.taps.end(), wide_taps.begin());
+    BOOST_CHECK(call(rx, needed, wide_taps.data(), wide_taps.size(), kQaChipStart,
+                     2.0, kQaPayloadStart, pn, in.symbols, 1, w));
+    BOOST_CHECK(!call(rx, needed - 1, wide_taps.data(), wide_taps.size(), kQaChipStart,
+                      2.0, kQaPayloadStart, pn, in.symbols, 1, w));
 
     std::vector<int8_t> bad_zero = in.pn;
     bad_zero[3] = 0;

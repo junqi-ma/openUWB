@@ -183,7 +183,7 @@ struct WindowSubmissionTracker {
 
     bool submit_ready_acquire_window(
         int64_t end, int64_t valid_begin,
-        const std::vector<std::complex<int16_t>>& ring)
+        const MirroredSc16Ring& ring)
     {
         if (pending_seed_ < 0 ||
             end < pending_seed_ - int64_t(pending_guard_) +
@@ -211,7 +211,7 @@ struct WindowSubmissionTracker {
         } else {
             ++stats_.submit_attempts;
             ++stats_.cand_submit_attempts;
-            if (!submit_job(req, cfg_.acquire_window_samples, ring)) {
+            if (!submit_job(req, cfg_.acquire_window_samples, ring, end)) {
                 sink_.result(req.id, req.seed, "DROPPED_QUEUE", nullptr, 0,
                              false, nullptr, format_request_tag(req));
                 ++stats_.dropped_queue;
@@ -228,7 +228,7 @@ struct WindowSubmissionTracker {
 
     void submit_ready_deferred_candidates(
         int64_t end, int64_t valid_begin,
-        const std::vector<std::complex<int16_t>>& ring)
+        const MirroredSc16Ring& ring)
     {
         if (pending_.empty())
             return;
@@ -258,7 +258,7 @@ struct WindowSubmissionTracker {
             }
             ++stats_.submit_attempts;
             ++stats_.cand_submit_attempts;
-            if (!submit_job(ps, ps.count, ring)) {
+            if (!submit_job(ps, ps.count, ring, end)) {
                 sink_.result(ps.id, ps.seed, "DROPPED_QUEUE", nullptr, 0, false,
                              nullptr, format_request_tag(ps));
                 ++stats_.dropped_queue;
@@ -274,7 +274,7 @@ struct WindowSubmissionTracker {
     // ---- target paths -----------------------------------------------------
     void submit_continuous_target_windows(
         int64_t end, int64_t valid_begin,
-        const std::vector<std::complex<int16_t>>& ring)
+        const MirroredSc16Ring& ring)
     {
         if (cfg_.explicit_slot_cursor) {
             submit_explicit_target_windows(end, valid_begin, ring);
@@ -315,7 +315,7 @@ struct WindowSubmissionTracker {
                 ++stats_.target_expired;
             } else {
                 ++stats_.submit_attempts;
-                if (!submit_job(req, count, ring)) {
+                if (!submit_job(req, count, ring, end)) {
                     sink_.result(req.id, req.seed, "DROPPED_QUEUE", nullptr, 0,
                                  false, nullptr, format_request_tag(req));
                     lock_.note_slot_outcome(
@@ -336,7 +336,7 @@ struct WindowSubmissionTracker {
 
     void submit_explicit_target_windows(
         int64_t end, int64_t valid_begin,
-        const std::vector<std::complex<int16_t>>& ring)
+        const MirroredSc16Ring& ring)
     {
         while (lock_.scheduled() &&
                (cfg_.max_windows == 0 ||
@@ -363,7 +363,7 @@ struct WindowSubmissionTracker {
             req.generation = plan.generation;
             req.target_slot = true;
             req.feeds_lock = true;
-            if (submit_job(req, count, ring)) {
+            if (submit_job(req, count, ring, end)) {
                 lock_.commit_plan(plan);
                 ++stats_.target_slots;
                 min_next_slot_ = plan.slot_index + 1;
@@ -384,7 +384,7 @@ struct WindowSubmissionTracker {
 
     void submit_timed_windows(
         int64_t end, int64_t valid_begin,
-        const std::vector<std::complex<int16_t>>& ring)
+        const MirroredSc16Ring& ring)
     {
         while (!timed_pending_.empty()) {
             const TimedPending tp = timed_pending_.front();
@@ -399,7 +399,7 @@ struct WindowSubmissionTracker {
                 continue;
             }
             ++stats_.submit_attempts;
-            if (!submit_job(tp, tp.count, ring)) {
+            if (!submit_job(tp, tp.count, ring, end)) {
                 sink_.result(tp.id, tp.seed, "DROPPED_QUEUE", nullptr, 0, false,
                              nullptr, format_request_tag(tp));
                 ++stats_.dropped_queue;
@@ -464,7 +464,7 @@ struct WindowSubmissionTracker {
     // Submit a trailing partial window at EOF when it still covers the whole
     // preamble.  Used by the bistatic radar replay path.
     void eof_flush_partial(int64_t end, int64_t valid_begin,
-                           const std::vector<std::complex<int16_t>>& ring)
+                           const MirroredSc16Ring& ring)
     {
         const int64_t min_preamble = cfg_.min_preamble_native;
 
@@ -487,7 +487,7 @@ struct WindowSubmissionTracker {
             req.target_slot = false;
             req.feeds_lock = true;
             ++stats_.submit_attempts;
-            if (submit_job(req, avail, ring)) {
+            if (submit_job(req, avail, ring, end)) {
                 ++stats_.admitted;
                 ++stats_.cand_admitted;
             }
@@ -519,7 +519,7 @@ struct WindowSubmissionTracker {
                 req.generation = plan.generation;
                 req.target_slot = true;
                 req.feeds_lock = true;
-                if (submit_job(req, avail, ring)) {
+                if (submit_job(req, avail, ring, end)) {
                     lock_.commit_plan(plan);
                     ++stats_.target_slots;
                     ++min_next_slot_;
@@ -555,10 +555,13 @@ struct WindowSubmissionTracker {
     uint64_t next_report_id() { return ++id_; }
 
     bool submit_job(const PacketRequest& req, size_t count,
-                    const std::vector<std::complex<int16_t>>& ring)
+                    const MirroredSc16Ring& ring, int64_t end)
     {
         if (cfg_.max_windows > 0 &&
             stats_.windows_submitted >= cfg_.max_windows)
+            return false;
+        if (!ring.retains_window(req.window_start,
+                                 std::min(count, cfg_.window_capacity), end))
             return false;
         PacketRequest job = req;
         if (cfg_.assign_job_id_on_admit)
@@ -566,13 +569,13 @@ struct WindowSubmissionTracker {
         bool ok = false;
         if (cfg_.sync_lock_on_unpaced_replay) {
             while (!stop_() &&
-                   !(ok = workers_.submit(job, count, ring))) {
+                   !(ok = workers_.submit_zero_copy(job, count, ring, end))) {
                 workers_.wait_for_free_slot(std::chrono::milliseconds(5));
             }
             if (!ok)
                 return false;
         } else {
-            ok = workers_.submit(job, count, ring);
+            ok = workers_.submit_zero_copy(job, count, ring, end);
         }
         if (ok) {
             if (cfg_.assign_job_id_on_admit)

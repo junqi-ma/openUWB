@@ -41,7 +41,6 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
-using openuwb::runtime::rx::PacketJob;
 using openuwb::runtime::rx::PacketProcessingResult;
 using openuwb::runtime::rx::PacketRequest;
 using openuwb::runtime::rx::PacketSicOptions;
@@ -255,7 +254,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     };
 
     // ---- frontend --------------------------------------------------------
-    std::vector<std::complex<int16_t>> ring(history_size);
+    MirroredSc16Ring ring(history_size, window);
     std::vector<std::complex<int16_t>> incoming(block);
     hrp::rx::FoldedPreambleAcquirer acq;
     acq.configure(cfg_.acquisition.xcorr_config);
@@ -414,15 +413,35 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     };
     queue_timed_windows();
 
+    const auto protect_ring = [&](int64_t required_floor) {
+        if (workers.min_active_ring_start() >= required_floor)
+            return true;
+        ++stats_.ring_headroom_waits;
+        if (workers.wait_ring_headroom(required_floor))
+            return true;
+        error_ = workers.failure();
+        sink.info("WORKER_ERROR " + error_);
+        failed_ = failed = true;
+        return false;
+    };
+    const auto floor_for_write = [&](int64_t start, size_t count) {
+        return start + static_cast<int64_t>(count) -
+               static_cast<int64_t>(ring.ring_size() - ring.mirror_size());
+    };
+
     while (!interrupted(cfg_, stop_requested_) &&
            (cfg_.duration_s <= 0.0 ||
             std::chrono::duration<double>(steady_clock::now() - started).count() <
                 cfg_.duration_s) &&
            (cfg_.max_windows == 0 || stats_.windows_submitted < cfg_.max_windows)) {
         radio::StreamReadMeta meta;
-        const size_t at0 = size_t(end) & (history_size - 1);
-        const bool direct = (at0 + block <= history_size);
-        std::complex<int16_t>* dst = direct ? ring.data() + at0 : incoming.data();
+        auto* direct = ring.direct_write_view(end, block);
+        auto* dst = direct ? direct : incoming.data();
+        const auto read_samples = [&]() -> size_t {
+            if (direct && !protect_ring(floor_for_write(end, block)))
+                return 0;
+            return src->read_samples(dst, block, meta);
+        };
 
         bool tone_skipped = false;
         size_t n = 0;
@@ -436,15 +455,17 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     std::min<size_t>(block, static_cast<size_t>(budget)), meta);
                 tone_skipped = (n > 0);
                 if (n == 0 && meta.is_gap) {
-                    n = src->read_samples(dst, block, meta);
+                    n = read_samples();
                     tone_skipped = false;
                 }
             } else {
-                n = src->read_samples(dst, block, meta);
+                n = read_samples();
             }
         } else {
-            n = src->read_samples(dst, block, meta);
+            n = read_samples();
         }
+        if (failed)
+            break;
 
         if (meta.is_gap || (n && meta.start_sample_abs != end)) {
             const bool planned = cfg_.timed_mode;
@@ -458,14 +479,18 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             end = meta.start_sample_abs;
             valid_begin = end;
             acq.reset(end);
+            // A timestamp jump can move the write to any physical slot.
+            // Drain ring readers even on a skip-only gap before rebasing.
+            if (!protect_ring(std::numeric_limits<int64_t>::max()))
+                break;
             if (n && direct && !tone_skipped) {
-                const size_t at = size_t(end) & (history_size - 1);
-                if (at + n <= history_size) {
-                    std::memmove(ring.data() + at, ring.data() + at0,
-                                 n * sizeof(std::complex<int16_t>));
-                    dst = ring.data() + at;
+                direct = ring.direct_write_view(end, n);
+                if (direct) {
+                    if (dst != direct)
+                        std::memmove(direct, dst, n * sizeof(*dst));
+                    dst = direct;
                 } else {
-                    std::copy_n(ring.data() + at0, n, incoming.data());
+                    std::copy_n(dst, n, incoming.data());
                     dst = incoming.data();
                 }
             }
@@ -476,11 +501,14 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
         if (n) {
             const auto frontend_start = steady_clock::now();
-            const size_t at = size_t(end) & (history_size - 1);
-            if (!tone_skipped && dst != ring.data() + at) {
-                const size_t first = std::min(n, history_size - at);
-                std::copy_n(incoming.data(), first, ring.data() + at);
-                std::copy_n(incoming.data() + first, n - first, ring.data());
+            if (!tone_skipped) {
+                if (direct) {
+                    ring.publish_direct_write(end, n);
+                } else {
+                    if (!protect_ring(floor_for_write(end, n)))
+                        break;
+                    ring.write_block(end, dst, n);
+                }
             }
             end += n;
             valid_begin = tone_skipped
@@ -498,7 +526,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     while (acq.probe() + acq.required_window_samples() <= end) {
                         double metric = 0.0;
                         const auto seed =
-                            acq.scan(ring, valid_begin, &metric);
+                            acq.scan(ring.data(), ring.ring_size(), valid_begin,
+                                     &metric);
                         if (seed < 0)
                             continue;
                         submissions.handle_autocorr_seed(
@@ -600,6 +629,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
           << " model_rejects=" << st.model_rejects
           << " training_windows=" << st.training_windows
           << " reader_us=" << st.reader_us;
+    if (stats_.ring_headroom_waits)
+        costs << " ring_headroom_waits=" << stats_.ring_headroom_waits;
     if (tone_window) {
         costs << " tone_skipped_samples=" << st.skipped_samples
               << " tone_skip_us=" << st.skip_us;

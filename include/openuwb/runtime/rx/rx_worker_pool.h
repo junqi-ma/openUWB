@@ -33,6 +33,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -119,6 +120,33 @@ UWB_API ThreadAffinityResult apply_named_thread_affinity(
 // ---------------------------------------------------------------------------
 // PacketWorkerPool (ContinuousRxEngine worker pool)
 // ---------------------------------------------------------------------------
+class UWB_API MirroredSc16Ring {
+public:
+    using Sample = std::complex<int16_t>;
+
+    MirroredSc16Ring(size_t ring_size, size_t window_capacity);
+    size_t ring_size() const { return ring_size_; }
+    size_t mirror_size() const { return buffer_.size() - ring_size_; }
+    const Sample* data() const { return buffer_.data(); }
+
+    // Single producer. The caller protects writes against in-flight readers.
+    void write_block(int64_t pos, const Sample* src, size_t count);
+    Sample* direct_write_view(int64_t pos, size_t count);
+    void publish_direct_write(int64_t pos, size_t count);
+    const Sample* contiguous_view(int64_t pos, size_t count) const;
+    void copy_window(int64_t pos, Sample* dst, size_t count) const;
+    bool retains_window(int64_t pos, size_t count, int64_t written) const;
+
+private:
+    size_t offset(int64_t pos) const
+    {
+        return static_cast<size_t>(pos) & (ring_size_ - 1);
+    }
+
+    size_t ring_size_;
+    std::vector<Sample> buffer_;
+};
+
 class UWB_API PacketWorkerPool {
 public:
     PacketWorkerPool(const ContinuousRxConfig& cfg,
@@ -141,6 +169,14 @@ public:
         const PacketRequest& req, size_t count,
         const std::vector<std::complex<int16_t>>& ring);
 
+    // Ring methods are called by the single RX producer. The ring must
+    // outlive all submitted jobs.
+    [[nodiscard]] bool submit_zero_copy(
+        const PacketRequest& req, size_t count, const MirroredSc16Ring& ring,
+        int64_t written_samples);
+    int64_t min_active_ring_start() const;
+    bool wait_ring_headroom(int64_t required_floor);
+
     uint64_t interference_events() const
     {
         return interference_events_.load(std::memory_order_relaxed);
@@ -155,13 +191,21 @@ public:
     }
 
 private:
-    void process(size_t worker, RxBurstProcessor& processor, PacketJob& job);
+    static constexpr int64_t no_active_ring = std::numeric_limits<int64_t>::max();
+    struct RingJob : PacketJob {
+        using PacketJob::PacketJob;
+        std::atomic<int64_t> active_ring_start{no_active_ring};
+        const MirroredSc16Ring::Sample* ring_view = nullptr;
+    };
+
+    void process(size_t worker, RxBurstProcessor& processor, RingJob& job);
+    void release_ring(RingJob& job);
 
     const ContinuousRxConfig& cfg_;
     ContinuousRxEventSink& sink_;
     LockFeedbackQueue& feedback_queue_;
     const std::vector<std::complex<float>>& tmpl_;
-    BoundedSlotPool<PacketJob> pool_;
+    BoundedSlotPool<RingJob> pool_;
     double resample_group_delay_ = 0.0;
     std::atomic<uint64_t> interference_events_{ 0 };
     std::atomic<uint64_t> target_dedup_{ 0 };

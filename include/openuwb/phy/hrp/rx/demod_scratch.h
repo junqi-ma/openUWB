@@ -6,6 +6,7 @@
 #include <openuwb/phy/hrp/common/sync_kernels.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -60,8 +61,12 @@ inline constexpr size_t kBlockSymbols = 64;
 inline constexpr size_t kFusedFastTaps = 38;
 inline constexpr size_t kFusedFastLen = kFusedFastTaps + 14; // 52
 inline constexpr size_t kFusedHalfTemplates = 8;
+inline constexpr size_t bpm_half_span(size_t tap_count)
+{
+    return tap_count + kSamplesPerChip * (kChipsPerBurst / 2 - 1);
+}
 inline constexpr size_t kFusedHalfSpan =
-    kFusedFastTaps + 2 * (kChipsPerBurst / 2 - 1); // 44
+    bpm_half_span(kFusedFastTaps); // 44
 // Phase re-anchor interval for the exact-CFO symbol ramp (symbols).
 inline constexpr size_t kFusedPhaseAnchor = 32;
 
@@ -179,9 +184,9 @@ struct BpmCorrelatorWorkspace {
     std::vector<std::complex<float>> burst_tpl;
 
     // Known-hop kernel state.  `kh_lut` holds 2*8 half templates (lo block
-    // followed by hi block, kKhLutPerBin values) for each fractional SFO phase
+    // followed by hi block) for each fractional SFO phase
     // bin; `kh_h_w` holds the per-bin h[q]*exp(-j*w*q) used to build the
-    // generic (non-38-tap) fractional template on the fly.  The integer grid
+    // generic fractional template on the fly.  The integer grid
     // path keeps using lut_lo/lut_hi and never touches these.
     std::vector<std::complex<float>> kh_lut;
     std::vector<std::complex<float>> kh_h_w;
@@ -198,7 +203,8 @@ struct BpmCorrelatorWorkspace {
     void ensure_bpm_buffers(size_t tap_count,
                           size_t chips_per_burst = kChipsPerBurst)
     {
-        const size_t lut = kFusedHalfTemplates * kFusedHalfSpan;
+        const size_t lut = kFusedHalfTemplates *
+            bpm_half_span(std::min(tap_count, kFusedFastTaps));
         if (lut_lo.size() < lut)
             lut_lo.resize(lut);
         if (lut_hi.size() < lut)
@@ -228,7 +234,8 @@ struct BpmCorrelatorWorkspace {
                               size_t chips_per_burst = kChipsPerBurst)
     {
         ensure_bpm_buffers(tap_count, chips_per_burst);
-        const size_t lut = phase_bins * kKhLutPerBin;
+        const size_t lut = phase_bins * 2 * kFusedHalfTemplates *
+            bpm_half_span(std::min(tap_count, kFusedFastTaps));
         if (kh_lut.size() < lut)
             kh_lut.resize(lut);
         const size_t hw = phase_bins * tap_count;

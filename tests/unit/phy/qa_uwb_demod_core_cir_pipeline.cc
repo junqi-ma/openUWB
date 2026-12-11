@@ -452,6 +452,18 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_coupled_default)
                                    (1.0 + res_on.cfo.cfo_hz / p_on.cfo.carrier_freq_hz);
     BOOST_CHECK_CLOSE(res_on.timing.measured_period, expected_period, 1e-9);
 
+    for (auto mode : {CirSoftChipMode::Bypass, CirSoftChipMode::Full}) {
+        p_on.cir.soft_chip_mode = mode;
+        p_on.cir.adaptive_taps = true;
+        const auto result = demodulate_burst(coupled.data(), coupled.size(),
+                                             p_on, 2, 9984, 0, tmpl, scratch);
+        BOOST_REQUIRE(result.payload.fcs_pass);
+        BOOST_CHECK(result.payload.bytes == res_on.payload.bytes);
+        BOOST_CHECK_EQUAL(result.cir.samples_per_chip, res_on.cir.samples_per_chip);
+        BOOST_CHECK(result.cir.cir_filter_taps == res_on.cir.cir_filter_taps);
+        if (mode == CirSoftChipMode::Bypass)
+            BOOST_CHECK_LE(scratch.frac_cir_bank.size(), 4 * kSfoPhaseBins);
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -263,6 +263,7 @@ struct ContinuousRxStats {
     uint64_t windows_submitted = 0;
     uint64_t windows_completed = 0;
     uint64_t gaps = 0;
+    uint64_t ring_headroom_waits = 0;
 
     uint64_t frontend_samples = 0;
     double frontend_us = 0.0, frontend_copy_us = 0.0, frontend_scan_us = 0.0;

@@ -81,6 +81,9 @@ void DemodWorkspace::reserve(size_t n)
          kSamplesPerChip *
              (kPhrChipsPerBurst - 1)));
     frac_cir_bank.reserve(kSfoPhaseBins * kMaxTapCount);
+    bpm_payload.kernel.ensure_known_hop_sfo(kMaxTapCount, kSfoPhaseBins);
+    bpm_phr.kernel.ensure_known_hop_sfo(kMaxTapCount, kSfoPhaseBins,
+                                        kPhrChipsPerBurst);
     bpm_payload.metrics2.m0.reserve(2048);
     bpm_payload.metrics2.m1.reserve(2048);
     bpm_payload.biorth_m0.reserve(2048);

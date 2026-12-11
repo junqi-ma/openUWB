@@ -64,6 +64,12 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
         else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();
+        else if (key=="--adaptive-cir-taps") {
+            const auto mode = value();
+            if (mode != "on" && mode != "off")
+                throw std::runtime_error("--adaptive-cir-taps must be on or off");
+            o.adaptive_cir_taps = mode == "on";
+        }
         else if (key=="--taps") o.taps=value();
         else if (key=="--print") o.print=value();
         else if (key=="--replay") o.replay=value();

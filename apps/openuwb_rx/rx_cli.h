@@ -59,6 +59,7 @@ struct LiveRxConfig {
     // fused path is never admitted and demod is 1556 us instead of ~1100 us.
     // A refused integer grid uses the fractional full-stream matched filter.
     std::string cir = "full";
+    bool adaptive_cir_taps = false;
     // Resampler tap set.  The kernel cost is proportional to
     // Hpad = 8*ceil(ceil(T/65)/8), not to T, so only Hpad changes matter:
     //   quality  T=2707 Hpad=48  ripple 0.0050 dB  stopband -70.03 dB  (Kaiser)

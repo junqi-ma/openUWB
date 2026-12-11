@@ -275,14 +275,89 @@ double thread_cpu_us()
 // ---------------------------------------------------------------------------
 // PacketWorkerPool (extracted from ContinuousRxEngine's file-local Workers)
 // ---------------------------------------------------------------------------
+MirroredSc16Ring::MirroredSc16Ring(size_t ring_size, size_t window_capacity)
+    : ring_size_(ring_size)
+{
+    if (!ring_size || (ring_size & (ring_size - 1)) != 0)
+        throw std::invalid_argument("SC16 history size must be a power of two");
+    const size_t mirror = std::min(window_capacity, ring_size);
+    if (ring_size > buffer_.max_size() - mirror)
+        throw std::length_error("SC16 history and mirror exceed capacity");
+    buffer_.resize(ring_size + mirror);
+}
+
+MirroredSc16Ring::Sample* MirroredSc16Ring::direct_write_view(
+    int64_t pos, size_t count)
+{
+    const size_t at = offset(pos);
+    return count <= ring_size_ - at ? buffer_.data() + at : nullptr;
+}
+
+void MirroredSc16Ring::publish_direct_write(int64_t pos, size_t count)
+{
+    const size_t at = offset(pos);
+    if (at < mirror_size())
+        std::copy_n(buffer_.data() + at, std::min(count, mirror_size() - at),
+                    buffer_.data() + ring_size_ + at);
+}
+
+void MirroredSc16Ring::write_block(int64_t pos, const Sample* src, size_t count)
+{
+    if (count > ring_size_) {
+        const size_t skip = count - ring_size_;
+        src += skip;
+        pos += static_cast<int64_t>(skip);
+        count = ring_size_;
+    }
+    const size_t at = offset(pos);
+    const size_t first = std::min(count, ring_size_ - at);
+    std::copy_n(src, first, buffer_.data() + at);
+    publish_direct_write(pos, first);
+    if (count > first) {
+        std::copy_n(src + first, count - first, buffer_.data());
+        publish_direct_write(0, count - first);
+    }
+}
+
+const MirroredSc16Ring::Sample* MirroredSc16Ring::contiguous_view(
+    int64_t pos, size_t count) const
+{
+    const size_t at = offset(pos);
+    return count <= ring_size_ && count <= buffer_.size() - at
+        ? buffer_.data() + at : nullptr;
+}
+
+namespace {
+void copy_ring_window(const MirroredSc16Ring::Sample* src, size_t size,
+                      size_t offset, MirroredSc16Ring::Sample* dst, size_t count)
+{
+    const size_t first = std::min(count, size - offset);
+    std::copy_n(src + offset, first, dst);
+    if (count > first)
+        std::copy_n(src, count - first, dst + first);
+}
+}
+
+void MirroredSc16Ring::copy_window(int64_t pos, Sample* dst, size_t count) const
+{
+    copy_ring_window(data(), ring_size_, offset(pos), dst, count);
+}
+
+bool MirroredSc16Ring::retains_window(int64_t pos, size_t count,
+                                     int64_t written) const
+{
+    if (pos > written)
+        return false;
+    const uint64_t age = static_cast<uint64_t>(written) - static_cast<uint64_t>(pos);
+    return count <= age && age <= ring_size_;
+}
+
 PacketWorkerPool::PacketWorkerPool(
     const ContinuousRxConfig& cfg, ContinuousRxEventSink& sink,
     const std::vector<std::complex<float>>& tmpl,
     LockFeedbackQueue& feedback_queue)
     : cfg_(cfg), sink_(sink), feedback_queue_(feedback_queue), tmpl_(tmpl),
-      pool_(cfg.pool_capacity, [cap = cfg.window_capacity] {
-          return PacketJob(cap);
-      })
+      pool_(cfg.pool_capacity, std::in_place, cfg.window_capacity)
 {
     resample_group_delay_ = cfg.resampler_taps.empty()
         ? 0.0
@@ -295,10 +370,10 @@ void PacketWorkerPool::start()
 {
     const size_t n = std::max<size_t>(1, cfg_.worker_count);
     pool_.start(n, [this](size_t worker,
-                          BoundedSlotPool<PacketJob>::WorkerLoop& loop) {
+                          BoundedSlotPool<RingJob>::WorkerLoop& loop) {
         RxBurstProcessor processor(cfg_.resampler_taps, tmpl_,
                                    cfg_.window_capacity, cfg_.sic_options);
-        loop.run([&](PacketJob& job) { process(worker, processor, job); });
+        loop.run([&](RingJob& job) { process(worker, processor, job); });
     });
 }
 
@@ -323,24 +398,73 @@ bool PacketWorkerPool::submit(
     const PacketRequest& req, size_t count,
     const std::vector<std::complex<int16_t>>& ring)
 {
-    return pool_.submit([&](PacketJob& job) {
+    return pool_.submit([&](RingJob& job) {
         static_cast<PacketRequest&>(job) = req;
         job.count = std::min(count, cfg_.window_capacity);
         job.ready = std::chrono::steady_clock::now();
         if (job.count > 0 && !ring.empty()) {
             const size_t mask = ring.size() - 1;
             const size_t offset = static_cast<size_t>(req.window_start) & mask;
-            const size_t first = std::min(job.count, ring.size() - offset);
-            std::copy_n(ring.data() + offset, first, job.iq.data());
-            if (job.count > first)
-                std::copy_n(ring.data(), job.count - first,
-                            job.iq.data() + first);
+            copy_ring_window(ring.data(), ring.size(), offset, job.iq.data(),
+                             job.count);
         }
     });
 }
 
+bool PacketWorkerPool::submit_zero_copy(
+    const PacketRequest& req, size_t count, const MirroredSc16Ring& ring,
+    int64_t written_samples)
+{
+    count = std::min(count, cfg_.window_capacity);
+    if (!ring.retains_window(req.window_start, count, written_samples))
+        return false;
+    const uint64_t age = static_cast<uint64_t>(written_samples) -
+                         static_cast<uint64_t>(req.window_start);
+    return pool_.submit([&](RingJob& job) {
+        static_cast<PacketRequest&>(job) = req;
+        job.count = count;
+        job.ready = steady_clock::now();
+        if (count && ring.ring_size() / 4 >= cfg_.window_capacity &&
+            age <= ring.ring_size() / 2) {
+            job.ring_view = ring.contiguous_view(req.window_start, count);
+        }
+        if (job.ring_view) {
+            job.active_ring_start.store(req.window_start, std::memory_order_release);
+        } else if (count) {
+            ring.copy_window(req.window_start, job.iq.data(), count);
+        }
+    });
+}
+
+int64_t PacketWorkerPool::min_active_ring_start() const
+{
+    int64_t earliest = no_active_ring;
+    pool_.visit_slots([&](const RingJob& job) {
+        earliest = std::min(earliest,
+                            job.active_ring_start.load(std::memory_order_acquire));
+    });
+    return earliest;
+}
+
+bool PacketWorkerPool::wait_ring_headroom(int64_t required_floor)
+{
+    const auto ready = [&] { return min_active_ring_start() >= required_floor; };
+    return ready() || pool_.wait_for_state(ready);
+}
+
+void PacketWorkerPool::release_ring(RingJob& job)
+{
+    if (!job.ring_view)
+        return;
+    job.ring_view = nullptr;
+    // Synchronize with the producer's last scan before overwriting samples.
+    pool_.publish_state([&] {
+        job.active_ring_start.store(no_active_ring, std::memory_order_release);
+    });
+}
+
 void PacketWorkerPool::process(size_t worker,
-                               RxBurstProcessor& processor, PacketJob& job)
+                               RxBurstProcessor& processor, RingJob& job)
     {
         const auto compute_start = steady_clock::now();
         try {
@@ -351,9 +475,11 @@ void PacketWorkerPool::process(size_t worker,
             const bool bounded = job.target_slot && cfg_.use_locked_profile;
             const auto& profile =
                 bounded ? cfg_.locked_profile : cfg_.acquire_profile;
-            auto processed = processor.process(job, job.iq.data(), job.count,
+            const auto* iq = job.ring_view ? job.ring_view : job.iq.data();
+            auto processed = processor.process(job, iq, job.count,
                                                profile, cfg_.auto_cir,
                                                static_cast<bool>(cfg_.packet_callback));
+            release_ring(job);
             const auto& r = processed.decoded;
             const bool retry = processed.retried;
             const auto resample_end = processed.resample_end;
@@ -417,11 +543,15 @@ void PacketWorkerPool::process(size_t worker,
             }
             completed_.fetch_add(1, std::memory_order_relaxed);
         } catch (const std::exception& e) {
+            release_ring(job);
             if (!cfg_.catch_worker_exceptions)
                 throw;
             sink_.result(job.id, job.seed, "INTERNAL_ERROR", nullptr, 0, false,
                          nullptr, format_request_tag(job));
             sink_.info(std::string("WORKER_ERROR ") + e.what());
+        } catch (...) {
+            release_ring(job);
+            throw;
         }
     }
 

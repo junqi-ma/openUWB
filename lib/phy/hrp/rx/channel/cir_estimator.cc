@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -487,49 +488,95 @@ bool estimate_cir(const std::complex<float>* rx,
 }
 
 
+namespace {
+bool cir_tap_power(const std::complex<float>* taps, size_t count, float* power)
+{
+    float total = 0.0f;
+    for (size_t q = 0; q < count; ++q) {
+        power[q] = std::norm(taps[q]);
+        total += power[q];
+    }
+    return std::isfinite(total) && total > 0.0f;
+}
+
+float cir_noise_power(const float* power, size_t count,
+                      size_t pre_samples, size_t peak_tap,
+                      size_t min_noise_taps)
+{
+    const size_t pre_end = std::min({peak_tap, pre_samples, count});
+    if (pre_end >= 6) {
+        const size_t quiet = pre_end - 2;
+        return std::accumulate(power, power + quiet, 0.0f) / quiet;
+    }
+
+    float sorted[kMaxTapCount];
+    std::copy_n(power, count, sorted);
+    const size_t weakest = std::min(count, min_noise_taps);
+    std::sort(sorted, sorted + count);
+    return std::accumulate(sorted, sorted + weakest, 0.0f) / weakest;
+}
+} // namespace
+
+ActiveTapWindow select_active_tap_window(const std::complex<float>* taps,
+                                        size_t tap_count, size_t pre_samples,
+                                        size_t peak_tap, float sigma_mult)
+{
+    const ActiveTapWindow full{0, tap_count};
+    float power[kMaxTapCount];
+    if (!taps || tap_count > kMaxTapCount || peak_tap >= tap_count ||
+        !std::isfinite(sigma_mult) || !(sigma_mult > 0.0f) ||
+        !cir_tap_power(taps, tap_count, power))
+        return full;
+
+    const float threshold =
+        sigma_mult * cir_noise_power(power, tap_count, pre_samples, peak_tap,
+                                    std::max<size_t>(4, tap_count / 4));
+    if (!(power[peak_tap] > threshold))
+        return full;
+
+    size_t lo = peak_tap > 0 ? peak_tap - 1 : 0;
+    size_t hi = std::min(tap_count - 1, peak_tap + 1);
+    for (size_t q = 0; q < tap_count; ++q) {
+        // Keep the entire above-noise span, including all above-noise energy.
+        if (power[q] > 0.0f && power[q] >= threshold) {
+            lo = std::min(lo, q);
+            hi = std::max(hi, q);
+        }
+    }
+
+    const size_t span = hi - lo + 1;
+    for (const size_t count : {8u, 16u, 24u}) {
+        if (span <= count && count < tap_count) {
+            const size_t center = peak_tap > count / 2 ? peak_tap - count / 2 : 0;
+            const size_t min_offset = hi >= count ? hi - count + 1 : 0;
+            return {std::clamp(center, min_offset,
+                               std::min(lo, tap_count - count)), count};
+        }
+    }
+    return full;
+}
+
 void denoise_cir_taps(const std::complex<float>* src,
                       size_t tap_count,
                       std::complex<float>* dst,
-                      float sigma_mult,
-                      size_t min_keep)
+                      float sigma_mult, size_t min_keep,
+                      size_t pre_samples, size_t peak_tap)
 {
     if (!src || !dst || tap_count == 0)
         return;
-    // The stack buffers below are sized for the fused kernels' tap ceiling.
-    if (tap_count > kMaxTapCount) {
-        std::copy(src, src + tap_count, dst);
-        return;
-    }
 
     float power[kMaxTapCount];
-    float total = 0.0f;
-    for (size_t q = 0; q < tap_count; ++q) {
-        if (!std::isfinite(src[q].real()) || !std::isfinite(src[q].imag())) {
-            std::copy(src, src + tap_count, dst);
-            return;
-        }
-        const float p =
-            src[q].real() * src[q].real() + src[q].imag() * src[q].imag();
-        power[q] = p;
-        total += p;
-    }
-    // All-zero input (or a degenerate single tap) is copied verbatim.
-    if (!(total > 0.0f) || !std::isfinite(total) || tap_count < 2) {
-        std::copy(src, src + tap_count, dst);
+    if (tap_count < 2 || tap_count > kMaxTapCount ||
+        !cir_tap_power(src, tap_count, power)) {
+        if (src != dst)
+            std::copy_n(src, tap_count, dst);
         return;
     }
-
-    float sorted_p[kMaxTapCount];
-    std::copy(power, power + tap_count, sorted_p);
-    std::sort(sorted_p, sorted_p + tap_count);
-
-    // Average the weakest half as a robust noise-power estimate; true multipath
-    // taps sort into the upper half and never bias the floor upwards.
-    const size_t half = tap_count / 2;
-    float noise2 = 0.0f;
-    for (size_t q = 0; q < half; ++q)
-        noise2 += sorted_p[q];
-    noise2 /= static_cast<float>(half);
+    // Keep the legacy result for callers that omit the pre-path geometry.
+    const size_t noise_taps = pre_samples ? std::max<size_t>(4, tap_count / 4)
+                                          : tap_count / 2;
+    const float noise2 =
+        cir_noise_power(power, tap_count, pre_samples, peak_tap, noise_taps);
 
     size_t keep = (min_keep == 0) ? 1 : min_keep;
     if (keep > tap_count)

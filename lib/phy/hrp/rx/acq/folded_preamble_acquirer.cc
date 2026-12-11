@@ -720,7 +720,15 @@ int64_t FoldedPreambleAcquirer::scan(
     const std::vector<std::complex<int16_t>>& ring, int64_t valid_begin,
     double* out_metric)
 {
-    if (ring.empty() || (ring.size() & (ring.size() - 1)) != 0) return -1;
+    return scan(ring.data(), ring.size(), valid_begin, out_metric);
+}
+
+int64_t FoldedPreambleAcquirer::scan(
+    const std::complex<int16_t>* rp, size_t ring_size, int64_t valid_begin,
+    double* out_metric)
+{
+    if (!rp || ring_size == 0 || (ring_size & (ring_size - 1)) != 0)
+        return -1;
 
     if (probe_ < valid_begin) probe_ = valid_begin;
     if (probe_ < holdoff_) {
@@ -730,8 +738,6 @@ int64_t FoldedPreambleAcquirer::scan(
         return -1;
     }
 
-    const std::complex<int16_t>* rp = ring.data();
-    const size_t ring_size = ring.size();
     const size_t mask = ring_size - 1;
     const int64_t win_start = probe_;
 

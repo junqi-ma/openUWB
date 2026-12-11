@@ -109,6 +109,7 @@ int run_live_rx(const LiveRxConfig& o)
     acq.cir.soft_chip_mode = o.cir == "full"
         ? openuwb::hrp::rx::CirSoftChipMode::Full
         : openuwb::hrp::rx::CirSoftChipMode::Bypass;
+    acq.cir.adaptive_taps = o.adaptive_cir_taps;
     acq.cfo.carrier_freq_hz = o.freq;
     acq.cfo.refit_skip_rad = (o.cfo_refit == "always" || o.cfo_refit == "legacy")
         ? 0.0

@@ -40,6 +40,64 @@ bool prepare_phr_pn_sequence(DemodWorkspace& workspace, size_t code_index)
     return true;
 }
 
+namespace {
+struct FrameTapWindow {
+    ActiveTapWindow active;
+    std::array<std::complex<float>, 4> impulse{};
+    const std::complex<float>* taps = nullptr;
+    const std::complex<float>* bank = nullptr;
+    size_t bins = 0;
+
+    bool prepare(const CirResult& cir, const CirConfig& config, bool sfo,
+                 DemodWorkspace& workspace)
+    {
+        const size_t count = cir.cir_filter_taps.size();
+        const bool bypass = config.soft_chip_mode == CirSoftChipMode::Bypass;
+        const size_t peak = cir.peak_tap < count ? cir.peak_tap : 0;
+        const auto* source = cir.cir_filter_taps.data();
+        active = {0, count};
+        if (bypass) {
+            active = {peak, 1};
+            if (sfo) {
+                // A delayed impulse has Catmull-Rom support on peak-1..peak+2.
+                // Keep the original CIR edges when the impulse is near an end.
+                active.offset = peak > 0 ? peak - 1 : 0;
+                active.count = std::min(count, peak + 3) - active.offset;
+            }
+            impulse[peak - active.offset] = {1.0f, 0.0f};
+            taps = impulse.data();
+        } else {
+            if (config.adaptive_taps)
+                active = select_active_tap_window(source, count, config.pre_samples,
+                                                  cir.peak_tap);
+            taps = source + active.offset;
+        }
+        if (!sfo)
+            return true;
+
+        bins = kSfoPhaseBins;
+        auto& storage = workspace.frac_cir_bank;
+        const size_t bank_taps = bypass ? active.count : count;
+        storage.resize(bins * bank_taps);
+        if (!build_fractional_cir_bank(bypass ? taps : source, bank_taps,
+                                       bins, storage.data()))
+            return false;
+        if (active.count != bank_taps) {
+            // Interpolate and normalize the full CIR before slicing each bin.
+            for (size_t b = 0; b < bins; ++b) {
+                const auto* src = storage.data() + b * bank_taps + active.offset;
+                auto* dst = storage.data() + b * active.count;
+                for (size_t q = 0; q < active.count; ++q)
+                    dst[q] = src[q];
+            }
+            storage.resize(bins * active.count);
+        }
+        bank = storage.data();
+        return true;
+    }
+};
+} // namespace
+
 bool decode_phr_field(const std::complex<float>* rx,
                          size_t n,
                          const openuwb::hrp::rx::DemodConfig& profile,
@@ -75,16 +133,6 @@ bool decode_phr_field(const std::complex<float>* rx,
         return false;
     if (tap_count != profile.cir.pre_samples + profile.cir.post_samples)
         return false;
-    // The fused SFO tracker admits both integer and fractional chip grids.
-    // Bypass is a 1-tap strongest-path CMF specialization.
-    std::complex<float> bypass_taps[kMaxTapCount];
-    const std::complex<float>* taps = cir.cir_filter_taps.data();
-    if (profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass) {
-        std::fill(bypass_taps, bypass_taps + tap_count, std::complex<float>{});
-        const size_t peak = (cir.peak_tap < tap_count) ? cir.peak_tap : 0;
-        bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
-        taps = bypass_taps;
-    }
     const bool sfo_track =
         !integer_chip_grid_at(cir.samples_per_chip,
                               kSamplesPerChip,
@@ -109,16 +157,9 @@ bool decode_phr_field(const std::complex<float>* rx,
         std::chrono::duration_cast<std::chrono::microseconds>(t_plan1 - t_plan0)
             .count());
 
-    const std::complex<float>* bank = nullptr;
-    size_t bins = 0;
-    if (sfo_track) {
-        bins = kSfoPhaseBins;
-        workspace.frac_cir_bank.resize(bins * tap_count);
-        if (!build_fractional_cir_bank(
-                taps, tap_count, bins, workspace.frac_cir_bank.data()))
-            return false;
-        bank = workspace.frac_cir_bank.data();
-    }
+    FrameTapWindow window;
+    if (!window.prepare(cir, profile.cir, sfo_track, workspace))
+        return false;
 
     const int8_t pol = (ns_sfd.polarity < 0) ? -1 : 1;
     Timings timings;
@@ -126,13 +167,13 @@ bool decode_phr_field(const std::complex<float>* rx,
     const DdPllConfig pll{};
     // Known-hop 2-candidate PHR on raw IQ with fused CFO + optional SFO bank.
     if (!correlate_bpm_field(
-            rx, n, taps, tap_count, chip_start,
+            rx, n, window.taps, window.active.count, chip_start,
             sfo_track ? cir.samples_per_chip
                       : static_cast<double>(kSamplesPerChip),
             BpmFieldSpec::Phr(phr_start),
             workspace.bpm_phr.pn.data(), pol, workspace.softchip.rot,
             cfo_w_rad, pll, pm, workspace.bpm_phr.kernel, &timings,
-            /*write_complex=*/true, bank, bins, provider))
+            /*write_complex=*/true, window.bank, window.bins, provider, tap_count, window.active.offset))
         return false;
     workspace.bpm_phr.metrics2_valid = true;
     template_us = plan_us + timings.template_update_us;
@@ -261,17 +302,6 @@ bool decode_payload_field(const std::complex<float>* rx,
         return false;
     if (tap_count != profile.cir.pre_samples + profile.cir.post_samples)
         return false;
-    // Every fused kernel below reads the estimated taps with the unchanged
-    // `tap_count` (so the fixed 38-tap fast path is still selected).
-    // Bypass is a 1-tap strongest-path CMF specialization.
-    std::complex<float> bypass_taps[kMaxTapCount];
-    const std::complex<float>* taps = cir.cir_filter_taps.data();
-    if (profile.cir.soft_chip_mode == openuwb::hrp::rx::CirSoftChipMode::Bypass) {
-        std::fill(bypass_taps, bypass_taps + tap_count, std::complex<float>{});
-        const size_t peak = (cir.peak_tap < tap_count) ? cir.peak_tap : 0;
-        bypass_taps[peak] = std::complex<float>(1.0f, 0.0f);
-        taps = bypass_taps;
-    }
     const bool sfo_track =
         !integer_chip_grid_at(cir.samples_per_chip,
                               kSamplesPerChip,
@@ -343,20 +373,12 @@ bool decode_payload_field(const std::complex<float>* rx,
 
         if (sub)
             ++sub->fused_metric_passes;
-        const std::complex<float>* bank = nullptr;
-        size_t bins = 0;
-        if (sfo_track) {
-            bins = kSfoPhaseBins;
-            workspace.frac_cir_bank.resize(bins * tap_count);
-            if (!build_fractional_cir_bank(
-                    taps, tap_count, bins,
-                    workspace.frac_cir_bank.data()))
-                return false;
-            bank = workspace.frac_cir_bank.data();
-        }
+        FrameTapWindow window;
+        if (!window.prepare(cir, profile.cir, sfo_track, workspace))
+            return false;
         const DdPllConfig pll{};
         if (!correlate_bpm_field(
-                rx, n, taps, tap_count, chip_start,
+                rx, n, window.taps, window.active.count, chip_start,
                 sfo_track
                     ? cir.samples_per_chip
                     : static_cast<double>(kSamplesPerChip),
@@ -364,7 +386,7 @@ bool decode_payload_field(const std::complex<float>* rx,
                 workspace.bpm_payload.pn.data(), pol, rot,
                 cfo_eff, pll, workspace.bpm_payload.metrics2,
                 workspace.bpm_payload.kernel, &timings, /*write_complex=*/false,
-                bank, bins, provider))
+                window.bank, window.bins, provider, tap_count, window.active.offset))
             return false;
         workspace.bpm_payload.metrics2_valid = true;
         for (float v : workspace.bpm_payload.metrics2.m0)

@@ -37,14 +37,28 @@ bool sync_phase_gain_from_tail(const std::complex<float>* tail,
                                std::complex<float>& gain);
 
 // Copies src[0..tap_count) into dst[0..tap_count) and zeroes noise-only taps
-// below an adaptive floor estimated from the weakest half of the taps,
+// below an adaptive floor estimated from pre-path samples, falling back to
+// the weakest quarter. Callers without geometry retain the legacy half-floor.
 // always retaining at least `min_keep` strongest taps.  Fail-open: non-finite
 // or all-zero input is copied verbatim.
 void denoise_cir_taps(const std::complex<float>* src,
                       size_t tap_count,
                       std::complex<float>* dst,
                       float sigma_mult = 6.0f,
-                      size_t min_keep = 4);
+                      size_t min_keep = 4,
+                      size_t pre_samples = 0,
+                      size_t peak_tap = 0);
+
+struct ActiveTapWindow {
+    size_t offset = 0;
+    size_t count = 0;
+};
+
+ActiveTapWindow select_active_tap_window(const std::complex<float>* taps,
+                                        size_t tap_count,
+                                        size_t pre_samples,
+                                        size_t peak_tap,
+                                        float sigma_mult = 4.0f);
 
 // Build `phase_bins` CIR templates from `fir_taps`; the output is contiguous,
 // out_bank[b*tap_count + m].  bin 0 is a bit-exact copy (integer grid

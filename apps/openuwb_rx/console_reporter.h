@@ -17,7 +17,6 @@
 #include "rx_cli.h"
 
 #include <algorithm>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -34,6 +33,7 @@
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include <openuwb/runtime/rx/rx_burst_processor.h>
+#include <openuwb/support/condition_variable.h>
 
 namespace openuwb {
 namespace apps {
@@ -54,7 +54,7 @@ inline bool crc_ok(const std::vector<uint8_t>& b) {
 // Printing is isolated and bounded: a slow terminal cannot block the RX thread.
 struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     std::mutex mutex;
-    std::condition_variable cv;
+    support::ConditionVariable cv;
     std::deque<std::string> lines;
     uint64_t count = 0, pass = 0, batch_pass = 0, omitted = 0;
     uint64_t demod_completed = 0;
@@ -337,7 +337,7 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         auto next = Clock::now() + std::chrono::seconds(1);
         std::unique_lock<std::mutex> l(mutex);
         for (;;) {
-            cv.wait_until(l, next, [&]{ return done || !lines.empty(); });
+            cv.wait_for(l, next - Clock::now(), [&]{ return done || !lines.empty(); });
             while (!lines.empty()) {
                 auto s = std::move(lines.front()); lines.pop_front();
                 l.unlock(); std::cout << s << std::endl; l.lock();

@@ -10,6 +10,11 @@
 //                                             outlier-rejected linear fit
 #include "timing_sync.h"
 #include "sfd_locator.h"
+#include <openuwb/support/simd_config.h>
+
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -18,6 +23,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace openuwb::hrp::rx {
@@ -169,6 +175,32 @@ TimingRoi resolve_timing_roi(size_t n,
     return roi;
 }
 
+#if UWB_SIMD_HAVE_AVX2
+double reduce_f64(__m256d v)
+{
+    const __m128d pair = _mm_add_pd(_mm256_castpd256_pd128(v),
+                                    _mm256_extractf128_pd(v, 1));
+    return _mm_cvtsd_f64(_mm_add_sd(pair, _mm_unpackhi_pd(pair, pair)));
+}
+#endif
+
+double sum_f32_to_f64(const float* a, size_t n, double sum)
+{
+    size_t i = 0;
+#if UWB_SIMD_HAVE_AVX2
+    __m256d low = _mm256_setzero_pd();
+    __m256d high = _mm256_setzero_pd();
+    for (; i + 8 <= n; i += 8) {
+        low = _mm256_add_pd(low, _mm256_cvtps_pd(_mm_loadu_ps(a + i)));
+        high = _mm256_add_pd(high, _mm256_cvtps_pd(_mm_loadu_ps(a + i + 4)));
+    }
+    sum += reduce_f64(_mm256_add_pd(low, high));
+#endif
+    for (; i < n; ++i)
+        sum += static_cast<double>(a[i]);
+    return sum;
+}
+
 struct ParStats {
     size_t best_lag = 0; // relative to [legal_offset, legal_offset + scan_len)
     float s_peak = 0.0f;
@@ -198,27 +230,35 @@ ParStats evaluate_cir_par(const float* acc,
     }
 
     const bool cyclic = (bg_scan_len == openuwb::hrp::kHrpSamplesPerSymbol);
-    const int64_t p_int = static_cast<int64_t>(bg_scan_len);
-    const int64_t peak_i = static_cast<int64_t>(best_idx);
-    double bg_sum = 0.0;
-    size_t bg_cnt = 0;
-    for (size_t i = 0; i < bg_scan_len; ++i) {
-        int64_t d = std::llabs(static_cast<int64_t>(i) - peak_i);
-        if (cyclic)
-            d = std::min(d, p_int - d);
-        if (d > kGuardBandSamples) {
-            bg_sum += static_cast<double>(acc[i]);
-            ++bg_cnt;
+    const size_t guard = static_cast<size_t>(kGuardBandSamples);
+    size_t left_end = best_idx > guard ? best_idx - guard : 0;
+    size_t right_begin = best_idx + std::min(guard, bg_scan_len - 1 - best_idx) + 1;
+    size_t left_begin = 0;
+    size_t right_end = bg_scan_len;
+    if (cyclic) {
+        if (2 * guard + 1 >= bg_scan_len) {
+            left_end = 0;
+            right_begin = bg_scan_len;
+        } else if (best_idx < guard) {
+            right_end -= guard - best_idx;
+        } else if (best_idx + guard >= bg_scan_len) {
+            left_begin = best_idx + guard + 1 - bg_scan_len;
         }
     }
-    if (bg_cnt == 0) {
-        for (size_t i = 0; i < bg_scan_len; ++i) {
-            if (i != best_idx) {
-                bg_sum += static_cast<double>(acc[i]);
-                ++bg_cnt;
-            }
-        }
+    if (left_begin == left_end && right_begin == right_end) {
+        left_begin = 0;
+        left_end = best_idx;
+        right_begin = best_idx + 1;
+        right_end = bg_scan_len;
     }
+
+    // Summing outside the guard directly preserves weak background energy.
+    const size_t left_count = left_end - left_begin;
+    const size_t right_count = right_end - right_begin;
+    const size_t bg_cnt = left_count + right_count;
+    const double bg_sum = sum_f32_to_f64(
+        acc + right_begin, right_count,
+        sum_f32_to_f64(acc + left_begin, left_count, 0.0));
     st.best_lag = best_idx - legal_offset;
     st.s_peak = best_sum * inv_g;
     st.bg_mean = bg_cnt > 0
@@ -297,45 +337,93 @@ size_t collect_block_groups(const BlockRange& blk,
     return n_out;
 }
 
+double dot_f32_to_f64(const float* a, const float* b, size_t n, double sum)
+{
+    size_t i = 0;
+#if UWB_SIMD_HAVE_AVX2
+    __m256d low = _mm256_setzero_pd();
+    __m256d high = _mm256_setzero_pd();
+    for (; i + 8 <= n; i += 8) {
+        low = _mm256_fmadd_pd(_mm256_cvtps_pd(_mm_loadu_ps(a + i)),
+                              _mm256_cvtps_pd(_mm_loadu_ps(b + i)), low);
+        high = _mm256_fmadd_pd(_mm256_cvtps_pd(_mm_loadu_ps(a + i + 4)),
+                               _mm256_cvtps_pd(_mm_loadu_ps(b + i + 4)), high);
+    }
+    sum += reduce_f64(_mm256_add_pd(low, high));
+#endif
+    for (; i < n; ++i)
+        sum += static_cast<double>(a[i]) * static_cast<double>(b[i]);
+    return sum;
+}
+
+void add_inplace_f32(float* dst, const float* src, size_t n)
+{
+    for (size_t i = 0; i < n; ++i)
+        dst[i] += src[i];
+}
+
+struct ShiftSegment {
+    size_t dst;
+    size_t src;
+    size_t count;
+};
+
+std::array<ShiftSegment, 2> shift_segments(size_t n, int shift, bool cyclic)
+{
+    if (cyclic) {
+        const int64_t size = static_cast<int64_t>(n);
+        const int64_t offset = (shift <= -size || shift >= size) ? shift % size : shift;
+        const size_t start = static_cast<size_t>(offset < 0 ? offset + size : offset);
+        return {{{0, start, n - start}, {n - start, 0, start}}};
+    }
+    const size_t dst = std::min(n, static_cast<size_t>(std::max(0, -shift)));
+    const size_t src = std::min(n, static_cast<size_t>(std::max(0, shift)));
+    return {{{dst, src, n - dst - src}, {0, 0, 0}}};
+}
+
 void align_and_merge_blocks(float* primary,
                             const float* secondary,
                             size_t bg_scan_len,
                             bool cyclic)
 {
+    if (bg_scan_len == 0)
+        return;
+
     int best_shift = 0;
     double best_dot = -1.0;
     constexpr int kMaxShift = 8;
+#if UWB_SIMD_HAVE_AVX2
+    const auto ordered_dot = [&](int shift) {
+        double dot = 0.0;
+        for (const auto& seg : shift_segments(bg_scan_len, shift, cyclic)) {
+            for (size_t i = 0; i < seg.count; ++i)
+                dot += static_cast<double>(primary[seg.dst + i]) *
+                       static_cast<double>(secondary[seg.src + i]);
+        }
+        return dot;
+    };
+#endif
     for (int sh = -kMaxShift; sh <= kMaxShift; ++sh) {
         double d = 0.0;
-        for (size_t i = 0; i < bg_scan_len; ++i) {
-            const int64_t j = static_cast<int64_t>(i) + sh;
-            size_t jj = 0;
-            if (cyclic) {
-                const int64_t m = static_cast<int64_t>(bg_scan_len);
-                jj = static_cast<size_t>((j % m + m) % m);
-            } else {
-                if (j < 0 || j >= static_cast<int64_t>(bg_scan_len))
-                    continue;
-                jj = static_cast<size_t>(j);
-            }
-            d += static_cast<double>(primary[i]) *
-                 static_cast<double>(secondary[jj]);
+        for (const auto& seg : shift_segments(bg_scan_len, sh, cyclic)) {
+            d = dot_f32_to_f64(primary + seg.dst, secondary + seg.src, seg.count, d);
         }
-        if (d > best_dot) {
+        bool better = d > best_dot;
+#if UWB_SIMD_HAVE_AVX2
+        // Scores sum nonnegative products. If rounding could change the
+        // winning shift, compare in the original index order.
+        const double roundoff =
+            4.0 * static_cast<double>(bg_scan_len) * std::numeric_limits<double>::epsilon();
+        if (d > 0.0 && std::abs(d - best_dot) <= roundoff * d)
+            better = ordered_dot(sh) > ordered_dot(best_shift);
+#endif
+        if (better) {
             best_dot = d;
             best_shift = sh;
         }
     }
-    for (size_t i = 0; i < bg_scan_len; ++i) {
-        const int64_t j = static_cast<int64_t>(i) + best_shift;
-        if (cyclic) {
-            const int64_t m = static_cast<int64_t>(bg_scan_len);
-            const size_t jj = static_cast<size_t>((j % m + m) % m);
-            primary[i] += secondary[jj];
-        } else if (j >= 0 && j < static_cast<int64_t>(bg_scan_len)) {
-            primary[i] += secondary[static_cast<size_t>(j)];
-        }
-    }
+    for (const auto& seg : shift_segments(bg_scan_len, best_shift, cyclic))
+        add_inplace_f32(primary + seg.dst, secondary + seg.src, seg.count);
 }
 
 CirDetectResult accumulate_cir_segment(const std::complex<float>* rx,

@@ -4,6 +4,12 @@
 // Implementations for the BPRF/CL-3 FEC and RS(63,55) stages.
 // The header (demod_fec.h) keeps only declarations and the inline kernels.
 #include "frame_decoder.h"
+#include <openuwb/phy/hrp/rx/demod_scratch.h>
+#include <openuwb/support/simd_config.h>
+
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -54,7 +60,7 @@ inline void cl3_trellis_tables(int o0[4][2], int o1[4][2], int nxt[4][2])
 // bit-identical.  Targets that receive no improving edge keep the
 // zero-initialised back pointer, exactly like the reference.
 // ---------------------------------------------------------------------------
-inline constexpr size_t kCl3StackTraceMax = 2048;
+inline constexpr size_t kCl3StackTraceMax = 21 + 2048;
 
 inline void cl3_acs_update(int m, int nst, int8_t code, int8_t* bslot, int* ns)
 {
@@ -89,8 +95,8 @@ inline void cl3_trace_update(float m, int nst, int8_t code, int8_t* bslot,
     }
 }
 
-// Traceback buffer: 8 KiB of stack covers every PSDU length used in practice
-// (N <= 2048); longer inputs fall back to a heap vector.  Both are
+// Traceback buffer covers the reserved PHR and payload length. Longer
+// inputs fall back to a heap vector. Both are
 // zero-filled, matching std::vector's value initialisation.
 struct Cl3BackBuffer {
     int8_t stack[kCl3StackTraceMax * 4];
@@ -177,7 +183,8 @@ void local_cl3_trellis_flip(const float* llr0,
     const float INF = 1e30f;
     float surf[4] = { INF, INF, INF, INF };
     surf[start_st] = 0.0f;
-    std::vector<int8_t> back(len * 4, 0);
+    Cl3BackBuffer storage;
+    int8_t* back = storage.get(len);
     for (size_t i = 0; i < len; ++i) {
         const size_t t = lo + i;
         int forced = -1;
@@ -219,9 +226,10 @@ void local_cl3_trellis_flip(const float* llr0,
     }
 }
 
-void vitdec_cl3_biorth(const float* m0, const float* m1, size_t N,
-                       std::vector<int8_t>& out,
-                       bool terminated)
+namespace {
+
+void vitdec_cl3_biorth_scalar(const float* m0, const float* m1, size_t N,
+                              std::vector<int8_t>& out, bool terminated)
 {
     const float INF = 1e30f;
     float surf[4] = { 0.0f, INF, INF, INF };
@@ -261,6 +269,81 @@ void vitdec_cl3_biorth(const float* m0, const float* m1, size_t N,
     }
 }
 
+#if UWB_SIMD_HAVE_AVX2
+bool try_vitdec_cl3_biorth_simd(const float* m0, const float* m1, size_t N,
+                                 std::vector<int8_t>& out, bool terminated)
+{
+    uint8_t stack[kCl3StackTraceMax];
+    std::vector<uint8_t> heap;
+    uint8_t* back_mask = stack;
+    if (N > kCl3StackTraceMax) {
+        heap.resize(N);
+        back_mask = heap.data();
+    }
+    constexpr float kInf = 1e30f;
+    const __m128 inf = _mm_set1_ps(kInf);
+    const __m128 sign = _mm_set1_ps(-0.0f);
+    __m128 metrics = _mm_set_ps(kInf, kInf, kInf, 0.0f);
+    const auto update = [&](size_t t) {
+        const __m128 even = _mm_shuffle_ps(metrics, metrics, _MM_SHUFFLE(2, 0, 2, 0));
+        const __m128 odd = _mm_shuffle_ps(metrics, metrics, _MM_SHUFFLE(3, 1, 3, 1));
+        const __m128 pair = _mm_unpacklo_ps(_mm_load_ss(m0 + t), _mm_load_ss(m1 + t));
+        const __m128 signs = _mm_set_ps(0.0f, 0.0f, -0.0f, -0.0f);
+        const __m128 branch = _mm_xor_ps(_mm_movelh_ps(pair, pair), signs);
+        const __m128 a = _mm_add_ps(even, branch);
+        const __m128 b = _mm_add_ps(odd, _mm_xor_ps(branch, sign));
+
+        // Strict comparison keeps the even predecessor on ties. The
+        // sentinel clamp also matches the scalar rejection of NaN edges.
+        const __m128 first = _mm_min_ps(a, inf);
+        back_mask[t] = static_cast<uint8_t>(_mm_movemask_ps(_mm_cmplt_ps(b, first)));
+        metrics = _mm_min_ps(b, first);
+    };
+
+    update(0);
+    const int first_valid = _mm_movemask_ps(_mm_cmplt_ps(metrics, inf));
+    __m128 max_metrics = _mm_set1_ps(-kInf);
+    for (size_t t = 1; t < N; ++t) {
+        update(t);
+        max_metrics = _mm_max_ps(max_metrics, metrics);
+    }
+    if (_mm_movemask_ps(_mm_cmplt_ps(max_metrics, inf)) == 0xf) {
+        float costs[4];
+        _mm_storeu_ps(costs, metrics);
+        int cur = 0;
+        if (!terminated) {
+            for (int i = 1; i < 4; ++i)
+                if (costs[i] < costs[cur])
+                    cur = i;
+        }
+        out.resize(N);
+        for (size_t t = N; --t > 0;) {
+            out[t] = static_cast<int8_t>(cur >> 1);
+            cur = ((cur & 1) << 1) | ((back_mask[t] >> cur) & 1);
+        }
+        // At t=0 a lane with no improving edge has the scalar default code 0.
+        out[0] = static_cast<int8_t>((cur >> 1) & (first_valid >> cur));
+        return true;
+    }
+    // An unreachable lane after the initial step requires the original
+    // default traceback code, which cannot be represented by a predecessor bit.
+    return false;
+}
+#endif
+
+} // namespace
+
+void vitdec_cl3_biorth(const float* m0, const float* m1, size_t N,
+                       std::vector<int8_t>& out, bool terminated)
+{
+#if UWB_SIMD_HAVE_AVX2
+    // Setup and compressed traceback cost more than scalar ACS on a PHR.
+    if (N > kPhrSymbols && try_vitdec_cl3_biorth_simd(m0, m1, N, out, terminated))
+        return;
+#endif
+    vitdec_cl3_biorth_scalar(m0, m1, N, out, terminated);
+}
+
 void vitdec_cl3_biorth_trace(const float* m0, const float* m1, size_t N,
                              Cl3TrellisTrace& tr,
                              bool terminated)
@@ -269,8 +352,18 @@ void vitdec_cl3_biorth_trace(const float* m0, const float* m1, size_t N,
     float surf[4] = { 0.0f, INF, INF, INF };
     Cl3BackBuffer storage;
     int8_t* back = storage.get(N);
-    std::vector<float> diff(N * 4, INF);
-    std::vector<uint8_t> alt(N * 4, 0);
+    float diff_stack[kCl3StackTraceMax * 4];
+    uint8_t alt_stack[kCl3StackTraceMax * 4];
+    std::vector<float> diff_heap;
+    std::vector<uint8_t> alt_heap;
+    float* diff = diff_stack;
+    uint8_t* alt = alt_stack;
+    if (N > kCl3StackTraceMax) {
+        diff_heap.resize(N * 4);
+        alt_heap.resize(N * 4);
+        diff = diff_heap.data();
+        alt = alt_heap.data();
+    }
     for (size_t t = 0; t < N; ++t) {
         const float a0 = m0[t];
         const float a1 = m1[t];
@@ -323,7 +416,7 @@ void local_cl3_trellis_flip_biorth(const float* m0,
                                    const size_t* force_t,
                                    const uint8_t* force_u,
                                    size_t n_force,
-                                   std::vector<int8_t>& out_bits)
+                                   int8_t* out_bits)
 {
     int o0[4][2], o1[4][2], nxt[4][2];
     cl3_trellis_tables(o0, o1, nxt);
@@ -331,7 +424,8 @@ void local_cl3_trellis_flip_biorth(const float* m0,
     const float INF = 1e30f;
     float surf[4] = { INF, INF, INF, INF };
     surf[start_st] = 0.0f;
-    std::vector<int8_t> back(len * 4, 0);
+    Cl3BackBuffer storage;
+    int8_t* back = storage.get(len);
     for (size_t i = 0; i < len; ++i) {
         const size_t t = lo + i;
         int forced = -1;

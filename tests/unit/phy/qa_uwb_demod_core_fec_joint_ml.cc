@@ -1977,6 +1977,73 @@ BOOST_AUTO_TEST_CASE(test_w1_joint_ml_exact_counterexample)
     BOOST_TEST_MESSAGE("joint-ML tie stress: " << tie_count << " exact ACS ties");
 }
 
+BOOST_AUTO_TEST_CASE(test_biorth_acs_reference_and_reserved_decode_buffers)
+{
+    using namespace openuwb::hrp::rx;
+    using namespace openuwb::hrp::rx::detail;
+
+    DemodWorkspace workspace;
+    workspace.reserve(0);
+    auto& decode = workspace.bpm_payload.decode;
+    auto& trace = decode.trace;
+    const auto capacities = [&] {
+        return std::array<size_t, 10>{ trace.bits.capacity(), trace.states.capacity(),
+                                      trace.margins.capacity(), trace.lose_u.capacity(),
+                                      decode.decoded.capacity(), decode.llr0_joint.capacity(),
+                                      decode.llr1_joint.capacity(), decode.rs_cw.capacity(),
+                                      decode.psdu_bits.capacity(), decode.rx_bits.capacity() };
+    };
+    const auto reserved = capacities();
+    std::vector<int8_t> bits;
+    const auto compare = [&](const std::vector<float>& m0, const std::vector<float>& m1) {
+        for (bool terminated : { false, true }) {
+            const auto reference = qa_ref_dp(m0, m1, terminated);
+            vitdec_cl3_biorth(m0.data(), m1.data(), m0.size(), bits, terminated);
+            vitdec_cl3_biorth_trace(m0.data(), m1.data(), m0.size(), trace, terminated);
+            BOOST_CHECK(bits == reference.bits);
+            BOOST_CHECK(trace.bits == reference.bits);
+            BOOST_CHECK(capacities() == reserved);
+        }
+    };
+
+    std::mt19937 rng(0xC13);
+    std::uniform_real_distribution<float> metric(-2.0f, 2.0f);
+    for (size_t n : { 0u, 1u, 2u, 21u, 256u, 2069u }) {
+        std::vector<float> m0(n), m1(n);
+        for (size_t i = 0; i < n; ++i) {
+            m0[i] = metric(rng);
+            m1[i] = metric(rng);
+        }
+        compare(m0, m1);
+    }
+    compare(std::vector<float>(32), std::vector<float>(32));
+    const std::array<float, 8> pattern0{ 0, 1, 0, -1, 0, 1, -1, 0 };
+    const std::array<float, 8> pattern1{ 1, 0, 1, 0, -1, 0, -1, 1 };
+    std::vector<float> tie0(32), tie1(32);
+    for (size_t i = 0; i < tie0.size(); ++i) {
+        tie0[i] = pattern0[i % pattern0.size()];
+        tie1[i] = pattern1[i % pattern1.size()];
+    }
+    BOOST_REQUIRE_GT(qa_count_biorth_ties(tie0, tie1), size_t{0});
+    compare(tie0, tie1);
+    // NaN edges leave sentinel states beyond the first step.
+    tie1[1] = std::numeric_limits<float>::quiet_NaN();
+    compare(tie0, tie1);
+
+    QaFrame frame;
+    BOOST_REQUIRE(qa_build_frame(127, 123u, frame));
+    PayloadResult out;
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        BOOST_REQUIRE(decode_payload_biorth_soft(
+            frame.m0.data(), frame.m1.data(), frame.m0.data() + 21,
+            frame.m1.data() + 21, frame.payload_symbols, frame.psdu_bits,
+            out, nullptr, &decode));
+        BOOST_CHECK(out.fcs_pass);
+        BOOST_CHECK(out.bytes == frame.bytes);
+        BOOST_CHECK(capacities() == reserved);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(test_w1_joint_ml_awgn_gain_over_split_llr)
 {
     using namespace openuwb::hrp::rx::detail;
@@ -2683,7 +2750,10 @@ BOOST_AUTO_TEST_CASE(test_w1_rescue_phase2_flip_plus_erasure)
     const size_t t_b = 19;
     const size_t data_start = 330 - frame.psdu_bits; // 2
 
-    Cl3TrellisTrace tr;
+    openuwb::hrp::rx::DemodWorkspace workspace;
+    workspace.reserve(0);
+    auto& decode = workspace.bpm_payload.decode;
+    auto& tr = decode.trace;
     vitdec_cl3_biorth_trace(frame.m0.data(), frame.m1.data(), total, tr);
     BOOST_REQUIRE_EQUAL(tr.bits.size(), total);
     tr.bits = frame.u; // exact transmitted information bits
@@ -2749,17 +2819,24 @@ BOOST_AUTO_TEST_CASE(test_w1_rescue_phase2_flip_plus_erasure)
 
     // End-to-end: Phase 1 misses, Phase 2 flips the weakest node and the joint
     // RS erasure retry closes the single block; only the CRC-16 accepts it.
+    const size_t work_capacity = decode.decoded.capacity();
     PayloadResult out;
-    BOOST_REQUIRE(rescue_payload_biorth(frame.m0.data(),
-                                        frame.m1.data(),
-                                        total,
-                                        frame.psdu_bits,
-                                        tr,
-                                        out));
-    BOOST_CHECK(out.ok);
-    BOOST_CHECK(out.fcs_pass);
-    BOOST_CHECK(out.bytes == frame.bytes);
-    BOOST_CHECK_EQUAL(out.received_fcs, out.calculated_fcs);
+    out.bytes.resize(frame.bytes.size());
+    out.bits.resize(frame.psdu_bits);
+    const auto* output_bytes = out.bytes.data();
+    const auto* output_bits = out.bits.data();
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        BOOST_REQUIRE(rescue_payload_biorth(frame.m0.data(), frame.m1.data(), total,
+                                            frame.psdu_bits, tr, out, nullptr, &decode));
+        BOOST_CHECK(out.ok);
+        BOOST_CHECK(out.fcs_pass);
+        BOOST_CHECK(out.bytes == frame.bytes);
+        BOOST_CHECK_EQUAL(out.received_fcs, out.calculated_fcs);
+        BOOST_CHECK_EQUAL(decode.decoded.size(), total);
+        BOOST_CHECK_EQUAL(decode.decoded.capacity(), work_capacity);
+        BOOST_CHECK(out.bytes.data() == output_bytes);
+        BOOST_CHECK(out.bits.data() == output_bits);
+    }
 
     // Deterministic proof of the mechanism: replay the same single-node flip.
     // Plain RS then sees 5 residual symbol errors (fails), while erasing the

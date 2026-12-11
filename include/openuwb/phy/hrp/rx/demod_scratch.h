@@ -21,6 +21,13 @@ namespace openuwb::hrp::rx {
 inline constexpr size_t kSfoPhaseBins = 8;
 
 namespace detail {
+struct Cl3TrellisTrace {
+    std::vector<int8_t> bits;
+    std::vector<int8_t> states;
+    std::vector<float> margins;
+    std::vector<uint8_t> lose_u;
+};
+
 struct PayloadDecodeWorkspace {
     std::vector<int8_t> rx_bits;
     std::vector<int8_t> decoded;
@@ -28,6 +35,7 @@ struct PayloadDecodeWorkspace {
     std::vector<int8_t> psdu_bits;
     std::vector<float> llr0_joint;
     std::vector<float> llr1_joint;
+    Cl3TrellisTrace trace;
 };
 } // namespace detail
 

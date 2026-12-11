@@ -18,6 +18,7 @@ namespace openuwb::hrp::rx {
 namespace detail {
 
 struct PayloadDecodeWorkspace;
+struct Cl3TrellisTrace;
 
 // IEEE 802.15.4a BPRF data-scrambler spreading (lrwpan.internal.createScrambler):
 // a 15-bit LFSR with s[i] = s[i-14] ^ s[i-15].  The initial state depends
@@ -145,13 +146,6 @@ bool decode_payload_hard(const std::vector<int8_t>& g0p,
                          PayloadSubTimers* sub = nullptr,
                          PayloadDecodeWorkspace* ws = nullptr);
 
-struct Cl3TrellisTrace {
-    std::vector<int8_t> bits;
-    std::vector<int8_t> states;
-    std::vector<float> margins;
-    std::vector<uint8_t> lose_u;
-};
-
 // Re-solve a local CL-3 trellis window [lo, hi) between fixed endpoint states
 // while forcing the loser input bit at one or two target steps.
 void local_cl3_trellis_flip(const float* llr0,
@@ -225,7 +219,22 @@ void local_cl3_trellis_flip_biorth(const float* m0,
                                    const size_t* force_t,
                                    const uint8_t* force_u,
                                    size_t n_force,
-                                   std::vector<int8_t>& out_bits);
+                                   int8_t* out_bits);
+
+inline void local_cl3_trellis_flip_biorth(const float* m0,
+                                   const float* m1,
+                                   size_t lo,
+                                   size_t hi,
+                                   int start_st,
+                                   int end_st,
+                                   const size_t* force_t,
+                                   const uint8_t* force_u,
+                                   size_t n_force,
+                                   std::vector<int8_t>& out_bits)
+{
+    local_cl3_trellis_flip_biorth(m0, m1, lo, hi, start_st, end_st,
+                                 force_t, force_u, n_force, out_bits.data());
+}
 
 // Pulse-interference guard for the bi-orthogonal metrics.  The per-symbol
 // amplitude max(|m0|, |m1|) is summarised by a deterministic strided sample
@@ -248,7 +257,8 @@ bool rescue_payload_biorth(const float* m0,
                            size_t psdu_bits,
                            const Cl3TrellisTrace& tr,
                            PayloadResult& out,
-                           PayloadSubTimers* sub = nullptr);
+                           PayloadSubTimers* sub = nullptr,
+                           PayloadDecodeWorkspace* ws = nullptr);
 
 // End-to-end bi-orthogonal payload entry point.  Same contract as
 // decode_payload_soft(): the 21 PHR symbols are prepended to the payload
@@ -260,7 +270,7 @@ bool rescue_payload_biorth(const float* m0,
 //
 // `ws->llr0_joint` / `llr1_joint` are reused as the joined m0/m1 buffers (they
 // are plain float workspaces; the name is historical).  With a workspace the
-// steady state performs no heap allocation apart from the trace vectors.
+// scratch buffers are reused across calls.
 bool decode_payload_biorth_soft(const float* m0p,
                                 const float* m1p,
                                 const float* m0,

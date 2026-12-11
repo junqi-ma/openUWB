@@ -15,12 +15,25 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
-#include <utility>
 #include <vector>
 
 
 // Stage C1 split of stage_fec.cc: stage_fec_secded TU (zero semantic change).
 namespace openuwb::hrp::rx::detail {
+namespace {
+
+void reset_payload_result(PayloadResult& out)
+{
+    out.bits.clear();
+    out.bytes.clear();
+    out.ok = false;
+    out.fcs_pass = false;
+    out.calculated_fcs = 0;
+    out.received_fcs = 0;
+}
+
+} // namespace
+
 void pack_psdu_bytes(const std::vector<int8_t>& bits, std::vector<uint8_t>& bytes)
 {
     bytes.resize(bits.size() / 8);
@@ -59,7 +72,7 @@ bool finish_rs_crc_payload(const std::vector<int8_t>& rs_cw,
                            PayloadSubTimers* sub,
                            PayloadDecodeWorkspace* ws)
 {
-    out = PayloadResult{};
+    reset_payload_result(out);
     std::vector<int8_t> local_psdu_bits;
     std::vector<int8_t>& psdu_bits_out =
         ws ? ws->psdu_bits : local_psdu_bits;
@@ -91,7 +104,7 @@ bool decode_payload_hard(const std::vector<int8_t>& g0p,
                          PayloadDecodeWorkspace* ws)
 {
     PayloadSubTimer sub_guard(sub);
-    out = PayloadResult{};
+    reset_payload_result(out);
     if (g0p.size() != 21 || g1p.size() != 21 || g0.empty() ||
         g0.size() != g1.size())
         return false;
@@ -129,7 +142,8 @@ bool rescue_payload_biorth(const float* m0,
                            size_t psdu_bits,
                            const Cl3TrellisTrace& tr,
                            PayloadResult& out,
-                           PayloadSubTimers* sub)
+                           PayloadSubTimers* sub,
+                           PayloadDecodeWorkspace* ws)
 {
     (void)sub;
     constexpr size_t kMaxRescueBlocks = 8;
@@ -181,9 +195,9 @@ bool rescue_payload_biorth(const float* m0,
         }
     }
 
-    auto extract_block = [&](size_t b, const std::vector<int8_t>& dec,
+    auto extract_block = [&](size_t b, const int8_t* dec,
                              int8_t* block378) {
-        expand_rs_codeword(dec.data() + blk_coded_start[b], blk_this_data[b], block378);
+        expand_rs_codeword(dec + blk_coded_start[b], blk_this_data[b], block378);
     };
     auto try_append = [&](size_t b, const std::array<int8_t, 330>& cand) {
         for (size_t i = 0; i < bc[b].count; ++i)
@@ -197,7 +211,7 @@ bool rescue_payload_biorth(const float* m0,
     for (size_t b = 0; b < num_blocks; ++b) {
         int8_t blk[378];
         std::array<int8_t, 330> d330{};
-        extract_block(b, tr.bits, blk);
+        extract_block(b, tr.bits.data(), blk);
         if (rs_decode_block(blk, d330.data())) {
             try_append(b, d330);
             continue;
@@ -271,7 +285,6 @@ bool rescue_payload_biorth(const float* m0,
                     static_cast<uint16_t>(bytes[nbytes - 2]) |
                     (static_cast<uint16_t>(bytes[nbytes - 1]) << 8);
                 if (received == calculated) {
-                    out = PayloadResult{};
                     out.ok = true;
                     out.fcs_pass = true;
                     out.bytes.assign(bytes, bytes + nbytes);
@@ -302,7 +315,9 @@ bool rescue_payload_biorth(const float* m0,
         return true;
 
     // ---- Phase 2: local Trellis-Chase on the still-failing blocks ---------
-    std::vector<int8_t> work_bits;
+    int8_t work_stack[21 + 2048];
+    std::vector<int8_t> work_heap;
+    int8_t* work_bits = nullptr;
     for (size_t b = 0; b < num_blocks; ++b) {
         if (!need_flips[b])
             continue;
@@ -382,14 +397,22 @@ bool rescue_payload_biorth(const float* m0,
                     break;
             }
         }
-        if (work_bits.empty())
-            work_bits = tr.bits;
+        if (!work_bits) {
+            if (ws || total > sizeof(work_stack)) {
+                auto& storage = ws ? ws->decoded : work_heap;
+                storage.assign(tr.bits.begin(), tr.bits.begin() + total);
+                work_bits = storage.data();
+            } else {
+                work_bits = work_stack;
+                std::copy_n(tr.bits.data(), total, work_bits);
+            }
+        }
         for (size_t i = 0; i < nweak && bc[b].count < kMaxBlockCands; ++i) {
             const size_t t = weak[i];
             const size_t lo = (t > 12) ? (t - 12) : 0;
             const size_t hi = std::min(total, t + 13);
             std::copy(tr.bits.begin() + lo, tr.bits.begin() + hi,
-                      work_bits.begin() + lo);
+                      work_bits + lo);
             const uint8_t fu = tr.lose_u[t];
             local_cl3_trellis_flip_biorth(m0, m1, lo, hi, tr.states[lo],
                                           tr.states[hi], &t, &fu, 1, work_bits);
@@ -403,7 +426,7 @@ bool rescue_payload_biorth(const float* m0,
                 const size_t lo = (t0 > 12) ? (t0 - 12) : 0;
                 const size_t hi = std::min(total, t1 + 13);
                 std::copy(tr.bits.begin() + lo, tr.bits.begin() + hi,
-                          work_bits.begin() + lo);
+                          work_bits + lo);
                 const size_t ft[2] = { t0, t1 };
                 const uint8_t fu[2] = { tr.lose_u[t0], tr.lose_u[t1] };
                 local_cl3_trellis_flip_biorth(m0, m1, lo, hi, tr.states[lo],
@@ -434,7 +457,7 @@ bool decode_payload_biorth_soft(const float* m0p,
                                 bool enable_clip)
 {
     PayloadSubTimer sub_guard(sub);
-    out = PayloadResult{};
+    reset_payload_result(out);
     if (!m0p || !m1p || !m0 || !m1 || payload_symbols == 0)
         return false;
 
@@ -467,7 +490,8 @@ bool decode_payload_biorth_soft(const float* m0p,
         }
     }
 
-    Cl3TrellisTrace tr;
+    Cl3TrellisTrace local_trace;
+    Cl3TrellisTrace& tr = ws ? ws->trace : local_trace;
     const auto t_vit = std::chrono::steady_clock::now();
     vitdec_cl3_biorth_trace(m0j.data(), m1j.data(), total, tr, terminated);
     if (sub)
@@ -483,12 +507,9 @@ bool decode_payload_biorth_soft(const float* m0p,
     if (finish_rs_crc_payload(rs_cw, psdu_bits, out, sub, ws) && out.fcs_pass)
         return true;
 
-    PayloadResult rescued;
     if (rescue_payload_biorth(m0j.data(), m1j.data(), total, psdu_bits, tr,
-                              rescued, sub)) {
-        out = std::move(rescued);
+                              out, sub, ws))
         return true;
-    }
     return out.ok;
 }
 

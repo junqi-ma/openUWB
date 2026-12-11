@@ -65,6 +65,11 @@ void DemodWorkspace::reserve(size_t n)
     bpm_payload.decode.psdu_bits.reserve(8 * 256);
     bpm_payload.decode.llr0_joint.reserve(21 + 2048);
     bpm_payload.decode.llr1_joint.reserve(21 + 2048);
+    auto& trace = bpm_payload.decode.trace;
+    trace.bits.reserve(21 + 2048);
+    trace.states.reserve(21 + 2048 + 1);
+    trace.margins.reserve(21 + 2048);
+    trace.lose_u.reserve(21 + 2048);
     bpm_phr.pn.reserve(kPhrSymbols *
                          kPhrChipsPerBurst);
     bpm_phr.g0.reserve(kPhrSymbols);

@@ -11,19 +11,26 @@
 //
 // Design notes (see docs/OpenCode执行方案_CFO估计架构重构_2026-11-24.md §2.2/§2.3):
 //   * No phase unwrapping: the ML periodogram is immune to ±π jumps.
-//   * Zero heap allocation on the normal path: every intermediate buffer lives
-//     in DemodWorkspace (cfo_sym_z / cfo_coarse_z / cfo_fft_buf / cfo_mag_buf).
-//     Only counts that exceed the reserved capacities grow them once.
+//   * Zero heap allocation on the normal path: fixed-size FFT and Newton
+//     buffers live on the stack. The sampling, magnitude and long-window
+//     fallback buffers are reused from DemodWorkspace.
 //   * No I/O, logging or timing here; the pipeline owns instrumentation.
 
 #include "cfo_estimator.h"
 #include <openuwb/phy/hrp/rx/demod_scratch.h>
+#include <openuwb/support/simd_config.h>
+
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace openuwb::hrp::rx {
@@ -78,6 +85,164 @@ bool fft_radix2_inplace(std::complex<double>* a, size_t n)
     }
     return true;
 }
+
+constexpr size_t kMaxCoarseFft = 2048;
+constexpr size_t kMaxSymbols = kMaxCoarseFft / 4;
+
+struct CoarseFftTables {
+    std::array<uint16_t, kMaxCoarseFft> bitrev{};
+    // Each stage of half-width h occupies [h - 1, 2*h - 1).
+    std::array<float, kMaxCoarseFft - 1> re{};
+    std::array<float, kMaxCoarseFft - 1> im{};
+
+    CoarseFftTables()
+    {
+        for (size_t i = 1; i < bitrev.size(); ++i) {
+            bitrev[i] = static_cast<uint16_t>(
+                (bitrev[i / 2] / 2) | ((i & 1) * (kMaxCoarseFft / 2)));
+        }
+        for (size_t half = 4; half < kMaxCoarseFft; half *= 2) {
+            for (size_t j = 0; j < half; ++j) {
+                const double angle = -kPi * static_cast<double>(j) /
+                                     static_cast<double>(half);
+                re[half - 1 + j] = static_cast<float>(std::cos(angle));
+                im[half - 1 + j] = static_cast<float>(std::sin(angle));
+            }
+        }
+    }
+};
+
+void fft_coarse(float* re, float* im, size_t n, const CoarseFftTables& tables)
+{
+    // The first two radix-2 stages use only the factors 1 and -j.
+    for (size_t i = 0; i < n; i += 4) {
+        const float ar = re[i] + re[i + 1], ai = im[i] + im[i + 1];
+        const float br = re[i] - re[i + 1], bi = im[i] - im[i + 1];
+        const float cr = re[i + 2] + re[i + 3], ci = im[i + 2] + im[i + 3];
+        const float dr = re[i + 2] - re[i + 3], di = im[i + 2] - im[i + 3];
+        re[i] = ar + cr;
+        im[i] = ai + ci;
+        re[i + 1] = br + di;
+        im[i + 1] = bi - dr;
+        re[i + 2] = ar - cr;
+        im[i + 2] = ai - ci;
+        re[i + 3] = br - di;
+        im[i + 3] = bi + dr;
+    }
+
+#if UWB_SIMD_HAVE_AVX2
+    const __m128 wr4 = _mm_loadu_ps(tables.re.data() + 3);
+    const __m128 wi4 = _mm_loadu_ps(tables.im.data() + 3);
+    for (size_t i = 0; i < n; i += 8) {
+        const __m128 ur = _mm_load_ps(re + i);
+        const __m128 ui = _mm_load_ps(im + i);
+        const __m128 xr = _mm_load_ps(re + i + 4);
+        const __m128 xi = _mm_load_ps(im + i + 4);
+        const __m128 vr = _mm_fmsub_ps(xr, wr4, _mm_mul_ps(xi, wi4));
+        const __m128 vi = _mm_fmadd_ps(xr, wi4, _mm_mul_ps(xi, wr4));
+        _mm_store_ps(re + i, _mm_add_ps(ur, vr));
+        _mm_store_ps(im + i, _mm_add_ps(ui, vi));
+        _mm_store_ps(re + i + 4, _mm_sub_ps(ur, vr));
+        _mm_store_ps(im + i + 4, _mm_sub_ps(ui, vi));
+    }
+    constexpr size_t first_half = 8;
+#else
+    constexpr size_t first_half = 4;
+#endif
+    for (size_t half = first_half; half < n; half *= 2) {
+        const float* wr = tables.re.data() + half - 1;
+        const float* wi = tables.im.data() + half - 1;
+        for (size_t i = 0; i < n; i += 2 * half) {
+#if UWB_SIMD_HAVE_AVX2
+            for (size_t j = i, k = 0; k < half; j += 8, k += 8) {
+                const __m256 ur = _mm256_load_ps(re + j);
+                const __m256 ui = _mm256_load_ps(im + j);
+                const __m256 xr = _mm256_load_ps(re + j + half);
+                const __m256 xi = _mm256_load_ps(im + j + half);
+                const __m256 wre = _mm256_loadu_ps(wr + k);
+                const __m256 wim = _mm256_loadu_ps(wi + k);
+                const __m256 vr = _mm256_fmsub_ps(xr, wre, _mm256_mul_ps(xi, wim));
+                const __m256 vi = _mm256_fmadd_ps(xr, wim, _mm256_mul_ps(xi, wre));
+                _mm256_store_ps(re + j, _mm256_add_ps(ur, vr));
+                _mm256_store_ps(im + j, _mm256_add_ps(ui, vi));
+                _mm256_store_ps(re + j + half, _mm256_sub_ps(ur, vr));
+                _mm256_store_ps(im + j + half, _mm256_sub_ps(ui, vi));
+            }
+#else
+            for (size_t j = i, k = 0; k < half; ++j, ++k) {
+                const float xr = re[j + half];
+                const float xi = im[j + half];
+                const float vr = xr * wr[k] - xi * wi[k];
+                const float vi = xr * wi[k] + xi * wr[k];
+                re[j + half] = re[j] - vr;
+                im[j + half] = im[j] - vi;
+                re[j] += vr;
+                im[j] += vi;
+            }
+#endif
+        }
+    }
+}
+
+#if UWB_SIMD_HAVE_AVX2
+double sum_lanes(__m256d v)
+{
+    const __m128d pair = _mm_add_pd(_mm256_castpd256_pd128(v),
+                                    _mm256_extractf128_pd(v, 1));
+    return _mm_cvtsd_f64(_mm_add_sd(pair, _mm_unpackhi_pd(pair, pair)));
+}
+
+size_t eval_spectrum_simd(const double* zr, const double* zi, size_t count,
+                          double omega, double u0,
+                          std::complex<double>& s0, std::complex<double>& s1,
+                          std::complex<double>& s2)
+{
+    const double angle = -omega;
+    const std::complex<double> step(std::cos(angle), std::sin(angle));
+    const auto step2 = step * step;
+    const auto step3 = step2 * step;
+    const __m256d lane_re = _mm256_set_pd(step3.real(), step2.real(), step.real(), 1.0);
+    const __m256d lane_im = _mm256_set_pd(step3.imag(), step2.imag(), step.imag(), 0.0);
+    const __m256d d4r = _mm256_set1_pd(std::cos(4.0 * angle));
+    const __m256d d4i = _mm256_set1_pd(std::sin(4.0 * angle));
+    const __m256d incr = _mm256_set1_pd(4.0);
+    __m256d u = _mm256_add_pd(_mm256_set1_pd(u0), _mm256_set_pd(3, 2, 1, 0));
+    __m256d s0r = _mm256_setzero_pd(), s0i = _mm256_setzero_pd();
+    __m256d s1r = _mm256_setzero_pd(), s1i = _mm256_setzero_pd();
+    __m256d s2r = _mm256_setzero_pd(), s2i = _mm256_setzero_pd();
+
+    const size_t grouped = count & ~size_t{3};
+    for (size_t k = 0; k < grouped;) {
+        const double phase = angle * (u0 + static_cast<double>(k));
+        const __m256d ar = _mm256_set1_pd(std::cos(phase));
+        const __m256d ai = _mm256_set1_pd(std::sin(phase));
+        __m256d pr = _mm256_fmsub_pd(ar, lane_re, _mm256_mul_pd(ai, lane_im));
+        __m256d pi = _mm256_fmadd_pd(ar, lane_im, _mm256_mul_pd(ai, lane_re));
+        const size_t end = std::min(grouped, k + 64);
+        for (; k < end; k += 4) {
+            const __m256d xr = _mm256_load_pd(zr + k);
+            const __m256d xi = _mm256_load_pd(zi + k);
+            const __m256d r = _mm256_fmsub_pd(xr, pr, _mm256_mul_pd(xi, pi));
+            const __m256d i = _mm256_fmadd_pd(xr, pi, _mm256_mul_pd(xi, pr));
+            const __m256d u2 = _mm256_mul_pd(u, u);
+            s0r = _mm256_add_pd(s0r, r);
+            s0i = _mm256_add_pd(s0i, i);
+            s1r = _mm256_fmadd_pd(u, r, s1r);
+            s1i = _mm256_fmadd_pd(u, i, s1i);
+            s2r = _mm256_fmadd_pd(u2, r, s2r);
+            s2i = _mm256_fmadd_pd(u2, i, s2i);
+            const __m256d next_re = _mm256_fmsub_pd(pr, d4r, _mm256_mul_pd(pi, d4i));
+            pi = _mm256_fmadd_pd(pr, d4i, _mm256_mul_pd(pi, d4r));
+            pr = next_re;
+            u = _mm256_add_pd(u, incr);
+        }
+    }
+    s0 = {sum_lanes(s0r), sum_lanes(s0i)};
+    s1 = {sum_lanes(s1r), sum_lanes(s1i)};
+    s2 = {sum_lanes(s2r), sum_lanes(s2i)};
+    return grouped;
+}
+#endif
 
 // Map an FFT bin index onto the angular frequency in [-π, π) (rad/symbol).
 double bin_angular_freq(size_t k, size_t nfft)
@@ -157,8 +322,7 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     const double clip_sq = clip * clip;
 
     // `nth_element` permuted the magnitude buffer, so the per-element clip
-    // scale is rebuilt once here and cached in the same buffer: every later
-    // pass (FFT fill, Newton refill) reuses it instead of recomputing |z[k]|.
+    // scale is rebuilt once here and reused to form the clipped sequence.
     double sum_mag = 0.0;
     for (size_t k = 0; k < count; ++k) {
         const double n2 = static_cast<double>(std::norm(z[k]));
@@ -190,13 +354,19 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     // (~4x cheaper), 1024 for the 192-232 SYMBOL full preamble.
     const size_t nfft = next_pow2_size(std::max<size_t>(256, 4 * count));
     auto& buf = workspace.cfo_fft_buf;
-    buf.assign(nfft, std::complex<double>(0.0, 0.0)); // reserved 2048 normally
-
-    for (size_t k = 0; k < count; ++k)
-        buf[k] = make_zt(k);
-
-    if (!fft_radix2_inplace(buf.data(), nfft))
-        return false;
+    alignas(32) double zt_re[kMaxSymbols], zt_im[kMaxSymbols];
+    alignas(32) float fft_re[kMaxCoarseFft], fft_im[kMaxCoarseFft];
+    const bool short_window = nfft <= kMaxCoarseFft;
+    // Bound every butterfly intermediate by the sum of input magnitudes.
+    bool use_float_fft = short_window &&
+                         sum_mag < static_cast<double>(std::numeric_limits<float>::max()) / 2;
+    if (short_window) {
+        for (size_t k = 0; k < count; ++k) {
+            const auto zt = make_zt(k);
+            zt_re[k] = zt.real();
+            zt_im[k] = zt.imag();
+        }
+    }
 
     // Legitimate search band in rad/symbol.
     double max_w = kPi;
@@ -209,25 +379,66 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
 
     size_t k_best = 0;
     double best_pow = -1.0;
-    for (size_t k = 0; k < nfft; ++k) {
-        const double w = bin_angular_freq(k, nfft);
-        if (std::abs(w) > max_w)
-            continue;
-        const double p = std::norm(buf[k]);
-        if (p > best_pow) {
-            best_pow = p;
-            k_best = k;
+    const auto find_best = [&](auto power) {
+        k_best = 0;
+        best_pow = -1.0;
+        double runner_up = -1.0;
+        for (size_t k = 0; k < nfft; ++k) {
+            if (std::abs(bin_angular_freq(k, nfft)) > max_w)
+                continue;
+            const double p = power(k);
+            if (p > best_pow) {
+                runner_up = best_pow;
+                best_pow = p;
+                k_best = k;
+            } else {
+                runner_up = std::max(runner_up, p);
+            }
         }
+        return runner_up;
+    };
+
+    if (use_float_fft) {
+        static const CoarseFftTables tables;
+        const size_t stride = kMaxCoarseFft / nfft;
+        for (size_t i = 0; i < nfft; ++i) {
+            const size_t k = tables.bitrev[i * stride];
+            fft_re[i] = k < count ? static_cast<float>(zt_re[k]) : 0.0f;
+            fft_im[i] = k < count ? static_cast<float>(zt_im[k]) : 0.0f;
+        }
+        fft_coarse(fft_re, fft_im, nfft, tables);
+        const double runner_up = find_best([&](size_t k) {
+            const double r = fft_re[k];
+            const double i = fft_im[k];
+            return r * r + i * i;
+        });
+        // Resolve nearly tied bins with the original double-precision search.
+        use_float_fft = best_pow - runner_up >
+                        32 * std::numeric_limits<float>::epsilon() * best_pow;
     }
-    // Bin 0 (w = 0) always satisfies |w| <= max_w, so k_best is valid here.
+    if (!use_float_fft) {
+        buf.resize(nfft);
+        for (size_t k = 0; k < count; ++k)
+            buf[k] = short_window ? std::complex<double>(zt_re[k], zt_im[k]) : make_zt(k);
+        std::fill(buf.begin() + count, buf.end(), std::complex<double>{});
+        if (!fft_radix2_inplace(buf.data(), nfft))
+            return false;
+        find_best([&](size_t k) { return std::norm(buf[k]); });
+    }
+    // Bin 0 is always in the search band.
 
     // Three-point parabolic interpolation on log-magnitudes (cyclic neighbours).
     const size_t mask = nfft - 1; // nfft is a power of two
     const size_t km1 = (k_best + nfft - 1) & mask;
     const size_t kp1 = (k_best + 1) & mask;
-    const double a = std::log(std::abs(buf[km1]) + 1e-300);
-    const double b = std::log(std::abs(buf[k_best]) + 1e-300);
-    const double c = std::log(std::abs(buf[kp1]) + 1e-300);
+    const auto log_mag = [&](size_t k) {
+        const auto bin = use_float_fft
+            ? std::complex<double>(fft_re[k], fft_im[k]) : buf[k];
+        return std::log(std::abs(bin) + 1e-300);
+    };
+    const double a = log_mag(km1);
+    const double b = log_mag(k_best);
+    const double c = log_mag(kp1);
     const double denom = a - 2.0 * b + c;
     double delta = 0.0;
     if (std::abs(denom) > 1e-300)
@@ -240,10 +451,10 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     double w = wrap_angle(bin_angular_freq(k_best, nfft) +
                           delta * kTwoPi / static_cast<double>(nfft));
 
-    // The FFT destroyed the time-domain samples; overwrite the front of the
-    // buffer with the soft-clipped sequence for the Newton refinement.
-    for (size_t k = 0; k < count; ++k)
-        buf[k] = make_zt(k);
+    if (!short_window) {
+        for (size_t k = 0; k < count; ++k)
+            buf[k] = make_zt(k);
+    }
 
     // ---- Step 3: Newton-Raphson periodogram refinement ------------------
     // Zero-centred index for conditioning; phase origin is the window centre.
@@ -251,21 +462,26 @@ bool estimate_cfo_from_symbols_ml(const std::complex<float>* z,
     auto eval_spectrum = [&](double omega, std::complex<double>& s0,
                              std::complex<double>& s1,
                              std::complex<double>& s2) {
-        // Rotate by e^{-j ω u_k}; step is e^{-j ω} per unit u.
+        size_t k = 0;
+        s0 = s1 = s2 = {};
+#if UWB_SIMD_HAVE_AVX2
+        if (short_window)
+            k = eval_spectrum_simd(zt_re, zt_im, count, omega, u0, s0, s1, s2);
+#endif
+        if (k == count)
+            return;
+
         const std::complex<double> step(std::cos(-omega), std::sin(-omega));
-        double ph_arg = -omega * u0;
+        const double ph_arg = -omega * (u0 + static_cast<double>(k));
         std::complex<double> ph(std::cos(ph_arg), std::sin(ph_arg));
-        s0 = std::complex<double>(0.0, 0.0);
-        s1 = std::complex<double>(0.0, 0.0);
-        s2 = std::complex<double>(0.0, 0.0);
-        for (size_t k = 0; k < count; ++k) {
-            if ((k & 31u) == 0) {
-                // Re-anchor every 32 points to avoid rotation drift.
-                ph_arg = -omega * (u0 + static_cast<double>(k));
-                ph = std::complex<double>(std::cos(ph_arg), std::sin(ph_arg));
+        for (const size_t begin = k; k < count; ++k) {
+            if (k != begin && (k & 31u) == 0) {
+                const double phase = -omega * (u0 + static_cast<double>(k));
+                ph = std::complex<double>(std::cos(phase), std::sin(phase));
             }
             const double uk = u0 + static_cast<double>(k);
-            const std::complex<double> v = buf[k] * ph;
+            const auto zt = short_window ? std::complex<double>(zt_re[k], zt_im[k]) : buf[k];
+            const std::complex<double> v = zt * ph;
             s0 += v;
             s1 += uk * v;
             s2 += (uk * uk) * v;

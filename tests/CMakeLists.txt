@@ -203,6 +203,7 @@ set(_uwb_dsp_sources
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_core.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_core_65_32.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_rational_resampler_m2a.cc
+    ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_1250.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_avx512.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_burst_opt.cc
     ${UWB_UNIT_DIR}/dsp/qa_uwb_resampler_transposed.cc
@@ -424,6 +425,7 @@ if(NOT UWB_DEV_SCOPE STREQUAL "tx")
     list(APPEND _uwb_runtime_sources
         ${UWB_UNIT_DIR}/runtime/qa_uwb_cir_sink.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_live_packet_processor_sic.cc
+        ${UWB_UNIT_DIR}/runtime/qa_uwb_rx_1250.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_preamble_xcorr_acquisition.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_scheduled_dump_io.cc
         ${UWB_UNIT_DIR}/runtime/qa_uwb_target_lock_core.cc
@@ -481,6 +483,25 @@ if(_uwb_runtime_sources)
     openuwb_create_test_binary(openuwb_test_runtime PCH simd)
     foreach(_src IN LISTS _uwb_runtime_sources)
         openuwb_suite_name_for_source(${_src} _suite)
+        if(_suite STREQUAL "rx_1250")
+            if(TARGET uwb_dw3000_decode AND TARGET openuwb_rx AND Python3_Interpreter_FOUND)
+                add_test(NAME runtime.rx_1250
+                    COMMAND ${Python3_EXECUTABLE} ${UWB_INTEGRATION_DIR}/qa_rx_1250_replay.py
+                        --qa $<TARGET_FILE:openuwb_test_runtime>
+                        --offline $<TARGET_FILE:uwb_dw3000_decode>
+                        --live $<TARGET_FILE:openuwb_rx>
+                        --assets ${CMAKE_SOURCE_DIR}/data/resampler_1250_998p4)
+                set_tests_properties(runtime.rx_1250 PROPERTIES
+                    LABELS "tier:integration;domain:runtime" TIMEOUT 60)
+            else()
+                openuwb_register_suite(openuwb_test_runtime rx_1250
+                    TIER integration DOMAIN runtime RUN_TEST rx_1250/decodes_clean_frames)
+            endif()
+            openuwb_register_suite(openuwb_test_runtime rx_1250
+                TIER mc DOMAIN runtime NAME_SUFFIX _mc RUN_TEST rx_1250/low_snr_and_interference
+                TIMEOUT 300 RUN_SERIAL)
+            continue()
+        endif()
         set(_cost "")
         if(_suite STREQUAL "uhd_sc16_pipeline")
             set(_cost 100)

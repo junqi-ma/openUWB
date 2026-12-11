@@ -1,0 +1,86 @@
+{
+  "command": "python3 tools/dsp/design_resampler_1250_998p4.py",
+  "numpy": "1.21.5",
+  "scipy": "1.8.0",
+  "sweep_reference": "dB relative to unit-amplitude input tone, including folded main line outside output Nyquist",
+  "profiles": {
+    "eq16": {
+      "passband_ripple_db": 0.049456578012324524,
+      "target_oob_db": -38.69032848804449,
+      "inband_spur_db_relative_input": -71.93527422793326,
+      "outband_spur_db_relative_input": -35.4417133362728,
+      "inband_spur_dbc_for_passband_tones": -71.89613491855076,
+      "outband_spur_dbc_for_passband_tones": -72.5912395712437,
+      "minus3_mhz": 322.0
+    },
+    "wide": {
+      "passband_ripple_db": 0.05776802009236606,
+      "target_oob_db": -6.360773844519611,
+      "inband_spur_db_relative_input": -70.966790280233,
+      "outband_spur_db_relative_input": -15.692853279156349,
+      "inband_spur_dbc_for_passband_tones": -71.04024304764889,
+      "outband_spur_dbc_for_passband_tones": -71.43310291623695,
+      "minus3_mhz": 378.0
+    }
+  },
+  "reference_65_48": {
+    "passband_ripple_db": 0.08665952894336144,
+    "target_oob_db": null,
+    "inband_spur_db_relative_input": -74.7167307913381,
+    "outband_spur_db_relative_input": -9.46160883588625,
+    "inband_spur_dbc_for_passband_tones": -74.63022087862348,
+    "outband_spur_dbc_for_passband_tones": -74.63260795227075,
+    "minus3_mhz": 336.0
+  },
+  "files": {
+    "stage1_4_5_eq16.f32": {
+      "L": 4,
+      "H": 18,
+      "T": 71,
+      "design": {
+        "bands_mhz": [
+          0,
+          250,
+          425,
+          625,
+          750,
+          2500
+        ],
+        "weights": [
+          1,
+          0.15,
+          10
+        ]
+      },
+      "sha256": "ca12ab44b7f5b8c1d39b6ddf35974f56967e4403a1ff489ede19641cbf81a4ad"
+    },
+    "stage1_4_5_wide.f32": {
+      "L": 4,
+      "H": 9,
+      "T": 35,
+      "design": {
+        "bands_mhz": [
+          0,
+          250,
+          750,
+          2500
+        ],
+        "weights": [
+          1,
+          10
+        ]
+      },
+      "sha256": "cb30c4d0e9fb42f6a036bebaedf0ed68a9460e7225ae5ff77a38078006c35341"
+    },
+    "stage2_624_625.f32": {
+      "L": 624,
+      "H": 9,
+      "T": 5615,
+      "design": {
+        "cutoff_mhz": 485,
+        "kaiser_beta": 6.8
+      },
+      "sha256": "4547680e2fa46627b2af28b3952374079c6fb1999f6a767fdea5db24d7cdb178"
+    }
+  }
+}

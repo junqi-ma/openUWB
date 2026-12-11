@@ -2,6 +2,8 @@
 # the tone-cancel core.
 set(sources
     sliding_energy.cc
+    near_unity_resampler.cc
+    resampler_1250_998p4.cc
     uwb_cfo_rotator.cc
     uwb_fixed_tone_cancel_core.cc
     resampler_polyphase_common.cc

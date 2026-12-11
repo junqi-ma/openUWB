@@ -129,6 +129,25 @@ std::string resolve_resource_file(
         .value_or(std::string{});
 }
 
+support::Result<RxResampler1250TapPaths> try_resolve_rx_resampler_1250_taps(
+    const std::string& profile, const std::string& explicit_dir)
+{
+    using Result = support::Result<RxResampler1250TapPaths>;
+    if (profile != "eq16" && profile != "wide")
+        return Result::Err(support::ErrorCode::InvalidConfig,
+                           "unknown 1250 MS/s RX taps profile: " + profile);
+
+    for (const auto& root : search_roots(explicit_dir)) {
+        const auto directory = root + "/resampler_1250_998p4/";
+        RxResampler1250TapPaths paths{directory + "stage1_4_5_" + profile + ".f32",
+                                      directory + "stage2_624_625.f32"};
+        if (file_exists(paths.stage1) && file_exists(paths.stage2))
+            return Result::Ok(std::move(paths));
+    }
+    return Result::Err(support::ErrorCode::ResourceNotFound,
+                       "1250 MS/s RX taps pair not found for profile " + profile);
+}
+
 support::Result<std::string> try_resolve_tx_resampler_taps(
     double native_rate_hz, const std::string& explicit_dir)
 {

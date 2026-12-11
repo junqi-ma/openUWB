@@ -27,6 +27,8 @@ inline constexpr double kWorkRate998p4MHz = 998400000.0;
 inline constexpr double kNativeRate737p28MHz = 737280000.0;
 /// X410 CG400 native rate: 998.4e6 * 32 / 65.
 inline constexpr double kNativeRate491p52MHz = 491520000.0;
+/// X420 native rate supported for offline RX windows.
+inline constexpr double kNativeRate1250MHz = 1250000000.0;
 /// Loose tolerance used for classification / asset lookup.
 inline constexpr double kDefaultRateRelTol = 1e-6;
 /// Strict tolerance for device rate read-back (any silent coercion fails).
@@ -37,6 +39,7 @@ enum class NativeRateProfile : uint8_t {
     Rate491p52M = 1,
     Work998p4M = 2,
     Unknown = 3,
+    Rate1250M = 4,
 };
 
 inline bool rate_matches_strict(double expected, double actual, double rel_tol)
@@ -65,6 +68,8 @@ inline NativeRateProfile classify_native_rate(double hz)
         return NativeRateProfile::Rate491p52M;
     if (rate_matches_strict(kWorkRate998p4MHz, hz, kDefaultRateRelTol))
         return NativeRateProfile::Work998p4M;
+    if (rate_matches_strict(kNativeRate1250MHz, hz, kDefaultRateRelTol))
+        return NativeRateProfile::Rate1250M;
     return NativeRateProfile::Unknown;
 }
 

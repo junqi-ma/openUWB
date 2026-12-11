@@ -5,6 +5,7 @@
 #include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/dsp/rational_resampler.h>
 #include <openuwb/dsp/resample_window.h>
+#include <openuwb/dsp/resampler_1250_998p4.h>
 #include <openuwb/phy/hrp/rx/periodic_lock_tracker.h>
 #include <openuwb/sic/sic_unified.h>
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace openuwb::runtime::rx {
@@ -100,6 +102,15 @@ public:
                     size_t max_native_samples,
                     PacketSicOptions sic = PacketSicOptions());
 
+    // Offline SC16 windows from the 1250 MS/s frontend.
+    RxBurstProcessor(const std::vector<float>& stage1_taps,
+                    const std::vector<float>& stage2_taps,
+                    const std::vector<std::complex<float>>& tmpl,
+                    size_t max_native_samples);
+
+    double work_from_native(double native_sample) const noexcept;
+    double native_from_work(double work_sample) const noexcept;
+
     PacketProcessingResult process(
         const PacketRequest& request, const std::complex<int16_t>* iq,
         size_t count, const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir,
@@ -112,7 +123,11 @@ public:
     size_t last_work_len() const noexcept { return last_work_len_; }
 
 private:
-    openuwb::dsp::RationalResampler65_48Core rs_;
+    using Resampler = std::variant<dsp::RationalResampler65_48Core,
+                                   dsp::Resampler1250To998p4>;
+    Resampler rs_;
+    double legacy_delay_ = 0;
+    size_t max_native_samples_1250_ = 0;
     const std::vector<std::complex<float>>& template_;
     // Resampled work window.  It is ALSO the SIC in-place output buffer when
     // SIC is enabled: on an L0/failure transaction it stays byte-identical, so

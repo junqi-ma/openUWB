@@ -13,11 +13,13 @@
 # gate verifies the installed tree carries no intrinsics includes.
 ########################################################################
 
-# --- dsp (13 headers) ---
+# --- dsp (15 headers) ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/cfo_rotator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/fixed_tone_canceller.h
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/matched_filter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp/near_unity_resampler.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp/resampler_1250_998p4.h
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/rational_resampler.h
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/rational_resampler_avx512.h
     ${CMAKE_CURRENT_SOURCE_DIR}/dsp/resample_window.h

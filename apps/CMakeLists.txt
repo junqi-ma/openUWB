@@ -112,7 +112,7 @@ uwb_simd_apply(fixed_tone_cancel_replay)
 # Offline decoder shares the compiled packet entry point and ISA configuration.
 add_executable(uwb_dw3000_decode ${CMAKE_SOURCE_DIR}/tools/rx/decode_dw3000_packets.cc)
 target_include_directories(uwb_dw3000_decode PRIVATE ${CMAKE_SOURCE_DIR}/lib/phy/hrp/rx)
-target_link_libraries(uwb_dw3000_decode openuwb_phy_hrp Threads::Threads)
+target_link_libraries(uwb_dw3000_decode openuwb_runtime_rx Threads::Threads)
 uwb_simd_apply(uwb_dw3000_decode)
 
 # Phase 1 split (1E): CLI/config, stdout telemetry and the timed replay source
@@ -134,14 +134,14 @@ endif()
 # Install the native application entry points.
 ########################################################################
 # Installed user-facing binaries: openuwb_rx / openuwb_tx / openuwb_radar /
-# openuwb_capture.  openuwb_pipeline_runner and uwb_offline_postprocess_dump
+# openuwb_capture / uwb_dw3000_decode. openuwb_pipeline_runner and uwb_offline_postprocess_dump
 # stay build-tree-only operator tools (targets unchanged).
 set(_uwb_install_apps "")
 if(TARGET openuwb_capture)
     list(APPEND _uwb_install_apps openuwb_capture)
 endif()
 if(TARGET openuwb_rx)
-    list(APPEND _uwb_install_apps openuwb_rx)
+    list(APPEND _uwb_install_apps openuwb_rx uwb_dw3000_decode)
 endif()
 if(TARGET openuwb_tx)
     list(APPEND _uwb_install_apps openuwb_tx)

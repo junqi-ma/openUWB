@@ -8,6 +8,7 @@
  * the same loop with a stats/CIR sink.
  */
 
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/runtime/rx/continuous_rx_engine.h>
 
 #include <openuwb/phy/hrp/common/grid_math.h>
@@ -192,6 +193,9 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     failed_ = false;
 
     const double fs = cfg_.native_rate_hz;
+    if (support::classify_native_rate(fs) == support::NativeRateProfile::Rate1250M)
+        throw std::runtime_error("1250 MS/s requires offline RX windows; continuous/timed RX is unsupported");
+
     const size_t block = cfg_.block_samples;
     const size_t window = cfg_.window_capacity;
     const size_t history_size = cfg_.history_size;

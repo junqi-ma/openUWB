@@ -399,6 +399,13 @@ install(FILES
     DESTINATION ${UWB_DATA_DIR}/resampler_tx
 )
 install(FILES
+    data/resampler_1250_998p4/stage1_4_5_eq16.f32
+    data/resampler_1250_998p4/stage1_4_5_wide.f32
+    data/resampler_1250_998p4/stage2_624_625.f32
+    data/resampler_1250_998p4/manifest.json
+    DESTINATION ${UWB_DATA_DIR}/resampler_1250_998p4
+)
+install(FILES
     ${CMAKE_SOURCE_DIR}/data/reference_preamble_code10_998p4.cf32
     DESTINATION ${UWB_DATA_DIR}
 )

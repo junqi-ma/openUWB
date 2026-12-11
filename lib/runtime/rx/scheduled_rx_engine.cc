@@ -8,6 +8,7 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/runtime/rx/scheduled_rx_engine.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include "rx_stream_assembly.h"
@@ -123,6 +124,11 @@ int ScheduledRxEngine::effective_dsp_workers() const
 
 bool ScheduledRxEngine::initialize(std::unique_ptr<IRxStreamSource> custom_source)
 {
+    if (support::classify_native_rate(cfg_.native_rate) == support::NativeRateProfile::Rate1250M) {
+        UWB_LOG_ERR("uhd_pipeline", "ScheduledRxEngine: 1250 MS/s requires offline RX windows");
+        return false;
+    }
+
     const int n_workers = effective_dsp_workers();
 
     // Fail closed (contract §1.4): an explicit affinity list must describe

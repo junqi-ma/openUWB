@@ -8,6 +8,7 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
@@ -77,6 +78,10 @@ UhdRxStreamSource::~UhdRxStreamSource()
 bool UhdRxStreamSource::open()
 {
     close();
+    if (support::classify_native_rate(cfg_.native_rate) == support::NativeRateProfile::Rate1250M) {
+        UWB_LOG_ERR("uhd_pipeline", "UhdRxStreamSource: 1250 MS/s is available only for offline RX");
+        return false;
+    }
     try {
         impl_ = std::make_unique<Impl>();
         std::string err;

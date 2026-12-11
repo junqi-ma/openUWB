@@ -77,6 +77,15 @@ UWB_API support::Result<std::string> try_resolve_rx_resampler_taps(
     const std::string& explicit_dir = std::string(),
     bool allow_fallback = true);
 
+struct RxResampler1250TapPaths {
+    std::string stage1;
+    std::string stage2;
+};
+
+/// Resolve both offline RX filters under the same resource root.
+UWB_API support::Result<RxResampler1250TapPaths> try_resolve_rx_resampler_1250_taps(
+    const std::string& profile = "eq16", const std::string& explicit_dir = {});
+
 /// Read a whole binary file into a typed vector.  Rejects empty files and
 /// sizes that are not a multiple of sizeof(T).
 template <typename T>

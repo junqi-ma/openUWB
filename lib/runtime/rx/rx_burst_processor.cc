@@ -11,17 +11,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace openuwb::runtime::rx {
 namespace {
 
+template<class Resampler>
 struct WorkRanges {
     using Clock = std::chrono::steady_clock;
     struct Range { size_t lo, hi; };
 
-    openuwb::dsp::RationalResampler65_48Core& rs;
+    Resampler& rs;
     const std::complex<int16_t>* iq;
     size_t count;
     std::complex<float>* out;
@@ -38,7 +40,9 @@ struct WorkRanges {
         if (lo >= hi)
             return;
         const auto start = Clock::now();
-        produced += rs.process_range_sc16(iq, count, 1.f / 32768, out, length, lo, hi);
+        produced += std::visit([&](auto& core) {
+            return core.process_range_sc16(iq, count, 1.f / 32768, out, length, lo, hi);
+        }, rs);
         elapsed += Clock::now() - start;
     }
 
@@ -100,11 +104,13 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
                                  const std::vector<std::complex<float>>& tmpl,
                                  size_t max_native_samples,
                                  PacketSicOptions sic)
-    : rs_(taps), template_(tmpl),
-      work_(rs_.expected_output_length(max_native_samples)),
+    : rs_(std::in_place_type<dsp::RationalResampler65_48Core>, taps),
+      legacy_delay_(0.5 * (taps.size() - 1)), template_(tmpl),
+      work_(std::get<dsp::RationalResampler65_48Core>(rs_).expected_output_length(max_native_samples)),
       sic_(std::move(sic)) {
-    rs_.set_kernel("transposed");
-    resample_group_size_ = rs_.range_output_group_size();
+    auto& resampler = std::get<dsp::RationalResampler65_48Core>(rs_);
+    resampler.set_kernel("transposed");
+    resample_group_size_ = resampler.range_output_group_size();
     scratch_.reserve(work_.size());
     if (sic_.enabled) {
         // Buffer sizing is owned by the processor: the caller only
@@ -135,25 +141,67 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
     }
 }
 
+RxBurstProcessor::RxBurstProcessor(const std::vector<float>& stage1_taps,
+                                   const std::vector<float>& stage2_taps,
+                                   const std::vector<std::complex<float>>& tmpl,
+                                   size_t max_native_samples)
+    : rs_(std::in_place_type<dsp::Resampler1250To998p4>, stage1_taps, stage2_taps,
+          max_native_samples),
+      max_native_samples_1250_(max_native_samples), template_(tmpl)
+{
+    const auto& resampler = std::get<dsp::Resampler1250To998p4>(rs_);
+    work_.resize(resampler.expected_output_length(max_native_samples));
+    resample_group_size_ = resampler.range_output_group_size();
+    scratch_.reserve(work_.size());
+}
+
+double RxBurstProcessor::work_from_native(double n) const noexcept
+{
+    if (auto* resampler = std::get_if<dsp::Resampler1250To998p4>(&rs_))
+        return resampler->work_from_native(n);
+    return (n * 65 + legacy_delay_) / 48;
+}
+
+double RxBurstProcessor::native_from_work(double w) const noexcept
+{
+    if (auto* resampler = std::get_if<dsp::Resampler1250To998p4>(&rs_))
+        return resampler->native_from_work(w);
+    return (w * 48 - legacy_delay_) / 65;
+}
+
 PacketProcessingResult RxBurstProcessor::process(
     const PacketRequest& request, const std::complex<int16_t>* iq, size_t count,
     const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir,
     bool materialize_full_window) {
     using namespace openuwb::hrp::rx;
-    const auto start = WorkRanges::Clock::now();
+    if (std::holds_alternative<dsp::Resampler1250To998p4>(rs_) &&
+        count > max_native_samples_1250_)
+        throw std::length_error("1250 MS/s RX window exceeds configured capacity");
+
+    const auto start = std::chrono::steady_clock::now();
     PacketProcessingResult out;
-    const size_t expected = rs_.expected_output_length(count);
+    const size_t expected = std::visit([count](const auto& rs) {
+        return rs.expected_output_length(count);
+    }, rs_);
     const bool eager = sic_prepared_ || materialize_full_window || expected > work_.size();
-    const size_t made = eager
-        ? openuwb::dsp::resample_sc16_window(rs_, iq, count, 1.f / 32768, work_)
-        : expected;
-    WorkRanges ranges{rs_, iq, count, work_.data(), made, resample_group_size_};
+    size_t made = expected;
+    if (eager) {
+        made = std::visit([&](auto& rs) -> size_t {
+            if constexpr (std::is_same_v<std::decay_t<decltype(rs)>, dsp::Resampler1250To998p4>) {
+                return rs.process_range_sc16(iq, count, 1.f / 32768, work_.data(),
+                                             work_.size(), 0, expected);
+            } else {
+                return dsp::resample_sc16_window(rs, iq, count, 1.f / 32768, work_);
+            }
+        }, rs_);
+    }
+    WorkRanges<Resampler> ranges{rs_, iq, count, work_.data(), made, resample_group_size_};
     const WorkSampleProvider provider{
         [](void* ctx, size_t lo, size_t hi) noexcept {
-            static_cast<WorkRanges*>(ctx)->ensure(lo, hi);
+            static_cast<WorkRanges<Resampler>*>(ctx)->ensure(lo, hi);
         }, &ranges};
     const WorkSampleProvider* samples = eager ? nullptr : &provider;
-    out.resample_end = eager ? WorkRanges::Clock::now() : start;
+    out.resample_end = eager ? std::chrono::steady_clock::now() : start;
     out.sic_end = out.resample_end;
     const std::complex<float>* demod_in = work_.data();
 
@@ -235,7 +283,7 @@ PacketProcessingResult RxBurstProcessor::process(
         out.sic_end = out.resample_end;
         out.demod_end += ranges.elapsed - first_resampling;
     }
-    out.compute_end = WorkRanges::Clock::now();
+    out.compute_end = std::chrono::steady_clock::now();
     return out;
 }
 

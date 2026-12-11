@@ -73,6 +73,9 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--taps") o.taps=value();
         else if (key=="--print") o.print=value();
         else if (key=="--replay") o.replay=value();
+        else if (key=="--native-rate")
+            throw std::runtime_error(
+                "openuwb_rx uses 737.28 MS/s. For 1250 MS/s offline RX use uwb_dw3000_decode.");
         else if (key=="--mode") o.mode=value();
         else if (key=="--sync") o.sync=value();
         else if (key=="--period-ms") o.period_ms=cli_require_double(key, value().c_str());

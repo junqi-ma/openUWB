@@ -218,7 +218,7 @@ build/release-full/apps/openuwb_rx \
 | 参数 | C++ live 默认 / 行为 |
 | --- | --- |
 | `--fused` / `--cir` | `on` / `full`（`--fused off` 已废弃） |
-| `--adaptive-cir-taps` | `off`。设为 `on` 后，Full CIR 的 PHR 和 Payload 相关使用覆盖有效径的最小抽头档位。也适用于 `--cir auto` 的 Full 续跑。 |
+| `--adaptive-cir-taps` | `on`。默认在 Full CIR 的 PHR 和 Payload 相关中使用覆盖有效径的最小抽头档位（也适用于 `--cir auto` 的 Full 续跑）；设为 `off` 回退到全部 CIR 抽头。 |
 | `--fused-gate-ppm` | 默认为物理漂移上限，约 6.468 ppm；必须正值且不超上限 |
 | `--sfo-from-cfo` | `on`；默认由 Stage-2 CFO 与 `--freq`（`carrier_freq_hz`）推导 `measured_period`（`-cfo_hz / carrier_freq_hz`），避免整数峰位量化离群；`off` 回退到 Stage-1 SYNC 峰位 OLS 拟合 |
 | `--ondemand` | `auto`，跟随 `--fused` |
@@ -296,6 +296,27 @@ python3 tools/rx/live_dw3000_packets.py --replay /path/to/capture.sc16 \
 性能与滤波质量依据见[实采报告](performance/X410_2ms周期收包解调报告_2026-11-15.md)。
 低 SNR 完整帧夹具、ABBA runner 和统计说明见
 [复现工具](../tools/rx/low_snr_eval/README.md)。
+
+### X420 1250 MS/s 离线窗口解调
+
+`uwb_dw3000_decode --native-rate 1250000000` 读取已经采集的交织小端 SC16 IQ 和
+包起点列表。每行一个原生样点索引。前保护和窗口长度也以 1250 MS/s 原生样点计数。
+窗口应覆盖完整帧和前后保护。例子中的起点来自 `starts.txt`，模板使用现有的 998.4 MS/s
+码 10 SYNC 模板。
+
+```sh
+env -u LD_LIBRARY_PATH cmake --build --preset dev --target uwb_dw3000_decode
+env -u LD_LIBRARY_PATH build/dev/apps/uwb_dw3000_decode --native-rate 1250000000 \
+  capture.sc16 starts.txt data/reference_preamble_code10_998p4.cf32 \
+  eq16 256 4z2 2564 561459 off acquire
+```
+
+该入口先做 4/5 和 624/625 重采样，再调用现有 `RxBurstProcessor` 解调。
+使用 `eq16` 或 `-` 选择默认滤波，`wide` 供对比。可用 `UWB_RESOURCE_DIR` 指定
+包含 `resampler_1250_998p4/` 的资源根目录。安装后可直接使用 `uwb_dw3000_decode`，抽头随包安装。JSON 输出中的 `fcs=1` 表示整帧 FCS 通过。
+
+1250 MS/s 仅支持离线窗口。当前 UHD live、`openuwb_rx --replay`、周期锁定、
+Scheduled RX、雷达、TX 和 1250 SIC 均未接入该采样率。
 
 ## 安装与 C++ 消费者
 

@@ -806,7 +806,8 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
                   const std::vector<int8_t>& sfd_sequence,
                   size_t chips_per_symbol,
                   NsSfdResult& out,
-                  DemodWorkspace& workspace)
+                  DemodWorkspace& workspace,
+                  size_t chip_offset)
 {
     out = NsSfdResult{};
     if (soft_chips.empty() || sfd_sequence.empty() || chips_per_symbol == 0)
@@ -843,10 +844,11 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
         static_cast<int64_t>(profile.frame.sync_repetitions) *
         static_cast<int64_t>(chips_per_symbol);
     const int64_t half = 8;
-    const int64_t lo = std::max<int64_t>(0, expected - half);
-    const int64_t hi = std::min<int64_t>(
-        static_cast<int64_t>(soft_chips.size()) - static_cast<int64_t>(sfd_len),
-        expected + half);
+    const int64_t avail_lo = static_cast<int64_t>(chip_offset);
+    const int64_t avail_hi = avail_lo + static_cast<int64_t>(soft_chips.size()) -
+                             static_cast<int64_t>(sfd_len);
+    const int64_t lo = std::max(avail_lo, expected - half);
+    const int64_t hi = std::min(avail_hi, expected + half);
     if (hi < lo)
         return false;
 
@@ -854,8 +856,8 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
     std::array<float, 2 * half + 1> lag_powers{};
     float best = -1.0f;
     size_t best_idx = 0;
-    int64_t best_k = lo;
     int pol = 1;
+    const float* search = soft_chips.data() + (lo - avail_lo);
 
     if (chips_per_symbol == workspace.cached_seq.sampled_pcode.size() &&
         workspace.cached_seq.ns_sfd_total_chips == sfd_len &&
@@ -863,19 +865,17 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
         const float spread_norm = workspace.cached_seq.ns_sfd_norm;
         double win_energy = 0.0;
         for (size_t i = 0; i < sfd_len; ++i) {
-            const double v = static_cast<double>(
-                soft_chips[static_cast<size_t>(lo + static_cast<int64_t>(i))]);
+            const double v = static_cast<double>(search[i]);
             win_energy += v * v;
         }
         if (!std::isfinite(win_energy) || win_energy < 0.0)
             return false;
 
-        for (int64_t k = lo; k <= hi; ++k) {
-            if (k > lo) {
-                const double v_in = static_cast<double>(
-                    soft_chips[static_cast<size_t>(k + static_cast<int64_t>(sfd_len) - 1)]);
-                const double v_out = static_cast<double>(
-                    soft_chips[static_cast<size_t>(k - 1)]);
+        for (size_t lag_idx = 0; lag_idx < lag_count; ++lag_idx) {
+            const float* segment = search + lag_idx;
+            if (lag_idx != 0) {
+                const double v_in = static_cast<double>(segment[sfd_len - 1]);
+                const double v_out = static_cast<double>(search[lag_idx - 1]);
                 win_energy += v_in * v_in - v_out * v_out;
                 if (!std::isfinite(win_energy))
                     return false;
@@ -883,7 +883,7 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
             const float seg_norm = std::sqrt(std::max(0.0, win_energy));
             float corr = 0.0f;
             for (const auto& entry : workspace.cached_seq.ns_sfd_sparse) {
-                const float v = soft_chips[static_cast<size_t>(k + static_cast<int64_t>(entry.offset))];
+                const float v = segment[entry.offset];
                 // The sparse sign pattern is fixed across the 17 lag trials, so
                 // the branch predictor learns it; add/sub is cheaper than the
                 // branchless `sign * v` multiply.
@@ -893,12 +893,10 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
                     corr -= v;
             }
             const float m = std::abs(corr) / (spread_norm * seg_norm + 1e-12f);
-            const size_t lag_idx = static_cast<size_t>(k - lo);
             lag_powers[lag_idx] = m * m;
             if (m > best) {
                 best = m;
                 best_idx = lag_idx;
-                best_k = k;
                 pol = (corr >= 0.0f) ? 1 : -1;
             }
         }
@@ -914,21 +912,20 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
             spread_norm += std::norm(workspace.work[i]);
         spread_norm = std::sqrt(spread_norm);
 
-        for (int64_t k = lo; k <= hi; ++k) {
+        for (size_t lag_idx = 0; lag_idx < lag_count; ++lag_idx) {
+            const float* segment = search + lag_idx;
             float seg_norm = 0.0f, corr = 0.0f;
             for (size_t i = 0; i < sfd_len; ++i) {
-                const float v = soft_chips[static_cast<size_t>(k + (int64_t)i)];
+                const float v = segment[i];
                 seg_norm += v * v;
                 corr += workspace.work[i].real() * v;
             }
             seg_norm = std::sqrt(seg_norm);
             const float m = std::abs(corr) / (spread_norm * seg_norm + 1e-12f);
-            const size_t lag_idx = static_cast<size_t>(k - lo);
             lag_powers[lag_idx] = m * m;
             if (m > best) {
                 best = m;
                 best_idx = lag_idx;
-                best_k = k;
                 pol = (corr >= 0.0f) ? 1 : -1;
             }
         }
@@ -941,8 +938,8 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
         return false;
 
     out.ok = true;
-    out.sfd_start_chip = best_k;
-    out.sfd_end_chip = best_k + static_cast<int64_t>(sfd_len) - 1;
+    out.sfd_start_chip = lo + static_cast<int64_t>(best_idx);
+    out.sfd_end_chip = out.sfd_start_chip + static_cast<int64_t>(sfd_len) - 1;
     out.polarity = pol;
     out.metric = best;
     return true;

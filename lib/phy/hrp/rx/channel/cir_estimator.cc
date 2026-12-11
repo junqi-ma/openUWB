@@ -191,6 +191,52 @@ SampleRange compute_anchored_prefix_range(
 // ---- demod_softchips.h ----
 
 namespace openuwb::hrp::rx {
+namespace {
+
+constexpr int64_t kSyncStride = openuwb::hrp::kHrpSamplesPerSymbol;
+constexpr size_t kSyncPhaseAnchorInterval = 32;
+
+class SyncPhase {
+public:
+    explicit SyncPhase(double radians_per_sample) : w_(radians_per_sample)
+    {
+        if (w_ != 0.0) {
+            steps_ = { phase_at(kSyncStride - 1), phase_at(kSyncStride),
+                       phase_at(kSyncStride + 1) };
+        }
+    }
+
+    std::complex<float> advance(int64_t sample, size_t repetition)
+    {
+        const int64_t step_index = sample - previous_ - (kSyncStride - 1);
+        // Re-anchor periodically and across gaps or unusual sample grids.
+        if (repetition % kSyncPhaseAnchorInterval == 0 ||
+            step_index < 0 || step_index >= static_cast<int64_t>(steps_.size())) {
+            alpha_ = phase_at(sample);
+        } else {
+            alpha_ *= steps_[static_cast<size_t>(step_index)];
+        }
+        previous_ = sample;
+        return { static_cast<float>(alpha_.real()), static_cast<float>(alpha_.imag()) };
+    }
+
+private:
+    std::complex<double> phase_at(int64_t sample) const
+    {
+        const double phase = -w_ * static_cast<double>(sample);
+        return { std::cos(phase), std::sin(phase) };
+    }
+
+    double w_;
+    std::array<std::complex<double>, 3> steps_{{
+        { 1.0, 0.0 }, { 1.0, 0.0 }, { 1.0, 0.0 }
+    }};
+    int64_t previous_ = 0;
+    std::complex<double> alpha_;
+};
+
+} // namespace
+
 bool estimate_cir(const std::complex<float>* rx,
                   size_t n,
                   const openuwb::hrp::rx::DemodConfig& profile,
@@ -257,8 +303,7 @@ bool estimate_cir(const std::complex<float>* rx,
         : std::min<size_t>(32, tail_reps);
     const size_t tail_span = 2 * (openuwb::hrp::kHrpChipsPerSymbol - 1) + tap_count;
     const size_t tail_k0 = tail_reps - tail_n;
-    const int64_t tail_stride =
-        static_cast<int64_t>(2 * openuwb::hrp::kHrpChipsPerSymbol);
+    const int64_t tail_stride = kSyncStride;
     if (provider) {
         auto materialize = [&](int64_t lo, int64_t hi) {
             const auto range = clamp_sample_range(lo, hi, n);
@@ -302,6 +347,7 @@ bool estimate_cir(const std::complex<float>* rx,
     const double w = rotate_during_average
         ? 2.0 * M_PI * cfo_hz / profile.sample_rate
         : 0.0;
+    SyncPhase sync_phase(w);
     size_t valid = 0;
     for (size_t k = first_rep; k < first_rep + rep_count; ++k) {
         const int64_t rs = start + static_cast<int64_t>(std::llround((double)k * period));
@@ -310,12 +356,8 @@ bool estimate_cir(const std::complex<float>* rx,
         if (lo < 0 || hi > static_cast<int64_t>(n))
             continue; // drop SYNCs clipped by the buffer edge (like MATLAB)
         if (rotate_during_average) {
-            const double phase = -w * static_cast<double>(lo);
-            const std::complex<float> alpha(
-                static_cast<float>(std::cos(phase)),
-                static_cast<float>(std::sin(phase)));
-            // Same window, same per-SYNC scalar, same ascending SYNC order as
-            // the standalone tail loop: the tail average is bit-identical.
+            const auto alpha = sync_phase.advance(lo, valid);
+            // Apply the same rotation to this SYNC in both averages.
             if (cache_sync_tail && k >= tail_k0) {
                 vector_accumulate_scaled_complex_dual(
                     workspace.corr.data(), workspace.cir_avg_tail.data(),
@@ -388,10 +430,7 @@ bool estimate_cir(const std::complex<float>* rx,
                 break;
             }
             if (rotate_during_average) {
-                const double phase = -w * static_cast<double>(lo);
-                const std::complex<float> alpha(
-                    static_cast<float>(std::cos(phase)),
-                    static_cast<float>(std::sin(phase)));
+                const auto alpha = sync_phase.advance(lo, r);
                 vector_accumulate_scaled_complex(
                     workspace.cir_avg_tail.data(),
                     rx + static_cast<size_t>(lo), alpha, tail_span);

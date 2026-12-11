@@ -2,6 +2,8 @@
 // Shard 2/4 of the split realtime-demodulator core QA: R2-R4
 // CIR/softchips/payload plus the SFD-anchored CFO-refit policy.
 #include "demod_core_test_helpers.h"
+#include <openuwb/dsp/vec_ops.h>
+#include <openuwb/phy/hrp/common/sync_kernels.h>
 
 // ---------------------------------------------------------------------------
 // SFD-anchored CFO refit policy (single-pass rotation).
@@ -43,6 +45,175 @@ CfoRefitRun run_cfo_refit_case(const std::vector<std::complex<float>>& iq,
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(demod_core_cir_pipeline)
+
+BOOST_AUTO_TEST_CASE(test_demod_core_softchip_slice_preserves_sfd_and_extends)
+{
+    using namespace openuwb::hrp;
+    auto prof = DemodConfig::Default();
+    prof.frame.sync_repetitions = 256;
+    prof.frame.sfd_mode = "4z2";
+    prof.cir.repetitions = 246;
+    const auto sfd = GetSfdSequence("4z2");
+    const auto code = GetPreambleCode(prof.frame.code_index);
+    const std::vector<int8_t> pcode(code, code + kHrpIpatovLength);
+    const auto spread = BuildSampledCode(pcode.data(), pcode.size());
+    const size_t sync_end = prof.frame.sync_repetitions * kHrpChipsPerSymbol;
+    const size_t budget = ns_sfd_prefix_chip_budget(prof);
+    constexpr size_t start = 128;
+    std::vector<std::complex<float>> iq(start + 2 * (budget + 128));
+    for (size_t symbol = 0; symbol < prof.frame.sync_repetitions + sfd.size(); ++symbol) {
+        const float sign = symbol < prof.frame.sync_repetitions
+            ? 1.0f : static_cast<float>(sfd[symbol - prof.frame.sync_repetitions]);
+        const size_t base = start + symbol * kHrpSamplesPerSymbol;
+        for (size_t chip = 0; chip < spread.size(); ++chip)
+            iq[base + 2 * chip] = sign * static_cast<float>(spread[chip]);
+    }
+
+    TimingResult timing;
+    timing.ok = true;
+    timing.preamble_start_sample = start;
+    timing.measured_period = kHrpSamplesPerSymbol;
+    timing.detected_peaks = prof.frame.sync_repetitions;
+    DemodScratch scratch;
+    scratch.reserve(iq.size());
+
+    CirResult full;
+    NsSfdResult full_sfd;
+    BOOST_REQUIRE(estimate_cir_and_softchips(
+        iq.data(), iq.size(), prof, timing, pcode, full, scratch));
+    BOOST_CHECK_EQUAL(scratch.softchip.chip_offset, 0u);
+    BOOST_CHECK_EQUAL(scratch.soft_chips.size(), full.soft_chip_count);
+    BOOST_REQUIRE(locate_nonstandard_sfd(
+        scratch.soft_chips, prof, sfd, kHrpChipsPerSymbol, full_sfd, scratch));
+
+    CirResult prefix;
+    NsSfdResult slice_sfd;
+    BOOST_REQUIRE(estimate_cir_and_softchips(
+        iq.data(), iq.size(), prof, timing, pcode, prefix, scratch, budget, 0));
+    const size_t offset = scratch.softchip.chip_offset;
+    const size_t begin = scratch.softchip.generated;
+    BOOST_REQUIRE_EQUAL(offset, sync_end - 8);
+    BOOST_REQUIRE_EQUAL(scratch.soft_chips.size(), begin - offset);
+    BOOST_CHECK_LT(scratch.soft_chips.size(), 5000u);
+    BOOST_CHECK_EQUAL(scratch.corr.size(), scratch.soft_chips.size());
+    BOOST_CHECK_EQUAL(prefix.soft_chip_count, begin);
+    BOOST_REQUIRE(locate_nonstandard_sfd(
+        scratch.soft_chips, prof, sfd, kHrpChipsPerSymbol, slice_sfd, scratch, offset));
+    BOOST_CHECK_EQUAL(slice_sfd.sfd_start_chip, full_sfd.sfd_start_chip);
+    BOOST_CHECK_EQUAL(slice_sfd.sfd_end_chip, full_sfd.sfd_end_chip);
+    BOOST_CHECK_EQUAL(slice_sfd.metric, full_sfd.metric);
+    BOOST_CHECK_EQUAL(slice_sfd.polarity, full_sfd.polarity);
+
+    const size_t local_sfd = static_cast<size_t>(slice_sfd.sfd_start_chip) - offset;
+    const float before_extension = scratch.soft_chips[local_sfd];
+    const float old_peak = scratch.softchip.prefix_max;
+    BOOST_CHECK(!filter_softchips_from_cir(
+        iq.data(), iq.size(), prof, timing, prefix, scratch, budget + 128, offset - 1));
+    BOOST_REQUIRE(filter_softchips_from_cir(
+        iq.data(), iq.size(), prof, timing, prefix, scratch, budget, begin));
+    BOOST_CHECK_EQUAL(prefix.soft_chip_count, begin);
+    BOOST_CHECK_EQUAL(prefix.on_demand_extended, 0u);
+
+    // A larger chip in the extension must rescale the retained prefix.
+    iq[start + 2 * (budget + 32)] = 2.0f;
+    BOOST_REQUIRE(filter_softchips_from_cir(
+        iq.data(), iq.size(), prof, timing, prefix, scratch, budget + 128, begin));
+    BOOST_CHECK_EQUAL(scratch.softchip.chip_offset, offset);
+    BOOST_CHECK_EQUAL(scratch.softchip.generated, prefix.soft_chip_count);
+    BOOST_CHECK_EQUAL(scratch.soft_chips.size() + offset, prefix.soft_chip_count);
+    BOOST_CHECK_EQUAL(scratch.corr.size(), scratch.soft_chips.size());
+    BOOST_CHECK_EQUAL(prefix.on_demand_extended, 1u);
+    const float new_peak = scratch.softchip.prefix_max;
+    BOOST_REQUIRE_GT(new_peak, old_peak);
+    BOOST_CHECK_EQUAL(scratch.soft_chips[local_sfd],
+                      before_extension * ((old_peak + 1e-12f) / (new_peak + 1e-12f)));
+
+    BOOST_REQUIRE(filter_softchips_from_cir(
+        iq.data(), iq.size(), prof, timing, full, scratch));
+    BOOST_CHECK_EQUAL(scratch.softchip.chip_offset, 0u);
+    BOOST_CHECK_EQUAL(scratch.soft_chips.size(), full.soft_chip_count);
+}
+
+BOOST_AUTO_TEST_CASE(test_demod_core_cir_phase_recurrence_matches_direct_rotation)
+{
+    std::vector<std::complex<float>> iq;
+    std::vector<uint8_t> golden_psdu;
+    BOOST_REQUIRE(load_cf32(golden_dir() + "/window.cfile", iq));
+    BOOST_REQUIRE(load_u8(golden_dir() + "/stage_payload_bytes.bin", golden_psdu));
+    const auto tmpl = load_reference_template();
+    BOOST_REQUIRE(!tmpl.empty());
+    auto prof = DemodConfig::Default();
+    prof.frame.sfd_mode = "ieee";
+    const auto code = openuwb::hrp::GetPreambleCode(prof.frame.code_index);
+    const std::vector<int8_t> pcode(code, code + openuwb::hrp::kHrpIpatovLength);
+
+    DemodScratch scratch;
+    scratch.reserve(iq.size());
+    const size_t taps = prof.cir.pre_samples + prof.cir.post_samples;
+    const size_t stride = openuwb::hrp::kHrpSamplesPerSymbol;
+    const size_t span = stride + taps - 1;
+    std::vector<std::complex<float>> average(span + 8), ramp(span), reference(taps);
+    for (double cfo_hz : {40000.0, 175000.0}) {
+        BOOST_TEST_CONTEXT("CFO " << cfo_hz << " Hz") {
+            const auto coupled = apply_cfo_sfo_constraint(
+                iq, cfo_hz, prof.sample_rate, prof.cfo.carrier_freq_hz);
+            const auto decoded = demodulate_burst(
+                coupled.data(), coupled.size(), prof, 1, 9984, 0, tmpl, scratch);
+            BOOST_REQUIRE(decoded.status == DemodStatus::Success);
+            BOOST_CHECK(decoded.payload.bytes == golden_psdu);
+            BOOST_CHECK(decoded.payload.fcs_pass);
+            BOOST_CHECK_EQUAL(decoded.payload.received_fcs, uint16_t(0x584b));
+            BOOST_CHECK_EQUAL(decoded.payload.calculated_fcs, uint16_t(0x584b));
+            const size_t phase_reps = cfo_hz == 175000.0 ? 32 : 0;
+            const size_t fir_first =
+                (prof.frame.sync_repetitions - phase_reps) * openuwb::hrp::kHrpChipsPerSymbol;
+            BOOST_CHECK_EQUAL(scratch.softchip.chip_offset, fir_first - (phase_reps ? 0 : 8));
+
+            CirResult cir;
+            const auto& timing = decoded.timing;
+            BOOST_REQUIRE(estimate_cir(coupled.data(), coupled.size(), prof, timing,
+                                       pcode, cir, scratch, cfo_hz));
+            const double w = 2.0 * M_PI * cfo_hz / prof.sample_rate;
+            const int64_t start = timing.preamble_start_sample -
+                                  static_cast<int64_t>(prof.cir.pre_samples);
+            auto accumulate_reference = [&](size_t first, size_t count, double period,
+                                            size_t length) {
+                std::fill(average.begin(), average.end(), std::complex<float>{});
+                for (size_t k = first; k < first + count; ++k) {
+                    const int64_t lo = start + std::llround(k * period);
+                    BOOST_REQUIRE_GE(lo, 0);
+                    BOOST_REQUIRE_LE(static_cast<size_t>(lo) + length, coupled.size());
+                    const double phase = -w * static_cast<double>(lo);
+                    const std::complex<float> alpha(static_cast<float>(std::cos(phase)),
+                                                    static_cast<float>(std::sin(phase)));
+                    vector_accumulate_scaled_complex(average.data(), coupled.data() + lo,
+                                                     alpha, length);
+                }
+                vector_mul_complex(average.data(), ramp.data(), length);
+            };
+            build_rotation_ramp(w, ramp.size(), ramp.data());
+            accumulate_reference(prof.cir.skip_initial_repetitions, cir.valid_repetitions,
+                                 timing.measured_period, span);
+            correlate_cir_sparse_raw(average.data(), scratch.cir_template, taps, reference.data());
+            const float raw_scale = (1.0f / scratch.cir_template.code_energy) *
+                                    (1.0f / static_cast<float>(cir.valid_repetitions));
+            const float norm = std::sqrt(openuwb::dsp::sample_power_sum(reference.data(), taps));
+            BOOST_REQUIRE_EQUAL(cir.cir_raw_taps.size(), taps);
+            BOOST_REQUIRE_EQUAL(cir.cir_filter_taps.size(), taps);
+            for (size_t i = 0; i < taps; ++i) {
+                BOOST_CHECK_SMALL(std::abs(cir.cir_raw_taps[i] - reference[i] * raw_scale), 1e-6f);
+                BOOST_CHECK_SMALL(std::abs(cir.cir_filter_taps[i] -
+                                           std::conj(reference[i] / (norm + 1e-12f))), 1e-6f);
+            }
+            BOOST_REQUIRE(scratch.cir_avg_tail_valid);
+            accumulate_reference(prof.frame.sync_repetitions - 32, 32,
+                                 static_cast<double>(stride), span - 1);
+            const float tail_scale = 1.0f / 32.0f;
+            for (size_t i = 0; i < span - 1; ++i)
+                BOOST_CHECK_SMALL(std::abs(scratch.cir_avg_tail[i] - average[i]) * tail_scale, 1e-6f);
+        }
+    }
+}
 
 BOOST_AUTO_TEST_CASE(test_demod_core_cfo_refit_skip_matches_legacy_decode)
 {
@@ -439,6 +610,7 @@ BOOST_AUTO_TEST_CASE(test_demod_core_sfo_from_cfo_coupled_default)
         apply_cfo_sfo_constraint(iq, kCfoHz, def.sample_rate, def.cfo.carrier_freq_hz);
     auto p_on = openuwb::hrp::rx::DemodConfig::Default();
     p_on.frame.sfd_mode = "ieee";
+    p_on.cir.adaptive_taps = false;
     DemodScratch scratch;
     scratch.reserve(coupled.size());
     const auto res_on = demodulate_burst(

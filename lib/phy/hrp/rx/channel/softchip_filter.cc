@@ -84,9 +84,10 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
 {
     const bool on_demand = max_chips != 0;
     const bool extending = on_demand && begin_chip != 0;
-    if (extending && !workspace.softchip.prepared)
+    if (extending && (!workspace.softchip.prepared ||
+                      begin_chip < workspace.softchip.chip_offset))
         return false;
-    if (on_demand && !extending)
+    if (!extending)
         workspace.softchip.reset();
 
     const size_t pre = out.pre_samples;
@@ -156,7 +157,6 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
     // Kernels: multi-acc / fixed-38 AVX2 (see detail/cir_fir_simd.h).
     //
     std::vector<std::complex<float>>& fir_out = workspace.corr;
-    fir_out.resize(num_chips);
     const int64_t fwd = static_cast<int64_t>(tap_count) - 1;
 
     // Stack buffers — no heap alloc in the FIR hot path.
@@ -242,6 +242,9 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
             : 0;
     if (fir_first >= num_chips)
         return false;
+    const size_t chip_offset = extending ? workspace.softchip.chip_offset : fir_first;
+    const size_t local_count = num_chips - chip_offset;
+    fir_out.resize(local_count);
     const bool sparse_rake = rake_k > 0 && rake_k < tap_count;
     auto clipped_chip = [&](int64_t p) {
         const int64_t window_start = p - fwd;
@@ -281,7 +284,7 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
             const float frac = static_cast<float>(pd - static_cast<double>(p0));
             const std::complex<float> y0 = dot_at(p0);
             const std::complex<float> y1 = dot_at(p0 + 1);
-            fir_out[i] = y0 + frac * (y1 - y0);
+            fir_out[i - chip_offset] = y0 + frac * (y1 - y0);
         }
         checked = num_chips;
         // The fractional loop already computed the full requested range
@@ -302,7 +305,7 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
     for (size_t i = extending ? checked : 0;
          !fractional_grid && !skip_sync_fir && i < checked; ++i) {
         const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
-        fir_out[i] = clipped_chip(p);
+        fir_out[i - chip_offset] = clipped_chip(p);
     }
     if (skip_sync_fir)
         checked = std::max(checked, fir_first);
@@ -320,7 +323,7 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
                     chip_start + static_cast<int64_t>(i) * spc_i;
                 const size_t idx = static_cast<size_t>(
                     p - fwd + static_cast<int64_t>(peak_idx));
-                fir_out[i] = rx0[idx];
+                fir_out[i - chip_offset] = rx0[idx];
             }
         } else if (rake_k > 0 && rake_k < tap_count) {
             size_t i = checked;
@@ -339,18 +342,18 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
                     if (rake_k == 4)
                         cir_fir::dot_topk_x4_avx2<4>(
                             rx0 + win, rake_indices, rake_weights,
-                            fir_out.data() + i);
+                            fir_out.data() + (i - chip_offset));
                     else
                         cir_fir::dot_topk_x4_avx2<8>(
                             rx0 + win, rake_indices, rake_weights,
-                            fir_out.data() + i);
+                            fir_out.data() + (i - chip_offset));
                 }
             }
 #endif
             for (; i < num_chips; ++i) {
                 const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
                 const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] = cir_fir::dot_topk(
+                fir_out[i - chip_offset] = cir_fir::dot_topk(
                     rx0 + win, rake_indices, rake_weights, rake_k);
             }
         } else if (fir_k == cir_fir::Kernel::Avx2Fixed &&
@@ -368,20 +371,20 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
                     if (win + cir_fir::kDefaultTapCount + 6 > n)
                         break;
                     cir_fir::dot_avx2_fixed38_x4(rx0 + win, h_conj,
-                                                 fir_out.data() + i);
+                                                 fir_out.data() + (i - chip_offset));
                 }
             }
             for (; i < num_chips; ++i) {
                 const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
                 const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] =
+                fir_out[i - chip_offset] =
                     cir_fir::dot_avx2_fixed38(rx0 + win, h_conj, tap_count);
             }
         } else {
             for (size_t i = checked; i < num_chips; ++i) {
                 const int64_t p = chip_start + static_cast<int64_t>(i) * spc_i;
                 const size_t win = static_cast<size_t>(p - fwd);
-                fir_out[i] =
+                fir_out[i - chip_offset] =
                     cir_fir::dot_multi_acc8(rx0 + win, h_conj, tap_count);
             }
         }
@@ -432,11 +435,13 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
             std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - phase_begin).count());
     } else {
+        if (phase_first < chip_offset)
+            return false;
         std::complex<float> gain(0.0f, 0.0f);
         size_t s = 0;
         for (size_t i = 0; i < phase_len; ++i) {
             gain += static_cast<float>(spread[s]) *
-                    fir_out[phase_first + i];
+                    fir_out[phase_first + i - chip_offset];
             if (++s == openuwb::hrp::kHrpChipsPerSymbol)
                 s = 0;
         }
@@ -449,20 +454,16 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
     // Merged postprocess: compute only the rotated real component and track
     // max|real|, then normalize into soft_chips. No later stage consumes the
     // rotated complex corr stream, so writing it back wastes ~1.2 MB/packet.
-    workspace.soft_chips.resize(num_chips);
+    workspace.soft_chips.resize(local_count);
     if (!extending) {
-        // Preserve absolute chip coordinates; the skipped prefix is not data.
-        // NS-SFD uses normalized correlation, invariant to this common scale.
-        const size_t post_first = skip_sync_fir ? fir_first : 0;
-        std::fill(workspace.soft_chips.begin(),
-                  workspace.soft_chips.begin() + post_first, 0.0f);
+        // Every stored chip is part of the computed window.
         const float mx = project_soft_chips(
-            fir_out.data() + post_first, workspace.soft_chips.data() + post_first,
-            num_chips - post_first, rot);
+            fir_out.data(), workspace.soft_chips.data(), local_count, rot);
         const float inv_denom = 1.0f / (mx + 1e-12f);
-        for (size_t i = post_first; i < num_chips; ++i)
-            workspace.soft_chips[i] *= inv_denom;
+        for (float& chip : workspace.soft_chips)
+            chip *= inv_denom;
         if (on_demand) {
+            workspace.softchip.chip_offset = chip_offset;
             workspace.softchip.prefix_max = mx;
             workspace.softchip.generated = num_chips;
             workspace.softchip.prepared = true;
@@ -476,14 +477,15 @@ bool filter_softchips_from_cir(const std::complex<float>* rx,
         // prefix by (prefix_max+eps)/(final_max+eps); the new tail is scaled by
         // 1/(final_max+eps).  This equals the one-shot raw/final_max result up
         // to one float rounding on the prefix.
+        const size_t local_begin = begin_chip - chip_offset;
         const float ext_mx = project_soft_chips(
-            fir_out.data() + begin_chip, workspace.soft_chips.data() + begin_chip,
-            num_chips - begin_chip, rot);
+            fir_out.data() + local_begin, workspace.soft_chips.data() + local_begin,
+            local_count - local_begin, rot);
         const float final_max = std::max(workspace.softchip.prefix_max, ext_mx);
-        rescale_prefix(workspace.soft_chips, begin_chip,
+        rescale_prefix(workspace.soft_chips, local_begin,
                               workspace.softchip.prefix_max, final_max);
         const float inv_denom = 1.0f / (final_max + 1e-12f);
-        for (size_t i = begin_chip; i < num_chips; ++i)
+        for (size_t i = local_begin; i < local_count; ++i)
             workspace.soft_chips[i] *= inv_denom;
         workspace.softchip.prefix_max = final_max;
         workspace.softchip.generated = num_chips;

@@ -121,8 +121,9 @@ bool decode_phr_field(const std::complex<float>* rx,
     if (!rx || !ns_sfd.ok || ns_sfd.sfd_end_chip < 0)
         return false;
     const int64_t phr_start = ns_sfd.sfd_end_chip + 1;
-    if (phr_start < 0 ||
-        static_cast<size_t>(phr_start) > prefix_soft_chips.size())
+    const size_t logical_soft_chips =
+        workspace.softchip.chip_offset + prefix_soft_chips.size();
+    if (phr_start < 0 || static_cast<size_t>(phr_start) > logical_soft_chips)
         return false;
 
     const size_t tap_count = cir.cir_filter_taps.size();
@@ -269,10 +270,12 @@ bool decode_payload_field(const std::complex<float>* rx,
     // payload path does not need the PHR soft chips in the prefix.  Otherwise
     // it must reproduce the legacy bprf_demod() admission exactly.
     const bool have_phr_decisions = phr_g0 && phr_g1;
+    const size_t logical_soft_chips =
+        workspace.softchip.chip_offset + prefix_soft_chips.size();
     if (!have_phr_decisions &&
         static_cast<size_t>(phr_start) +
                 kPhrSymbols * kPhrChipsPerSymbol >
-            prefix_soft_chips.size())
+            logical_soft_chips)
         return false;
 
     const size_t psdu_bits = static_cast<size_t>(phr.psdu_length) * 8;

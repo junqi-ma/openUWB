@@ -400,6 +400,8 @@ struct DemodWorkspace {
     // boundary and its normalization maximum must persist.
     struct SoftChipState {
         bool prepared = false;
+        // soft_chips[j] represents absolute chip chip_offset + j.
+        size_t chip_offset = 0;
         size_t generated = 0;
         float prefix_max = 0.0f;
         // Phase rotation frozen by the prefix pass: the phase alignment is

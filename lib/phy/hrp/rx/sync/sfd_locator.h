@@ -176,6 +176,7 @@ bool locate_nonstandard_sfd(const std::vector<float>& soft_chips,
                   const std::vector<int8_t>& sfd_sequence,
                   size_t chips_per_symbol,
                   NsSfdResult& out,
-                  DemodWorkspace& workspace);
+                  DemodWorkspace& workspace,
+                  size_t chip_offset = 0);
 
 } // namespace openuwb::hrp::rx

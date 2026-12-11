@@ -91,7 +91,7 @@ struct CirConfig {
     float detection_threshold = 0.3f;
     float sfd_detection_threshold = 0.3f;
     float radar_verification_threshold = 0.25f;
-    bool adaptive_taps = false; // Full CIR PHR/Payload correlation only.
+    bool adaptive_taps = true; // Full CIR PHR/Payload correlation only.
 };
 
 struct DecodeConfig {

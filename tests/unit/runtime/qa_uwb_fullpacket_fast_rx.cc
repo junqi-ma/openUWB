@@ -176,23 +176,27 @@ BOOST_AUTO_TEST_CASE(fullpacket_fast_rx_sfd_prefix_is_stable_with_tail_padding)
     BOOST_CHECK(a.payload.fcs_pass);
     BOOST_CHECK(b.payload.fcs_pass);
     BOOST_CHECK(a.payload.bytes == b.payload.bytes);
-    BOOST_REQUIRE_GT(b.cir.soft_chip_count, 0u);
-    BOOST_REQUIRE_LE(b.cir.soft_chip_count, short_scratch.soft_chips.size());
-    BOOST_CHECK_EQUAL(b.cir.soft_chip_count, a.cir.soft_chip_count);
+    const auto& short_chips = short_scratch.soft_chips;
+    const auto& padded_chips = padded_scratch.soft_chips;
+    const size_t offset = short_scratch.softchip.chip_offset;
+    BOOST_REQUIRE(!short_chips.empty());
+    BOOST_REQUIRE_EQUAL(short_chips.size(), padded_chips.size());
+    BOOST_REQUIRE_EQUAL(offset, padded_scratch.softchip.chip_offset);
+    BOOST_CHECK_EQUAL(offset + short_chips.size(), a.cir.soft_chip_count);
+    BOOST_CHECK_EQUAL(offset + padded_chips.size(), b.cir.soft_chip_count);
 
     double num = 0.0, den = 0.0;
-    for (size_t i = 0; i < b.cir.soft_chip_count; ++i) {
-        const double x = short_scratch.soft_chips[i];
-        const double y = padded_scratch.soft_chips[i];
+    for (size_t i = 0; i < short_chips.size(); ++i) {
+        const double x = short_chips[i];
+        const double y = padded_chips[i];
         num += x * y;
         den += x * x;
     }
     const double scale = num / den;
     BOOST_CHECK_GT(scale, 0.0);
     double max_err = 0.0;
-    for (size_t i = 0; i < b.cir.soft_chip_count; ++i) {
-        const double d = std::abs(short_scratch.soft_chips[i] * scale -
-                                  padded_scratch.soft_chips[i]);
+    for (size_t i = 0; i < short_chips.size(); ++i) {
+        const double d = std::abs(short_chips[i] * scale - padded_chips[i]);
         max_err = std::max(max_err, d);
     }
     BOOST_TEST_MESSAGE("SFD prefix scale=" << scale

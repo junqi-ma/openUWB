@@ -17,7 +17,7 @@ void print_live_help()
                 "--summary 50 (report every N packets; N=100 is 0.1 s at a 1 ms period)\n"
                 "--print packets|summary (default packets; summary suppresses per-packet lines)\n"
                 "--cir full|auto|bypass (default full)\n"
-                "--adaptive-cir-taps on|off (default off; Full CIR PHR/payload)\n"
+                "--adaptive-cir-taps on|off (default on; Full CIR PHR/payload)\n"
                 "--replay FILE (paced diagnostic, no hardware)\n"
                 "--mode continuous|timed (default continuous; timed needs --replay)\n"
                 "--sync acquire|locked (default acquire; locked uses a bounded target ROI)\n"

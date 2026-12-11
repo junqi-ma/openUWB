@@ -124,7 +124,8 @@ bool run_prefix_cir_ns_sfd_and_phr(
     clock.add_elapsed(res.stage_cir_us, res.stage_total_us);
     if (ok) {
         ok = locate_nonstandard_sfd(workspace.soft_chips, profile, nsfd_seq,
-                          openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, workspace);
+                          openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, workspace,
+                          workspace.softchip.chip_offset);
         clock.lap(res.stage_ns_sfd_us, res.stage_total_us);
     }
     out.phr_bpm_used = false;

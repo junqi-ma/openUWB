@@ -355,6 +355,7 @@ BOOST_AUTO_TEST_CASE(adaptive_cir_decodes_los_multipath_and_low_snr)
 {
     const Packet packet(16, 9);
     auto full = rx_config(9);
+    full.cir.adaptive_taps = false;
     auto adaptive = full;
     adaptive.cir.adaptive_taps = true;
     DemodScratch full_scratch, adaptive_scratch;

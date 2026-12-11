@@ -13,6 +13,19 @@
 #include <vector>
 
 namespace openuwb::hrp::rx {
+// Materialize [lo, hi) in the caller-owned work window before it is read.
+// The callback must be synchronous and non-throwing.
+struct WorkSampleProvider {
+    void (*ensure_range)(void*, size_t, size_t) noexcept = nullptr;
+    void* ctx = nullptr;
+
+    void ensure(size_t lo, size_t hi) const noexcept
+    {
+        if (ensure_range && lo < hi)
+            ensure_range(ctx, lo, hi);
+    }
+};
+
 // Full-packet entry point. rx uses work-rate samples. predicted_start and
 // window_start are absolute work coordinates; stages use window-relative
 // coordinates internally. Published origin fields are rebased once; soft-chip
@@ -20,7 +33,16 @@ namespace openuwb::hrp::rx {
 DemodResult demodulate_burst(const std::complex<float>* rx, size_t n,
     const DemodConfig& cfg, uint64_t packet_id, int64_t predicted_start,
     int64_t window_start, const std::vector<std::complex<float>>& sync_template,
-    DemodWorkspace& workspace, DemodDiagnostics* diag = nullptr);
+    DemodWorkspace& workspace, DemodDiagnostics* diag = nullptr,
+    const WorkSampleProvider* provider = nullptr);
+
+// Continue from the preceding demodulation of the same work window using
+// the same workspace. Keep the profile settings from the first attempt,
+// except for cir.soft_chip_mode. Moving prior reuses its owned CIR buffers.
+DemodResult demodulate_burst_from_cir(const std::complex<float>* rx, size_t n,
+    const DemodConfig& cfg, int64_t window_start, DemodResult prior,
+    DemodWorkspace& workspace, DemodDiagnostics* diag = nullptr,
+    const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx
 

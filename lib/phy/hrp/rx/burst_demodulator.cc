@@ -6,6 +6,7 @@
 #include "fec/frame_decoder.h"
 #include "sync/cfo_estimator.h"
 #include "sync/sfd_locator.h"
+#include "sync/timing_sync.h"
 #include "internal/execution_plan.h"
 
 #include <algorithm>
@@ -99,7 +100,6 @@ namespace {
 // unified fused PHR + payload path below.
 
 struct PrefixPhrAttempt {
-    size_t prefix_chips = 0;
     bool phr_bpm_used = false;
 };
 
@@ -110,15 +110,15 @@ bool run_prefix_cir_ns_sfd_and_phr(
     StageClock& clock,
     DemodWorkspace& workspace,
     DemodResult& res,
-    PrefixPhrAttempt& out)
+    PrefixPhrAttempt& out,
+    const WorkSampleProvider* provider)
 {
     const std::vector<int8_t>& nsfd_seq = workspace.cached_seq.sfd_seq;
-    const size_t prefix_budget = phr_prefix_chip_budget(profile);
+    const size_t prefix_budget = ns_sfd_prefix_chip_budget(profile);
     bool ok = filter_softchips_from_cir(workspace.derotated.data(), n, profile,
                                        res.timing, res.cir, workspace,
                                        prefix_budget, 0);
     clock.add_elapsed(res.stage_cir_us, res.stage_total_us);
-    out.prefix_chips = res.cir.soft_chip_count;
     if (ok) {
         ok = locate_nonstandard_sfd(workspace.soft_chips, profile, nsfd_seq,
                           openuwb::hrp::kHrpChipsPerSymbol, res.ns_sfd, workspace);
@@ -141,7 +141,7 @@ bool run_prefix_cir_ns_sfd_and_phr(
                 rx, n, profile, res.timing,
                 res.cir, workspace.soft_chips, res.ns_sfd, res.phr,
                 workspace, phr_template_us, phr_correlate_us,
-                phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad);
+                phr_decode_us, phr_decode_ns, phr_symbols, cfo_w_rad, provider);
             workspace.telemetry.phr_bpm_template_us += phr_template_us;
             workspace.telemetry.phr_bpm_correlate_us += phr_correlate_us;
             workspace.telemetry.phr_bpm_decode_us += phr_decode_us;
@@ -176,7 +176,8 @@ PayloadDecodeOutcome try_decode_payload_field(
     StageClock& clock,
     PayloadSubTimers& payload_sub,
     DemodWorkspace& workspace,
-    DemodResult& res)
+    DemodResult& res,
+    const WorkSampleProvider* provider)
 {
     const bool payload_bpm_supported =
         !res.cir.cir_filter_taps.empty() &&
@@ -206,7 +207,7 @@ PayloadDecodeOutcome try_decode_payload_field(
         workspace, template_us, correlate_us,
         decode_us, decode_ns, symbols,
         cached_g0, cached_g1, &payload_sub, nullptr,
-        nullptr, cfo_w_rad);
+        nullptr, cfo_w_rad, provider);
     workspace.telemetry.payload_bpm_template_us += template_us;
     workspace.telemetry.payload_bpm_correlate_us += correlate_us;
     workspace.telemetry.payload_bpm_decode_us += decode_us;
@@ -222,6 +223,32 @@ PayloadDecodeOutcome try_decode_payload_field(
     return PayloadDecodeOutcome::FailedToFallback;
 }
 
+void run_decode_from_cir(const std::complex<float>* rx, size_t n,
+    const DemodConfig& profile, StageClock& clock, PayloadSubTimers& payload_sub,
+    SyncBootstrapState& sync_state, DemodWorkspace& workspace, DemodResult& res,
+    const WorkSampleProvider* provider)
+{
+    demodulator_detail::ensure_prefix_rotation(rx, n, profile, sync_state, workspace, res);
+    PrefixPhrAttempt prefix_phr;
+    if (run_prefix_cir_ns_sfd_and_phr(rx, n, profile, clock, workspace, res,
+                                      prefix_phr, provider) &&
+        try_decode_payload_field(rx, n, profile, prefix_phr.phr_bpm_used, clock,
+                                 payload_sub, workspace, res, provider) ==
+            PayloadDecodeOutcome::Succeeded)
+        return;
+
+    if (!res.cir.ok)
+        res.status = DemodStatus::CirFailed;
+    else if (!res.ns_sfd.ok)
+        res.status = DemodStatus::SfdFailed;
+    else if (!res.phr.ok)
+        res.status = DemodStatus::PhrFailed;
+    else if (!res.payload.ok)
+        res.status = DemodStatus::PayloadFailed;
+    else
+        res.status = DemodStatus::FcsFailed;
+}
+
 } // namespace
 
 DemodResult demodulate_burst(const std::complex<float>* rx,
@@ -232,7 +259,8 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
                                   int64_t window_start,
                                   const std::vector<std::complex<float>>& template_wf,
                                   DemodWorkspace& workspace,
-                                  DemodDiagnostics* diag)
+                                  DemodDiagnostics* diag,
+                                  const WorkSampleProvider* provider)
 {
     DemodResult res;
     res.packet_id = packet_id;
@@ -266,7 +294,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
 
     // Stage 1: timing (seed = rel_seed if inside this window, else -1)
     const bool t_ok = sync_timing(rx, n, profile, template_wf, rel_seed,
-                                   res.timing, workspace);
+                                   res.timing, workspace, provider);
     clock.lap(res.stage_timing_us, res.stage_total_us);
     res.stage_timing_coarse_us = workspace.timing_diag.coarse_search_us;
     res.stage_timing_fine_track_us = workspace.timing_diag.fine_track_us;
@@ -276,6 +304,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
     SyncBootstrapState sync_state;
+    sync_state.provider = provider;
     if (!demodulator_detail::run_initial_cfo_and_bootstrap_sfd(
             rx, n, profile, template_wf, clock, workspace, res, sync_state)) {
         rebase();
@@ -303,7 +332,7 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
     // preamble for it.
     if (!estimate_cir(rx, n, profile, res.timing,
                       workspace.cached_seq.pcode, res.cir, workspace,
-                      res.cfo.cfo_hz)) {
+                      res.cfo.cfo_hz, provider)) {
         clock.lap(res.stage_cir_us, res.stage_total_us);
         res.status = DemodStatus::CirFailed;
         rebase();
@@ -317,31 +346,75 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
 
-    // Stage 4: unified fused PHR + payload CMF on the CFO-compensated frame
-    // (Bypass uses the 1-tap strongest-path CMF specialization).
-    PrefixPhrAttempt prefix_phr;
-    bool ok = run_prefix_cir_ns_sfd_and_phr(
-        rx, n, profile, clock, workspace, res, prefix_phr);
-    if (ok) {
-        const PayloadDecodeOutcome payload_outcome = try_decode_payload_field(
-            rx, n, profile, prefix_phr.phr_bpm_used, clock, payload_sub,
-            workspace, res);
-        if (payload_outcome == PayloadDecodeOutcome::Succeeded) {
-            rebase();
-            return res;
-        }
-    }
-    if (!res.cir.ok)
-        res.status = DemodStatus::CirFailed;
-    else if (!res.ns_sfd.ok)
-        res.status = DemodStatus::SfdFailed;
-    else if (!res.phr.ok)
-        res.status = DemodStatus::PhrFailed;
-    else if (!res.payload.ok)
-        res.status = DemodStatus::PayloadFailed;
-    else
-        res.status = DemodStatus::FcsFailed;
+    run_decode_from_cir(rx, n, profile, clock, payload_sub, sync_state,
+                        workspace, res, provider);
+    const auto range = sync_state.derotated_span.range;
+    workspace.cir_continuation = {rx, n, packet_id, window_start, range.lo, range.hi};
     rebase();
+    return res;
+}
+
+DemodResult demodulate_burst_from_cir(const std::complex<float>* rx, size_t n,
+    const DemodConfig& profile, int64_t window_start, DemodResult prior,
+    DemodWorkspace& workspace, DemodDiagnostics* diag,
+    const WorkSampleProvider* provider)
+{
+    const auto cached = workspace.cir_continuation;
+    if (!prior.timing.ok || !prior.cfo.ok || !prior.sfd.ok || !prior.cir.ok ||
+        !rx || cached.rx != rx || cached.n != n || cached.packet_id != prior.packet_id ||
+        cached.window_start != window_start || prior.window_start_sample != window_start) {
+        DemodResult invalid;
+        invalid.status = DemodStatus::InvalidInput;
+        invalid.packet_id = prior.packet_id;
+        invalid.window_start_sample = window_start;
+        return invalid;
+    }
+
+    DemodResult res = std::move(prior);
+    res.timing.preamble_start_sample -= window_start;
+    res.timing.preamble_start_uncropped -= window_start;
+    res.cfo.fit_first_peak_sample -= window_start;
+    res.cfo.fit_last_peak_sample -= window_start;
+    res.sfd.sfd_start_sample -= window_start;
+    res.sfd.sfd_end_sample -= window_start;
+    res.cir.first_path_sample -= window_start;
+
+    // Bootstrap diagnostic coordinates are already absolute. Leave them
+    // intact even if the window's absolute origin is negative.
+    const int64_t initial_sfd = res.sfd_initial_predicted_sample;
+    const int64_t bootstrap_sfd = res.sfd_bootstrap_detected_sample;
+    res.sfd_initial_predicted_sample = -1;
+    res.sfd_bootstrap_detected_sample = -1;
+    res.ns_sfd = {};
+    res.phr = {};
+    res.payload = {};
+    res.stage_total_us = 0;
+    res.stage_timing_us = res.stage_timing_coarse_us = res.stage_timing_fine_track_us = 0;
+    res.stage_cfo_us = res.stage_cfo_fit_us = res.stage_cfo_rotate_us = 0;
+    res.stage_cfo_rotation_passes = res.stage_cfo_rotation_kernels = 0;
+    res.stage_cfo_rotated_samples = 0;
+    res.stage_sfd_us = res.stage_sfd_bootstrap_us = res.stage_sfd_cfo_refit_us = 0;
+    res.stage_sfd_final_us = res.stage_sfd_anchor_other_us = 0;
+    res.cfo.fit_us = res.cfo.rotate_us = 0;
+    res.cfo_refit_fit_us = res.cfo_refit_rotate_us = 0;
+    res.stage_cir_us = res.cir.cir_estimate_us = 0;
+    res.cir.soft_fir_us = res.cir.postprocess_us = res.cir.sync_phase_us = 0;
+    res.stage_ns_sfd_us = res.stage_phr_us = res.stage_payload_us = 0;
+    res.diag_fir_valid = 0;
+    workspace.begin_packet();
+    workspace.softchip.reset();
+
+    SyncBootstrapState sync_state;
+    sync_state.provider = provider;
+    sync_state.derotated_span = {{cached.rotated_lo, cached.rotated_hi},
+                                res.cfo.cfo_hz, 0, cached.rotated_hi > cached.rotated_lo};
+    StageClock clock;
+    PayloadSubTimers payload_sub;
+    run_decode_from_cir(rx, n, profile, clock, payload_sub, sync_state,
+                        workspace, res, provider);
+    finalize_demod_result(res, payload_sub, window_start, &workspace, diag);
+    res.sfd_initial_predicted_sample = initial_sfd;
+    res.sfd_bootstrap_detected_sample = bootstrap_sfd;
     return res;
 }
 

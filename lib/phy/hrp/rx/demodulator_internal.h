@@ -48,6 +48,7 @@ struct SyncBootstrapState {
     CfoResult stage2_cfo;
     DerotatedSpan predicted_span;
     DerotatedSpan derotated_span;
+    const WorkSampleProvider* provider = nullptr;
 };
 
 struct SfdAnchorConfig {
@@ -68,6 +69,10 @@ bool anchor_and_verify_final_sfd(
     const std::vector<std::complex<float>>& template_wf,
     SyncBootstrapState& sync_state, StageClock& clock,
     DemodWorkspace& workspace, DemodResult& res);
+void ensure_prefix_rotation(const std::complex<float>* rx, size_t n,
+    const DemodConfig& profile, SyncBootstrapState& sync_state,
+    DemodWorkspace& workspace, DemodResult& res);
+
 void maybe_diagnose_fir(const openuwb::hrp::rx::DemodConfig& profile, size_t n,
                         DemodWorkspace& workspace, DemodResult& res);
 

@@ -195,12 +195,14 @@ template <size_t H_VAL>
 UWB_TRANSPOSED_AVX512_TARGET inline void
 transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
                              size_t Decim, const sc16* in, size_t ninput,
-                             size_t n_mb_full, float* tile, std::complex<float>* out)
+                             size_t mb_begin, size_t mb_end, size_t out_mb_begin,
+                             float* tile, std::complex<float>* out)
 {
     const size_t H = (H_VAL != 0) ? H_VAL : h_rt;
     const size_t slots = Decim + H - 1;
 
-    for (size_t mb0 = 0; mb0 + 8 <= n_mb_full; mb0 += 8) {
+    for (size_t mb0 = mb_begin; mb0 < mb_end; mb0 += 8) {
+        const size_t out_mb = out_mb_begin + (mb0 - mb_begin);
         const int64_t base0 = static_cast<int64_t>(mb0) * Decim -
                               static_cast<int64_t>(H - 1);
         const int64_t max_idx = base0 + 7 * static_cast<int64_t>(Decim) +
@@ -237,7 +239,7 @@ transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
             }
             __m512 out8[8];
             phase_accum_8x<H_VAL>(tp8, x8, H, out8);
-            transpose_8x8_store(out8, out, mb0, Interp, j);
+            transpose_8x8_store(out8, out, out_mb, Interp, j);
         }
         for (; j < Interp; ++j) {
             const size_t arm = (j * Decim) % Interp;
@@ -246,7 +248,7 @@ transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
             alignas(64) std::complex<float> tmp[8];
             _mm512_store_ps(reinterpret_cast<float*>(tmp), acc);
             for (size_t m = 0; m < 8; ++m)
-                out[(mb0 + m) * Interp + j] = tmp[m];
+                out[(out_mb + m) * Interp + j] = tmp[m];
         }
     }
 }
@@ -256,13 +258,14 @@ transposed_process_window_hp(const float* taps, size_t h_rt, size_t Interp,
 UWB_TRANSPOSED_AVX512_TARGET
 void transposed_process_window(const float* taps, size_t H, size_t Interp,
                                size_t Decim, const sc16* in, size_t ninput,
-                               size_t n_mb_full, float* tile, std::complex<float>* out)
+                               size_t mb_begin, size_t mb_end, size_t out_mb_begin,
+                             float* tile, std::complex<float>* out)
 {
-    if (H == 16) transposed_process_window_hp<16>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
-    else if (H == 21) transposed_process_window_hp<21>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
-    else if (H == 32) transposed_process_window_hp<32>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
-    else if (H == 42) transposed_process_window_hp<42>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
-    else transposed_process_window_hp<0>(taps, H, Interp, Decim, in, ninput, n_mb_full, tile, out);
+    if (H == 16) transposed_process_window_hp<16>(taps, H, Interp, Decim, in, ninput, mb_begin, mb_end, out_mb_begin, tile, out);
+    else if (H == 21) transposed_process_window_hp<21>(taps, H, Interp, Decim, in, ninput, mb_begin, mb_end, out_mb_begin, tile, out);
+    else if (H == 32) transposed_process_window_hp<32>(taps, H, Interp, Decim, in, ninput, mb_begin, mb_end, out_mb_begin, tile, out);
+    else if (H == 42) transposed_process_window_hp<42>(taps, H, Interp, Decim, in, ninput, mb_begin, mb_end, out_mb_begin, tile, out);
+    else transposed_process_window_hp<0>(taps, H, Interp, Decim, in, ninput, mb_begin, mb_end, out_mb_begin, tile, out);
 }
 
 } // namespace avx512

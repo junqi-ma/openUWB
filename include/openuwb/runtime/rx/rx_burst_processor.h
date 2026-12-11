@@ -67,6 +67,7 @@ struct PacketProcessingResult {
     // producing path did not run the demodulator.
     const openuwb::hrp::rx::DemodDiagnostics* diagnostics = nullptr;
     bool retried = false;
+    size_t resampled_samples = 0; // unique work samples materialized
     // SIC stage telemetry.  `sic_end == resample_end` and `sic_executed ==
     // false` when `--sic off`, so callers can keep the pre-SIC cost split.
     bool sic_executed = false;
@@ -91,8 +92,7 @@ struct PacketSicOptions {
 // One instance per worker. Owns all mutable DSP state; borrows the immutable
 // template for its lifetime. No Reporter, queue or openuwb::hrp::rx::PeriodicLockTracker reference.
 // The constructor and process() are defined in
-// lib/runtime/rx/rx_burst_processor.cc (target openuwb_runtime_rx); the
-// per-candidate hot path below is unchanged and stays allocation-free.
+// lib/runtime/rx/rx_burst_processor.cc (target openuwb_runtime_rx).
 class UWB_API RxBurstProcessor {
 public:
     RxBurstProcessor(const std::vector<float>& taps,
@@ -102,7 +102,11 @@ public:
 
     PacketProcessingResult process(
         const PacketRequest& request, const std::complex<int16_t>* iq,
-        size_t count, const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir);
+        size_t count, const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir,
+        bool materialize_full_window = false);
+
+    // The length identifies the valid contiguous prefix. Callers that
+    // export the complete IQ window request materialize_full_window.
 
     const std::complex<float>* last_work_data() const noexcept { return work_.data(); }
     size_t last_work_len() const noexcept { return last_work_len_; }
@@ -115,6 +119,7 @@ private:
     // it is always the buffer handed to demodulate_burst (fail-open contract).
     std::vector<std::complex<float>> work_;
     size_t last_work_len_ = 0;
+    size_t resample_group_size_ = 0;
     openuwb::hrp::rx::DemodScratch scratch_;
     // Reused per-worker diagnostics export (Stage B4); passed to every
     // demodulate_burst call so the console sink can print timing telemetry.

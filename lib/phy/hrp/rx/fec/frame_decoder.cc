@@ -54,7 +54,8 @@ bool decode_phr_field(const std::complex<float>* rx,
                          uint64_t& decode_us,
                          uint64_t& decode_ns,
                          size_t& symbols_out,
-                         double cfo_w_rad)
+                         double cfo_w_rad,
+                         const WorkSampleProvider* provider)
 {
     out = PhrResult{};
     template_us = 0;
@@ -131,7 +132,7 @@ bool decode_phr_field(const std::complex<float>* rx,
             BpmFieldSpec::Phr(phr_start),
             workspace.bpm_phr.pn.data(), pol, workspace.softchip.rot,
             cfo_w_rad, pll, pm, workspace.bpm_phr.kernel, &timings,
-            /*write_complex=*/true, bank, bins))
+            /*write_complex=*/true, bank, bins, provider))
         return false;
     workspace.bpm_phr.metrics2_valid = true;
     template_us = plan_us + timings.template_update_us;
@@ -215,7 +216,8 @@ bool decode_payload_field(const std::complex<float>* rx,
                              PayloadSubTimers* sub,
                              const std::vector<float>* phr_llr0,
                              const std::vector<float>* phr_llr1,
-                             double cfo_w_rad)
+                             double cfo_w_rad,
+                             const WorkSampleProvider* provider)
 {
     // Diagnostic child timing of `stage_payload_us`.
     detail::PayloadSubTimer sub_guard(sub);
@@ -362,7 +364,7 @@ bool decode_payload_field(const std::complex<float>* rx,
                 workspace.bpm_payload.pn.data(), pol, rot,
                 cfo_eff, pll, workspace.bpm_payload.metrics2,
                 workspace.bpm_payload.kernel, &timings, /*write_complex=*/false,
-                bank, bins))
+                bank, bins, provider))
             return false;
         workspace.bpm_payload.metrics2_valid = true;
         for (float v : workspace.bpm_payload.metrics2.m0)

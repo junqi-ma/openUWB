@@ -124,7 +124,8 @@ namespace avx512 {
  */
 void transposed_process_window(const float* taps, size_t H, size_t Interp,
                                size_t Decim, const sc16* in, size_t ninput,
-                               size_t n_mb_full, float* tile, std::complex<float>* out);
+                               size_t mb_begin, size_t mb_end, size_t out_mb_begin,
+                               float* tile, std::complex<float>* out);
 
 } // namespace avx512
 #endif
@@ -172,6 +173,14 @@ public:
                                std::complex<float>* out,
                                size_t max_out);
 
+    // Writes only [out_begin, out_end) at absolute offsets in out.
+    // max_out defines the same truncated window as process_window_sc16.
+    size_t process_range_sc16(const sc16* in, size_t ninput, float scale,
+                              std::complex<float>* out, size_t max_out,
+                              size_t out_begin, size_t out_end);
+
+    size_t output_group_size() const;
+
 private:
     size_t T_;
     size_t H_;
@@ -188,19 +197,16 @@ private:
     void scalar_output(const sc16* in, size_t ninput, size_t o,
                        std::complex<float>* out) const;
 
-    void scalar_macroblock(const sc16* in, size_t ninput, size_t mb,
-                           std::complex<float>* out) const;
-
 #if UWB_SIMD_LEVEL >= 1
 
     static int32_t load_sc16_bits(const sc16* p);
 
     /** 4 macroblocks, all Interp outputs, compile-time H specialization. */
     template <size_t H_VAL>
-    void avx2_group_hp(const sc16* in, size_t ninput, size_t mb0,
+    void avx2_group_hp(const sc16* in, size_t ninput, size_t mb0, size_t out_mb,
                        std::complex<float>* out) noexcept;
 
-    void avx2_group(const sc16* in, size_t ninput, size_t mb0,
+    void avx2_group(const sc16* in, size_t ninput, size_t mb0, size_t out_mb,
                     std::complex<float>* out);
 
 #endif

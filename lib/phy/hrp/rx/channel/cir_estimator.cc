@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include "cir_estimator.h"
 #include "../bpm/bpm_correlator.h"
 #include "../internal/execution_plan.h"
@@ -119,9 +120,10 @@ std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
         req_lo = std::min<int64_t>(req_lo, phase_lo);
     }
 
-    const size_t chip_prefix = phr_prefix_chip_budget(profile);
+    const size_t chip_prefix = ns_sfd_prefix_chip_budget(profile);
     const int64_t chip_start = frame_start + static_cast<int64_t>(post) - 1;
-    int64_t req_hi = chip_start + static_cast<int64_t>(chip_prefix) * 2 +
+    int64_t req_hi = chip_start + static_cast<int64_t>(
+                         std::ceil(chip_prefix * std::max(2.0, spc_hat))) +
                      static_cast<int64_t>(tap_count) + 128;
     req_hi = std::max<int64_t>(req_hi, static_cast<int64_t>(sfd_range.hi));
     return {req_lo, req_hi};
@@ -203,7 +205,8 @@ bool estimate_cir(const std::complex<float>* rx,
                   const std::vector<int8_t>& preamble_code,
                   CirResult& out,
                   DemodWorkspace& workspace,
-                  double cfo_hz)
+                  double cfo_hz,
+                  const WorkSampleProvider* provider)
 {
     out = CirResult{};
     auto t_cir0 = std::chrono::steady_clock::now();
@@ -263,6 +266,23 @@ bool estimate_cir(const std::complex<float>* rx,
     const size_t tail_k0 = tail_reps - tail_n;
     const int64_t tail_stride =
         static_cast<int64_t>(2 * openuwb::hrp::kHrpChipsPerSymbol);
+    if (provider) {
+        auto materialize = [&](int64_t lo, int64_t hi) {
+            const auto range = clamp_sample_range(lo, hi, n);
+            provider->ensure(range.lo, range.hi);
+        };
+        auto rep_start = [&](size_t k) {
+            return start + std::llround(static_cast<double>(k) * period) -
+                   static_cast<int64_t>(pre);
+        };
+        materialize(rep_start(first_rep), rep_start(first_rep + rep_count - 1) +
+                                  static_cast<int64_t>(wlen));
+        if (tail_n)
+            materialize(start + static_cast<int64_t>(tail_k0) * tail_stride -
+                            static_cast<int64_t>(pre),
+                        start + static_cast<int64_t>(tail_reps - 1) * tail_stride -
+                            static_cast<int64_t>(pre) + static_cast<int64_t>(tail_span));
+    }
     // The tail can ride on the main SYNC loop only when every one of its
     // repetitions is inside the averaged range, lands exactly on the integer
     // grid, and keeps the full wlen window in bounds.  Otherwise the

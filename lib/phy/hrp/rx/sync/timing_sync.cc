@@ -8,6 +8,7 @@
 //                                             leading-edge localization
 //   Step 3: refine_anchors_robust()        -- <=16 K=2 super-anchors + 2-pass
 //                                             outlier-rejected linear fit
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include "timing_sync.h"
 #include "sfd_locator.h"
 #include <openuwb/support/simd_config.h>
@@ -63,6 +64,7 @@ struct PreparedTimingFilter {
     float step1_Et = 0.0f;
     const SparseCirTemplate* sparse = nullptr;
     const RealSyncTemplate* real = nullptr;
+    const WorkSampleProvider* provider = nullptr;
 };
 
 struct TimingRoi {
@@ -304,6 +306,8 @@ void accumulate_group_range(const std::complex<float>* rx,
     for (size_t i = 0; i < count; ++i) {
         const int64_t base0 =
             phys_base + static_cast<int64_t>(sym_starts[i] * P);
+        if (pf.provider)
+            pf.provider->ensure(base0, base0 + (k_g - 1) * P + buf_len);
         const std::complex<float>* scan_ptr = rx + base0;
         if (k_g == 2) {
             const int64_t base1 = base0 + static_cast<int64_t>(P);
@@ -628,6 +632,8 @@ SymSample single_symbol_sample(const std::complex<float>* rx,
                                size_t L,
                                int64_t pos)
 {
+    if (pf.provider)
+        pf.provider->ensure(pos, pos + L);
     const float pw = window_power_8acc(rx + pos, L);
     return SymSample{
         detail::normalized_correlation_power(pf.step1_filter.dot(rx + pos), pw,
@@ -1010,9 +1016,11 @@ bool refine_anchors_robust(const std::complex<float>* rx,
                 continue;
 
             const size_t lag_cnt = static_cast<size_t>(w1 - w0 + 1);
+            if (pf.provider)
+                pf.provider->ensure(w0, w1 + L + (can_pair ? p_int : 0));
             const std::complex<float>* scan_ptr = rx + w0;
             if (can_pair) {
-                const size_t buf_len = lag_cnt + L;
+                const size_t buf_len = lag_cnt + L - 1;
                 vector_add3_complex(workspace.fold_sup_buf.data(), rx + w0,
                                            rx + w0 + p_int, buf_len);
                 scan_ptr = workspace.fold_sup_buf.data();
@@ -1148,6 +1156,8 @@ bool refine_anchors_robust(const std::complex<float>* rx,
     } else {
         // Guaranteed non-empty anchor from Step 1/2 peak.
         n_kept = 1;
+        if (pf.provider)
+            pf.provider->ensure(start_cand, start_cand + L);
         const float pw = window_power_8acc(rx + start_cand, L);
         const auto c = pf.filter.dot(rx + start_cand);
         const float m = detail::normalized_correlation_power(c, pw, pf.Et);
@@ -1194,6 +1204,8 @@ bool refine_anchors_robust(const std::complex<float>* rx,
         const int64_t s0 = kept[i].sym_end - static_cast<int64_t>(L) + 1;
         const int64_t s1 = s0 + static_cast<int64_t>(openuwb::hrp::kHrpSamplesPerSymbol);
         if (s0 >= 0 && s1 <= max_start) {
+            if (pf.provider)
+                pf.provider->ensure(s0, s1 + L);
             const auto d0 = pf.step1_filter.dot(rx + s0);
             const auto d1 = pf.step1_filter.dot(rx + s1);
             lag1_sum += std::conj(d0) * d1;
@@ -1223,7 +1235,8 @@ bool sync_timing(const std::complex<float>* rx,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start,
                   TimingResult& out,
-                  DemodWorkspace& workspace)
+                  DemodWorkspace& workspace,
+                  const WorkSampleProvider* provider)
 {
     out = TimingResult{};
     workspace.timing_diag.reset();
@@ -1232,8 +1245,8 @@ bool sync_timing(const std::complex<float>* rx,
 
     const size_t L = template_wf.size();
     const size_t n_rep = std::max<size_t>(1, profile.frame.sync_repetitions);
-    const PreparedTimingFilter pf =
-        prepare_timing_filter(profile, template_wf, workspace);
+    PreparedTimingFilter pf = prepare_timing_filter(profile, template_wf, workspace);
+    pf.provider = provider;
 
     const TimingRoi roi =
         resolve_timing_roi(n, L, profile, seed_start, workspace.timing_diag);
@@ -1306,15 +1319,20 @@ bool sync_timing(const std::complex<float>* rx,
             cur = end + 1;
         }
         if (roi.seed >= 0 && n_seg > 1) {
-            std::stable_sort(
-                segments.begin(), segments.begin() + n_seg,
-                [&](const TimingSegment& a, const TimingSegment& b) {
-                    const int64_t da = std::max<int64_t>(
-                        0, std::max(a.seg_lo - roi.seed, roi.seed - a.seg_hi));
-                    const int64_t db = std::max<int64_t>(
-                        0, std::max(b.seg_lo - roi.seed, roi.seed - b.seg_hi));
-                    return da < db;
-                });
+            auto distance = [&](const TimingSegment& seg) {
+                return std::max<int64_t>(
+                    0, std::max(seg.seg_lo - roi.seed, roi.seed - seg.seg_hi));
+            };
+            for (size_t i = 1; i < n_seg; ++i) {
+                const TimingSegment seg = segments[i];
+                const int64_t dist = distance(seg);
+                size_t j = i;
+                while (j > 0 && dist < distance(segments[j - 1])) {
+                    segments[j] = segments[j - 1];
+                    --j;
+                }
+                segments[j] = seg;
+            }
         }
     }
 

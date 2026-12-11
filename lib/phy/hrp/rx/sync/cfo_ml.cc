@@ -571,7 +571,8 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
                      const std::vector<std::complex<float>>& template_wf,
                      const CfoMlConfig& cfg,
                      DemodWorkspace& workspace,
-                     CfoMlResult& out)
+                     CfoMlResult& out,
+                     const WorkSampleProvider* provider)
 {
     out = CfoMlResult{};
 
@@ -626,7 +627,7 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
         size_t used_c = sample_sync_symbols_simd(
             rx, n, profile, template_wf, cfg.origin_sample, c_begin, c_end,
             nominal, /*use_fractional_interp=*/false, workspace,
-            workspace.cfo_coarse_z.data(), &first_coarse);
+            workspace.cfo_coarse_z.data(), &first_coarse, provider);
         if (used_c > W)
             used_c = W; // defensive clamp (sampler must never over-report)
 
@@ -675,7 +676,7 @@ bool estimate_cfo_ml(const std::complex<float>* rx,
     size_t used = sample_sync_symbols_simd(
         rx, n, profile, template_wf, cfg.origin_sample, cfg.symbol_begin,
         cfg.symbol_end, p_eff, use_frac, workspace, workspace.cfo_sym_z.data(),
-        &first_full);
+        &first_full, provider);
     if (used > total)
         used = total; // never read past the reserved window
 

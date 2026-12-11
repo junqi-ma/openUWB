@@ -11,6 +11,9 @@
 #include <vector>
 
 namespace openuwb::hrp::rx {
+
+struct WorkSampleProvider;
+
 // ---------------------------------------------------------------------------
 // R3 helpers: BPRF spreading LFSR, CL-3 Viterbi, and SECDED parity.
 // All verified against the MATLAB golden reference (phr_ref2.mat / decode_uwb).
@@ -343,7 +346,8 @@ bool decode_phr_field(const std::complex<float>* rx,
                          uint64_t& decode_us,
                          uint64_t& decode_ns,
                          size_t& symbols_out,
-                         double cfo_w_rad = 0.0);
+                         double cfo_w_rad = 0.0,
+                         const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx
 
@@ -402,6 +406,7 @@ bool decode_payload_field(const std::complex<float>* rx,
                              PayloadSubTimers* sub = nullptr,
                              const std::vector<float>* phr_llr0 = nullptr,
                              const std::vector<float>* phr_llr1 = nullptr,
-                             double cfo_w_rad = 0.0);
+                             double cfo_w_rad = 0.0,
+                             const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx

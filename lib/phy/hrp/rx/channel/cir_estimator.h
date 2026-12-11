@@ -11,6 +11,8 @@
 
 namespace openuwb::hrp::rx {
 
+struct WorkSampleProvider;
+
 struct DemodWorkspace;
 
 // Compute the legacy SYNC phase statistic without generating SYNC soft chips.
@@ -108,7 +110,8 @@ bool estimate_cir(const std::complex<float>* rx,
                   const std::vector<int8_t>& preamble_code,
                   CirResult& out,
                   DemodWorkspace& workspace,
-                  double cfo_hz = 0.0);
+                  double cfo_hz = 0.0,
+                  const WorkSampleProvider* provider = nullptr);
 
 // Soft-chip matched-filter FIR stage consuming a precomputed CIR.
 bool filter_softchips_from_cir(const std::complex<float>* rx,

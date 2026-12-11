@@ -16,6 +16,7 @@
 //
 // Zero per-packet heap allocation: the templates and the code tables live in
 // DemodWorkspace and are only rebuilt when their content key changes.
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include "cfo_estimator.h"
 
 #include <algorithm>
@@ -105,7 +106,8 @@ size_t sample_sync_symbols_simd(
     bool use_fractional_interp,
     DemodWorkspace& workspace,
     std::complex<float>* out_z,
-    size_t* out_first_symbol)
+    size_t* out_first_symbol,
+    const WorkSampleProvider* provider)
 {
     // The output is always the contiguous suffix of the requested range that
     // starts at `symbol_begin`: leading out-of-window symbols are NOT skipped
@@ -149,6 +151,14 @@ size_t sample_sync_symbols_simd(
 
     // Every non-interpolating kernel reads exactly L samples at lag 0.
     const size_t dot_extent = L;
+    const double origin = static_cast<double>(origin_sample);
+    if (provider) {
+        // Include all four interpolation lags and clamp before converting.
+        const double lo = std::floor(origin + symbol_begin * period_samples) - 1;
+        const double hi = std::ceil(origin + (symbol_end - 1) * period_samples) + L + 3;
+        provider->ensure(static_cast<size_t>(std::clamp(lo, 0.0, double(n))),
+                         static_cast<size_t>(std::clamp(hi, 0.0, double(n))));
+    }
 
     // Correlate consecutive integer lags q-1 .. q+2.  Returns false when the
     // window does not fit, which makes the caller stop the sequence instead of
@@ -180,7 +190,6 @@ size_t sample_sync_symbols_simd(
         }
     };
 
-    const double origin = static_cast<double>(origin_sample);
     size_t produced = 0;
     for (size_t k = symbol_begin; k < symbol_end; ++k) {
         const double t = origin + static_cast<double>(k) * period_samples;

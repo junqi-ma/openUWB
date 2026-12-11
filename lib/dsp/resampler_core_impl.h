@@ -526,6 +526,25 @@ size_t RationalResamplerLmCore<Interp, Decim>::process_sc16(const std::complex<i
  * length, so production takes the zero-copy path.
  */
 template <uint32_t Interp, uint32_t Decim>
+size_t RationalResamplerLmCore<Interp, Decim>::range_output_group_size() const
+{
+    if (!transposed_enabled_ || !transposed_)
+        throw std::logic_error("SC16 output ranges require a transposed resampler");
+    return transposed_->output_group_size();
+}
+
+template <uint32_t Interp, uint32_t Decim>
+size_t RationalResamplerLmCore<Interp, Decim>::process_range_sc16(
+    const std::complex<int16_t>* in, size_t ninput, float scale,
+    std::complex<float>* out, size_t max_out, size_t out_begin, size_t out_end)
+{
+    if (!transposed_enabled_ || !transposed_)
+        throw std::logic_error("SC16 output ranges require a transposed resampler");
+    return transposed_->process_range_sc16(
+        in, ninput, scale, out, max_out, out_begin, out_end);
+}
+
+template <uint32_t Interp, uint32_t Decim>
 typename RationalResamplerLmCore<Interp, Decim>::ProcessResult RationalResamplerLmCore<Interp, Decim>::process_window_sc16(const std::complex<int16_t>* in,
                                   size_t ninput,
                                   float scale,

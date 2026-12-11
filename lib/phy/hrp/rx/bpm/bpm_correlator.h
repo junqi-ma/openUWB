@@ -10,6 +10,8 @@
 
 namespace openuwb::hrp::rx {
 
+struct WorkSampleProvider;
+
 struct BpmDecision {
     int8_t position;
     int8_t polarity;
@@ -32,7 +34,7 @@ size_t full_frame_chip_budget(const DemodConfig& profile);
 size_t sfd_prefix_chip_budget(const DemodConfig& profile);
 
 // Short prefix for IQ-based PHR decoding. Only SYNC and SFD need soft chips.
-size_t phr_prefix_chip_budget(const DemodConfig& profile);
+size_t ns_sfd_prefix_chip_budget(const DemodConfig& profile);
 
 // Budget from the decoded PHR length, including the +2-byte search allowance
 // and a tail guard, capped by the full-frame budget.
@@ -92,6 +94,7 @@ bool correlate_bpm_field(
     Timings* timings,
     bool write_complex,
     const std::complex<float>* frac_cir_bank,
-    size_t frac_phase_bins);
+    size_t frac_phase_bins,
+    const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx

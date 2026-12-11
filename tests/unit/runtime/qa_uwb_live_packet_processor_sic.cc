@@ -502,4 +502,135 @@ BOOST_AUTO_TEST_CASE(wide_probe_collision_offsets_and_cfo_recover)
 }
 
 
+BOOST_AUTO_TEST_CASE(on_demand_matches_full_native_window)
+{
+    using namespace openuwb::hrp::rx;
+    using namespace openuwb::runtime::rx;
+    constexpr size_t seed = 4096;
+    RxBurstProcessor lazy(rx_taps(), reference_sync(), 320000);
+    RxBurstProcessor eager(rx_taps(), reference_sync(), 320000);
+    for (size_t bytes : {16u, 127u}) {
+        const auto packet = make_packet({9, 64, "4z2", bytes, 0x539bu});
+        std::vector<cf> work(seed + packet.wave.size() + 96000);
+        std::copy(packet.wave.begin(), packet.wave.end(), work.begin() + seed);
+        auto native = to_native_sc16(work);
+        auto profile = target_profile();
+        profile.timing.sync_strategy = SyncStrategy::Locked;
+        auto req = request_at(seed, bytes);
+        size_t complete_samples = 0;
+        size_t sfd_samples = 0;
+        for (size_t mode = 0; mode < 4; ++mode) {
+            BOOST_TEST_CONTEXT("bytes=" << bytes << " mode=" << mode) {
+                profile.decode.stop_after_sfd = mode == 1;
+                profile.decode.stop_after_cir = mode == 2;
+                if (mode == 3)
+                    std::fill(native.begin(), native.end(), sc16{});
+                const auto a = eager.process(req, native.data(), native.size(),
+                                             profile, false, true);
+                const auto b = lazy.process(req, native.data(), native.size(),
+                                            profile, false);
+                require_same_decode(a.decoded, b.decoded);
+                const auto& x = a.decoded;
+                const auto& y = b.decoded;
+                BOOST_CHECK_EQUAL(x.timing.metric, y.timing.metric);
+                BOOST_CHECK_EQUAL(x.timing.measured_period, y.timing.measured_period);
+                BOOST_CHECK_EQUAL(x.cfo.cfo_hz, y.cfo.cfo_hz);
+                BOOST_CHECK_EQUAL(x.sfd.sfd_end_sample, y.sfd.sfd_end_sample);
+                BOOST_CHECK_EQUAL(x.sfd.metric, y.sfd.metric);
+                BOOST_CHECK_EQUAL(x.cir.ok, y.cir.ok);
+                BOOST_CHECK(x.cir.cir_raw_taps == y.cir.cir_raw_taps);
+                BOOST_CHECK(x.cir.cir_filter_taps == y.cir.cir_filter_taps);
+                BOOST_CHECK_EQUAL(x.ns_sfd.sfd_start_chip, y.ns_sfd.sfd_start_chip);
+                BOOST_CHECK_EQUAL(x.ns_sfd.metric, y.ns_sfd.metric);
+                BOOST_CHECK_LT(b.resampled_samples, a.resampled_samples);
+                if (mode == 0) {
+                    BOOST_REQUIRE(decoded_ok(y));
+                    BOOST_CHECK(y.payload.bytes == packet.wire);
+                    complete_samples = b.resampled_samples;
+                } else if (mode < 3) {
+                    BOOST_CHECK_EQUAL(int(y.status), int(DemodStatus::Success));
+                    BOOST_CHECK_LT(b.resampled_samples, complete_samples);
+                    if (mode == 1)
+                        sfd_samples = b.resampled_samples;
+                } else {
+                    BOOST_CHECK_EQUAL(int(y.status), int(DemodStatus::TimingFailed));
+                    BOOST_CHECK_LT(b.resampled_samples, sfd_samples);
+                }
+                BOOST_TEST_MESSAGE("materialized " << b.resampled_samples << " / "
+                                   << a.resampled_samples << " work samples");
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(auto_cir_resumes_without_sync_or_cir_estimation)
+{
+    using namespace openuwb::hrp::rx;
+    using namespace openuwb::runtime::rx;
+    constexpr size_t seed = 4096;
+    const auto packet = make_packet({9, 64, "4z2", 16, 0x6445u});
+    std::vector<cf> work(seed + packet.wave.size() + 32000);
+    std::copy(packet.wave.begin(), packet.wave.end(), work.begin() + seed);
+    // Preserve preamble and PHR while forcing the initial payload decode to fail.
+    std::fill(work.begin() + seed + (64 + 8) * kSps + 21 * 1024 + 80 * 128,
+              work.end(), cf{});
+    const auto native = to_native_sc16(work);
+    const auto req = request_at(seed, 64);
+    const auto full = target_profile();
+    auto bypass = full;
+    bypass.cir.soft_chip_mode = CirSoftChipMode::Bypass;
+    RxBurstProcessor lazy(rx_taps(), reference_sync(), native.size());
+    RxBurstProcessor eager(rx_taps(), reference_sync(), native.size());
+    const auto first = lazy.process(req, native.data(), native.size(), bypass, false);
+    BOOST_REQUIRE(should_retry_full_cir(first.decoded, bypass, true));
+    const auto resumed = lazy.process(req, native.data(), native.size(), bypass, true);
+    const auto reference = eager.process(req, native.data(), native.size(), full, false, true);
+    BOOST_REQUIRE(resumed.retried);
+    require_same_decode(reference.decoded, resumed.decoded);
+    BOOST_CHECK(reference.decoded.cir.cir_raw_taps == resumed.decoded.cir.cir_raw_taps);
+    BOOST_CHECK_EQUAL(resumed.decoded.stage_timing_us, 0u);
+    BOOST_CHECK_EQUAL(resumed.decoded.stage_cfo_us, 0u);
+    BOOST_CHECK_EQUAL(resumed.decoded.stage_sfd_us, 0u);
+    BOOST_CHECK_EQUAL(resumed.decoded.cir.cir_estimate_us, 0u);
+    BOOST_CHECK_EQUAL(resumed.decoded.stage_cfo_rotation_passes, 0u);
+    BOOST_CHECK_EQUAL(resumed.resampled_samples, first.resampled_samples);
+}
+
+BOOST_AUTO_TEST_CASE(long_sfd_prefix_and_rebased_cir_continuation)
+{
+    using namespace openuwb::hrp::rx;
+    constexpr size_t seed = 4096;
+    constexpr int64_t origin = 123456;
+    auto full = target_profile();
+    full.frame.sfd_mode = "4z4";
+    const auto packet = make_packet({9, 64, "4z4", 16, 0x1d4cu});
+    std::vector<cf> work(seed + packet.wave.size() + 8192);
+    std::copy(packet.wave.begin(), packet.wave.end(), work.begin() + seed);
+    DemodWorkspace workspace;
+    workspace.reserve(work.size());
+    auto bypass = full;
+    bypass.cir.soft_chip_mode = CirSoftChipMode::Bypass;
+    auto first = demodulate_burst(work.data(), work.size(), bypass, 9, origin + seed,
+                                  origin, reference_sync(), workspace);
+    BOOST_REQUIRE(first.cir.ok);
+    const auto continued = demodulate_burst_from_cir(work.data(), work.size(),
+        full, origin, std::move(first), workspace);
+    const auto direct = demodulate_burst(work.data(), work.size(), full, 9, origin + seed,
+                                         origin, reference_sync(), workspace);
+    BOOST_REQUIRE(decoded_ok(direct));
+    require_same_decode(direct, continued);
+    BOOST_CHECK(continued.payload.bytes == packet.wire);
+    BOOST_CHECK_EQUAL(continued.sfd_bootstrap_detected_sample,
+                      direct.sfd_bootstrap_detected_sample);
+    BOOST_CHECK_EQUAL(continued.cfo.fit_first_peak_sample,
+                      direct.cfo.fit_first_peak_sample);
+    BOOST_CHECK_EQUAL(continued.ns_sfd.metric, direct.ns_sfd.metric);
+    BOOST_CHECK_EQUAL(continued.cir.soft_fir_computed_chips, 32 * 508 + 17);
+    BOOST_CHECK_EQUAL(continued.stage_cfo_rotation_passes, 0u);
+
+    const auto invalid = demodulate_burst_from_cir(work.data(), work.size(),
+        full, origin, DemodResult{}, workspace);
+    BOOST_CHECK_EQUAL(int(invalid.status), int(DemodStatus::InvalidInput));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

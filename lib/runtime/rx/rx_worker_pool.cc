@@ -352,7 +352,8 @@ void PacketWorkerPool::process(size_t worker,
             const auto& profile =
                 bounded ? cfg_.locked_profile : cfg_.acquire_profile;
             auto processed = processor.process(job, job.iq.data(), job.count,
-                                               profile, cfg_.auto_cir);
+                                               profile, cfg_.auto_cir,
+                                               static_cast<bool>(cfg_.packet_callback));
             const auto& r = processed.decoded;
             const bool retry = processed.retried;
             const auto resample_end = processed.resample_end;

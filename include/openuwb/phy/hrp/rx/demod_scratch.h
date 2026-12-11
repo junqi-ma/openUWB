@@ -336,7 +336,10 @@ struct DemodWorkspace {
             }
             if (mode_changed) {
                 sfd_mode = cur;
-                sfd_seq = openuwb::hrp::GetSfdSequence(new_sfd_mode);
+                const auto sequence = openuwb::hrp::GetSfdSequenceView(new_sfd_mode);
+                sfd_seq.clear();
+                if (sequence.size != 0)
+                    sfd_seq.assign(sequence.data, sequence.data + sequence.size);
             }
             if (code_changed || mode_changed || ns_sfd_sparse.empty()) {
                 ns_sfd_sparse.clear();
@@ -435,8 +438,19 @@ struct DemodWorkspace {
     // Fractional-phase CIR bank for fused SFO tracking (8 bins x tap_count).
     std::vector<std::complex<float>> frac_cir_bank;
 
+    // Window and rotation provenance for continuation after the first decode.
+    struct CirContinuation {
+        const std::complex<float>* rx = nullptr;
+        size_t n = 0;
+        uint64_t packet_id = 0;
+        int64_t window_start = 0;
+        size_t rotated_lo = 0;
+        size_t rotated_hi = 0;
+    } cir_continuation;
+
     void begin_packet()
     {
+        cir_continuation = {};
         bpm_phr.reset_decisions();
         bpm_payload.metrics2_valid = false;
         bpm_phr.metrics2_valid = false;

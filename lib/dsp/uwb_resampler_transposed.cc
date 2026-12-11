@@ -134,47 +134,82 @@ size_t TransposedResampler<Interp, Decim>::process_window_sc16(const sc16* in,
                            std::complex<float>* out,
                            size_t max_out)
 {
-    size_t lout = expected_output_length(ninput, T_);
-    if (lout > max_out)
-        lout = max_out;
-    if (lout == 0)
+    return process_range_sc16(in, ninput, scale, out, max_out, 0, max_out);
+}
+
+template <uint32_t Interp, uint32_t Decim>
+size_t TransposedResampler<Interp, Decim>::output_group_size() const
+{
+    const Kernel kernel = resolve_kernel();
+    return Interp * (kernel == Kernel::Avx512 ? 8 : kernel == Kernel::Avx2 ? 4 : 1);
+}
+
+template <uint32_t Interp, uint32_t Decim>
+size_t TransposedResampler<Interp, Decim>::process_range_sc16(
+    const sc16* in, size_t ninput, float scale, std::complex<float>* out,
+    size_t max_out, size_t out_begin, size_t out_end)
+{
+    const size_t lout = std::min(expected_output_length(ninput, T_), max_out);
+    out_end = std::min(out_end, lout);
+    if (out_begin >= out_end)
         return 0;
 
     ensure_scaled(scale);
-
-    const Kernel k = resolve_kernel();
-    const size_t n_mb = lout / Interp;
-    size_t done_mb = 0;
-
-    if (k == Kernel::Avx512) {
+#if UWB_SIMD_LEVEL >= 1 || UWB_SIMD_HAVE_AVX512
+    const size_t group_size = output_group_size();
+    if (group_size > Interp) {
+        const size_t group_mbs = group_size / Interp;
+        const size_t vector_end = (lout / group_size) * group_size;
+        const size_t range_end = std::min(out_end, vector_end);
+        auto run_groups = [&](size_t first, size_t end, size_t dst_mb,
+                              std::complex<float>* dst) {
 #if UWB_SIMD_HAVE_AVX512
-        const size_t groups8 = n_mb / 8;
-        if (groups8 > 0) {
-            avx512::transposed_process_window(
-                scaled_.data(), H_, Interp, Decim, in, ninput, groups8 * 8,
-                tile_.data(), out);
-            done_mb = groups8 * 8;
-        }
+            if (group_mbs == 8) {
+                avx512::transposed_process_window(
+                    scaled_.data(), H_, Interp, Decim, in, ninput,
+                    first, end, dst_mb, tile_.data(), dst);
+                return;
+            }
 #endif
-    } else if (k == Kernel::Avx2) {
 #if UWB_SIMD_LEVEL >= 1
-        const size_t groups4 = n_mb / 4;
-        for (size_t g = 0; g < groups4; ++g)
-            avx2_group(in, ninput, g * 4, out);
-        done_mb = groups4 * 4;
+            for (size_t mb = first; mb < end; mb += 4)
+                avx2_group(in, ninput, mb, dst_mb + (mb - first), dst);
 #endif
+        };
+        // Keep the whole-window SIMD grid and its FMA arithmetic at partial
+        // groups too. Copy just the requested slice from stack scratch.
+        auto partial = [&](size_t first, size_t lo, size_t hi) {
+            std::complex<float> edge[8 * Interp];
+            const size_t mb = first / Interp;
+            run_groups(mb, mb + group_mbs, 0, edge);
+            std::copy(edge + (lo - first), edge + (hi - first), out + lo);
+        };
+        size_t pos = out_begin;
+        if (pos < range_end && pos % group_size != 0) {
+            const size_t first = pos - pos % group_size;
+            const size_t end = std::min(range_end, first + group_size);
+            partial(first, pos, end);
+            pos = end;
+        }
+        if (pos < range_end) {
+            const size_t full_end = range_end - range_end % group_size;
+            if (pos < full_end) {
+                run_groups(pos / Interp, full_end / Interp, pos / Interp, out);
+                pos = full_end;
+            }
+            if (pos < range_end) {
+                partial(pos, pos, range_end);
+                pos = range_end;
+            }
+        }
+        for (; pos < out_end; ++pos)
+            scalar_output(in, ninput, pos, out);
+        return out_end - out_begin;
     }
-
-    // Leftover complete macroblocks (fewer than G) and the final partial
-    // macroblock: scalar, same tap table and same H (no padding).
-    for (; done_mb < n_mb; ++done_mb)
-        scalar_macroblock(in, ninput, done_mb, out);
-
-    const size_t produced_mb = n_mb * Interp;
-    for (size_t o = produced_mb; o < lout; ++o)
+#endif
+    for (size_t o = out_begin; o < out_end; ++o)
         scalar_output(in, ninput, o, out);
-
-    return lout;
+    return out_end - out_begin;
 }
 template <uint32_t Interp, uint32_t Decim>
 typename TransposedResampler<Interp, Decim>::Kernel TransposedResampler<Interp, Decim>::resolve_kernel() const
@@ -229,14 +264,6 @@ void TransposedResampler<Interp, Decim>::scalar_output(const sc16* in, size_t ni
     }
     out[o] = std::complex<float>(re, im);
 }
-template <uint32_t Interp, uint32_t Decim>
-void TransposedResampler<Interp, Decim>::scalar_macroblock(const sc16* in, size_t ninput, size_t mb,
-                       std::complex<float>* out) const
-{
-    const size_t base = mb * Interp;
-    for (size_t j = 0; j < Interp; ++j)
-        scalar_output(in, ninput, base + j, out);
-}
 #if UWB_SIMD_LEVEL >= 1
 template <uint32_t Interp, uint32_t Decim>
 int32_t TransposedResampler<Interp, Decim>::load_sc16_bits(const sc16* p)
@@ -260,7 +287,7 @@ int32_t TransposedResampler<Interp, Decim>::load_sc16_bits(const sc16* p)
 /** 4 macroblocks, all Interp outputs, compile-time H specialization. */
 template <uint32_t Interp, uint32_t Decim>
 template <size_t H_VAL>
-void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ninput, size_t mb0,
+void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ninput, size_t mb0, size_t out_mb,
                    std::complex<float>* out) noexcept
 {
     const size_t H = (H_VAL != 0) ? H_VAL : H_;
@@ -332,8 +359,8 @@ void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ni
         }
         __m256 out8[8];
         detail::phase_accum_8x_avx2<H_VAL>(tp8, x8, H, out8);
-        detail::transpose_4x4_store_avx2<Interp>(out8[0], out8[1], out8[2], out8[3], out, mb0, j);
-        detail::transpose_4x4_store_avx2<Interp>(out8[4], out8[5], out8[6], out8[7], out, mb0, j + 4);
+        detail::transpose_4x4_store_avx2<Interp>(out8[0], out8[1], out8[2], out8[3], out, out_mb, j);
+        detail::transpose_4x4_store_avx2<Interp>(out8[4], out8[5], out8[6], out8[7], out, out_mb, j + 4);
     }
     for (; j + 4 <= Interp; j += 4) {
         const uint32_t a0 = (j * Decim) % Interp;
@@ -351,7 +378,7 @@ void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ni
             taps_base + a2 * H, taps_base + a3 * H,
             tile + w0 * 8, tile + w1 * 8, tile + w2 * 8, tile + w3 * 8,
             H, c0, c1, c2, c3);
-        detail::transpose_4x4_store_avx2<Interp>(c0, c1, c2, c3, out, mb0, j);
+        detail::transpose_4x4_store_avx2<Interp>(c0, c1, c2, c3, out, out_mb, j);
     }
 
     if constexpr (Interp % 4 != 0) {
@@ -368,21 +395,21 @@ void TransposedResampler<Interp, Decim>::avx2_group_hp(const sc16* in, size_t ni
             alignas(32) float lanes[8];
             _mm256_store_ps(lanes, acc);
             for (size_t m = 0; m < 4; ++m) {
-                out[(mb0 + m) * Interp + j] =
+                out[(out_mb + m) * Interp + j] =
                     std::complex<float>(lanes[2 * m], lanes[2 * m + 1]);
             }
         }
     }
 }
 template <uint32_t Interp, uint32_t Decim>
-void TransposedResampler<Interp, Decim>::avx2_group(const sc16* in, size_t ninput, size_t mb0,
+void TransposedResampler<Interp, Decim>::avx2_group(const sc16* in, size_t ninput, size_t mb0, size_t out_mb,
                 std::complex<float>* out)
 {
-    if (H_ == 16) avx2_group_hp<16>(in, ninput, mb0, out);
-    else if (H_ == 21) avx2_group_hp<21>(in, ninput, mb0, out);
-    else if (H_ == 32) avx2_group_hp<32>(in, ninput, mb0, out);
-    else if (H_ == 42) avx2_group_hp<42>(in, ninput, mb0, out);
-    else avx2_group_hp<0>(in, ninput, mb0, out);
+    if (H_ == 16) avx2_group_hp<16>(in, ninput, mb0, out_mb, out);
+    else if (H_ == 21) avx2_group_hp<21>(in, ninput, mb0, out_mb, out);
+    else if (H_ == 32) avx2_group_hp<32>(in, ninput, mb0, out_mb, out);
+    else if (H_ == 42) avx2_group_hp<42>(in, ninput, mb0, out_mb, out);
+    else avx2_group_hp<0>(in, ninput, mb0, out_mb, out);
 }
 #endif
 

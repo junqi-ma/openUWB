@@ -448,4 +448,55 @@ BOOST_AUTO_TEST_CASE(test_transposed_core_integration)
         real_taps("resampler_65_32/taps_realtime_minorder.txt"), "65/32 rt");
 }
 
+BOOST_AUTO_TEST_CASE(test_transposed_sparse_ranges_match_whole_window)
+{
+    if (!backend_ready("transposed ranges"))
+        return;
+    const auto& taps = real_taps("resampler_65_48/taps_ch250_eq24.txt");
+    const auto input = make_input(521, Pattern::Random, 0xa341u);
+    const std::complex<float> untouched{12345.0f, -12345.0f};
+    for (const char* kernel : {"scalar", primary_kernel()}) {
+        TransposedResampler65_48 rs(taps);
+        rs.set_kernel(kernel);
+        const size_t full_size = rs.expected_output_length(input.size());
+        for (size_t n : {full_size, full_size - 19, size_t{63}}) {
+            std::vector<std::complex<float>> whole(n);
+            std::vector<std::complex<float>> sliced(n + 1, untouched);
+            BOOST_REQUIRE_EQUAL(rs.process_window_sc16(input.data(), input.size(),
+                                 kUnitScale, whole.data(), n), n);
+            const size_t cut = std::min<size_t>(267, n);
+            BOOST_CHECK_EQUAL(rs.process_range_sc16(input.data(), input.size(),
+                              kUnitScale, sliced.data(), n, 1, cut), cut - 1);
+            BOOST_CHECK(sliced[0] == untouched);
+            BOOST_CHECK(sliced[cut] == untouched);
+            BOOST_CHECK_EQUAL(std::memcmp(whole.data() + 1, sliced.data() + 1,
+                              (cut - 1) * sizeof(untouched)), 0);
+
+            const size_t group = rs.output_group_size();
+            for (size_t hi = n; hi > 0;) {
+                const size_t lo = hi > group + 23 ? hi - group - 23 : 0;
+                const size_t end = hi == n ? n + 100 : hi;
+                BOOST_CHECK_EQUAL(rs.process_range_sc16(input.data(), input.size(),
+                                  kUnitScale, sliced.data(), n, lo, end), hi - lo);
+                hi = lo;
+            }
+            BOOST_CHECK_EQUAL(std::memcmp(whole.data(), sliced.data(),
+                              n * sizeof(untouched)), 0);
+            BOOST_CHECK_EQUAL(rs.process_range_sc16(input.data(), input.size(),
+                              kUnitScale, sliced.data(), n, n + 1, n + 11), 0u);
+            BOOST_CHECK(sliced[n] == untouched);
+        }
+    }
+
+    RationalResampler65_48Core core(taps);
+    std::vector<std::complex<float>> out(core.expected_output_length(input.size()));
+    BOOST_CHECK_THROW(core.process_range_sc16(input.data(), input.size(),
+                      kUnitScale, out.data(), out.size(), 7, 21), std::logic_error);
+    core.set_kernel("transposed");
+    BOOST_CHECK_EQUAL(core.process_range_sc16(input.data(), input.size(), kUnitScale,
+                      out.data(), out.size(), 7, 21), 14u);
+    BOOST_CHECK_EQUAL(core.input_items(), 0u);
+    BOOST_CHECK_EQUAL(core.output_items(), 0u);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

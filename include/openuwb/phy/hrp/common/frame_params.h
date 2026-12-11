@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace openuwb {
@@ -90,23 +91,37 @@ inline const std::array<int8_t, 32> kSfd4z4 = { -1, -1, -1, -1, -1, -1, -1, 1,
                                                 -1, 1, -1, -1, -1, 1, 1, -1,
                                                 -1, -1, 1, -1, 1, 1, -1, -1 };
 
-inline std::vector<int8_t> GetSfdSequence(const char* sfd_mode)
+struct SfdSequenceView {
+    const int8_t* data = nullptr;
+    size_t size = 0;
+};
+
+inline SfdSequenceView GetSfdSequenceView(const char* sfd_mode)
 {
     if (!sfd_mode)
         return {};
-    if (std::string(sfd_mode) == "decawave")
-        return { kSfdDecawave.begin(), kSfdDecawave.end() };
-    if (std::string(sfd_mode) == "ieee")
-        return { kSfdIeee.begin(), kSfdIeee.end() };
-    if (std::string(sfd_mode) == "4z1")
-        return { kSfd4z1.begin(), kSfd4z1.end() };
-    if (std::string(sfd_mode) == "4z2")
-        return { kSfd4z2.begin(), kSfd4z2.end() };
-    if (std::string(sfd_mode) == "4z3")
-        return { kSfd4z3.begin(), kSfd4z3.end() };
-    if (std::string(sfd_mode) == "4z4")
-        return { kSfd4z4.begin(), kSfd4z4.end() };
+    const std::string_view mode(sfd_mode);
+    if (mode == "decawave")
+        return { kSfdDecawave.data(), kSfdDecawave.size() };
+    if (mode == "ieee")
+        return { kSfdIeee.data(), kSfdIeee.size() };
+    if (mode == "4z1")
+        return { kSfd4z1.data(), kSfd4z1.size() };
+    if (mode == "4z2")
+        return { kSfd4z2.data(), kSfd4z2.size() };
+    if (mode == "4z3")
+        return { kSfd4z3.data(), kSfd4z3.size() };
+    if (mode == "4z4")
+        return { kSfd4z4.data(), kSfd4z4.size() };
     return {};
+}
+
+inline std::vector<int8_t> GetSfdSequence(const char* sfd_mode)
+{
+    const auto sequence = GetSfdSequenceView(sfd_mode);
+    if (sequence.size == 0)
+        return {};
+    return {sequence.data, sequence.data + sequence.size};
 }
 
 // ---------------------------------------------------------------------------

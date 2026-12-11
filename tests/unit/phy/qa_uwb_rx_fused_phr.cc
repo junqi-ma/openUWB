@@ -628,7 +628,7 @@ BOOST_AUTO_TEST_CASE(phr_fused_pipeline_decodes_same_psdu)
         // PHR fusion shrinks the on-demand prefix; the payload fusion path
         // must not extend it.
         const size_t budget =
-            phr_prefix_chip_budget(openuwb::hrp::rx::DemodConfig::Default());
+            ns_sfd_prefix_chip_budget(openuwb::hrp::rx::DemodConfig::Default());
         BOOST_TEST_MESSAGE("PHR prefix: legacy=" << a.cir.soft_chip_count
                            << " payload_only=" << baseline_res.cir.soft_chip_count
                            << " fused_phr=" << b.cir.soft_chip_count

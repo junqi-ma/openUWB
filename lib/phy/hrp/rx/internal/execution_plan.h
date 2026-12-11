@@ -71,8 +71,8 @@ inline SampleRange compute_sfd_window_range(size_t n,
     return SampleRange{lo, hi};
 }
 
-// Unclamped [req_lo, req_hi) bounds covering SFD, CIR, phase estimation,
-// soft-chip prefix and optional fused PHR reads from a frame origin.
+// Unclamped [req_lo, req_hi) bounds for the SFD search and the soft-chip
+// prefix, including fractional-grid SYNC phase alignment.
 std::pair<int64_t, int64_t> compute_post_sfd_prefix_bounds(
     const openuwb::hrp::rx::DemodConfig& profile,
     int64_t frame_start,

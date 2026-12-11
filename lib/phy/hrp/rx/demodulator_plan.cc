@@ -2,6 +2,7 @@
 #include "sync/cfo_estimator.h"
 #include "demodulator_internal.h"
 #include "sync/sfd_locator.h"
+#include "bpm/bpm_correlator.h"
 #include "sync/timing_sync.h"
 #include "internal/execution_plan.h"
 
@@ -51,11 +52,14 @@ RotationStepResult rotate_window_range(
     double cfo_hz,
     const SampleRange& range,
     uint32_t kernel_flag,
+    const WorkSampleProvider* provider,
     DemodWorkspace& workspace,
     DemodResult& res)
 {
     RotationStepResult step;
     const SampleRange aligned = align_rotation_range(range, n);
+    if (provider)
+        provider->ensure(aligned.lo, aligned.hi);
     derotate_cfo_range(rx, n, profile, cfo_hz, aligned.lo, aligned.hi,
                        workspace, step.rotate_us, step.kernel);
     res.stage_cfo_rotate_us += step.rotate_us;
@@ -97,7 +101,7 @@ uint64_t ensure_derotated_range(
         // (rather than bridging the gap) keeps the invariant exact and avoids
         // rotating samples no stage is going to read.
         const RotationStepResult step = rotate_window_range(
-            rx, n, profile, cfo_hz, req, 2u, workspace, res);
+            rx, n, profile, cfo_hz, req, 2u, sync_state.provider, workspace, res);
         total_us += step.rotate_us;
         span = DerotatedSpan{req, cfo_hz, 0, true};
         return total_us;
@@ -108,13 +112,13 @@ uint64_t ensure_derotated_range(
         const SampleRange gap{req.lo, std::min(req.hi, span.range.lo)};
         if (!gap.empty())
             total_us += rotate_window_range(
-                rx, n, profile, cfo_hz, gap, 2u, workspace, res).rotate_us;
+                rx, n, profile, cfo_hz, gap, 2u, sync_state.provider, workspace, res).rotate_us;
     }
     if (req.hi > span.range.hi) {
         const SampleRange gap{std::max(req.lo, span.range.hi), req.hi};
         if (!gap.empty())
             total_us += rotate_window_range(
-                rx, n, profile, cfo_hz, gap, 2u, workspace, res).rotate_us;
+                rx, n, profile, cfo_hz, gap, 2u, sync_state.provider, workspace, res).rotate_us;
     }
     span.range.lo = std::min(span.range.lo, req.lo);
     span.range.hi = std::max(span.range.hi, req.hi);
@@ -164,7 +168,8 @@ bool estimate_bootstrap_cfo_ml(
     double cfo_hint_hz,
     const TimingResult& peak_ref,
     DemodWorkspace& workspace,
-    CfoResult& out)
+    CfoResult& out,
+    const WorkSampleProvider* provider)
 {
     if (rx == nullptr || origin_sample < 0 || symbol_end <= symbol_begin)
         return false;
@@ -186,7 +191,7 @@ bool estimate_bootstrap_cfo_ml(
 
     const auto t0 = std::chrono::steady_clock::now();
     CfoMlResult ml;
-    if (!estimate_cfo_ml(rx, n, profile, template_wf, cfg, workspace, ml) || !ml.ok)
+    if (!estimate_cfo_ml(rx, n, profile, template_wf, cfg, workspace, ml, provider) || !ml.ok)
         return false;
     const uint64_t fit_us = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -279,16 +284,18 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         if (sync_state.predicted_span.covers_with_cfo(sec_range, 0.0, 0)) {
             res.cfo_refit_action = 2;
             sync_state.derotated_span = sync_state.predicted_span;
+            sync_state.derotated_span.range = align_rotation_range(
+                sync_state.derotated_span.range, n);
             return true;
         }
         const RotationStepResult rot2 = rotate_window_range(
-            rx, n, profile, 0.0, sec_range, 2u, workspace, res);
+            rx, n, profile, 0.0, sec_range, 2u, sync_state.provider, workspace, res);
         res.cfo.rotate_us = rot2.rotate_us;
         res.cfo.rotation_kernel = rot2.kernel;
         res.cfo_refit_rotate_us = rot2.rotate_us;
         res.stage_sfd_cfo_refit_us += rot2.rotate_us;
         sync_state.derotated_span = DerotatedSpan{
-            sec_range, 0.0, 0, !sec_range.empty()};
+            align_rotation_range(sec_range, n), 0.0, 0, !sec_range.empty()};
         return true;
     }
     // SFD-anchored full-preamble ML refit.  The SFD pins the end of the last
@@ -315,7 +322,8 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         if (estimate_bootstrap_cfo_ml(
                 rx, n, profile, template_wf, origin, k_skip, n_rep,
                 /*has_cfo_hint=*/sync_state.stage2_cfo.ok,
-                sync_state.stage2_cfo.cfo_hz, cfo_timing, workspace, ml_cfo)) {
+                sync_state.stage2_cfo.cfo_hz, cfo_timing, workspace, ml_cfo,
+                sync_state.provider)) {
             res.cfo = ml_cfo;
             res.cfo_refit_hz = ml_cfo.cfo_hz;
             res.cfo_refit_peaks = static_cast<uint32_t>(ml_cfo.peaks_used);
@@ -346,8 +354,8 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         res.cfo_refit_fit_us = res.cfo.fit_us;
     }
 
-    // Second rotation (Task A1): covers final SFD, CIR (54 SYNCs starting
-    // from 10th), phase estimation, and initial soft-chips / PHR.
+    // Second rotation covers the final SFD search and NS-SFD soft chips,
+    // including tail SYNC phase alignment on the fractional grid.
     const SampleRange final_sfd_range = compute_sfd_window_range(
         n, cfo_timing, cfg.full_repetitions, sync_state.sfd_len);
     const SampleRange sec_range = compute_anchored_prefix_range(
@@ -379,24 +387,52 @@ bool refit_tail_cfo_and_rotate_anchored_prefix(
         res.cfo = sync_state.stage2_cfo;
         res.cfo_refit_action = 1;
         sync_state.derotated_span = sync_state.predicted_span;
+        sync_state.derotated_span.range = align_rotation_range(
+            sync_state.derotated_span.range, n);
         return true;
     }
     if (!force_refit)
         res.cfo_refit_action = 3; // requested skip, fell back (fail-closed)
     const RotationStepResult rot2 = rotate_window_range(
-        rx, n, profile, res.cfo.cfo_hz, sec_range, 2u, workspace, res);
+        rx, n, profile, res.cfo.cfo_hz, sec_range, 2u, sync_state.provider, workspace, res);
     res.cfo.rotate_us = rot2.rotate_us;
     res.cfo.rotation_kernel = rot2.kernel;
     res.cfo_refit_rotate_us = rot2.rotate_us;
     res.stage_sfd_cfo_refit_us += rot2.rotate_us;
     sync_state.derotated_span = DerotatedSpan{
-        sec_range, res.cfo.cfo_hz, 0, !sec_range.empty()};
+        align_rotation_range(sec_range, n), res.cfo.cfo_hz, 0, !sec_range.empty()};
     return true;
 }
 
 } // namespace
 
 namespace demodulator_detail {
+
+void ensure_prefix_rotation(const std::complex<float>* rx, size_t n,
+    const DemodConfig& profile, SyncBootstrapState& sync_state,
+    DemodWorkspace& workspace, DemodResult& res)
+{
+    const double spc = res.timing.measured_period /
+                       static_cast<double>(openuwb::hrp::kHrpChipsPerSymbol);
+    const bool nominal_grid = std::abs(profile.sample_rate / 499.2e6 - 2.0) < 1e-6;
+    const size_t sync = profile.frame.sync_repetitions;
+    const size_t end_chip = sync * openuwb::hrp::kHrpChipsPerSymbol;
+    size_t first_chip = end_chip > 8 ? end_chip - 8 : 0;
+    if (!nominal_grid || workspace.diagnose_fir_segments) {
+        first_chip = 0;
+    } else if (!workspace.cir_avg_tail_valid ||
+               !integer_chip_grid(spc, kIntegerGridCeilingPpm * 1e-6)) {
+        first_chip = (sync - std::min<size_t>(32, sync)) *
+                     openuwb::hrp::kHrpChipsPerSymbol;
+    }
+    const int64_t start = res.timing.preamble_start_sample;
+    const int64_t lo = start - static_cast<int64_t>(res.cir.pre_samples) +
+        static_cast<int64_t>(std::floor(first_chip * std::min(2.0, spc)));
+    const auto bounds = compute_post_sfd_prefix_bounds(
+        profile, start, res.timing.measured_period, SampleRange{});
+    (void)ensure_derotated_range(rx, n, profile, res.cfo.cfo_hz,
+                                lo, bounds.second, sync_state, workspace, res);
+}
 
 bool run_initial_cfo_and_bootstrap_sfd(
     const std::complex<float>* rx,
@@ -442,7 +478,7 @@ bool run_initial_cfo_and_bootstrap_sfd(
             cfo_ok = estimate_bootstrap_cfo_ml(
                 rx, n, profile, template_wf, res.timing.preamble_start_sample,
                 ml_begin, ml_end, /*has_cfo_hint=*/false, 0.0, res.timing,
-                workspace, res.cfo);
+                workspace, res.cfo, sync_state.provider);
         }
         if (!cfo_ok && !fit_cfo(rx, n, profile, res.timing, res.cfo, workspace)) {
             clock.lap(res.stage_cfo_us, res.stage_total_us);
@@ -488,9 +524,9 @@ bool run_initial_cfo_and_bootstrap_sfd(
         ? sync_state.predicted_span.range
         : sfd1_range;
     const RotationStepResult rot1 = rotate_window_range(
-        rx, n, profile, res.cfo.cfo_hz, rot1_range, 1u, workspace, res);
+        rx, n, profile, res.cfo.cfo_hz, rot1_range, 1u, sync_state.provider, workspace, res);
     sync_state.derotated_span = DerotatedSpan{
-        rot1_range, res.cfo.cfo_hz, 0, !rot1_range.empty()};
+        align_rotation_range(rot1_range, n), res.cfo.cfo_hz, 0, !rot1_range.empty()};
     res.cfo.rotate_us = rot1.rotate_us;
     res.cfo.rotation_kernel = rot1.kernel;
     clock.lap(res.stage_cfo_us, res.stage_total_us);

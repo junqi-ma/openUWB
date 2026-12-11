@@ -69,6 +69,8 @@
 
 namespace openuwb::hrp::rx {
 
+struct WorkSampleProvider;
+
 // Samples per absolute-phase anchor block (same as the legacy rotation).
 constexpr std::size_t kCfoDerotateBlock = 1024;
 // Four independent float chains advance by step^4; each chain segment is
@@ -220,7 +222,8 @@ size_t sample_sync_symbols_simd(
     bool use_fractional_interp,
     DemodWorkspace& workspace,
     std::complex<float>* out_z,
-    size_t* out_first_symbol = nullptr);
+    size_t* out_first_symbol = nullptr,
+    const WorkSampleProvider* provider = nullptr);
 
 // ML frequency estimate from an evenly spaced complex symbol sequence
 // (zero heap allocation, no phase unwrapping).
@@ -244,6 +247,7 @@ bool estimate_cfo_ml(
     const std::vector<std::complex<float>>& template_wf,
     const CfoMlConfig& cfg,
     DemodWorkspace& workspace,
-    CfoMlResult& out);
+    CfoMlResult& out,
+    const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx

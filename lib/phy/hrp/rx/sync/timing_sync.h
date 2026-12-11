@@ -10,6 +10,8 @@
 #include <immintrin.h>
 #endif
 namespace openuwb::hrp::rx {
+
+struct WorkSampleProvider;
 class SyncMatchedFilter {
 public:
     SyncMatchedFilter(const std::complex<float>* dense,
@@ -487,6 +489,7 @@ bool sync_timing(const std::complex<float>* rx,
                   const std::vector<std::complex<float>>& template_wf,
                   int64_t seed_start, // absolute predicted start, or -1
                   TimingResult& out,
-                  DemodWorkspace& workspace);
+                  DemodWorkspace& workspace,
+                  const WorkSampleProvider* provider = nullptr);
 
 } // namespace openuwb::hrp::rx

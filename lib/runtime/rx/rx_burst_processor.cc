@@ -1,34 +1,100 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/*
- * Out-of-line implementations of the SIC-enabled live packet path
- * (declarations in include/openuwb/runtime/rx/rx_burst_processor.h).
- *
- * Moved bodies: the RxBurstProcessor resample -> optional SIC -> demodulate
- * entry point (constructor and process()).  The zero-allocation hot loop is
- * unchanged: process() only touches work_/scratch_, which the constructor
- * sizes once.  SIC subtracts IN PLACE inside work_ (no per-worker sic_out_
- * copy buffer).
- *
- * The header keeps PacketRequest/PacketProcessingResult/PacketSicOptions and
- * the small inline predicates.  Worker submission is owned by the generic
- * openuwb::runtime::BoundedSlotPool<PacketJob>.
- */
+// Live packet processing with range materialization for the SIC-off path.
+// SIC uses the whole work window and commits any cancellation in place.
 
 #include <openuwb/runtime/rx/rx_burst_processor.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace openuwb {
-namespace runtime { namespace rx {
+namespace openuwb::runtime::rx {
+namespace {
+
+struct WorkRanges {
+    using Clock = std::chrono::steady_clock;
+    struct Range { size_t lo, hi; };
+
+    openuwb::dsp::RationalResampler65_48Core& rs;
+    const std::complex<int16_t>* iq;
+    size_t count;
+    std::complex<float>* out;
+    size_t length;
+    size_t group;
+    // One spare slot lets a new interval participate in the gap selection.
+    std::array<Range, 9> covered{};
+    size_t used = 0;
+    size_t produced = 0;
+    Clock::duration elapsed{};
+
+    void materialize(size_t lo, size_t hi) noexcept
+    {
+        if (lo >= hi)
+            return;
+        const auto start = Clock::now();
+        produced += rs.process_range_sc16(iq, count, 1.f / 32768, out, length, lo, hi);
+        elapsed += Clock::now() - start;
+    }
+
+    void ensure(size_t lo, size_t hi) noexcept
+    {
+        hi = std::min(hi, length);
+        if (lo >= hi)
+            return;
+        lo -= lo % group;
+        if (hi % group)
+            hi += std::min(group - hi % group, length - hi);
+        size_t first = 0;
+        while (first < used && covered[first].hi < lo)
+            ++first;
+        if (first < used && covered[first].lo <= lo && covered[first].hi >= hi)
+            return;
+
+        size_t pos = lo;
+        size_t last = first;
+        while (last < used && covered[last].lo <= hi) {
+            materialize(pos, covered[last].lo);
+            pos = std::max(pos, covered[last].hi);
+            ++last;
+        }
+        materialize(pos, hi);
+
+        if (last == first) {
+            std::move_backward(covered.begin() + first, covered.begin() + used,
+                               covered.begin() + used + 1);
+            covered[first] = {lo, hi};
+            ++used;
+        } else {
+            covered[first] = {std::min(lo, covered[first].lo), std::max(hi, pos)};
+            std::move(covered.begin() + last, covered.begin() + used,
+                      covered.begin() + first + 1);
+            used -= last - first - 1;
+        }
+
+        if (used == covered.size()) {
+            size_t nearest = 0;
+            for (size_t i = 1; i + 1 < used; ++i) {
+                if (covered[i + 1].lo - covered[i].hi <
+                    covered[nearest + 1].lo - covered[nearest].hi)
+                    nearest = i;
+            }
+            // A merged interval must contain real samples throughout.
+            materialize(covered[nearest].hi, covered[nearest + 1].lo);
+            covered[nearest].hi = covered[nearest + 1].hi;
+            std::move(covered.begin() + nearest + 2, covered.begin() + used,
+                      covered.begin() + nearest + 1);
+            --used;
+        }
+    }
+};
+
+} // namespace
 
 RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
                                  const std::vector<std::complex<float>>& tmpl,
@@ -38,6 +104,7 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
       work_(rs_.expected_output_length(max_native_samples)),
       sic_(std::move(sic)) {
     rs_.set_kernel("transposed");
+    resample_group_size_ = rs_.range_output_group_size();
     scratch_.reserve(work_.size());
     if (sic_.enabled) {
         // Buffer sizing is owned by the processor: the caller only
@@ -70,12 +137,23 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
 
 PacketProcessingResult RxBurstProcessor::process(
     const PacketRequest& request, const std::complex<int16_t>* iq, size_t count,
-    const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir) {
+    const openuwb::hrp::rx::DemodConfig& profile, bool auto_cir,
+    bool materialize_full_window) {
+    using namespace openuwb::hrp::rx;
+    const auto start = WorkRanges::Clock::now();
     PacketProcessingResult out;
-    const size_t made = openuwb::dsp::resample_sc16_window(rs_, iq, count,
-                                                   1.f/32768, work_);
-    last_work_len_ = made;
-    out.resample_end = std::chrono::steady_clock::now();
+    const size_t expected = rs_.expected_output_length(count);
+    const bool eager = sic_prepared_ || materialize_full_window || expected > work_.size();
+    const size_t made = eager
+        ? openuwb::dsp::resample_sc16_window(rs_, iq, count, 1.f / 32768, work_)
+        : expected;
+    WorkRanges ranges{rs_, iq, count, work_.data(), made, resample_group_size_};
+    const WorkSampleProvider provider{
+        [](void* ctx, size_t lo, size_t hi) noexcept {
+            static_cast<WorkRanges*>(ctx)->ensure(lo, hi);
+        }, &ranges};
+    const WorkSampleProvider* samples = eager ? nullptr : &provider;
+    out.resample_end = eager ? WorkRanges::Clock::now() : start;
     out.sic_end = out.resample_end;
     const std::complex<float>* demod_in = work_.data();
 
@@ -134,20 +212,31 @@ PacketProcessingResult RxBurstProcessor::process(
         // transaction never modifies it (fail-open).
     }
 
-    out.decoded = openuwb::hrp::rx::demodulate_burst(demod_in, made, profile,
-        request.id, request.predicted_rel_work, 0, template_, scratch_, &diag_);
+    out.decoded = demodulate_burst(demod_in, made, profile,
+        request.id, request.predicted_rel_work, 0, template_, scratch_, &diag_, samples);
     out.diagnostics = &diag_;
     out.retried = should_retry_full_cir(out.decoded, profile, auto_cir);
     out.demod_end = std::chrono::steady_clock::now();
-    if (out.retried) {
+    const auto first_resampling = ranges.elapsed;
+    if (out.retried && out.decoded.cfo.ok && out.decoded.cir.ok) {
         auto full = profile;
         full.cir.soft_chip_mode = openuwb::hrp::rx::CirSoftChipMode::Full;
-        out.decoded = openuwb::hrp::rx::demodulate_burst(demod_in, made, full,
-            request.id, request.predicted_rel_work, 0, template_, scratch_, &diag_);
+        out.decoded = demodulate_burst_from_cir(demod_in, made, full, 0,
+            std::move(out.decoded), scratch_, &diag_, samples);
+    } else {
+        out.retried = false;
     }
-    out.compute_end = std::chrono::steady_clock::now();
+    last_work_len_ = eager ? made : (ranges.covered[0].lo == 0 ? ranges.covered[0].hi : 0);
+    out.resampled_samples = eager ? made : ranges.produced;
+    if (!eager) {
+        // Account for interleaved resampling exactly once, including any
+        // new field requested by the retry.
+        out.resample_end = start + ranges.elapsed;
+        out.sic_end = out.resample_end;
+        out.demod_end += ranges.elapsed - first_resampling;
+    }
+    out.compute_end = WorkRanges::Clock::now();
     return out;
 }
 
-} } // namespace runtime::rx
-} // namespace openuwb
+} // namespace openuwb::runtime::rx

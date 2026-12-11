@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <openuwb/phy/hrp/rx/demodulator.h>
 #include "bpm_correlator.h"
 #include "bpm_simd_kernels.h"
 
@@ -627,7 +628,9 @@ size_t payload_chips_needed(uint32_t psdu_len)
 size_t full_frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
 {
     const size_t n_shr =
-        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+        (profile.frame.sync_repetitions + std::max<size_t>(
+            kSfdSymbols, openuwb::hrp::GetSfdSequenceView(
+                profile.frame.sfd_mode.c_str()).size)) * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t extra_bytes =
         (profile.frame.max_psdu_bytes > 12) ? (profile.frame.max_psdu_bytes - 12) : 0;
@@ -644,7 +647,9 @@ size_t full_frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
 size_t sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
 {
     const size_t n_preamble =
-        (profile.frame.sync_repetitions + kSfdSymbols) * openuwb::hrp::kHrpChipsPerSymbol;
+        (profile.frame.sync_repetitions + std::max<size_t>(
+            kSfdSymbols, openuwb::hrp::GetSfdSequenceView(
+                profile.frame.sfd_mode.c_str()).size)) * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t n_phr_head = kLegacyPhrHeadSymbols * openuwb::hrp::kHrpChipsPerSymbol;
     size_t budget = static_cast<size_t>(
         std::ceil(static_cast<double>(n_preamble + n_phr_head) *
@@ -653,15 +658,14 @@ size_t sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
     return std::min(budget, cap);
 }
 
-size_t phr_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
+size_t ns_sfd_prefix_chip_budget(const openuwb::hrp::rx::DemodConfig& profile)
 {
     const size_t expected =
         profile.frame.sync_repetitions * openuwb::hrp::kHrpChipsPerSymbol;
     const size_t ns_sfd_positive_shift = 8;
-    const size_t sfd_len = kSfdSymbols * openuwb::hrp::kHrpChipsPerSymbol;
-    size_t budget = expected + ns_sfd_positive_shift + sfd_len + 2;
-    const size_t cap = full_frame_chip_budget(profile);
-    return std::min(budget, cap);
+    const size_t sfd_len = openuwb::hrp::GetSfdSequenceView(
+        profile.frame.sfd_mode.c_str()).size * openuwb::hrp::kHrpChipsPerSymbol;
+    return expected + ns_sfd_positive_shift + sfd_len + 2;
 }
 
 size_t frame_chip_budget(const openuwb::hrp::rx::DemodConfig& profile,
@@ -702,7 +706,8 @@ bool correlate_bpm_field(
     Timings* timings,
     bool write_complex,
     const std::complex<float>* frac_cir_bank,
-    size_t frac_phase_bins)
+    size_t frac_phase_bins,
+    const WorkSampleProvider* provider)
 {
     if (!rx_raw || !fir_taps || !pn)
         return false;
@@ -788,6 +793,8 @@ bool correlate_bpm_field(
         if (last < static_cast<uint64_t>(base0) ||
             last >= static_cast<uint64_t>(n))
             return false;
+        if (provider)
+            provider->ensure(static_cast<size_t>(base0), static_cast<size_t>(last) + 1);
         base_d = static_cast<double>(base0);
     } else {
         base_d = static_cast<double>(chip_start) +
@@ -810,7 +817,12 @@ bool correlate_bpm_field(
             static_cast<uint64_t>(last_int) + static_cast<uint64_t>(len) - 1;
         if (last >= static_cast<uint64_t>(n))
             return false;
-        (void)last_bin;
+        if (provider) {
+            // The loop adds the hop and half offsets separately. Leave one
+            // sample for a possible rounding difference at a phase-bin edge.
+            provider->ensure(static_cast<size_t>(base_d),
+                             std::min(n, static_cast<size_t>(last) + 2));
+        }
     }
 
     workspace.ensure_known_hop(tap_count, cpb);

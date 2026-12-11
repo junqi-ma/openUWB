@@ -325,6 +325,13 @@ public:
                                       std::complex<float>* out,
                                       size_t max_out);
 
+    // Independent SC16 range. Requires a transposed kernel and leaves the
+    // streaming state untouched. max_out and offsets refer to the full output.
+    size_t process_range_sc16(const std::complex<int16_t>* in, size_t ninput,
+                              float scale, std::complex<float>* out,
+                              size_t max_out, size_t out_begin, size_t out_end);
+    size_t range_output_group_size() const;
+
     size_t flush(std::complex<float>* out, size_t max_out);
 
     size_t flush_sc16(std::complex<float>* out, size_t max_out);

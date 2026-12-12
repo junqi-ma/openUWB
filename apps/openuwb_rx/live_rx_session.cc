@@ -175,8 +175,11 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.resampler_stage2_taps = std::move(stage2_taps);
     cfg.sync_template = tmpl;
     cfg.replay_file = o.replay;
-    cfg.paced_replay = true;
     cfg.timed_mode = (o.mode == "timed");
+    if (o.sync_replay && o.replay.empty())
+        throw std::runtime_error("--sync-replay requires --replay");
+    cfg.paced_replay = !o.sync_replay;
+    cfg.sync_lock_on_unpaced_replay = o.sync_replay;
     cfg.timed_plan.sample_rate = fs;
     cfg.timed_plan.alignment = o.timed_alignment;
     cfg.timed_plan.max_lookahead = o.timed_lookahead;

@@ -64,6 +64,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--rx-trace") o.rx_trace=value();
         else if (key=="--ring-lease") o.ring_lease=value();
         else if (key=="--ring-protect-timeout-us") o.ring_protect_timeout_us=cli_require_size(key, value().c_str());
+        else if (key=="--sync-replay") o.sync_replay=true;
         else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
         else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();

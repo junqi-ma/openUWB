@@ -688,6 +688,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             }
             sync_pre_guard();
             submissions.submit_continuous_target_windows(end, valid_begin, ring);
+            if (cfg_.sync_lock_on_unpaced_replay && workers.backlog())
+                wait_drain_for_lock_step();
         }
 
         if (cfg_.timed_mode && timed) {

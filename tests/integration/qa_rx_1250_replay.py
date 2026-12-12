@@ -62,12 +62,15 @@ def main():
         assert "STREAM_STARTED native_rate=1250000000" in live.stdout, live.stdout
         assert "LOCK_STATS final_state=locked" in live.stdout, live.stdout
         packets = [line for line in live.stdout.splitlines() if line.startswith("PACKET ")]
-        hold = subprocess.run([*live.args, "--ring-lease", "hold"],
-                              text=True, capture_output=True, check=True, timeout=20)
+        def synced(policy):
+            return subprocess.run([*live.args, "--sync-replay", "--ring-lease", policy],
+                                  text=True, capture_output=True, check=True, timeout=20).stdout
+
         def signature(output):
             return sorted(tuple(re.findall(r" (time_ms|start|slot|residual|fcs|crc|status|cir\w*)=(\S+)", line))
                           for line in output.splitlines() if line.startswith("PACKET "))
-        assert signature(live.stdout) == signature(hold.stdout), hold.stdout
+        early, hold = signature(synced("early-copy")), signature(synced("hold"))
+        assert len(early) == 8 and early == hold, (early, hold)
         locked = [line for line in packets if "path=target" in line]
         assert len(packets) == 8 and len(locked) == 7, live.stdout
         for line in locked:

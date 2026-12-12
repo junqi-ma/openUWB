@@ -32,6 +32,7 @@ namespace runtime { namespace rx {
 
 enum class RxAssemblyKind {
     Replay,
+    TimedUhd,
     TimedReplay,
     UhdDevice,
 };
@@ -44,6 +45,7 @@ struct RxStreamAssemblyParams {
     double native_rate_hz = 0.0;
     bool paced_replay = false;
     radio::UhdDeviceSourceConfig uhd{};
+    double acquire_ms = 15;
     TimedRxPlanConfig timed_plan{}; // sample_rate patched to native_rate_hz
 
     bool tone_enable = false;

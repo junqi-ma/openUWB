@@ -99,7 +99,11 @@ def main():
             window = int(re.search(r" win=(\d+)", line)[1])
             assert all(not (pos <= window < pos+n) for pos, n in idle), line
             assert abs(int(re.search(r" residual=(-?\d+)", line)[1])) <= 2, line
-        for extra in (["--mode", "timed"], ["--sic", "auto"]):
+        no_replay = subprocess.run([args.live, "--mode", "timed"],
+                                   text=True, capture_output=True, timeout=10)
+        assert no_replay.returncode != 0 and "STREAM_STARTED" not in no_replay.stdout
+        for extra in (["--mode", "timed"], ["--sic", "auto"],
+                      ["--timed-live-uhd"], ["--mode", "timed", "--timed-live-uhd"]):
             rejected = subprocess.run(
                 [args.live, "--native-rate", "1250000000", "--replay", str(capture), *extra],
                 text=True, capture_output=True, timeout=10,

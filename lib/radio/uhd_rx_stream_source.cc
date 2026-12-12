@@ -8,6 +8,8 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
+#include <openuwb/radio/timed_burst_rx_backend.h>
+#include <chrono>
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <openuwb/support/sample_rate.h>
 #include <openuwb/support/defaults.h>
@@ -266,7 +268,87 @@ double UhdRxStreamSource::actual_rx_rate() const
     return actual_rate_ > 0.0 ? actual_rate_ : cfg_.native_rate;
 }
 
+// Shares the configured streamer without exposing UHD handles in the API.
+class UhdTimedBurstRxBackend final : public ITimedBurstRxBackend {
+    UhdRxStreamSource source_;
+    std::vector<std::complex<int16_t>> drain_ = std::vector<std::complex<int16_t>>(16384);
+public:
+    explicit UhdTimedBurstRxBackend(const UhdDeviceSourceConfig& cfg) : source_(cfg) {}
+    bool open() override { return source_.open(); }
+    void close() override { source_.close(); }
+    double actual_rx_rate() const override { return source_.actual_rx_rate(); }
+    RadioDeviceCapabilities capabilities() const override { return source_.capabilities(); }
+    bool start_continuous(std::string*) override { return source_.start_stream(); }
+    bool get_device_time_ticks(int64_t& ticks, std::string* err) const override {
+        try {
+            ticks = source_.impl_->session->device()->get_time_now().to_ticks(actual_rx_rate());
+            return true;
+        } catch (const std::exception& e) {
+            if (err) *err = e.what();
+            return false;
+        }
+    }
+    bool issue_timed_burst(int64_t ticks, size_t count, std::string* err) override {
+        const size_t spc = capabilities().rx_samples_per_cycle;
+        if (ticks < 0 || !spc || !count || ticks % spc || count % spc) return false;
+        try {
+            ::uhd::stream_cmd_t cmd(::uhd::stream_cmd_t::STREAM_MODE_NUM_SAMPS_AND_DONE);
+            cmd.stream_now = false;
+            cmd.num_samps = count;
+            cmd.time_spec = ::uhd::time_spec_t::from_ticks(ticks, actual_rx_rate());
+            source_.impl_->rx_stream->issue_stream_cmd(cmd);
+            return true;
+        } catch (const std::exception& e) {
+            if (err) *err = e.what();
+            return false;
+        }
+    }
+    size_t recv_chunk(std::complex<int16_t>* dst, size_t n, double timeout,
+                      TimedBurstChunkMeta& m) override {
+        using MD = ::uhd::rx_metadata_t;
+        MD md;
+        auto count = source_.impl_->rx_stream->recv(dst,n,md,timeout,false);
+        m = {};
+        m.has_time_spec = md.has_time_spec;
+        if (md.has_time_spec) m.start_ticks = md.time_spec.to_ticks(actual_rx_rate());
+        m.end_of_burst = md.end_of_burst;
+        m.error_code = int(md.error_code);
+        m.out_of_sequence = md.out_of_sequence;
+        m.overflow = md.error_code == MD::ERROR_CODE_OVERFLOW && !md.out_of_sequence;
+        m.timeout = md.error_code == MD::ERROR_CODE_TIMEOUT;
+        m.late_command = md.error_code == MD::ERROR_CODE_LATE_COMMAND;
+        return count;
+    }
+    bool stop_and_flush(size_t* drained, std::string* err) override {
+        try {
+            using namespace std::chrono;
+            ::uhd::stream_cmd_t cmd(::uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
+            source_.impl_->rx_stream->issue_stream_cmd(cmd);
+            auto deadline = steady_clock::now()+milliseconds(200);
+            if (drained) *drained = 0;
+            while (steady_clock::now() < deadline) {
+                TimedBurstChunkMeta m;
+                auto n = recv_chunk(drain_.data(),drain_.size(),0.005,m);
+                if (drained) *drained += n;
+                if (!n && m.timeout) return true;
+            }
+            if (err) *err = "timed RX drain deadline";
+        } catch (const std::exception& e) {
+            if (err) *err = e.what();
+        }
+        return false;
+    }
+};
+std::unique_ptr<ITimedBurstRxBackend>
+make_uhd_timed_burst_rx_backend(const UhdDeviceSourceConfig& cfg)
+{
+    return std::make_unique<UhdTimedBurstRxBackend>(cfg);
+}
+
 #else // !UWB_HAVE_UHD
+
+std::unique_ptr<ITimedBurstRxBackend>
+make_uhd_timed_burst_rx_backend(const UhdDeviceSourceConfig&) { return nullptr; }
 
 struct UhdRxStreamSource::Impl {};
 

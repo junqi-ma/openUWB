@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <openuwb/runtime/rx/timed_uhd_rx_source.h>
 #include "rx_stream_assembly.h"
 
 #include <openuwb/runtime/rx/replay_rx_stream_source.h>
@@ -19,6 +20,14 @@ support::Result<RxStreamAssembly> assemble_rx_stream(
 
     if (params.custom_source) {
         inner = std::move(params.custom_source);
+    } else if (params.kind == RxAssemblyKind::TimedUhd) {
+        params.uhd.native_rate = params.native_rate_hz;
+        auto backend = radio::make_uhd_timed_burst_rx_backend(params.uhd);
+        if (!backend)
+            return support::Result<RxStreamAssembly>::Err(
+                support::ErrorCode::InvalidConfig, "timed RX requires a UHD build");
+        inner = std::make_unique<TimedUhdRxStreamSource>(
+            std::move(backend), params.timed_plan, params.acquire_ms);
     } else if (params.kind == RxAssemblyKind::TimedReplay) {
         params.timed_plan.sample_rate = params.native_rate_hz;
         auto timed = std::make_unique<TimedReplaySc16Source>(

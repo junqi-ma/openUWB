@@ -10,6 +10,7 @@
  *   - hardware alignment expansion, bounded lookahead, bounded request queue
  *   - absolute tone phase under a merged physical RX interval
  */
+#include <openuwb/runtime/rx/timed_uhd_rx_source.h>
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/runtime/core/timed_rx_plan.h>
@@ -396,4 +397,109 @@ BOOST_AUTO_TEST_CASE(tone_and_target_windows_merge)
     }
 }
 
+namespace {
+class FakeTimedBurstRxBackend final : public openuwb::radio::ITimedBurstRxBackend {
+    std::deque<std::pair<int64_t,size_t>> commands;
+public:
+    int64_t ticks = 1000000;
+    int starts = 0;
+    bool late = false, overflow = false, timeout = false, gap = false;
+    bool open() override { return true; }
+    void close() override {}
+    double actual_rx_rate() const override { return 1e6; }
+    openuwb::radio::RadioDeviceCapabilities capabilities() const override {
+        openuwb::radio::RadioDeviceCapabilities c;
+        c.rx_samples_per_cycle = 8;
+        return c;
+    }
+    bool start_continuous(std::string*) override { ++starts; return false; }
+    bool get_device_time_ticks(int64_t& out, std::string*) const override {
+        out = ticks;
+        return true;
+    }
+    bool stop_and_flush(size_t*, std::string*) override {
+        commands.clear();
+        return true;
+    }
+    bool issue_timed_burst(int64_t start, size_t count, std::string*) override {
+        if (start % 8 || count % 8 || start <= ticks) return false;
+        commands.emplace_back(start,count);
+        return true;
+    }
+    size_t recv_chunk(std::complex<int16_t>* dst,size_t max,double,
+                      openuwb::radio::TimedBurstChunkMeta& md) override {
+        BOOST_REQUIRE(!commands.empty());
+        auto& cmd = commands.front();
+        md.late_command = late;
+        md.overflow = overflow;
+        md.timeout = timeout;
+        if (late || overflow || timeout) {
+            commands.pop_front();
+            return 0;
+        }
+        md.has_time_spec = true;
+        md.start_ticks = cmd.first + gap;
+        const auto n = std::min({cmd.second,max,size_t(31)});
+        for (size_t i=0;i<n;++i) dst[i] = {int16_t(cmd.first++ % 30000),0};
+        ticks = cmd.first;
+        cmd.second -= n;
+        md.end_of_burst = !cmd.second;
+        if (!cmd.second || gap) commands.pop_front();
+        return n;
+    }
+};
+}
+
+BOOST_AUTO_TEST_CASE(finite_bursts_recover)
+{
+    using namespace openuwb;
+    auto backend = std::make_unique<FakeTimedBurstRxBackend>();
+    auto* fake = backend.get();
+    TimedRxPlanConfig cfg;
+    cfg.sample_rate = 1e6;
+    cfg.alignment = 8;
+    cfg.command_lead_s = .001;
+    runtime::rx::TimedUhdRxStreamSource src(std::move(backend),cfg,15);
+    BOOST_REQUIRE(src.open() && src.start_stream());
+    std::vector<std::complex<int16_t>> iq(15000);
+    radio::StreamReadMeta m;
+    BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),iq.size(),m),15000);
+    BOOST_CHECK_EQUAL(m.start_sample_abs,0);
+    const int64_t epoch = m.time_ticks;
+    src.enter_timed_locked();
+    auto start = src.earliest_abs()+3;
+    for (int i=0;i<50;++i) {
+        BOOST_REQUIRE(src.queue_window(start,100,1));
+        BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),64,m),64);
+        BOOST_CHECK(m.is_gap && m.time_ticks == epoch+m.start_sample_abs);
+        BOOST_CHECK_EQUAL(m.start_sample_abs,start-3);
+        BOOST_CHECK_EQUAL(iq[63].real(),(m.time_ticks+63)%30000);
+        BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),64,m),40);
+        BOOST_CHECK(!m.is_gap && m.end_of_burst);
+        start += 5000;
+    }
+    fake->late = true;
+    BOOST_REQUIRE(src.queue_window(start,100,1));
+    BOOST_CHECK_EQUAL(src.read_samples(iq.data(),128,m),0);
+    BOOST_CHECK_EQUAL(src.plan_stats().late_commands,1);
+    fake->late = false;
+    BOOST_REQUIRE(src.queue_window(start+=5000,100,1));
+    BOOST_CHECK_EQUAL(src.read_samples(iq.data(),128,m),104);
+    for (auto* fault : {&fake->gap,&fake->overflow,&fake->timeout}) {
+        *fault = true;
+        BOOST_REQUIRE(src.queue_window(start+=5000,100,1));
+        BOOST_CHECK_EQUAL(src.read_samples(iq.data(),128,m),0);
+        BOOST_CHECK(m.is_gap);
+        *fault = false;
+    }
+    BOOST_REQUIRE(src.needs_reacquire());
+    src.enter_acquire();
+    BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),iq.size(),m),15000);
+    BOOST_CHECK_EQUAL(m.time_ticks-epoch,m.start_sample_abs);
+    src.enter_timed_locked();
+    BOOST_CHECK(src.timed_locked() && !src.needs_reacquire());
+    BOOST_CHECK_EQUAL(src.late_commands(),1);
+    BOOST_CHECK_EQUAL(fake->starts,0);
+    src.close();
+}
 BOOST_AUTO_TEST_SUITE_END()

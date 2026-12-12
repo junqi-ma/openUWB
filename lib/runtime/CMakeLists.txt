@@ -51,6 +51,7 @@ if(UWB_ENABLE_RUNTIME)
         rx/reorder_commit_buffer.cc
         rx/rx_burst_processor.cc
         rx/rx_trace.cc
+        rx/timed_uhd_rx_source.cc
         rx/continuous_rx_engine.cc)
     add_library(openuwb_runtime_rx ${UWB_LIBRARY_TYPE} ${_uwb_runtime_rx_sources})
     target_link_libraries(openuwb_runtime_rx PUBLIC

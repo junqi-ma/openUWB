@@ -175,6 +175,8 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.resampler_stage2_taps = std::move(stage2_taps);
     cfg.sync_template = tmpl;
     cfg.replay_file = o.replay;
+    cfg.timed_live_uhd = o.timed_live_uhd;
+    cfg.timed_acquire_burst_ms = o.timed_acquire_burst_ms;
     cfg.timed_mode = (o.mode == "timed");
     if (o.sync_replay && o.replay.empty())
         throw std::runtime_error("--sync-replay requires --replay");
@@ -216,7 +218,7 @@ int run_live_rx(const LiveRxConfig& o)
     if (o.ring_protect_timeout_us > UINT32_MAX)
         throw std::runtime_error("invalid ring protection timeout");
     cfg.ring_protect_timeout_us = o.ring_protect_timeout_us;
-    cfg.locked_idle_discard = x420_rate && o.autocorr_suspend && !o.tone;
+    cfg.locked_idle_discard = o.mode == "continuous" && x420_rate && o.autocorr_suspend && !o.tone;
     cfg.async_acquire_snapshot = cfg.locked_idle_discard && !o.sync_replay &&
         (o.acq_snapshot_ms > 0 || (o.replay.empty() && o.acq_snapshot_ms < 0));
     if (o.acq_snapshot_ms > 0) cfg.acquire_snapshot_ms = o.acq_snapshot_ms;

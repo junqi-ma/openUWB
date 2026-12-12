@@ -38,6 +38,7 @@ struct PacketRequest {
     uint64_t slot_index = std::numeric_limits<uint64_t>::max();
     uint64_t generation = 0;
     bool target_slot = false;
+    bool remove_window_dc = false;
     bool feeds_lock = false;
 };
 

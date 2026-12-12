@@ -524,8 +524,12 @@ void PacketWorkerPool::process(size_t worker,
                 std::copy_n(job.ring_view, job.count, job.iq.data());
                 release();
             }
-            if (cfg_.worker_side_dc_removal && cfg_.async_acquire_snapshot &&
-                !cfg_.sync_lock_on_unpaced_replay && job.target_slot && !job.ring_view) {
+            if (job.remove_window_dc || (cfg_.worker_side_dc_removal && cfg_.async_acquire_snapshot &&
+                !cfg_.sync_lock_on_unpaced_replay && job.target_slot)) {
+                if (job.ring_view) {
+                    std::copy_n(job.ring_view, job.count, job.iq.data());
+                    release();
+                }
                 for (size_t i=0; i<job.count; i+=cfg_.block_samples)
                     remove_rx_dc(job.iq.data()+i, std::min(cfg_.block_samples, job.count-i));
             }

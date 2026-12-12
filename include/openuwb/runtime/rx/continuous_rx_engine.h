@@ -168,6 +168,8 @@ struct ContinuousRxConfig {
     // Stream source.
     std::string replay_file;
     bool paced_replay = true;
+    bool timed_live_uhd = false;
+    double timed_acquire_burst_ms = 15;
     bool timed_mode = false;
     openuwb::runtime::TimedRxPlanConfig timed_plan{};
     double timed_t0_s = 0.0;

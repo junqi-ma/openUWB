@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <fstream>
 #include <openuwb/runtime/rx/rx_worker_pool.h>
 
 #include <openuwb/phy/hrp/common/grid_math.h>
@@ -368,9 +369,34 @@ PacketWorkerPool::PacketWorkerPool(
 
 PacketWorkerPool::~PacketWorkerPool() { stop(); }
 
+void PacketWorkerPool::dump_leases() const
+{
+    if (leases_.empty()) return;
+    std::ofstream out;
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out.open(cfg_.rx_trace_path + ".leases.csv");
+    out << "worker,start,lease_begin_ns,process_begin_ns,release_ns\n";
+    for (size_t i=0; i<leases_.size(); ++i) {
+        const auto& v = leases_[i];
+        const auto end = lease_counts_[i];
+        for (size_t j=end-std::min(end,v.size()); j<end; ++j) {
+            const auto& r = v[j%v.size()];
+            out << i << ',' << r.start << ',' << r.lease_begin_ns << ','
+                << r.process_begin_ns << ',' << r.release_ns << '\n';
+        }
+    }
+    out.close();
+}
+
 void PacketWorkerPool::start()
 {
     const size_t n = std::max<size_t>(1, cfg_.worker_count);
+    if (!cfg_.rx_trace_path.empty()) {
+        leases_.resize(n);
+        lease_counts_.resize(n);
+        for (auto& v : leases_)
+            v.resize(std::max<size_t>(1, cfg_.rx_trace_capacity / n / 16));
+    }
     pool_.start(n, [this](size_t worker,
                           BoundedSlotPool<RingJob>::WorkerLoop& loop) {
         RxBurstProcessor processor = cfg_.resampler_stage2_taps.empty()
@@ -463,11 +489,23 @@ void PacketWorkerPool::process(size_t worker,
             const bool bounded = job.target_slot && cfg_.use_locked_profile;
             const auto& profile =
                 bounded ? cfg_.locked_profile : cfg_.acquire_profile;
+            const auto release = [&] {
+                const bool record = job.ring_view && !leases_.empty();
+                release_ring(job);
+                if (record) {
+                    const auto ns = [&](auto t) {
+                        return std::chrono::duration_cast<std::chrono::nanoseconds>(t-epoch_).count();
+                    };
+                    auto& v = leases_[worker];
+                    v[lease_counts_[worker]++ % v.size()] =
+                        {job.window_start, ns(job.ready), ns(compute_start), ns(steady_clock::now())};
+                }
+            };
             const auto* iq = job.ring_view ? job.ring_view : job.iq.data();
             auto processed = processor.process(job, iq, job.count,
                                                profile, cfg_.auto_cir,
                                                static_cast<bool>(cfg_.packet_callback));
-            release_ring(job);
+            release();
             const auto& r = processed.decoded;
             const bool retry = processed.retried;
             const auto resample_end = processed.resample_end;

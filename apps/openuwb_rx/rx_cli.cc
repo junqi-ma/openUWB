@@ -61,6 +61,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--seconds") o.seconds=cli_require_double(key, value().c_str());
         else if (key=="--workers") o.workers=cli_require_size(key, value().c_str());
         else if (key=="--queue") o.capacity=cli_require_size(key, value().c_str());
+        else if (key=="--rx-trace") o.rx_trace=value();
         else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
         else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();

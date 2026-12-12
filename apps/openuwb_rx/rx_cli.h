@@ -92,6 +92,7 @@ struct LiveRxConfig {
     std::string sync = "acquire";      // acquire | locked
     double freq = 6489.6e6, gain = 60, seconds = 0;
     double period_ms = 5.0;
+    std::string rx_trace;
     size_t workers = 2, capacity = 24, raw_blocks = 128, summary = 50;
     size_t lock_observations = defaults::kLockObservations;
     size_t holdover = defaults::kHoldoverMissCount;

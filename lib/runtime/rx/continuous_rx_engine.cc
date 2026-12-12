@@ -18,6 +18,7 @@
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
 #include "rx_stream_assembly.h"
+#include <openuwb/runtime/rx/rx_trace.h>
 #include <openuwb/runtime/rx/rx_worker_pool.h>
 #include "rx_window_submission_tracker.h"
 #include <openuwb/runtime/rx/lock_feedback_queue.h>
@@ -328,6 +329,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     LockFeedbackQueue feedback_queue(cfg_.lock_config.feedback_queue_capacity);
     hrp::rx::LockState last_state = lock.state();
 
+    const bool tracing = !cfg_.rx_trace_path.empty();
+    RxTrace trace(tracing ? cfg_.rx_trace_capacity : 0);
     PacketWorkerPool workers(cfg_, sink, cfg_.sync_template, feedback_queue);
     WindowSubmissionTracker submissions(cfg_, sink, stats_, lock, workers,
                                         [this] {
@@ -411,6 +414,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     if (is_1250)
         sink.info("RX_DC_REMOVE mode=block_median");
     const auto started = steady_clock::now();
+    workers.set_trace_epoch(started);
     auto snapshot_time = started;
     int64_t end = 0, valid_begin = 0;
     bool failed = false;
@@ -473,11 +477,26 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     };
     queue_timed_windows();
 
+    RxTraceRecord rec;
+    const auto ns = [&] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            steady_clock::now() - started).count();
+    };
     const auto protect_ring = [&](int64_t required_floor) {
-        if (workers.min_active_ring_start() >= required_floor)
+        const auto earliest = workers.min_active_ring_start();
+        if (tracing && earliest != INT64_MAX)
+            rec.ring_margin = std::min(rec.ring_margin, earliest - required_floor);
+        if (earliest >= required_floor)
             return true;
         ++stats_.ring_headroom_waits;
-        if (workers.wait_ring_headroom(required_floor))
+        const auto begin_wait = tracing ? ns() : 0;
+        const bool ready = workers.wait_ring_headroom(required_floor);
+        if (tracing) {
+            const auto elapsed = ns() - begin_wait;
+            rec.t_protect_ns += elapsed;
+            if (rec.t_recv_exit_ns) rec.post_wait_ns += elapsed;
+        }
+        if (ready)
             return true;
         error_ = workers.failure();
         sink.info("WORKER_ERROR " + error_);
@@ -494,12 +513,18 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             std::chrono::duration<double>(steady_clock::now() - started).count() <
                 cfg_.duration_s) &&
            (cfg_.max_windows == 0 || stats_.windows_submitted < cfg_.max_windows)) {
+        if (tracing) {
+            rec = {};
+            rec.ring_margin = INT64_MAX;
+            rec.t_recv_enter_ns = ns();
+        }
         radio::StreamReadMeta meta;
         auto* direct = ring.direct_write_view(end, block);
         auto* dst = direct ? direct : incoming.data();
         const auto read_samples = [&]() -> size_t {
             if (direct && !protect_ring(floor_for_write(end, block)))
                 return 0;
+            if (tracing) rec.t_recv_enter_ns = ns();
             return src->read_samples(dst, block, meta);
         };
 
@@ -527,6 +552,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (failed)
             break;
 
+        if (tracing) rec.t_recv_exit_ns = rec.t_copy_done_ns = ns();
         if (is_1250)
             stream_samples += n;
         if (meta.overflow)
@@ -581,6 +607,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                               ? end
                               : std::max(valid_begin,
                                          end - int64_t(history_size));
+            if (tracing) rec.t_copy_done_ns = ns();
             const auto copy_done = steady_clock::now();
             if (!cfg_.timed_mode) {
                 const auto gate_action = autocorr_gate.update(
@@ -642,6 +669,17 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                           : "seeded");
             sync_pre_guard();
         }
+        if (tracing) {
+            rec.t_scan_done_ns = ns();
+            rec.samples = n;
+            rec.start_sample_abs = meta.start_sample_abs;
+            rec.gap_samples = meta.gap_samples;
+            rec.error_code = meta.error_code;
+            rec.flags = meta.overflow | (meta.has_time_spec << 2) | (meta.is_gap << 3);
+            rec.lock_state = static_cast<uint8_t>(lock.state());
+            rec.backlog = workers.backlog();
+            trace.push(rec);
+        }
         if (steady_clock::now() - snapshot_time >
             std::chrono::milliseconds(100)) {
             sink.snapshot(source_stats(), stats_.gaps, workers.backlog());
@@ -676,6 +714,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
     submissions.flush_pending_at_eof();
     workers.stop();
+    workers.dump_leases();
+    trace.dump(cfg_.rx_trace_path);
     feedback_queue.drain(lock);
     sink.snapshot(source_stats(), stats_.gaps, workers.backlog());
 

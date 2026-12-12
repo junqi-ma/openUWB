@@ -188,6 +188,8 @@ struct ContinuousRxConfig {
     /// live receiver submits the whole job buffer; the bistatic radar submits
     /// its exact acquire window.
     size_t acquire_window_samples = 450000;
+    std::string rx_trace_path;
+    size_t rx_trace_capacity = 1u << 20;
     size_t block_samples = 65536;
     size_t history_size = 1u << 21;
     size_t pool_capacity = 24;

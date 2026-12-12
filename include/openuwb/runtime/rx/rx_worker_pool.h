@@ -188,6 +188,16 @@ public:
 
 private:
     static constexpr int64_t no_active_ring = std::numeric_limits<int64_t>::max();
+    struct Lease {
+        int64_t start, lease_begin_ns, process_begin_ns, release_ns;
+    };
+    std::vector<std::vector<Lease>> leases_;
+    std::vector<size_t> lease_counts_;
+    std::chrono::steady_clock::time_point epoch_;
+public:
+    void set_trace_epoch(std::chrono::steady_clock::time_point epoch) { epoch_ = epoch; }
+    void dump_leases() const;
+private:
     struct RingJob : PacketJob {
         using PacketJob::PacketJob;
         std::atomic<int64_t> active_ring_start{no_active_ring};

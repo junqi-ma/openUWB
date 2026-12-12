@@ -12,6 +12,9 @@
  *   - validate_live_rx_geometry() acquire/locked window bounds.
  */
 
+#include <openuwb/runtime/rx/rx_trace.h>
+#include <filesystem>
+#include <fstream>
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/phy/hrp/tx/waveform_synthesizer.h>
@@ -389,4 +392,24 @@ BOOST_AUTO_TEST_CASE(live_rx_geometry_bounds)
                       static_cast<int>(openuwb::support::ErrorCode::InvalidArgument));
 }
 
+BOOST_AUTO_TEST_CASE(trace_wrap)
+{
+    using openuwb::runtime::rx::RxTrace;
+    RxTrace disabled(0);
+    disabled.push({});
+    disabled.dump("");
+    RxTrace trace(2);
+    for (int i=0; i<3; ++i) trace.push({});
+    trace.dump("trace_wrap.csv");
+    std::ifstream in("trace_wrap.csv");
+    std::string line;
+    std::getline(in,line);
+    BOOST_CHECK_EQUAL(line,"seq,t_recv_enter_ns,t_recv_exit_ns,t_protect_ns,t_copy_done_ns,t_scan_done_ns,start_sample_abs,gap_samples,ring_margin,post_wait_ns,samples,error_code,backlog,flags,lock_state");
+    for (int i=1; i<=2; ++i) {
+        std::getline(in,line);
+        BOOST_CHECK_EQUAL(std::stoi(line),i);
+    }
+    BOOST_CHECK(!std::getline(in,line));
+    std::filesystem::remove("trace_wrap.csv");
+}
 BOOST_AUTO_TEST_SUITE_END()

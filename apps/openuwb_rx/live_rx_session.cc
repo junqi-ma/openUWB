@@ -205,6 +205,7 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.post_guard = post_guard;
     cfg.window_capacity = window;
     cfg.acquire_window_samples = window;
+    cfg.rx_trace_path = o.rx_trace;
     cfg.block_samples = block;
     cfg.history_size = history_size;
     cfg.pool_capacity = o.capacity;

@@ -572,12 +572,17 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                       " error_code=" + std::to_string(meta.error_code) +
                       " gap_samples=" + std::to_string(meta.gap_samples));
             submissions.flush_pending_on_gap();
+            if (meta.start_sample_abs < end ||
+                meta.start_sample_abs > INT64_MAX - static_cast<int64_t>(history_size + block)) {
+                failed_ = failed = true;
+                error_ = "invalid RX gap position";
+                break;
+            }
             end = meta.start_sample_abs;
             valid_begin = end;
             acq.reset(end);
-            // A timestamp jump can move the write to any physical slot.
-            // Drain ring readers even on a skip-only gap before rebasing.
-            if (!protect_ring(std::numeric_limits<int64_t>::max()))
+            // Forward jumps only threaten readers below the new write floor.
+            if (!protect_ring(floor_for_write(end, std::max(n, block))))
                 break;
             if (n && direct && !tone_skipped) {
                 direct = ring.direct_write_view(end, n);

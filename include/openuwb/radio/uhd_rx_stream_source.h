@@ -121,6 +121,7 @@ public:
     static bool is_supported();
 
 private:
+    friend class UhdTimedBurstRxBackend;
     std::string fatal_;
     UhdDeviceSourceConfig cfg_;
     bool eof_{false};

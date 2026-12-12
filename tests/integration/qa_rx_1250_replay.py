@@ -82,7 +82,11 @@ def main():
             slot = int(re.search(r" slot=(\d+)", line)[1])
             observed = int(re.search(r" start=(\d+)", line)[1])
             assert abs(observed - (lead + slot * period + start)) <= 3, line
-        for extra in (["--mode", "timed"], ["--sic", "auto"]):
+        no_replay = subprocess.run([args.live, "--mode", "timed"],
+                                   text=True, capture_output=True, timeout=10)
+        assert no_replay.returncode != 0 and "STREAM_STARTED" not in no_replay.stdout
+        for extra in (["--mode", "timed"], ["--sic", "auto"],
+                      ["--timed-live-uhd"], ["--mode", "timed", "--timed-live-uhd"]):
             rejected = subprocess.run(
                 [args.live, "--native-rate", "1250000000", "--replay", str(capture), *extra],
                 text=True, capture_output=True, timeout=10,

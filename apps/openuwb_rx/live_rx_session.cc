@@ -175,6 +175,8 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.resampler_stage2_taps = std::move(stage2_taps);
     cfg.sync_template = tmpl;
     cfg.replay_file = o.replay;
+    cfg.timed_live_uhd = o.timed_live_uhd;
+    cfg.timed_acquire_burst_ms = o.timed_acquire_burst_ms;
     cfg.timed_mode = (o.mode == "timed");
     if (o.sync_replay && o.replay.empty())
         throw std::runtime_error("--sync-replay requires --replay");

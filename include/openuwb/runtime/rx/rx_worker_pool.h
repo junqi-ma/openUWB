@@ -41,6 +41,7 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
+void remove_rx_dc(std::complex<int16_t>* samples, size_t count);
 struct ContinuousRxConfig;
 class ContinuousRxEventSink;
 class LockFeedbackQueue;

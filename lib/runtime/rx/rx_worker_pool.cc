@@ -510,6 +510,14 @@ void PacketWorkerPool::process(size_t worker,
                 std::copy_n(job.ring_view, job.count, job.iq.data());
                 release();
             }
+            if (job.remove_window_dc) {
+                if (job.ring_view) {
+                    std::copy_n(job.ring_view, job.count, job.iq.data());
+                    release();
+                }
+                for (size_t i=0; i<job.count; i+=cfg_.block_samples)
+                    remove_rx_dc(job.iq.data()+i, std::min(cfg_.block_samples, job.count-i));
+            }
             const auto* iq = job.ring_view ? job.ring_view : job.iq.data();
             auto processed = processor.process(job, iq, job.count,
                                                profile, cfg_.auto_cir,

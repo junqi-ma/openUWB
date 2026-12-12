@@ -17,6 +17,7 @@
 #include <openuwb/phy/hrp/tx/pulse.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
+#include <openuwb/runtime/rx/timed_uhd_rx_source.h>
 #include "rx_stream_assembly.h"
 #include <openuwb/runtime/rx/rx_trace.h>
 #include <openuwb/runtime/rx/rx_worker_pool.h>
@@ -54,8 +55,6 @@ using openuwb::runtime::rx::PacketRequest;
 using openuwb::runtime::rx::PacketSicOptions;
 using openuwb::runtime::rx::verify_packet_crc;
 
-namespace {
-
 // The X420 capture can have a large DC offset on either component. Estimate
 // each median from a uniformly spaced subset so sparse pulses don't train it.
 void remove_rx_dc(std::complex<int16_t>* samples, size_t count)
@@ -92,8 +91,6 @@ void remove_rx_dc(std::complex<int16_t>* samples, size_t count)
         };
     }
 }
-
-} // namespace
 
 const char* rx_status_name(openuwb::hrp::rx::DemodStatus s)
 {
@@ -243,8 +240,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
     const double fs = cfg_.native_rate_hz;
     const bool is_1250 = support::classify_native_rate(fs) == support::NativeRateProfile::Rate1250M;
+    if ((cfg_.timed_live_uhd && (!cfg_.timed_mode || !is_1250 || !cfg_.replay_file.empty() ||
+                                cfg_.tone_enable)) ||
+        (cfg_.timed_mode && cfg_.replay_file.empty() && !cfg_.timed_live_uhd && !custom_source))
+        throw std::runtime_error("invalid timed live RX mode");
     if (is_1250 &&
-        (cfg_.timed_mode || cfg_.sic_options.enabled || cfg_.resampler_taps.empty() ||
+        ((cfg_.timed_mode && !cfg_.timed_live_uhd) || cfg_.sic_options.enabled || cfg_.resampler_taps.empty() ||
          cfg_.resampler_stage2_taps.empty()))
         throw std::runtime_error("1250 MS/s requires continuous RX, two-stage taps and SIC off");
 
@@ -272,6 +273,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             ? RxAssemblyKind::UhdDevice
             : (cfg_.timed_mode ? RxAssemblyKind::TimedReplay
                                : RxAssemblyKind::Replay);
+        if (cfg_.timed_live_uhd) params.kind = RxAssemblyKind::TimedUhd;
+        params.acquire_ms = cfg_.timed_acquire_burst_ms;
         params.replay_file = cfg_.replay_file;
         params.native_rate_hz = fs;
         params.paced_replay = cfg_.paced_replay;
@@ -294,6 +297,9 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         src = source_owner.get();
     }
 
+    auto* live = dynamic_cast<TimedUhdRxStreamSource*>(src);
+    if (bool(live) != cfg_.timed_live_uhd)
+        throw std::runtime_error("timed source mode mismatch");
     const bool tone_window = cfg_.tone_window_policy;
     uint64_t stream_samples = 0;
     const auto source_stats = [&]() -> runtime::rx::FixedToneCancelStats {
@@ -395,6 +401,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 "cannot open UHD/replay or tone configuration");
         if (std::abs(src->actual_rx_rate() - fs) > .5)
             throw std::runtime_error("unexpected RX rate");
+        if (live)
+            sink.info("TIMED_LIVE_UHD_ENABLED spc=" + std::to_string(cfg_.timed_plan.alignment) +
+                      " lead_us=" + std::to_string(cfg_.timed_plan.command_lead_s*1e6) +
+                      " lookahead=" + std::to_string(cfg_.timed_plan.max_lookahead));
         if (!src->start_stream())
             throw std::runtime_error("cannot start RX stream");
     } catch (...) {
@@ -476,6 +486,55 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         }
     };
     queue_timed_windows();
+
+    const auto schedule_live = [&] {
+        auto& pending = submissions.timed_pending();
+        if (live->timed_locked() && (!lock.scheduled() || live->needs_reacquire())) {
+            for (auto& request : pending) lock.abandon_slot(request.slot_index);
+            pending.clear();
+            live->enter_acquire();
+            lock.note_time_discontinuity();
+            submissions.reset_cursor();
+            acq.reset(end);
+            valid_begin = end;
+            sync_pre_guard();
+            sink.info("TIMED_REACQUIRE");
+            return;
+        }
+        if (!live->timed_locked() && lock.locked()) {
+            live->enter_timed_locked();
+            submissions.flush_pending_on_gap();
+            timed_cursor = end;
+        }
+        if (!live->timed_locked() || pending.size() >= cfg_.timed_plan.max_lookahead) return;
+        timed_cursor = std::max(timed_cursor,live->earliest_abs());
+        for (size_t attempt=0; pending.size()<cfg_.timed_plan.max_lookahead &&
+                               attempt<cfg_.timed_plan.max_lookahead+4; ++attempt) {
+            hrp::rx::TargetSlotPlan plan;
+            if (!lock.next_plan(timed_cursor,plan)) break;
+            timed_cursor = plan.window_end;
+            const auto count = size_t(plan.window_end-plan.window_start);
+            if (!live->queue_window(plan.window_start,count,plan.generation)) {
+                lock.abandon_slot(plan.slot_index);
+                ++stats_.target_expired;
+                continue;
+            }
+            WindowSubmissionTracker::TimedPending tp;
+            tp.id = submissions.next_report_id();
+            tp.seed = plan.predicted_origin;
+            tp.window_start = plan.window_start;
+            tp.predicted_rel_work = cfg_.predict_work_sample(tp.seed-tp.window_start);
+            tp.guard = plan.pre_guard;
+            tp.slot_index = plan.slot_index;
+            tp.generation = plan.generation;
+            tp.remove_window_dc = true;
+            tp.target_slot = tp.feeds_lock = true;
+            tp.count = count;
+            pending.push_back(tp);
+            lock.commit_plan(plan);
+            ++stats_.target_slots;
+        }
+    };
 
     RxTraceRecord rec;
     const auto ns = [&] {
@@ -577,7 +636,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (meta.overflow)
             ++stats_.rx_overflows;
         if (meta.is_gap || (n && meta.start_sample_abs != end)) {
-            const bool planned = cfg_.timed_mode;
+            const bool planned = cfg_.timed_mode && (!live || n);
+            if (live && !n && live->timed_locked() && !submissions.timed_pending().empty()) {
+                auto& pending = submissions.timed_pending();
+                lock.note_slot_outcome(pending.front().slot_index, hrp::rx::TargetSlotOutcome::NotDetected);
+                pending.pop_front();
+            }
             if (!planned)
                 ++stats_.gaps;
             sink.info(std::string(planned ? "RX_PLANNED_GAP" : "RX_GAP") +
@@ -609,7 +673,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     dst = incoming.data();
                 }
             }
-            if (!cfg_.timed_mode)
+            if (!cfg_.timed_mode || (live && !live->timed_locked() && !n))
                 lock.note_time_discontinuity();
             submissions.reset_cursor();
         }
@@ -631,7 +695,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (n) {
             const auto frontend_start = steady_clock::now();
             if (!tone_skipped) {
-                if (is_1250)
+                if (is_1250 && !(live && live->timed_locked()))
                     remove_rx_dc(dst, n);
                 if (direct) {
                     ring.publish_direct_write(end, n);
@@ -646,7 +710,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                                          end - int64_t(history_size));
             if (tracing) rec.t_copy_done_ns = ns();
             const auto copy_done = steady_clock::now();
-            if (!cfg_.timed_mode) {
+            if (!cfg_.timed_mode || (live && !live->timed_locked())) {
                 const auto gate_action = autocorr_gate.update(
                     lock.scheduled(), end, valid_begin, autocorr_lookback, n);
                 if (gate_action.reset) {
@@ -681,7 +745,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
         submissions.submit_ready_deferred_candidates(end, valid_begin, ring);
 
-        if (!cfg_.timed_mode) {
+        if (!cfg_.timed_mode || (live && !live->timed_locked())) {
             if (cfg_.sync_lock_on_unpaced_replay) {
                 feedback_queue.drain(lock);
                 submissions.sync_cursor_after_drain();
@@ -692,7 +756,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 wait_drain_for_lock_step();
         }
 
-        if (cfg_.timed_mode && timed) {
+        if (timed || (live && live->timed_locked())) {
             submissions.submit_timed_windows(end, valid_begin, ring);
             queue_timed_windows();
         }
@@ -708,13 +772,14 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                           : "seeded");
             sync_pre_guard();
         }
+        if (live && !meta.is_eof) schedule_live();
         if (tracing) {
             rec.t_scan_done_ns = ns();
             rec.samples = n;
             rec.start_sample_abs = meta.start_sample_abs;
             rec.gap_samples = meta.gap_samples;
             rec.error_code = meta.error_code;
-            rec.flags = meta.overflow | (meta.out_of_sequence << 1) | (meta.has_time_spec << 2) | (meta.is_gap << 3);
+            rec.flags = (cfg_.timed_mode << 5) | meta.overflow | (meta.out_of_sequence << 1) | (meta.has_time_spec << 2) | (meta.is_gap << 3);
             rec.lock_state = static_cast<uint8_t>(lock.state());
             rec.backlog = workers.backlog();
             trace.push(rec);
@@ -751,6 +816,13 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         (cfg_.max_windows == 0 || stats_.windows_submitted < cfg_.max_windows))
         submissions.eof_flush_partial(end, valid_begin, ring);
 
+    if (live) {
+        auto& pending = submissions.timed_pending();
+        while (!pending.empty() && pending.back().window_start >= end) {
+            lock.abandon_slot(pending.back().slot_index);
+            pending.pop_back();
+        }
+    }
     submissions.flush_pending_at_eof();
     workers.stop();
     workers.dump_leases();
@@ -893,6 +965,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     stats_.decode_failed = ls.decode_failed;
     stats_.fcs_ok = ls.fcs_ok;
     stats_.fcs_failed = ls.fcs_failed;
+    if (live) sink.info("TIMED_LIVE late_commands=" +
+                        std::to_string(live->late_commands()));
     if (is_1250 || stats_.rx_overflows || stats_.rx_seq_errors || stats_.rx_lost_samples ||
         stats_.rx_timeouts || stats_.rx_other_errors)
         sink.info("RX_TRANSPORT rx_overflow=" + std::to_string(stats_.rx_overflows) +

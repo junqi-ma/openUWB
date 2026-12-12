@@ -96,6 +96,8 @@ struct LiveRxConfig {
     std::string ring_lease = "auto";
     size_t ring_protect_timeout_us = 0;
     bool sync_replay = false;
+    bool timed_live_uhd = false;
+    double timed_acquire_burst_ms = 15;
     size_t workers = 2, capacity = 24, raw_blocks = 128, summary = 50;
     size_t lock_observations = defaults::kLockObservations;
     size_t holdover = defaults::kHoldoverMissCount;

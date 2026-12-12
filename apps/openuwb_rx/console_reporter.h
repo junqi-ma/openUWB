@@ -139,11 +139,6 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
             diag ? diag->telemetry : kEmptyTelemetry;
         const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
-        std::lock_guard<std::mutex> l(mutex);
-        ++count; pass += good; batch_pass += good;
-        if (r) ++demod_completed;
-        full_retries += full_retry; batch_retries += full_retry;
-        if (!good) ++batch_fail[state == "OK" ? "CRC_CHECK_FAILED" : state];
         std::ostringstream s;
         s << std::fixed << std::setprecision(3) << "PACKET id=" << id
           << " time_ms=" << seed / (native_rate_hz / 1000) << " status="
@@ -274,6 +269,14 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
             s << " sic_us=" << cost->sic_us
               << " sic_lvl=" << sic_level_name(cost->sic_level)
               << " sic_exec=" << cost->sic_executed;
+        }
+        auto line = print_packets ? s.str() : std::string{};
+        std::lock_guard<std::mutex> l(mutex);
+        ++count; pass += good; batch_pass += good;
+        if (r) ++demod_completed;
+        full_retries += full_retry; batch_retries += full_retry;
+        if (!good) ++batch_fail[state == "OK" ? "CRC_CHECK_FAILED" : state];
+        if (cost && sic_enabled) {
             if (cost->sic_executed) {
                 ++sic_executed;
                 if (cost->sic_level == 1) ++sic_l1;
@@ -291,7 +294,7 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         }
         // Printing one line per packet is ~1000 lines/s at a 1 ms period; that
         // I/O is measurable.  `--print summary` keeps only the periodic report.
-        if (print_packets) line_locked(s.str());
+        if (print_packets) line_locked(std::move(line));
         if (count % interval == 0) batch_locked("SUMMARY", interval);
     }
     void snapshot(const runtime::rx::FixedToneCancelStats& st, uint64_t gap_count,

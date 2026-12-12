@@ -49,6 +49,52 @@ struct UhdDeviceSourceConfig {
     RadioTransportTuning transport;
 };
 
+struct UhdSampleClockTracker {
+    bool anchored = false;
+    int64_t t0_ticks = 0, expected_abs = 0;
+    uint64_t no_time_spec_count = 0, negative_jump_count = 0;
+
+    bool update(size_t count, bool timed, int64_t ticks, bool overflow,
+                bool sequence, bool late, StreamReadMeta& meta, std::string* fatal)
+    {
+        meta.has_time_spec = timed;
+        meta.time_ticks = ticks;
+        meta.overflow = overflow && !sequence;
+        meta.out_of_sequence = sequence;
+        meta.is_gap = overflow || sequence || late;
+        meta.start_sample_abs = expected_abs;
+        meta.gap_samples = 0;
+        if (!count) return true;
+        const auto fail = [&](const char* msg) {
+            if (fatal) *fatal = msg;
+            return false;
+        };
+        if (!timed) {
+            ++no_time_spec_count;
+        } else {
+            // Preserve any prefix delivered before the first timestamp.
+            if (!anchored) {
+                if (ticks < INT64_MIN + expected_abs) return fail("RX epoch underflow");
+                t0_ticks = ticks - expected_abs;
+                anchored = true;
+            }
+            if (t0_ticks < 0 && ticks > INT64_MAX + t0_ticks)
+                return fail("RX timestamp overflow");
+            if (ticks < t0_ticks || ticks - t0_ticks < expected_abs) {
+                ++negative_jump_count;
+                return fail("RX timestamp moved backwards");
+            }
+            meta.start_sample_abs = ticks - t0_ticks;
+            meta.gap_samples = meta.start_sample_abs - expected_abs;
+            meta.is_gap |= meta.gap_samples > 0;
+        }
+        if (count > uint64_t(INT64_MAX - meta.start_sample_abs))
+            return fail("RX sample clock overflow");
+        expected_abs = meta.start_sample_abs + count;
+        return true;
+    }
+};
+
 class UWB_API UhdRxStreamSource : public IRxStreamSource {
 public:
     explicit UhdRxStreamSource(const UhdDeviceSourceConfig& cfg);
@@ -65,12 +111,17 @@ public:
     size_t read_samples(std::complex<int16_t>* dest,
                         size_t max_samples,
                         StreamReadMeta& meta) override;
+    bool fatal_error(std::string* msg) const override {
+        if (msg) *msg = fatal_;
+        return !fatal_.empty();
+    }
     double actual_rx_rate() const override;
     bool is_eof() const override { return eof_; }
     RadioDeviceCapabilities capabilities() const override { return caps_; }
     static bool is_supported();
 
 private:
+    std::string fatal_;
     UhdDeviceSourceConfig cfg_;
     bool eof_{false};
     double actual_rate_{0.0};

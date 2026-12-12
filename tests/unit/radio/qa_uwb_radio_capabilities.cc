@@ -11,6 +11,7 @@
  * the fake backends.  No hardware and no UHD is touched.
  */
 
+#include <openuwb/radio/uhd_rx_stream_source.h>
 #include <boost/test/unit_test.hpp>
 
 #include <openuwb/radio/file_tx_burst_sink.h>
@@ -203,4 +204,21 @@ BOOST_AUTO_TEST_CASE(fake_backends_report_capabilities)
     BOOST_CHECK_EQUAL(tcaps.master_clock_rate_hz, 200.0e6);
 }
 
+BOOST_AUTO_TEST_CASE(hardware_clock)
+{
+    radio::UhdSampleClockTracker clock;
+    radio::StreamReadMeta m;
+    std::string err;
+    BOOST_REQUIRE(clock.update(4,true,100,false,false,false,m,&err));
+    BOOST_REQUIRE(clock.update(4,true,104,false,false,false,m,&err));
+    BOOST_CHECK(!m.is_gap);
+    BOOST_REQUIRE(clock.update(0,false,0,true,true,false,m,&err));
+    BOOST_CHECK(m.out_of_sequence && !m.overflow);
+    BOOST_REQUIRE(clock.update(4,true,112,true,false,false,m,&err));
+    BOOST_CHECK(m.overflow && m.is_gap && m.gap_samples == 4 && m.start_sample_abs == 12);
+    BOOST_REQUIRE(clock.update(4,false,0,false,false,false,m,&err));
+    BOOST_CHECK_EQUAL(m.start_sample_abs,16);
+    BOOST_CHECK(!clock.update(4,true,119,false,false,false,m,&err));
+    BOOST_CHECK(!err.empty());
+}
 BOOST_AUTO_TEST_SUITE_END()

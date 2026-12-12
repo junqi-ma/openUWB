@@ -35,6 +35,10 @@ struct StreamReadMeta {
     bool is_eof = false;
     int error_code = 0;
     bool overflow = false;
+    bool out_of_sequence = false;
+    bool end_of_burst = false;
+    int64_t time_ticks = 0;
+    bool timeout = false;
 };
 
 class UWB_API IRxStreamSource {

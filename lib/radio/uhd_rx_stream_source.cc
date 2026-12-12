@@ -49,7 +49,7 @@ struct UhdRxStreamSource::Impl {
     ::uhd::rx_streamer::sptr rx_stream;
     ::uhd::rx_metadata_t md;
     size_t channel = 0;
-    int64_t current_sample_abs = 0;
+    UhdSampleClockTracker clock;
 };
 
 bool UhdRxStreamSource::is_supported()
@@ -183,7 +183,8 @@ bool UhdRxStreamSource::open()
         // pipeline calls start_stream() only after every DSP worker is ready,
         // so the device cannot queue samples behind the barrier.
         eof_ = false;
-        impl_->current_sample_abs = 0;
+        impl_->clock = {};
+        fatal_.clear();
         return true;
     } catch (const std::exception& e) {
         UWB_LOG_ERR("uhd_pipeline",
@@ -246,16 +247,17 @@ size_t UhdRxStreamSource::read_samples(std::complex<int16_t>* dest,
     if (impl_->md.has_time_spec) {
         meta.time_spec_s = impl_->md.time_spec.get_real_secs();
     }
-    meta.overflow = impl_->md.error_code == ::uhd::rx_metadata_t::ERROR_CODE_OVERFLOW;
-    meta.is_gap =
-        (meta.overflow ||
-         impl_->md.error_code ==
-             ::uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
-    meta.gap_samples = 0;
-    meta.start_sample_abs = impl_->current_sample_abs;
-    meta.is_eof = eof_;
-
-    impl_->current_sample_abs += num_rx;
+    using MD = ::uhd::rx_metadata_t;
+    const auto& md = impl_->md;
+    meta.timeout = md.error_code == MD::ERROR_CODE_TIMEOUT;
+    meta.end_of_burst = md.end_of_burst;
+    if (!impl_->clock.update(num_rx, md.has_time_spec,
+            md.has_time_spec ? md.time_spec.to_ticks(actual_rate_) : 0,
+            md.error_code == MD::ERROR_CODE_OVERFLOW, md.out_of_sequence,
+            md.error_code == MD::ERROR_CODE_LATE_COMMAND, meta, &fatal_)) {
+        eof_ = meta.is_eof = true;
+        return 0;
+    }
     return num_rx;
 }
 

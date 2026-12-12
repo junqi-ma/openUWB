@@ -555,6 +555,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (tracing) rec.t_recv_exit_ns = rec.t_copy_done_ns = ns();
         if (is_1250)
             stream_samples += n;
+        stats_.rx_seq_errors += meta.out_of_sequence;
+        stats_.rx_timeouts += meta.timeout;
+        if (meta.error_code && !meta.overflow && !meta.timeout && !meta.out_of_sequence)
+            ++stats_.rx_other_errors;
+        if (!cfg_.timed_mode && meta.gap_samples > 0)
+            stats_.rx_lost_samples += meta.gap_samples;
         if (meta.overflow)
             ++stats_.rx_overflows;
         if (meta.is_gap || (n && meta.start_sample_abs != end)) {
@@ -675,7 +681,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             rec.start_sample_abs = meta.start_sample_abs;
             rec.gap_samples = meta.gap_samples;
             rec.error_code = meta.error_code;
-            rec.flags = meta.overflow | (meta.has_time_spec << 2) | (meta.is_gap << 3);
+            rec.flags = meta.overflow | (meta.out_of_sequence << 1) | (meta.has_time_spec << 2) | (meta.is_gap << 3);
             rec.lock_state = static_cast<uint8_t>(lock.state());
             rec.backlog = workers.backlog();
             trace.push(rec);
@@ -853,8 +859,13 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     stats_.decode_failed = ls.decode_failed;
     stats_.fcs_ok = ls.fcs_ok;
     stats_.fcs_failed = ls.fcs_failed;
-    if (is_1250 || stats_.rx_overflows != 0)
-        sink.info("RX_TRANSPORT rx_overflow=" + std::to_string(stats_.rx_overflows));
+    if (is_1250 || stats_.rx_overflows || stats_.rx_seq_errors || stats_.rx_lost_samples ||
+        stats_.rx_timeouts || stats_.rx_other_errors)
+        sink.info("RX_TRANSPORT rx_overflow=" + std::to_string(stats_.rx_overflows) +
+                  " seq_error=" + std::to_string(stats_.rx_seq_errors) +
+                  " lost_samples=" + std::to_string(stats_.rx_lost_samples) +
+                  " timeouts=" + std::to_string(stats_.rx_timeouts) +
+                  " other_errors=" + std::to_string(stats_.rx_other_errors));
     stats_.observations = ls.observations;
     stats_.stale = ls.stale_observations;
     stats_.duplicate = ls.duplicate_observations;

@@ -273,6 +273,7 @@ struct ContinuousRxStats {
     uint64_t windows_submitted = 0;
     uint64_t windows_completed = 0;
     uint64_t gaps = 0;
+    uint64_t rx_seq_errors{}, rx_lost_samples{}, rx_timeouts{}, rx_other_errors{};
     uint64_t rx_overflows = 0;
     uint64_t ring_headroom_waits = 0;
 

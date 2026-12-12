@@ -137,8 +137,7 @@ struct WindowSubmissionTracker {
             ps.seed = seed;
             ps.window_start = seed - int64_t(cur_pre_guard);
             ps.count = cfg_.acquire_window_samples;
-            ps.predicted_rel_work =
-                std::llround(cur_pre_guard * 65.0 / 48);
+            ps.predicted_rel_work = cfg_.predict_work_sample(seed - ps.window_start);
             ps.guard = cur_pre_guard;
             ps.generation = lock_.generation();
             ps.metric = metric;

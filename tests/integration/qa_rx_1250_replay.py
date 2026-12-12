@@ -39,6 +39,22 @@ def main():
             packet = json.loads(result.stdout)
             assert packet["fcs"] == 1 and packet["length"] == 127, packet
             assert bytes.fromhex(packet["hex"]) == (directory / "wire.bin").read_bytes()
+        # A tight ROI exposes omission of the 65/48 FIR delay (~11 work samples).
+        legacy = directory / "periodic_737.sc16"
+        legacy_frame = (directory / "reference_737.sc16").read_bytes()
+        with legacy.open("wb") as output:
+            for slot in range(8):
+                output.seek(4 * (200_000 + slot * 3_686_400))
+                output.write(legacy_frame)
+            output.truncate(4 * 8 * 3_686_400)
+        narrow = subprocess.run(
+            [args.live, "--replay", str(legacy), "--tone", "off", "--sync", "locked",
+             "--sync-replay", "--locked-roi", "8", "--locked-pre-guard", "1300"],
+            text=True, capture_output=True, check=True, timeout=20)
+        assert "FINAL completed=8 fcs=8/8 " in narrow.stdout, narrow.stdout
+        assert "LOCK_STATS final_state=locked" in narrow.stdout, narrow.stdout
+        assert "guard=1300 residual=0 " in narrow.stdout, narrow.stdout
+
         periodic_capture = directory / "periodic.sc16"
         period = 6_250_000
         lead = 125_000
@@ -101,6 +117,15 @@ def main():
             slot = int(re.search(r" slot=(\d+)", line)[1])
             observed = int(re.search(r" start=(\d+)", line)[1])
             assert abs(observed - (lead + slot * period + start)) <= 3, line
+        for flag, status in (("--stop-after-sfd", "SFD_ONLY"), ("--stop-after-cir", "CIR_ONLY")):
+            partial = subprocess.run(
+                [*live.args, "--sync-replay", "--lock-fcs", "off", flag, "on", "--rx-diagnostics"],
+                text=True, capture_output=True, check=True, timeout=20)
+            assert partial.stdout.count("status=" + status) == 8, partial.stdout
+            lock = next(line for line in partial.stdout.splitlines() if line.startswith("LOCK_STATS "))
+            assert "final_state=locked" in lock and kv(lock, "fcs_ok") == "0", lock
+            assert kv(lock, "fcs_failed") == "0", lock
+            assert "sfd_ok=8 lock_accepted=8 fcs_snr_valid=0" in partial.stderr, partial.stderr
         trace = directory / "async.csv"
         snapshot = subprocess.run([*live.args, "--acq-snapshot-ms", "15", "--rx-trace", str(trace)],
                                   text=True, capture_output=True, check=True, timeout=20)

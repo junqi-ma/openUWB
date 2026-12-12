@@ -22,6 +22,17 @@
 namespace openuwb {
 namespace hrp {
 
+// The 65/48 FIR delay is expressed on the interpolated grid.
+inline double rx_delay_65x(size_t taps) noexcept
+{
+    return taps ? 0.5 * double(taps - 1) : 0.0;
+}
+
+inline double rx_work_from_native_65_48(double native, double delay_65x) noexcept
+{
+    return (native * 65.0 + delay_65x) / 48.0;
+}
+
 /**
  * Independent per-slot predicted origin (0-based absolute native sample).
  *

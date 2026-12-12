@@ -43,7 +43,10 @@ public:
     double actual_rx_rate() const override { return sample_rate_; }
     bool is_eof() const override { return eof_; }
 
+    bool fatal_error(std::string* msg) const override;
+
 private:
+    std::string error_;
     std::string filepath_;
     double sample_rate_;
     bool paced_;

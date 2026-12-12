@@ -618,6 +618,21 @@ BOOST_AUTO_TEST_CASE(packet_snr_combined_fallback_and_preset)
     BOOST_REQUIRE(res.snr_valid);
     BOOST_CHECK_SMALL(std::abs(double(res.snr_db) - 10.0), 0.5);
 
+    BOOST_CHECK(res.snr_from_cir);
+
+    // A negative noise-subtracted estimate must survive CIR fallback so
+    // pooling SFD detections does not select only positive fluctuations.
+    DemodResult low;
+    low.timing = res.timing;
+    low.timing.preamble_start_sample = 512;
+    low.cir = res.cir;
+    std::vector<std::complex<float>> iq(20000, {1.0f, 0.0f});
+    std::fill_n(iq.begin(), 512, std::complex<float>{2.0f, 0.0f});
+    estimate_packet_snr(low, iq.data(), iq.size());
+    BOOST_CHECK(low.snr_from_cir);
+    BOOST_CHECK_EQUAL(low.snr_td_noise, 4.0);
+    BOOST_CHECK_EQUAL(low.snr_td_excess, -3.0);
+
     // A preset valid estimate is never overwritten.
     res.snr_db = 42.0f;
     estimate_packet_snr(res, nullptr, 0);

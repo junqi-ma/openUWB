@@ -230,6 +230,7 @@ build/release-full/apps/openuwb_rx \
 | `--autocorr-when-locked` | `scan`；`suspend` 在锁跟踪（Verify/Locked/Holdover）期间暂停自相关扫描，失锁后回看积压再扫描；`auto` 在 `--interference off` 时等同 `suspend`，否则等同 `scan`。`suspend` 与 `--interference on` 同时使用会在启动时报错退出 |
 | `--autocorr-resume-lookback` | 默认 `192000+450000=642000` 原生样点；失锁恢复时从 `max(0, valid_begin, end-N)` 重新扫描，`0` 表示从当前 `end` 开始 |
 | `--lock-fcs` | `on`；`off` 允许前导+SFD 身份用于进锁 |
+| `--rx-diagnostics` | 退出时向 `stderr` 输出锁定和 SNR 统计，默认关闭 |
 | `--stop-after-sfd` | `off`；`on` 跳过 CIR/PHR/payload 与 auto Full 重试，结果不能计作完整 FCS |
 | `--stop-after-cir` | `off`；`on` 在 SFD+独立 CIR 估计后返回，跳过 CMF/PHR/payload（Sensing 模式） |
 | `--timing-sparse` | `on`；使用 64 点稀疏三元码做 timing/SFD/fold 匹配滤波，`off` 切回稠密脉冲成形模板 |
@@ -241,6 +242,21 @@ build/release-full/apps/openuwb_rx \
 | `--sic-code` | `11`；干扰源 HRP code（9..12） |
 | `--sic-reps` | `128`；干扰源 SYNC 数；Ipatov 仅 64/128/256 |
 | `--sic-sfd` | `dw-8`（映射 `decawave`）；可选 `4z1/4z2/4z3/4z4/ieee` |
+
+提前停止解调时须加 `--lock-fcs off`，且只能开启一种提前停止模式。
+成功时包状态为 `SFD_ONLY` 或 `CIR_ONLY`，均不计入 `LOCK_STATS` 的
+`fcs_ok` 或 `fcs_failed`。回放输入须按每个复样点 4 字节对齐，读取失败或
+尾部样点不完整时程序以非零状态退出。
+
+`--rx-diagnostics` 输出的 `sfd_ok` 统计锁跟踪器收到的当前代有效定时与 SFD 观测，
+`lock_accepted` 统计其中用于建立或更新周期网格的观测。
+`SUMMARY` 和 `FINAL` 保留原有的完整帧校验通过且估计有效的逐包 dB 算术均值，
+`fcs_snr_valid` 是参与全程均值的包数。对所有 SFD 成功的解调结果，
+`sfd_td_valid` 和 `sfd_cir_fallback` 分别统计有效时域估计和 CIR 回退估计。
+`sfd_td_pooled_db` 使用 `sfd_td_windows` 个有有效噪声参考的窗口，计算
+`10 log10(Σ(Ptotal − Pnoise) / ΣPnoise)`。累加时保留负差值，不混入 CIR，
+分子或分母非正时输出 `nan`。该值仍受 SFD 检出条件和前导前方干扰影响，
+不能直接用于推断接收灵敏度。
 
 `--autocorr-when-locked` 的 `START` 输出解析后的
 `autocorr_when_locked=scan|suspend`；`LOCK_STATS` 末尾新增

@@ -247,6 +247,7 @@ hrp::rx::LockObservation build_lock_observation(
     obs.timing_ok = r.timing.ok;
     obs.sfd_ok = r.sfd.ok;
     obs.phr_ok = r.phr.ok;
+    obs.fcs_checked = r.payload.ok;
     if (cfg.lock_observation_verify_crc)
         obs.fcs_pass = r.payload.fcs_pass && verify_packet_crc(r.payload.bytes);
     else
@@ -362,9 +363,7 @@ PacketWorkerPool::PacketWorkerPool(
     : cfg_(cfg), sink_(sink), feedback_queue_(feedback_queue), tmpl_(tmpl),
       pool_(cfg.pool_capacity, std::in_place, cfg.window_capacity)
 {
-    resample_group_delay_ = cfg.resampler_taps.empty()
-        ? 0.0
-        : 0.5 * (double(cfg.resampler_taps.size()) - 1.0);
+    resample_group_delay_ = hrp::rx_delay_65x(cfg.resampler_taps.size());
 }
 
 PacketWorkerPool::~PacketWorkerPool() { stop(); }

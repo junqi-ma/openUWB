@@ -290,6 +290,8 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
         return false;
     }
 
+    if (obs.timing_ok && obs.sfd_ok)
+        ++stats_.sfd_ok;
     if (!identity_matches(obs)) {
         ++stats_.identity_rejects;
         // An identity mismatch inside a target slot is a decode failure of the
@@ -303,8 +305,9 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
                 enter_reacquire();
             }
         }
-        note_slot_outcome(slot, obs.fcs_pass ? TargetSlotOutcome::DecodeFailed
-                                             : TargetSlotOutcome::FcsFailed);
+        note_slot_outcome(slot, obs.fcs_checked && !obs.fcs_pass
+                                    ? TargetSlotOutcome::FcsFailed
+                                    : TargetSlotOutcome::DecodeFailed);
         return false;
     }
 
@@ -317,10 +320,18 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
     }
 
     const int64_t origin = obs.observed_origin;
+    const auto record_acceptance = [&] {
+        ++stats_.lock_accepted;
+        if (obs.fcs_pass)
+            ++stats_.fcs_ok;
+        else if (obs.fcs_checked)
+            ++stats_.fcs_failed;
+    };
     if (state_ == LockState::Acquire ||
         state_ == LockState::Reacquire) {
         // First identity-valid target packet (re)seeds the slot grid.
         enter_verify(origin, slot);
+        record_acceptance();
         return true;
     }
 
@@ -405,7 +416,7 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
         rec.code_index = obs.code_index;
         rec.outcome = TargetSlotOutcome::Success;
     }
-    ++stats_.fcs_ok;
+    record_acceptance();
 
     // Replace a duplicate learning entry for the same slot, then bound the
     // buffer to the most recent `period_observations`.
@@ -507,7 +518,6 @@ void PeriodicLockTracker::enter_verify(int64_t origin, uint64_t slot)
     rec.code_index = cfg_.code_index;
     rec.outcome = TargetSlotOutcome::Success;
     slots_[slot] = rec;
-    ++stats_.fcs_ok;
 }
 
 void PeriodicLockTracker::enter_locked()

@@ -111,6 +111,7 @@ struct LiveRxConfig {
     // `off` is for low-SNR work where the payload cannot be decoded at all:
     // the lock then discriminates by grid residual instead of dropping every
     // observation.  It is a lock-only switch; decoding is unaffected.
+    bool rx_diagnostics = false;
     std::string lock_fcs = "on";
     // Stop the demodulator after the SFD.  `off` (default) keeps the full
     // PHR/payload path.  `on` is the low-SNR capture-only mode: the packet is

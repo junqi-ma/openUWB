@@ -378,6 +378,10 @@ struct DemodResult {
     // a finite value.
     float snr_db = std::numeric_limits<float>::quiet_NaN();
     bool snr_valid = false;
+    bool snr_from_cir = false;
+    // Preserve signed excess power even when no per-packet dB value exists.
+    double snr_td_excess = 0.0;
+    double snr_td_noise = 0.0;
 };
 
 // ---------------------------------------------------------------------------

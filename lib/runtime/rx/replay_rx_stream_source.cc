@@ -10,6 +10,7 @@
 #include <openuwb/runtime/rx/replay_rx_stream_source.h>
 
 #include <cerrno>
+#include <system_error>
 #include <chrono>
 #include <complex>
 #include <cstddef>
@@ -42,6 +43,7 @@ ReplayRxStreamSource::~ReplayRxStreamSource()
 bool ReplayRxStreamSource::open()
 {
     close();
+    error_.clear();
     fd_ = ::open(filepath_.c_str(), O_RDONLY);
     if (fd_ < 0) {
         return false;
@@ -50,6 +52,13 @@ bool ReplayRxStreamSource::open()
     current_sample_abs_ = 0;
     start_time_ = std::chrono::steady_clock::now();
     return true;
+}
+
+bool ReplayRxStreamSource::fatal_error(std::string* msg) const
+{
+    if (msg)
+        *msg = error_;
+    return !error_.empty();
 }
 
 bool ReplayRxStreamSource::start_stream()
@@ -100,6 +109,18 @@ size_t ReplayRxStreamSource::read_samples(std::complex<int16_t>* dest,
             meta.error_code = errno;
             break;
         }
+    }
+
+    if (meta.error_code || total_bytes_read % sizeof(*dest) != 0) {
+        error_ = "SC16 replay " + filepath_ + ": ";
+        if (meta.error_code)
+            error_ += std::generic_category().message(meta.error_code);
+        else {
+            error_ += "incomplete final sample";
+            meta.error_code = EINVAL;
+        }
+        meta.is_eof = eof_ = true;
+        return 0;
     }
 
     size_t samples_read = total_bytes_read / sizeof(std::complex<int16_t>);

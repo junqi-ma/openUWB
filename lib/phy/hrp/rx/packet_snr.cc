@@ -3,11 +3,11 @@
 
 #include <openuwb/dsp/matched_filter.h>
 #include <openuwb/phy/hrp/common/frame_params.h>
+#include <openuwb/phy/hrp/rx/demod_scratch.h>
 #include <openuwb/phy/hrp/rx/demodulator.h>
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace openuwb::hrp::rx {
 namespace {
@@ -60,7 +60,11 @@ PacketSnrEstimate estimate_snr_time_domain(
         openuwb::dsp::sample_power_sum(rx + p0, sig_len)) /
         static_cast<double>(sig_len);
     if (!std::isfinite(p_noise) || !std::isfinite(p_total) ||
-        !(p_noise > 0.0) || !(p_total > p_noise))
+        !(p_noise > 0.0))
+        return out;
+    out.noise = p_noise;
+    out.excess = p_total - p_noise;
+    if (!(out.excess > 0.0))
         return out;
 
     const double snr_db = 10.0 * std::log10((p_total - p_noise) / p_noise);
@@ -76,11 +80,11 @@ PacketSnrEstimate estimate_snr_from_cir(const CirResult& cir,
 {
     PacketSnrEstimate out;
     const size_t count = cir.cir_raw_taps.size();
-    if (!cir.ok || count == 0 || cir.valid_repetitions == 0 ||
+    if (!cir.ok || count == 0 || count > kMaxTapCount || cir.valid_repetitions == 0 ||
         cir.peak_tap >= count)
         return out;
 
-    std::vector<double> power(count);
+    double power[kMaxTapCount];
     for (size_t q = 0; q < count; ++q) {
         power[q] = static_cast<double>(std::norm(cir.cir_raw_taps[q]));
         if (!std::isfinite(power[q]))
@@ -98,9 +102,10 @@ PacketSnrEstimate estimate_snr_from_cir(const CirResult& cir,
         sigma2 = sum / static_cast<double>(quiet);
     } else {
         const size_t weakest = std::min(count, std::max<size_t>(4, count / 4));
-        std::vector<double> sorted = power;
-        std::nth_element(sorted.begin(), sorted.begin() +
-                          static_cast<std::ptrdiff_t>(weakest), sorted.end());
+        double sorted[kMaxTapCount];
+        std::copy_n(power, count, sorted);
+        if (weakest < count)
+            std::nth_element(sorted, sorted + weakest, sorted + count);
         double sum = 0.0;
         for (size_t q = 0; q < weakest; ++q)
             sum += sorted[q];
@@ -143,10 +148,12 @@ void estimate_packet_snr(DemodResult& res, const std::complex<float>* rx,
 {
     if (res.snr_valid && std::isfinite(res.snr_db))
         return;
-    if (res.timing.ok) {
+    if (res.timing.ok && res.snr_td_noise == 0.0) {
         const PacketSnrEstimate td = estimate_snr_time_domain(
             rx, n, res.timing.preamble_start_sample,
             res.timing.measured_period, provider);
+        res.snr_td_noise = td.noise;
+        res.snr_td_excess = td.excess;
         if (td.valid) {
             res.snr_db = td.snr_db;
             res.snr_valid = true;
@@ -156,6 +163,7 @@ void estimate_packet_snr(DemodResult& res, const std::complex<float>* rx,
     const PacketSnrEstimate cir_snr =
         estimate_snr_from_cir(res.cir, res.timing.measured_period);
     if (cir_snr.valid) {
+        res.snr_from_cir = true;
         res.snr_db = cir_snr.snr_db;
         res.snr_valid = true;
     }

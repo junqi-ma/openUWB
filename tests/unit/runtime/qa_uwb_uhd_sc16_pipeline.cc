@@ -332,6 +332,20 @@ BOOST_AUTO_TEST_CASE(test_replay_sc16_source)
     }
 
     src.close();
+    std::ofstream(tmp_file, std::ios::binary).write("abcde", 5);
+    BOOST_REQUIRE(src.open());
+    StreamReadMeta error_meta;
+    std::string error;
+    BOOST_CHECK_EQUAL(src.read_samples(chunk_buf.data(), chunk_size, error_meta), 0u);
+    BOOST_CHECK(src.fatal_error(&error));
+    BOOST_CHECK(!error.empty());
+    BOOST_CHECK(error_meta.error_code != 0);
+    src.close();
+    std::ofstream(tmp_file, std::ios::binary).write("abcd", 4);
+    BOOST_REQUIRE(src.open());
+    BOOST_CHECK(!src.fatal_error(nullptr));
+    BOOST_CHECK_EQUAL(src.read_samples(chunk_buf.data(), chunk_size, error_meta), 1u);
+    src.close();
     std::remove(tmp_file.c_str());
 }
 

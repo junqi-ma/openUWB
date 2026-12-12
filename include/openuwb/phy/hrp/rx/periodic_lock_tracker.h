@@ -215,6 +215,7 @@ struct LockObservation {
     std::string sfd_mode;
     float quality = 0.0f;
     bool from_target_window = false;
+    bool fcs_checked = false; // distinguishes failed CRC from skipped payload
 };
 
 enum class TargetSlotOutcome : int {
@@ -276,6 +277,8 @@ struct PeriodicLockStats {
     uint64_t expired = 0;
     uint64_t not_detected = 0;
     uint64_t decode_failed = 0;
+    uint64_t sfd_ok = 0;
+    uint64_t lock_accepted = 0;
     uint64_t fcs_ok = 0;
     uint64_t fcs_failed = 0;
     uint64_t observations = 0;

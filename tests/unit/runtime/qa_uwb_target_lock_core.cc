@@ -144,6 +144,32 @@ std::vector<std::complex<float>> make_preamble_window(
 // ===========================================================================
 BOOST_AUTO_TEST_SUITE(target_lock_core)
 
+BOOST_AUTO_TEST_CASE(lock_acceptance_is_independent_of_payload_crc)
+{
+    auto cfg = make_config();
+    cfg.require_fcs = false;
+    PeriodicLockTracker lock(cfg);
+    for (unsigned i = 0; i < 4; ++i) {
+        auto obs = good_obs(lock, i, true_origin(i));
+        obs.phr_ok = obs.fcs_checked = i >= 2;
+        obs.fcs_pass = i == 3;
+        BOOST_REQUIRE(lock.apply_observation(obs));
+    }
+    BOOST_CHECK(lock.locked());
+    BOOST_CHECK_EQUAL(lock.stats().lock_accepted, 4u);
+    BOOST_CHECK_EQUAL(lock.stats().sfd_ok, 4u);
+    BOOST_CHECK_EQUAL(lock.stats().fcs_ok, 1u);
+    BOOST_CHECK_EQUAL(lock.stats().fcs_failed, 1u);
+
+    cfg.require_fcs = true;
+    PeriodicLockTracker strict(cfg);
+    auto obs = good_obs(strict, 0, true_origin(0));
+    obs.fcs_pass = false;
+    BOOST_CHECK(!strict.apply_observation(obs));
+    BOOST_CHECK_EQUAL(strict.stats().fcs_failed, 0u);
+    BOOST_CHECK_EQUAL(strict.stats().decode_failed, 1u);
+}
+
 BOOST_AUTO_TEST_CASE(live_timed_handoff_discounts_only_planned_prefix)
 {
     for (uint64_t skip : {12u, 13u, 32u}) {

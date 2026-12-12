@@ -48,6 +48,16 @@ from _common.paths import find_app  # noqa: E402
 binary = (str(Path(sys.argv[1]).resolve()) if len(sys.argv) > 1
           else str(find_app("openuwb_rx")))
 with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
+    truncated = Path(temporary) / 'truncated.sc16'
+    truncated.write_bytes(b'abcde')
+    for source, extra in [(temporary, ['--tone', 'off']), (truncated, []),
+                          (truncated, ['--tone', 'off']), (truncated, ['--mode', 'timed'])]:
+        bad = subprocess.run([binary, '--replay', str(source), *extra],
+                             capture_output=True, text=True, timeout=10)
+        assert bad.returncode == 2, bad
+        if '--mode' not in extra:
+            assert 'SOURCE_ERROR' in bad.stdout and 'source_errors=1' in bad.stdout, bad
+
     path = Path(temporary) / 'preamble_only.sc16'
     # A finite 6 ms stream with one code-10 preamble train at 1 ms.  The folded
     # frontend commits a candidate, then the missing SFD must reject the packet.
@@ -265,7 +275,16 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     # choosing a mode (unlike --tone/--fused, which treat anything but "off"
     # as on).
     # ------------------------------------------------------------------
-    for flag in ('--lock-fcs', '--stop-after-sfd'):
+    conflict = subprocess.run(
+        [binary, '--replay', str(path), '--lock-fcs', 'off',
+         '--stop-after-sfd', 'on', '--stop-after-cir', 'on'],
+        capture_output=True, text=True, timeout=10)
+    assert conflict.returncode == 2 and 'select only one' in conflict.stderr, conflict
+    for flag in ('--stop-after-sfd', '--stop-after-cir'):
+        rejected = subprocess.run([binary, '--replay', str(path), flag, 'on'],
+                                  capture_output=True, text=True, timeout=10)
+        assert rejected.returncode == 2 and '--lock-fcs off' in rejected.stderr, rejected
+    for flag in ('--lock-fcs', '--stop-after-sfd', '--stop-after-cir'):
         for bad in ('invalid', 'true', '1', 'ON', ''):
             rejected = subprocess.run(
                 [binary, '--replay', str(path), '--summary', '1', flag, bad],
@@ -440,6 +459,7 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     ov_final_line = re.search(r'^FINAL .*$', ov_run.stdout, re.M)
     assert ov_final_line is not None, ov_run.stdout
     ov_final = dict(part.split('=', 1) for part in ov_final_line.group(0).split()[1:] if '=' in part)
+    assert int(ov_final['raw_samples']) == ov_count, ov_final
     assert int(ov_final['acq_seeds']) == 10, ov_final
     assert int(ov_final['submit_attempts']) == 10, ov_final
     assert int(ov_final['admitted']) + int(ov_final['dropped_queue']) == 10, ov_final

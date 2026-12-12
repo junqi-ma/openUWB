@@ -105,7 +105,7 @@ RxBurstProcessor::RxBurstProcessor(const std::vector<float>& taps,
                                  size_t max_native_samples,
                                  PacketSicOptions sic)
     : rs_(std::in_place_type<dsp::RationalResampler65_48Core>, taps),
-      legacy_delay_(0.5 * (taps.size() - 1)), template_(tmpl),
+      legacy_delay_(hrp::rx_delay_65x(taps.size())), template_(tmpl),
       work_(std::get<dsp::RationalResampler65_48Core>(rs_).expected_output_length(max_native_samples)),
       sic_(std::move(sic)) {
     auto& resampler = std::get<dsp::RationalResampler65_48Core>(rs_);
@@ -159,7 +159,7 @@ double RxBurstProcessor::work_from_native(double n) const noexcept
 {
     if (auto* resampler = std::get_if<dsp::Resampler1250To998p4>(&rs_))
         return resampler->work_from_native(n);
-    return (n * 65 + legacy_delay_) / 48;
+    return hrp::rx_work_from_native_65_48(n, legacy_delay_);
 }
 
 double RxBurstProcessor::native_from_work(double w) const noexcept

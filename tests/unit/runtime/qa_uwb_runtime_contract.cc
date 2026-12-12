@@ -347,7 +347,15 @@ BOOST_AUTO_TEST_CASE(live_rx_geometry_bounds)
         /*locked_roi=*/256, /*resampler_taps=*/1039);
     BOOST_CHECK_GT(geom.native_span, size_t{ 0 });
     BOOST_CHECK_GT(geom.locked_roi_native, size_t{ 0 });
-    BOOST_CHECK_GT(geom.resampler_delay_native, size_t{ 0 });
+    BOOST_CHECK_EQUAL(geom.resampler_delay_native, 8u);
+    BOOST_CHECK_EQUAL(geom.locked_pre_guard_min, 1221u);
+    openuwb::runtime::rx::ContinuousRxConfig cfg;
+    cfg.resampler_taps.resize(1039);
+    BOOST_CHECK_EQUAL(cfg.predict_work_sample(48), 76);
+    cfg.resampler_taps.resize(71);
+    cfg.resampler_stage2_taps.resize(5615);
+    BOOST_CHECK_EQUAL(cfg.predict_work_sample(62500),
+                      std::llround((50000.0 + 35.0 / 5) * 624 / 625 + 2807.0 / 625));
     BOOST_CHECK_LT(geom.locked_pre_guard_min, size_t{ 8192 });
 
     BOOST_CHECK_THROW(

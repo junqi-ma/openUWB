@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <complex>
 #include <cstdint>
 #include <fstream>
@@ -37,7 +38,10 @@ public:
         f_.open(file_, std::ios::binary | std::ios::ate);
         if (!f_) return false;
         const auto bytes = f_.tellg();
-        if (bytes <= 0) return false;
+        if (bytes <= 0 || size_t(bytes) % sizeof(std::complex<int16_t>) != 0)
+            return false;
+        read_failed_ = false;
+        at_file_end_ = false;
         total_ = size_t(bytes) / sizeof(std::complex<int16_t>);
         eof_ = false;
         t0_ = timing::Clock::now();
@@ -46,6 +50,11 @@ public:
     void close() override { if (f_.is_open()) f_.close(); eof_ = true; }
     double actual_rx_rate() const override { return rate_; }
     bool is_eof() const override { return eof_; }
+    bool fatal_error(std::string* msg) const override {
+        if (!read_failed_) return false;
+        if (msg) *msg = "short read in timed SC16 replay " + file_;
+        return true;
+    }
     // The scheduler thread queues windows while the decorator's reader thread
     // assembles them, so every access to the plan is serialised.  Holding the
     // lock across the file read is deliberate: a planned window is far larger
@@ -99,6 +108,11 @@ public:
             while (remaining > 0) {
                 const size_t n = std::min(remaining, chunk.size());
                 const size_t got = read_file(pos, chunk.data(), n);
+                if (read_failed_) {
+                    meta.error_code = EIO;
+                    meta.is_eof = eof_ = true;
+                    return 0;
+                }
                 openuwb::runtime::TimedRxChunk c;
                 c.device_start = pos;
                 c.count = got;
@@ -158,7 +172,9 @@ private:
         f_.read(reinterpret_cast<char*>(dst),
                 std::streamsize(n * sizeof(std::complex<int16_t>)));
         const size_t got = size_t(f_.gcount()) / sizeof(std::complex<int16_t>);
-        if (got < n || size_t(start) + got >= total_) at_file_end_ = true;
+        // n was already clipped to the known end of the file.
+        if (got != n) read_failed_ = true;
+        if (size_t(start) + got >= total_) at_file_end_ = true;
         return got;
     }
     std::string file_;
@@ -169,6 +185,7 @@ private:
     size_t total_ = 0;
     bool eof_ = false;
     bool at_file_end_ = false;
+    bool read_failed_ = false;
     double next_issue_s_ = 0.0;
     std::vector<std::complex<int16_t>> out_buf_;
     int64_t out_start_ = 0;

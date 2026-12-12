@@ -17,6 +17,8 @@ struct WorkSampleProvider;
 // timing/CFO/SFD/CIR/PHR/payload decision.
 struct PacketSnrEstimate {
     bool valid = false;
+    double excess = 0.0;
+    double noise = 0.0;
     float snr_db = std::numeric_limits<float>::quiet_NaN();
 };
 
@@ -41,8 +43,8 @@ PacketSnrEstimate estimate_snr_from_cir(const CirResult& cir,
 
 // Fill res.snr_db / res.snr_valid if not already valid: time-domain path
 // first, CIR fallback second.  Safe to call repeatedly and at any stage
-// whose inputs (timing / cir) are ready; leaves the fields untouched when
-// neither path yields a finite value.
+// whose inputs (timing / cir) are ready; retains signed TD power for pooling
+// even when only the CIR can supply a per-packet dB value.
 void estimate_packet_snr(DemodResult& res, const std::complex<float>* rx,
                          size_t n, const WorkSampleProvider* provider = nullptr);
 

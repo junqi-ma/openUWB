@@ -76,6 +76,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--timed-live-uhd") o.timed_live_uhd=true;
         else if (key=="--timed-acquire-burst-ms") o.timed_acquire_burst_ms=cli_require_double(key, value().c_str());
         else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
+        else if (key=="--rx-diagnostics") o.rx_diagnostics = true;
         else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();
         else if (key=="--adaptive-cir-taps") {
@@ -203,6 +204,10 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("--stop-after-sfd must be on or off");
     if (o.stop_after_cir!="on" && o.stop_after_cir!="off")
         throw std::runtime_error("--stop-after-cir must be on or off");
+    if (o.lock_fcs == "on" && (o.stop_after_sfd == "on" || o.stop_after_cir == "on"))
+        throw std::runtime_error("stopping before payload decoding requires --lock-fcs off");
+    if (o.stop_after_sfd == "on" && o.stop_after_cir == "on")
+        throw std::runtime_error("select only one of --stop-after-sfd and --stop-after-cir");
     if (!(o.tone_period_ms > 0.0) || !(o.tone_training_ms > 0.0) ||
         o.tone_training_ms >= o.tone_period_ms)
         throw std::runtime_error("invalid --tone-period-ms/--tone-training-ms");

@@ -154,8 +154,7 @@ support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
         resampler_delay_native = size_t(std::ceil(
             dsp::Resampler1250To998p4::work_delay(resampler_taps, stage2_taps) * rate_ratio));
     } else if (resampler_taps != 0) {
-        resampler_delay_native = size_t(std::llround(
-            0.5 * double(resampler_taps - 1) * rate_ratio));
+        resampler_delay_native = size_t(std::ceil(hrp::rx_delay_65x(resampler_taps) / 65.0));
     }
     const size_t locked_pre_guard_min =
         locked_roi_native + resampler_delay_native + 1024;
@@ -307,6 +306,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (decorator)
             return decorator->stats();
         runtime::rx::FixedToneCancelStats z{};
+        z.source_error_reads = stats_.rx_other_errors;
         z.source_samples = uint64_t(timed ? timed->delivered_samples() : stream_samples);
         return z;
     };
@@ -709,8 +709,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             break;
 
         if (tracing) rec.t_recv_exit_ns = rec.t_copy_done_ns = ns();
-        if (is_1250)
-            stream_samples += n;
+        stream_samples += n;
         stats_.rx_seq_errors += meta.out_of_sequence;
         stats_.rx_timeouts += meta.timeout;
         if (meta.error_code && !meta.overflow && !meta.timeout && !meta.out_of_sequence)
@@ -1065,6 +1064,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     stats_.expired = ls.expired;
     stats_.not_detected = ls.not_detected;
     stats_.decode_failed = ls.decode_failed;
+    stats_.sfd_ok = ls.sfd_ok;
+    stats_.lock_accepted = ls.lock_accepted;
     stats_.fcs_ok = ls.fcs_ok;
     stats_.fcs_failed = ls.fcs_failed;
     if (live) sink.info("TIMED_LIVE late_commands=" +

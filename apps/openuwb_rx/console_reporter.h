@@ -70,6 +70,8 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     std::vector<float> batch_snr;
     double total_snr_sum = 0.0;
     uint64_t total_snr_count = 0;
+    uint64_t td_windows = 0, td_valid = 0, cir_valid = 0;
+    double td_excess = 0.0, td_noise = 0.0;
     // SIC telemetry is only maintained/printed when `--sic != off`, so the
     // historical console contract is byte-identical for the default run.
     bool sic_enabled = false;
@@ -158,10 +160,16 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
             diag ? diag->telemetry : kEmptyTelemetry;
         const bool good = r && r->status == openuwb::hrp::rx::DemodStatus::Success
             && r->payload.fcs_pass && crc_ok(r->payload.bytes);
+        const char* status = state.c_str();
+        if (state == "OK" && !good) {
+            status = "CRC_CHECK_FAILED";
+            if (r && r->sfd.ok && !r->phr.ok && !r->payload.ok)
+                status = r->cir.ok ? "CIR_ONLY" : "SFD_ONLY";
+        }
         std::ostringstream s;
         s << std::fixed << std::setprecision(3) << "PACKET id=" << id
           << " time_ms=" << seed / (native_rate_hz / 1000) << " status="
-          << (state == "OK" && !good ? "CRC_CHECK_FAILED" : state);
+          << status;
         if (!tag.empty()) s << ' ' << tag;
         if (r) s << " sync=" << r->timing.detected_peaks
                  << " sync_folded=" << r->timing.sync_peaks_folded
@@ -302,6 +310,19 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         // SUMMARY SNR statistics cover good (FCS+CRC) packets only, so
         // false alarms and noise triggers cannot skew the batch/global
         // means.  The per-packet snr_db above still reports every packet.
+        if (r && r->sfd.ok) {
+            if (r->snr_td_noise > 0.0) {
+                ++td_windows;
+                td_excess += r->snr_td_excess;
+                td_noise += r->snr_td_noise;
+            }
+            if (r->snr_valid && std::isfinite(r->snr_db)) {
+                if (r->snr_from_cir)
+                    ++cir_valid;
+                else
+                    ++td_valid;
+            }
+        }
         if (good && r && r->snr_valid && std::isfinite(r->snr_db)) {
             batch_snr.push_back(r->snr_db);
             total_snr_sum += double(r->snr_db);
@@ -309,7 +330,7 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         }
         if (r) ++demod_completed;
         full_retries += full_retry; batch_retries += full_retry;
-        if (!good) ++batch_fail[state == "OK" ? "CRC_CHECK_FAILED" : state];
+        if (!good) ++batch_fail[status];
         if (cost && sic_enabled) {
             if (cost->sic_executed) {
                 ++sic_executed;

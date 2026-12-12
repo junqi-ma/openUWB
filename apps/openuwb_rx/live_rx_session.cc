@@ -356,6 +356,21 @@ int run_live_rx(const LiveRxConfig& o)
 
     runtime::rx::ContinuousRxEngine engine(std::move(cfg));
     engine.run(report);
+    if (o.rx_diagnostics) {
+        const auto& stats = engine.stats();
+        std::cerr << "RX_DIAGNOSTICS sfd_ok=" << stats.sfd_ok
+                  << " lock_accepted=" << stats.lock_accepted
+                  << " fcs_snr_valid=" << report.total_snr_count
+                  << " sfd_td_valid=" << report.td_valid
+                  << " sfd_cir_fallback=" << report.cir_valid
+                  << " sfd_td_windows=" << report.td_windows
+                  << " sfd_td_pooled_db=";
+        if (report.td_excess > 0.0 && report.td_noise > 0.0)
+            std::cerr << 10.0 * std::log10(report.td_excess / report.td_noise);
+        else
+            std::cerr << "nan";
+        std::cerr << '\n';
+    }
 
     if (cir_udp_sink)
         cir_udp_sink->close();

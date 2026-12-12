@@ -26,6 +26,7 @@
 #pragma once
 
 #include <openuwb/support/api.h>
+#include <openuwb/phy/hrp/common/grid_math.h>
 #include <openuwb/support/result.h>
 #include <openuwb/phy/hrp/rx/acq/folded_preamble_acquirer.h>
 #include <openuwb/phy/hrp/rx/demod_config.h>
@@ -239,13 +240,16 @@ struct ContinuousRxConfig {
     /// Unified stop contract.  Either the legacy raw flag above or this token
     /// may request a stop.
     runtime::StopToken stop_token{};
-    double predicted_work_group_delay = 0.0;
+    // Optional override in interpolated samples. Derive from the FIR by default.
+    double predicted_work_group_delay = -1.0;
     int64_t predict_work_sample(int64_t native) const
     {
         if (!resampler_stage2_taps.empty())
             return std::llround(dsp::Resampler1250To998p4::work_from_native(
                 double(native), resampler_taps.size(), resampler_stage2_taps.size()));
-        return std::llround((double(native) * 65.0 + predicted_work_group_delay) / 48.0);
+        const double delay = predicted_work_group_delay >= 0.0
+            ? predicted_work_group_delay : hrp::rx_delay_65x(resampler_taps.size());
+        return std::llround(hrp::rx_work_from_native_65_48(double(native), delay));
     }
     bool assign_job_id_on_admit = false;
     bool explicit_slot_cursor = false;
@@ -298,6 +302,7 @@ struct ContinuousRxStats {
 
     uint64_t expected_slots = 0, lock_submitted = 0, lock_dropped_queue = 0;
     uint64_t expired = 0, not_detected = 0, decode_failed = 0;
+    uint64_t sfd_ok = 0, lock_accepted = 0;
     uint64_t fcs_ok = 0, fcs_failed = 0, observations = 0, stale = 0;
     uint64_t duplicate = 0, identity_rejects = 0, out_of_grid = 0;
     uint64_t queue_full = 0, residual_outliers = 0, lock_slots = 0;

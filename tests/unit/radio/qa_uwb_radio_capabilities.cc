@@ -13,6 +13,7 @@
 
 #include <openuwb/radio/uhd_rx_stream_source.h>
 #include <boost/test/unit_test.hpp>
+#include "../../../lib/radio/x420_rx_clock.h"
 
 #include <openuwb/radio/file_tx_burst_sink.h>
 #include <openuwb/radio/fake_trx_echo_backend.h>
@@ -28,6 +29,30 @@
 using namespace openuwb;
 
 BOOST_AUTO_TEST_SUITE(radio_capabilities)
+
+BOOST_AUTO_TEST_CASE(x420_burst_timestamps)
+{
+    radio::detail::X420RxClock c;
+    BOOST_CHECK_EQUAL(c.observe(1000, 0, 65536, true, false), 1000);
+    BOOST_CHECK_EQUAL(c.observe(1064, 64, 65536, true, false), 66536);
+    BOOST_CHECK_EQUAL(c.observe(1128, 128, 32, true, true), 132072);
+    BOOST_CHECK_EQUAL(c.observe(200000, 0, 1984, true, false), 200000);
+    BOOST_CHECK_EQUAL(c.observe(200000, 0, 1984, true, false), 201984);
+    c.observe(0, 0, 0, false, false);
+    BOOST_CHECK_EQUAL(c.observe(200000, 0, 1984, true, true), 200000);
+}
+
+BOOST_AUTO_TEST_CASE(x420_preserves_clock_discontinuities)
+{
+    radio::detail::X420RxClock c;
+    c.observe(1000, 0, 1984, true, false);
+    BOOST_CHECK_EQUAL(c.observe(999, 0, 1984, true, false), 999);
+    c.observe(1000, 0, 1984, true, false);
+    BOOST_CHECK_EQUAL(c.observe(5000, 0, 1984, true, false), 5000);
+    c.observe(1000, 0, 1984, true, false);
+    BOOST_CHECK_EQUAL(c.observe(2984, 0, 1984, true, false), 2984);
+    BOOST_CHECK_EQUAL(c.observe(1000, 0, 1984, true, false), 1000);
+}
 
 BOOST_AUTO_TEST_CASE(radio_device_model_detection)
 {

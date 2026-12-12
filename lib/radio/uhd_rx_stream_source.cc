@@ -11,6 +11,7 @@
 #include <openuwb/radio/timed_burst_rx_backend.h>
 #include <chrono>
 #include <openuwb/radio/uhd_rx_stream_source.h>
+#include "x420_rx_clock.h"
 #include <openuwb/support/sample_rate.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
@@ -52,6 +53,17 @@ struct UhdRxStreamSource::Impl {
     ::uhd::rx_metadata_t md;
     size_t channel = 0;
     UhdSampleClockTracker clock;
+    detail::X420RxClock burst_clock;
+    bool x420_clock = false;
+
+    int64_t sample_ticks(const ::uhd::rx_metadata_t& m, size_t count, double rate)
+    {
+        const auto raw = m.has_time_spec ? m.time_spec.to_ticks(rate) : 0;
+        if (!x420_clock) return raw;
+        return burst_clock.observe(raw, m.fragment_offset, count,
+            m.has_time_spec && !m.out_of_sequence &&
+            m.error_code == ::uhd::rx_metadata_t::ERROR_CODE_NONE, m.end_of_burst);
+    }
 };
 
 bool UhdRxStreamSource::is_supported()
@@ -186,6 +198,8 @@ bool UhdRxStreamSource::open()
         // so the device cannot queue samples behind the barrier.
         eof_ = false;
         impl_->clock = {};
+        impl_->x420_clock = caps_.model == RadioDeviceModel::X420 &&
+            support::rate_matches_strict(1250e6, actual_rate_, support::kUhdReadbackRateRelTol);
         fatal_.clear();
         return true;
     } catch (const std::exception& e) {
@@ -253,8 +267,9 @@ size_t UhdRxStreamSource::read_samples(std::complex<int16_t>* dest,
     const auto& md = impl_->md;
     meta.timeout = md.error_code == MD::ERROR_CODE_TIMEOUT;
     meta.end_of_burst = md.end_of_burst;
-    if (!impl_->clock.update(num_rx, md.has_time_spec,
-            md.has_time_spec ? md.time_spec.to_ticks(actual_rate_) : 0,
+    const auto ticks = impl_->sample_ticks(md, num_rx, actual_rate_);
+    if (impl_->x420_clock && md.has_time_spec) meta.time_spec_s = ticks / actual_rate_;
+    if (!impl_->clock.update(num_rx, md.has_time_spec, ticks,
             md.error_code == MD::ERROR_CODE_OVERFLOW, md.out_of_sequence,
             md.error_code == MD::ERROR_CODE_LATE_COMMAND, meta, &fatal_)) {
         eof_ = meta.is_eof = true;
@@ -310,7 +325,7 @@ public:
         auto count = source_.impl_->rx_stream->recv(dst,n,md,timeout,false);
         m = {};
         m.has_time_spec = md.has_time_spec;
-        if (md.has_time_spec) m.start_ticks = md.time_spec.to_ticks(actual_rx_rate());
+        m.start_ticks = source_.impl_->sample_ticks(md, count, actual_rx_rate());
         m.end_of_burst = md.end_of_burst;
         m.error_code = int(md.error_code);
         m.out_of_sequence = md.out_of_sequence;

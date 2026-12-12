@@ -20,6 +20,10 @@ class TimedUhdRxStreamSource final : public radio::IRxStreamSource {
     size_t acquisition_offset_ = 0;
     size_t read_acquisition(Sample*, size_t, radio::StreamReadMeta&);
     unsigned failures_ = 0;
+    int64_t failed_start_ = 0;
+    size_t failed_samples_ = 0;
+    uint64_t discarded_tail_samples_ = 0;
+    uint64_t invalid_chunks_ = 0, early_eobs_ = 0;
     std::string fatal_;
     int64_t now() const;
     bool issue(TimedRxRequest);
@@ -40,6 +44,9 @@ public:
     void enter_acquire();
     int64_t earliest_abs() const;
     bool queue_window(int64_t start, size_t count, uint64_t generation);
+    uint64_t invalid_chunks() const { return invalid_chunks_; }
+    uint64_t early_eobs() const { return early_eobs_; }
+    uint64_t discarded_tail_samples() const { return discarded_tail_samples_; }
     bool needs_reacquire() const { return failures_ >= 3; }
     uint64_t late_commands() const { return late_commands_; }
     TimedRxPlanStats plan_stats() const { return plan_.stats(); }

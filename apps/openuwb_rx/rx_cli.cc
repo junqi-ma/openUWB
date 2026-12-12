@@ -47,10 +47,13 @@ bool sic_ipatov_reps(size_t reps)
 LiveRxCli parse_live_rx_cli(int argc, char** argv)
 {
     LiveRxCli cli;
+    bool mode_explicit = false, sync_explicit = false;
     bool lead_explicit = false, alignment_explicit = false;
     LiveRxConfig& o = cli.config;
     for (int i=1; i<argc; ++i) {
         const std::string key=argv[i];
+        mode_explicit |= key == "--mode";
+        sync_explicit |= key == "--sync";
         lead_explicit |= key == "--timed-lead-us";
         alignment_explicit |= key == "--timed-alignment";
         if (key=="--interference" || key=="--autocorr-when-locked") o.explicit_scan = true;
@@ -142,7 +145,13 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--sic-sfd") o.sic_sfd=value();
         else throw std::runtime_error("unknown option "+key);
     }
+    // Resolve after parsing so --replay and --native-rate are order-independent.
+    if (!mode_explicit && o.native_rate_hz == 1250e6 && o.replay.empty()) {
+        o.mode = "timed";
+        o.timed_live_uhd = true;
+    }
     if (o.timed_live_uhd) {
+        if (!sync_explicit) o.sync = "locked";
         if (!lead_explicit) o.timed_lead_us = 1000;
         if (!alignment_explicit) o.timed_alignment = 16;
     }
@@ -158,8 +167,8 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("--mcr must be finite and non-negative");
     if (x420_rate) {
         if ((o.mode == "timed" && !o.timed_live_uhd) || o.sic != "off")
-            throw std::runtime_error("1250 MS/s requires --mode continuous and --sic off");
-        if (o.mode == "continuous" && !o.explicit_scan && (o.replay.empty() || o.acq_snapshot_ms > 0)) {
+            throw std::runtime_error("1250 MS/s requires --sic off and explicit --mode timed needs --timed-live-uhd without replay");
+        if (!o.explicit_scan && (o.replay.empty() || o.acq_snapshot_ms > 0)) {
             o.interference = false;
             o.autocorr_when_locked = "suspend";
         }
@@ -305,11 +314,11 @@ void validate_live_rx_config(LiveRxConfig& o)
     // Keep the canonical demod table name for the session and for the SIC
     // configuration hash.
     o.sic_sfd = sic_sfd;
-    if (o.timed_live_uhd && (o.mode != "timed" || !o.replay.empty() || !x420_rate || o.acq_snapshot_ms > 0 ||
+    if (o.timed_live_uhd && (o.tone || o.mode != "timed" || !o.replay.empty() || !x420_rate || o.acq_snapshot_ms > 0 ||
         !(o.timed_acquire_burst_ms > 0 && o.timed_acquire_burst_ms <= 50) ||
         !(o.timed_lead_us > 0 && o.timed_lead_us <= 100000) ||
         o.timed_lookahead > 16 || o.timed_alignment > 1024))
-        throw std::runtime_error("invalid experimental --timed-live-uhd configuration");
+        throw std::runtime_error("invalid --timed-live-uhd configuration (requires tone off and no continuous snapshot)");
     if (o.mode=="timed" && o.replay.empty() && !o.timed_live_uhd)
         throw std::runtime_error("--mode timed requires --replay: the device-timed "
                                  "UHD command path is not validated on hardware yet");

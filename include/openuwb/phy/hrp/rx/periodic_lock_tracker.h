@@ -403,6 +403,8 @@ public:
 
     /** Mark a plan as handed to the DSP queue. */
     void commit_plan(const TargetSlotPlan& plan);
+    // Only for successfully issued live timed windows after blind acquisition.
+    void commit_live_timed_plan(const TargetSlotPlan& plan);
 
     /** Record a terminal outcome for a slot (scheduler thread). */
     void note_slot_outcome(uint64_t slot_index, TargetSlotOutcome outcome);
@@ -528,6 +530,7 @@ private:
     uint64_t lock_slots_ = 0;
     bool lock_slots_known_ = false;
     uint64_t floor_slot_ = 0;
+    uint64_t first_live_slot_ = std::numeric_limits<uint64_t>::max();
 
     // (slot, origin) learning buffer for the least-squares period fit.
     std::vector<std::pair<uint64_t, int64_t>> learn_;

@@ -597,7 +597,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             tp.target_slot = tp.feeds_lock = true;
             tp.count = count;
             pending.push_back(tp);
-            lock.commit_plan(plan);
+            lock.commit_live_timed_plan(plan);
             ++stats_.target_slots;
         }
     };
@@ -729,10 +729,16 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             }
             if (!planned)
                 ++stats_.gaps;
-            sink.info(std::string(planned ? "RX_PLANNED_GAP" : "RX_GAP") +
-                      " sample=" + std::to_string(meta.start_sample_abs) +
-                      " error_code=" + std::to_string(meta.error_code) +
-                      " gap_samples=" + std::to_string(meta.gap_samples));
+            // RX_PLANNED_GAP is expected in timed mode; suppress it for now.
+            // sink.info(std::string(planned ? "RX_PLANNED_GAP" : "RX_GAP") +
+            //           " sample=" + std::to_string(meta.start_sample_abs) +
+            //           " error_code=" + std::to_string(meta.error_code) +
+            //           " gap_samples=" + std::to_string(meta.gap_samples));
+            if (!planned)
+                sink.info("RX_GAP" +
+                          std::string(" sample=") + std::to_string(meta.start_sample_abs) +
+                          " error_code=" + std::to_string(meta.error_code) +
+                          " gap_samples=" + std::to_string(meta.gap_samples));
             submissions.flush_pending_on_gap();
             if (meta.start_sample_abs < end ||
                 meta.start_sample_abs > INT64_MAX - static_cast<int64_t>(history_size + block)) {
@@ -1068,7 +1074,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     stats_.fcs_ok = ls.fcs_ok;
     stats_.fcs_failed = ls.fcs_failed;
     if (live) sink.info("TIMED_LIVE late_commands=" +
-                        std::to_string(live->late_commands()));
+                        std::to_string(live->late_commands()) +
+                        " discarded_tail_samples=" + std::to_string(live->discarded_tail_samples()) +
+                        " invalid_chunks=" + std::to_string(live->invalid_chunks()) +
+                        " early_eobs=" + std::to_string(live->early_eobs()));
     if (is_1250 || stats_.rx_overflows || stats_.rx_seq_errors || stats_.rx_lost_samples ||
         stats_.rx_timeouts || stats_.rx_other_errors)
         sink.info("RX_TRANSPORT rx_overflow=" + std::to_string(stats_.rx_overflows) +

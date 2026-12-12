@@ -130,7 +130,10 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     assert int(fields['overflows']) == 0, plan.group(0)
     assert int(fields['device_time_jumps']) == 0, plan.group(0)
     assert int(fields['alignment_expanded_samples']) >= 0, plan.group(0)
-    assert re.search(r'^RX_PLANNED_GAP ', timed.stdout, re.M), timed.stdout
+    assert int(fields['planned_gaps']) >= 1, plan.group(0)
+    # RX_PLANNED_GAP logging is temporarily disabled (planned gaps remain
+    # accounted in TIMED_PLAN above); unexpected RX_GAP must still not appear.
+    assert re.search(r'^RX_PLANNED_GAP ', timed.stdout, re.M) is None, timed.stdout
     assert re.search(r'^RX_GAP ', timed.stdout, re.M) is None, timed.stdout
 
     # The device-timed UHD path is not validated on hardware: it must fail

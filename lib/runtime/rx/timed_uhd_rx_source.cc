@@ -28,11 +28,12 @@ bool TimedUhdRxStreamSource::open()
     const size_t a = plan_.config().alignment;
     acquisition_.resize((acquire_count_+a-1)/a*a);
     acquisition_offset_ = acquisition_.size();
-    late_commands_ = 0;
+    invalid_chunks_ = early_eobs_ = late_commands_ = 0;
     closed_ = false;
     locked_ = false;
     epoch_ = -1;
     end_ = failures_ = 0;
+    failed_samples_ = discarded_tail_samples_ = 0;
     fatal_.clear();
     plan_.reset();
     issued_.clear();
@@ -96,6 +97,7 @@ void TimedUhdRxStreamSource::enter_timed_locked()
         throw std::runtime_error("cannot transition to timed RX");
     current_ = {};
     offset_ = 0;
+    failed_samples_ = 0;
     locked_ = true;
     failures_ = 0;
 }
@@ -186,14 +188,30 @@ size_t TimedUhdRxStreamSource::read(Sample* dst,size_t max,radio::StreamReadMeta
             throw std::runtime_error("no scheduled burst");
         const auto spec = issued_.front();
         int64_t expected = spec.device_start;
+        // UHD can report a sequence error before delivering the remainder
+        // of that burst. Only discard timestamps inside the failed command,
+        // bounded by one burst even on a repeating hardware clock.
+        const size_t tail_limit = failed_samples_;
+        size_t tail_budget = tail_limit;
+        failed_samples_ = 0;
         while (!plan_.take_assembled(current_)) {
             radio::TimedBurstChunkMeta md;
             auto n = backend_->recv_chunk(scratch_.data(),scratch_.size(),0.25,md);
             const bool bad = md.overflow || md.out_of_sequence || md.late_command || md.timeout;
             if (n > scratch_.size() || (!bad && md.error_code))
                 throw std::runtime_error("invalid timed RX metadata");
+            if (tail_budget && !bad && n && n <= tail_budget && md.has_time_spec &&
+                md.start_ticks >= failed_start_ && md.start_ticks < spec.device_start &&
+                uint64_t(md.start_ticks - failed_start_) <= tail_limit - n &&
+                n <= uint64_t(spec.device_start - md.start_ticks)) {
+                discarded_tail_samples_ += n;
+                tail_budget = md.end_of_burst ? 0 : tail_budget - n;
+                continue;
+            }
+            tail_budget = 0;
             if (!bad && (!n || !md.has_time_spec || md.start_ticks != expected ||
                           n > spec.device_samples-size_t(expected-spec.device_start))) {
+                ++invalid_chunks_;
                 plan_.flush_partial();
                 continue;
             }
@@ -209,10 +227,17 @@ size_t TimedUhdRxStreamSource::read(Sample* dst,size_t max,radio::StreamReadMeta
             if (bad) {
                 m.error_code = md.error_code;
                 m.timeout = md.timeout;
+                if (md.out_of_sequence && !md.end_of_burst) {
+                    failed_start_ = spec.device_start;
+                    failed_samples_ = spec.device_samples;
+                }
                 m.out_of_sequence = md.out_of_sequence;
                 m.overflow = md.overflow;
             }
-            if (md.end_of_burst && !plan_.assembled_ready()) plan_.flush_partial();
+            if (md.end_of_burst && !plan_.assembled_ready()) {
+                ++early_eobs_;
+                plan_.flush_partial();
+            }
         }
         issued_.pop_front();
         if (current_.terminal != TimedRxTerminal::Complete || current_.received != spec.device_samples) {

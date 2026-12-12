@@ -99,6 +99,15 @@ def main():
             window = int(re.search(r" win=(\d+)", line)[1])
             assert all(not (pos <= window < pos+n) for pos, n in idle), line
             assert abs(int(re.search(r" residual=(-?\d+)", line)[1])) <= 2, line
+        # --sync-replay without a file prevents opening hardware even if mode
+        # selection regresses. Only continuous RX accepts locked window tone.
+        for mode, error in (([], "not supported with --mode timed"),
+                            (["--mode", "timed", "--timed-live-uhd"], "not supported with --mode timed"),
+                            (["--mode", "continuous"], "--sync-replay requires --replay")):
+            probe = subprocess.run(
+                [args.live, *mode, "--sync-replay", "--tone-when-locked", "window",
+                 "--native-rate", "1250000000"], text=True, capture_output=True, timeout=10)
+            assert probe.returncode != 0 and error in probe.stderr, probe
         no_replay = subprocess.run([args.live, "--mode", "timed"],
                                    text=True, capture_output=True, timeout=10)
         assert no_replay.returncode != 0 and "STREAM_STARTED" not in no_replay.stdout

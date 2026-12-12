@@ -110,6 +110,7 @@ void PeriodicLockTracker::reset_acquire(bool new_generation)
     lock_slots_ = 0;
     lock_slots_known_ = false;
     floor_slot_ = 0;
+    first_live_slot_ = std::numeric_limits<uint64_t>::max();
     learn_.clear();
     slots_.clear();
     has_last_plan_ = false;
@@ -200,6 +201,15 @@ void PeriodicLockTracker::commit_plan(const TargetSlotPlan& plan)
     ++stats_.submitted;
     slots_[plan.slot_index].outcome = TargetSlotOutcome::Submitted;
     prune_slots();
+}
+
+void PeriodicLockTracker::commit_live_timed_plan(const TargetSlotPlan& plan)
+{
+    if (!scheduled() || plan.generation != generation_)
+        return;
+    commit_plan(plan);
+    if (first_live_slot_ == std::numeric_limits<uint64_t>::max())
+        first_live_slot_ = plan.slot_index;
 }
 
 void PeriodicLockTracker::prune_slots()
@@ -322,8 +332,26 @@ bool PeriodicLockTracker::apply_observation(const LockObservation& obs)
         const uint64_t gap = slot > last_valid_slot_
                                  ? slot - last_valid_slot_
                                  : last_valid_slot_ - slot;
-        if (gap > allowed_gap) {
+        // During the live handoff the radio cannot observe slots before the
+        // first issued command. Discount only that prefix, never a later gap.
+        // Keep the actual anchor intact for the residual and period fit.
+        const bool issued_live = first_live_slot_ != std::numeric_limits<uint64_t>::max() &&
+            obs.from_target_window && obs.slot_index == slot && slot >= first_live_slot_ &&
+            it != slots_.end() && it->second.outcome == TargetSlotOutcome::Submitted;
+        const bool handoff = issued_live && last_valid_slot_ < first_live_slot_ &&
+            slot - first_live_slot_ < allowed_gap;
+        if (gap > allowed_gap && !handoff) {
             ++stats_.out_of_grid;
+            // A rejected future window cannot advance the anchor. Bound the
+            // time spent predicting from a frozen model, ignoring old feedback.
+            if (issued_live && slot > last_valid_slot_) {
+                it->second.observed = true;
+                if (++consecutive_misses_ >= cfg_.reacquire_miss_count)
+                    enter_reacquire();
+                else if (state_ == LockState::Locked &&
+                         consecutive_misses_ >= cfg_.holdover_miss_count)
+                    enter_holdover();
+            }
             return false;
         }
     }
@@ -468,6 +496,7 @@ void PeriodicLockTracker::enter_verify(int64_t origin, uint64_t slot)
     lock_slots_ = 0;
     lock_slots_known_ = false;
     floor_slot_ = 0;
+    first_live_slot_ = std::numeric_limits<uint64_t>::max();
     learn_.clear();
     learn_.emplace_back(slot, origin);
     slots_.clear();

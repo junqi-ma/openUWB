@@ -19,13 +19,16 @@ gr-uwb/build-native-only/apps/uwb_dw3000_live \
   --replay /path/to/capture.sc16 --workers 4 --sync locked --period-ms 5
 ```
 
-省略 `--replay` 会连接 X410；SC16 输入须为 737.28 MS/s。C++ 程序默认
+`openuwb_rx` 在 737.28 MS/s 下默认
 `--mode continuous --sync acquire --fused on --cir full --ondemand auto`。
 整数 chip 网格准入门限约 6.468 ppm，可用 `--fused-gate-ppm` 收紧，拒绝时按包
 Full→Bypass；PACKET 的 `grid_reject` / `st_fused` 用于观察实际分支。
-单音默认开启；周期默认 5 ms，可用 `--period-ms` 改为实际发包周期。
+737.28 MS/s 单音默认开启；周期默认 5 ms，可用 `--period-ms` 改为实际发包周期。
 
-`--mode timed` 仅支持 replay，且关闭单音消除；真实 UHD 定时 RX 尚未实现。
+X420 使用 `--native-rate 1250000000` 实时接收时，省略 `--mode` 默认走分支 B，
+等效于 `--mode timed --timed-live-uhd --sync locked`。先用 15 ms 短突发盲捕，
+锁定后按 `--period-ms` 定时开窗，默认关闭单音、干扰监测和锁定后的持续扫描。
+分支 A 需显式指定 `--mode continuous`。文件回放默认 continuous，1250 MS/s 不支持 timed 回放。
 安装程序可通过 `--res-dir DIR` 指定 taps/template；详见上面的构建使用说明。
 `--taps quality|eq32|realtime|eq16` 默认 `eq16`；安装包含全部四套系数文件。
 

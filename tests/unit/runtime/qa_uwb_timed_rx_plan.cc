@@ -403,6 +403,7 @@ class FakeTimedBurstRxBackend final : public openuwb::radio::ITimedBurstRxBacken
 public:
     int64_t ticks = 1000000;
     int starts = 0;
+    bool sequence_error = false;
     bool late = false, overflow = false, timeout = false, gap = false;
     bool open() override { return true; }
     void close() override {}
@@ -430,6 +431,14 @@ public:
                       openuwb::radio::TimedBurstChunkMeta& md) override {
         BOOST_REQUIRE(!commands.empty());
         auto& cmd = commands.front();
+        if (sequence_error) {
+            sequence_error = false;
+            md.out_of_sequence = true;
+            md.error_code = 8;
+            cmd.first += 8;
+            cmd.second -= 8;
+            return 0;
+        }
         md.late_command = late;
         md.overflow = overflow;
         md.timeout = timeout;
@@ -478,6 +487,19 @@ BOOST_AUTO_TEST_CASE(finite_bursts_recover)
         BOOST_CHECK(!m.is_gap && m.end_of_burst);
         start += 5000;
     }
+    // An error leaves the tail of the first burst queued ahead of the next.
+    BOOST_REQUIRE(src.queue_window(start,100,1));
+    BOOST_REQUIRE(src.queue_window(start+5000,100,1));
+    fake->sequence_error = true;
+    BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),128,m),0);
+    BOOST_CHECK(m.out_of_sequence && m.is_gap);
+    BOOST_REQUIRE_EQUAL(src.read_samples(iq.data(),128,m),104);
+    BOOST_CHECK_EQUAL(m.start_sample_abs,start+5000-3);
+    BOOST_CHECK_EQUAL(src.discarded_tail_samples(),96);
+    BOOST_CHECK(!src.needs_reacquire());
+    for (int i=0; i<104; ++i)
+        BOOST_CHECK_EQUAL(iq[i].real(),(m.time_ticks+i)%30000);
+    start += 10000;
     fake->late = true;
     BOOST_REQUIRE(src.queue_window(start,100,1));
     BOOST_CHECK_EQUAL(src.read_samples(iq.data(),128,m),0);

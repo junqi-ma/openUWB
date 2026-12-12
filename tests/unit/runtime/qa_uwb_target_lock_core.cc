@@ -144,6 +144,59 @@ std::vector<std::complex<float>> make_preamble_window(
 // ===========================================================================
 BOOST_AUTO_TEST_SUITE(target_lock_core)
 
+BOOST_AUTO_TEST_CASE(live_timed_handoff_discounts_only_planned_prefix)
+{
+    for (uint64_t skip : {12u, 13u, 32u}) {
+        auto cfg = make_config();
+        cfg.sample_rate = 1250e6;
+        PeriodicLockTracker lock(cfg);
+        for (uint64_t k = 0; k < 3; ++k)
+            feed(lock, good_obs(lock, k, 1000000 + k * 6249994));
+        BOOST_REQUIRE(lock.locked());
+        const auto first = 2 + skip;
+        TargetSlotPlan plan;
+        BOOST_REQUIRE(lock.next_plan(lock.predicted(first) - 100000, plan));
+        BOOST_REQUIRE_EQUAL(plan.slot_index, first);
+        auto obs = good_obs(lock, first, lock.predicted(first));
+        BOOST_CHECK(!lock.apply_observation(obs));
+        lock.commit_live_timed_plan(plan);
+        // A clean first window is accepted, but neither an unissued
+        // neighbor nor an acquisition observation may use the exception.
+        auto clean = lock;
+        BOOST_CHECK(!clean.apply_observation(good_obs(clean, first+1, clean.predicted(first+1))));
+        auto blind = obs;
+        blind.from_target_window = false;
+        BOOST_CHECK(!clean.apply_observation(blind));
+        BOOST_REQUIRE(clean.apply_observation(obs));
+        BOOST_CHECK_EQUAL(clean.last_valid_origin(), obs.observed_origin);
+        BOOST_CHECK(!clean.apply_observation(obs));
+        auto bad = obs;
+        bad.schedule_generation++;
+        BOOST_CHECK(!lock.apply_observation(bad));
+        bad = obs;
+        bad.observed_origin += 513;
+        BOOST_CHECK(!lock.apply_observation(bad));
+        bad = obs;
+        bad.code_index = 9;
+        BOOST_CHECK(!lock.apply_observation(bad));
+        bad = obs;
+        bad.fcs_pass = false;
+        BOOST_CHECK(!lock.apply_observation(bad));
+        // The next issued window can still bridge a failed first command.
+        BOOST_REQUIRE(lock.next_plan(plan.window_end, plan));
+        lock.commit_live_timed_plan(plan);
+        BOOST_REQUIRE(lock.apply_observation(good_obs(lock, first + 1, lock.predicted(first + 1))));
+        BOOST_CHECK_EQUAL(lock.last_valid_origin(), lock.predicted(first + 1));
+        BOOST_CHECK_EQUAL(lock.stats().out_of_grid, 1u);
+        for (uint64_t k = first + 12; k < first + 20; ++k) {
+            BOOST_REQUIRE(lock.next_plan(lock.predicted(k) - 100000, plan));
+            lock.commit_live_timed_plan(plan);
+            BOOST_CHECK(!lock.apply_observation(good_obs(lock, k, lock.predicted(k))));
+        }
+        BOOST_CHECK(lock.state() == LockState::Reacquire);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(non_integer_period_learns_and_does_not_drift)
 {
     auto cfg = make_config();

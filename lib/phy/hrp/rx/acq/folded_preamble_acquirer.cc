@@ -38,8 +38,6 @@ namespace hrp {
 namespace rx {
 namespace {
 
-constexpr size_t kN = FoldedPreambleAcquirer::kSymLen;      // 750
-constexpr size_t kN2 = 2 * kN;                                // 1500
 constexpr size_t kProbeGroups = 4;                            // G_probe
 constexpr double kProbeParThr = 3.5;                          // backtrack gate
 constexpr size_t kBackStepSymbols = 16;
@@ -48,13 +46,13 @@ constexpr size_t kBgGuard = 4;                                // skip peak_tau +
 
 // llround(symbols * P_nat), the same rounding used for every fold start so the
 // group grid never drifts from the sample grid.
-inline int64_t sym_span(double symbols)
+inline int64_t sym_span(double symbols, double period)
 {
-    return static_cast<int64_t>(std::llround(symbols * FoldedPreambleAcquirer::kExactPeriod));
+    return static_cast<int64_t>(std::llround(symbols * period));
 }
 
 // ---------------------------------------------------------------------------
-// Fold: add one 750-sample symbol at native index `src` into the float
+// Fold: add one native symbol at native index `src` into the float
 // accumulators.  int16 -> float keeps the metric scale-free (PAR is a ratio);
 // the four coherent symbols sum to at most 4*32767 < 2^24, so the float
 // accumulation is exact and the AVX2 and scalar folds agree bit for bit.
@@ -110,40 +108,42 @@ inline void fold_run(const std::complex<int16_t>* src, size_t n,
     fold_run_scalar(src, n, fre, fim);
 }
 
-// Fold K_coh symbols of group `g` starting at win_start into fre/fim[0,750),
+// Fold K_coh symbols of group `g` starting at win_start into the first half of fre/fim,
 // then mirror to the upper half (memcpy, no modulo anywhere downstream).  The
 // lower half is cleared first: one group is one coherent fold, and the caller
 // accumulates the squared magnitude non-coherently across groups.
 void fold_group(const std::complex<int16_t>* ring, size_t ring_size, size_t mask,
-                int64_t win_start, size_t g, size_t k_coh, bool use_avx,
+                int64_t win_start, size_t g, size_t k_coh, size_t cycle_len,
+                double symbol_period, bool use_avx,
                 float* fre, float* fim)
 {
-    std::memset(fre, 0, kN * sizeof(float));
-    std::memset(fim, 0, kN * sizeof(float));
+    std::memset(fre, 0, cycle_len * sizeof(float));
+    std::memset(fim, 0, cycle_len * sizeof(float));
     for (size_t k = 0; k < k_coh; ++k) {
-        const int64_t st = win_start + sym_span(static_cast<double>(g * k_coh + k));
+        const int64_t st = win_start +
+            sym_span(static_cast<double>(g * k_coh + k), symbol_period);
         const size_t p0 = static_cast<size_t>(st) & mask;
-        if (ring_size >= kN) {
+        if (ring_size >= cycle_len) {
             size_t n1 = ring_size - p0;
-            if (n1 > kN) n1 = kN;
+            if (n1 > cycle_len) n1 = cycle_len;
             fold_run(ring + p0, n1, fre, fim, use_avx);
-            if (n1 < kN) fold_run(ring, kN - n1, fre + n1, fim + n1, use_avx);
+            if (n1 < cycle_len) fold_run(ring, cycle_len - n1, fre + n1, fim + n1, use_avx);
         } else {
-            for (size_t i = 0; i < kN; ++i) {
+            for (size_t i = 0; i < cycle_len; ++i) {
                 const auto v = ring[(p0 + i) & mask];
                 fre[i] += static_cast<float>(v.real());
                 fim[i] += static_cast<float>(v.imag());
             }
         }
     }
-    std::memcpy(fre + kN, fre, kN * sizeof(float));
-    std::memcpy(fim + kN, fim, kN * sizeof(float));
+    std::memcpy(fre + cycle_len, fre, cycle_len * sizeof(float));
+    std::memcpy(fim + cycle_len, fim, cycle_len * sizeof(float));
 }
 
 // ---------------------------------------------------------------------------
-// Sparse cyclic correlation over all 750 lags, add/sub only:
+// Sparse cyclic correlation over all native cycle lags, add/sub only:
 //   acc[t] += | sum_{+off} f[t+off] - sum_{-off} f[t+off] |^2
-// The doubled fold buffer makes t+off < 1500 always addressable.
+// The doubled fold buffer keeps every t+off addressable.
 //
 // The 64 taps are split over four independent accumulators per component.  The
 // sum is the same 64 terms in the same order for the AVX2 and the scalar path
@@ -206,11 +206,11 @@ inline float combine4(const float* a)
 
 void correlate_scalar(const float* fre, const float* fim,
                       const uint16_t* pos, size_t npos,
-                      const uint16_t* neg, size_t nneg, float* acc)
+                      const uint16_t* neg, size_t nneg, size_t cycle_len, float* acc)
 {
     float sr[4];
     float si[4];
-    for (size_t t = 0; t < kN; ++t) {
+    for (size_t t = 0; t < cycle_len; ++t) {
         sparse_sum(fre, fim, t, pos, npos, neg, nneg, sr, si);
         const float re = combine4(sr);
         const float im = combine4(si);
@@ -283,7 +283,7 @@ inline void correlate_avx2_block8(const float* fre, const float* fim,
 
 void correlate_avx2(const float* fre, const float* fim,
                     const uint16_t* pos, size_t npos,
-                    const uint16_t* neg, size_t nneg, float* acc)
+                    const uint16_t* neg, size_t nneg, size_t cycle_len, float* acc)
 {
     constexpr size_t kLane = 8;
     constexpr size_t kLane2 = 2 * kLane;
@@ -291,7 +291,7 @@ void correlate_avx2(const float* fre, const float* fim,
     // halve the outer-loop/address bookkeeping.  Each lane keeps the identical
     // 4-partial accumulation order, so this is numerically the same kernel.
     size_t t = 0;
-    for (; t + kLane2 <= kN; t += kLane2) {
+    for (; t + kLane2 <= cycle_len; t += kLane2) {
         const float* fre0 = fre + t;
         const float* fim0 = fim + t;
         const float* fre1 = fre0 + kLane;
@@ -385,12 +385,12 @@ void correlate_avx2(const float* fre, const float* fim,
         p = _mm256_fmadd_ps(re, re, p);
         _mm256_storeu_ps(acc + t + kLane, p);
     }
-    for (; t + kLane <= kN; t += kLane)
+    for (; t + kLane <= cycle_len; t += kLane)
         correlate_avx2_block8(fre, fim, pos, npos, neg, nneg, acc, t);
-    // 750 = 46*16 + 8 + 6: same arithmetic as the vector body.
+    // Keep the tail arithmetic consistent with the vector body.
     float sr[4];
     float si[4];
-    for (; t < kN; ++t) {
+    for (; t < cycle_len; ++t) {
         sparse_sum(fre, fim, t, pos, npos, neg, nneg, sr, si);
         const float re = combine4(sr);
         const float im = combine4(si);
@@ -401,18 +401,18 @@ void correlate_avx2(const float* fre, const float* fim,
 
 inline void correlate_sparse(const float* fre, const float* fim,
                              const uint16_t* pos, size_t npos,
-                             const uint16_t* neg, size_t nneg, bool use_avx,
+                             const uint16_t* neg, size_t nneg, size_t cycle_len, bool use_avx,
                              float* acc)
 {
 #if UWB_SIMD_HAVE_AVX2
     if (use_avx) {
-        correlate_avx2(fre, fim, pos, npos, neg, nneg, acc);
+        correlate_avx2(fre, fim, pos, npos, neg, nneg, cycle_len, acc);
         return;
     }
 #else
     (void)use_avx;
 #endif
-    correlate_scalar(fre, fim, pos, npos, neg, nneg, acc);
+    correlate_scalar(fre, fim, pos, npos, neg, nneg, cycle_len, acc);
 }
 
 // Single-lag correlation (backtrack probe: a few dozen lags per candidate).
@@ -433,12 +433,12 @@ inline void xcorr_lag(const float* fre, const float* fim,
     }
 }
 
-void power_stats(const float* acc, double& peak, double& mean, int64_t& tau)
+void power_stats(const float* acc, size_t cycle_len, double& peak, double& mean, int64_t& tau)
 {
     double sum = 0.0;
     double mx = 0.0;
     int64_t arg = 0;
-    for (size_t t = 0; t < kN; ++t) {
+    for (size_t t = 0; t < cycle_len; ++t) {
         const double v = static_cast<double>(acc[t]);
         sum += v;
         if (v > mx) {
@@ -447,7 +447,7 @@ void power_stats(const float* acc, double& peak, double& mean, int64_t& tau)
         }
     }
     peak = mx;
-    mean = sum / static_cast<double>(kN);
+    mean = sum / static_cast<double>(cycle_len);
     tau = arg;
 }
 
@@ -553,7 +553,18 @@ void FoldedPreambleAcquirer::configure(const PreambleXcorrConfig& cfg)
         throw std::invalid_argument("preamble xcorr: holdoff_len must be >= 0");
     }
 
+    if (cfg.native_rate_hz != 737.28e6 && cfg.native_rate_hz != 1250e6 &&
+        cfg.native_rate_hz != 491.52e6) {
+        throw std::invalid_argument("preamble xcorr: unsupported native rate");
+    }
     cfg_ = cfg;
+    const double ratio = cfg.native_rate_hz == 737.28e6
+        ? 48.0 / 65.0 : cfg.native_rate_hz / 998.4e6;
+    symbol_period_ = cfg.native_rate_hz == 737.28e6
+        ? kExactPeriod : 1016.0 * ratio;
+    cycle_len_ = static_cast<size_t>(std::llround(symbol_period_));
+    if (cfg.native_rate_hz != 737.28e6)
+        cfg_.holdoff_len = std::llround(cfg.holdoff_len * (cfg.native_rate_hz / 737.28e6));
     if (cfg_.hop_symbols == 0) {
         // Automatic step: half the preamble, bounded by the fold length and
         // the 128-symbol scan grid (§4.1).
@@ -583,9 +594,10 @@ void FoldedPreambleAcquirer::configure(const PreambleXcorrConfig& cfg)
                     "preamble xcorr: Ipatov template exceeds 64 non-zero chips");
             }
             const int64_t off =
-                static_cast<int64_t>(std::llround(8.0 * static_cast<double>(c) *
-                                                 48.0 / 65.0)) %
-                static_cast<int64_t>(kN);
+                static_cast<int64_t>(std::llround(cfg.native_rate_hz == 737.28e6
+                    ? 8.0 * static_cast<double>(c) * 48.0 / 65.0
+                    : 8.0 * static_cast<double>(c) * ratio)) %
+                static_cast<int64_t>(cycle_len_);
             if (chip > 0) {
                 pos_taps_[ci][np++] = static_cast<uint16_t>(off);
             } else {
@@ -600,17 +612,17 @@ void FoldedPreambleAcquirer::configure(const PreambleXcorrConfig& cfg)
     }
 
     // One-time working storage.  Nothing below allocates again.
-    fold_re_.assign(kN2, 0.0f);
-    fold_im_.assign(kN2, 0.0f);
-    acc_power_.assign(kN, 0.0f);
-    probe_re_.assign(kN2, 0.0f);
-    probe_im_.assign(kN2, 0.0f);
-    scratch_power_.assign(kN, 0.0f);
+    fold_re_.assign(2 * cycle_len_, 0.0f);
+    fold_im_.assign(2 * cycle_len_, 0.0f);
+    acc_power_.assign(cycle_len_, 0.0f);
+    probe_re_.assign(2 * cycle_len_, 0.0f);
+    probe_im_.assign(2 * cycle_len_, 0.0f);
+    scratch_power_.assign(cycle_len_, 0.0f);
 
-    hop_samples_ = sym_span(static_cast<double>(cfg_.hop_symbols));
+    hop_samples_ = sym_span(static_cast<double>(cfg_.hop_symbols), symbol_period_);
     required_samples_ =
-        sym_span(static_cast<double>(cfg_.g_full * cfg_.k_coh - 1)) +
-        static_cast<int64_t>(kN) + static_cast<int64_t>(kN);
+        sym_span(static_cast<double>(cfg_.g_full * cfg_.k_coh - 1), symbol_period_) +
+        static_cast<int64_t>(cycle_len_) + static_cast<int64_t>(cycle_len_);
     use_avx_ = !cfg_.force_scalar && avx2_available();
 
     reset(0);
@@ -644,18 +656,18 @@ double FoldedPreambleAcquirer::probe_par(const std::complex<int16_t>* ring,
                                            bool use_avx)
 {
     std::array<size_t, 3> sig{};
-    sig[0] = static_cast<size_t>((peak_tau + static_cast<int64_t>(kN) - 1) %
-                                static_cast<int64_t>(kN));
+    sig[0] = static_cast<size_t>((peak_tau + static_cast<int64_t>(cycle_len_) - 1) %
+                                static_cast<int64_t>(cycle_len_));
     sig[1] = static_cast<size_t>(peak_tau);
-    sig[2] = static_cast<size_t>((peak_tau + 1) % static_cast<int64_t>(kN));
+    sig[2] = static_cast<size_t>((peak_tau + 1) % static_cast<int64_t>(cycle_len_));
 
     // Uniformly spread background lags, skipping peak_tau +- 4.
     std::array<size_t, kBgLags> bg{};
     size_t n_bg = 0;
     for (size_t i = 0; i < kBgLags; ++i) {
-        const size_t lag = (i * kN) / kBgLags;
-        size_t d = (lag + kN - static_cast<size_t>(peak_tau)) % kN;
-        if (d > kN / 2) d = kN - d;
+        const size_t lag = (i * cycle_len_) / kBgLags;
+        size_t d = (lag + cycle_len_ - static_cast<size_t>(peak_tau)) % cycle_len_;
+        if (d > cycle_len_ / 2) d = cycle_len_ - d;
         if (d <= kBgGuard) continue;
         bg[n_bg++] = lag;
     }
@@ -663,7 +675,7 @@ double FoldedPreambleAcquirer::probe_par(const std::complex<int16_t>* ring,
     std::array<float, 3> psig{};
     std::array<float, kBgLags> pbg{};
     for (size_t g = 0; g < kProbeGroups; ++g) {
-        fold_group(ring, ring_size, mask, cand_pos, g, cfg_.k_coh, use_avx,
+        fold_group(ring, ring_size, mask, cand_pos, g, cfg_.k_coh, cycle_len_, symbol_period_, use_avx,
                    probe_re_.data(), probe_im_.data());
         for (size_t j = 0; j < sig.size(); ++j) {
             float re = 0.0f;
@@ -694,7 +706,7 @@ double FoldedPreambleAcquirer::probe_par(const std::complex<int16_t>* ring,
 
 // ---------------------------------------------------------------------------
 // Single-group PAR of the current fold (fold_re_/fold_im_) for every HRP
-// template.  Cost is one 750-lag sparse correlation per code and only runs on
+// template.  Cost is one cyclic sparse correlation per code and only runs on
 // Stage-2 confirmations; scratch_power_ is preallocated in configure().
 // ---------------------------------------------------------------------------
 void FoldedPreambleAcquirer::code_group_pars(double* out_par, bool use_avx)
@@ -703,11 +715,11 @@ void FoldedPreambleAcquirer::code_group_pars(double* out_par, bool use_avx)
         std::fill(scratch_power_.begin(), scratch_power_.end(), 0.0f);
         correlate_sparse(fold_re_.data(), fold_im_.data(),
                          pos_taps_[c].data(), n_pos_[c], neg_taps_[c].data(),
-                         n_neg_[c], use_avx, scratch_power_.data());
+                         n_neg_[c], cycle_len_, use_avx, scratch_power_.data());
         double peak = 0.0;
         double mean = 0.0;
         int64_t tau = 0;
-        power_stats(scratch_power_.data(), peak, mean, tau);
+        power_stats(scratch_power_.data(), cycle_len_, peak, mean, tau);
         out_par[c] = par_of(peak, mean);
     }
 }
@@ -744,18 +756,18 @@ int64_t FoldedPreambleAcquirer::scan(
     std::fill(acc_power_.begin(), acc_power_.end(), 0.0f);
     ++stats_.windows_scanned;
     for (size_t g = 0; g < cfg_.g_fast; ++g) {
-        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, use_avx_,
+        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, cycle_len_, symbol_period_, use_avx_,
                    fold_re_.data(), fold_im_.data());
         correlate_sparse(fold_re_.data(), fold_im_.data(),
                          pos_taps_[target_code_].data(), n_pos_[target_code_],
                          neg_taps_[target_code_].data(), n_neg_[target_code_],
-                         use_avx_, acc_power_.data());
+                         cycle_len_, use_avx_, acc_power_.data());
     }
 
     double peak = 0.0;
     double mean = 0.0;
     int64_t tau = 0;
-    power_stats(acc_power_.data(), peak, mean, tau);
+    power_stats(acc_power_.data(), cycle_len_, peak, mean, tau);
     if (par_of(peak, mean) < cfg_.par_fast_thr) {
         probe_ += hop_samples_;
         return -1;
@@ -763,14 +775,14 @@ int64_t FoldedPreambleAcquirer::scan(
 
     ++stats_.stage2_promoted;
     for (size_t g = cfg_.g_fast; g < cfg_.g_full; ++g) {
-        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, use_avx_,
+        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, cycle_len_, symbol_period_, use_avx_,
                    fold_re_.data(), fold_im_.data());
         correlate_sparse(fold_re_.data(), fold_im_.data(),
                          pos_taps_[target_code_].data(), n_pos_[target_code_],
                          neg_taps_[target_code_].data(), n_neg_[target_code_],
-                         use_avx_, acc_power_.data());
+                         cycle_len_, use_avx_, acc_power_.data());
     }
-    power_stats(acc_power_.data(), peak, mean, tau);
+    power_stats(acc_power_.data(), cycle_len_, peak, mean, tau);
     const double par_full = par_of(peak, mean);
     if (par_full < cfg_.par_thr) {
         probe_ += hop_samples_;
@@ -829,7 +841,7 @@ int64_t FoldedPreambleAcquirer::scan(
     for (int64_t back = static_cast<int64_t>(kBackStepSymbols);
          back <= static_cast<int64_t>(cfg_.preamble_reps);
          back += static_cast<int64_t>(kBackStepSymbols)) {
-        const int64_t cand = win_start - sym_span(static_cast<double>(back));
+        const int64_t cand = win_start - sym_span(static_cast<double>(back), symbol_period_);
         if (cand < lower) break;
         if (probe_par(rp, ring_size, mask, cand, tau, use_avx_) < kProbeParThr) {
             break;
@@ -867,18 +879,18 @@ bool FoldedPreambleAcquirer::evaluate_window(
 
     std::fill(acc_power_.begin(), acc_power_.end(), 0.0f);
     for (size_t g = 0; g < cfg_.g_full; ++g) {
-        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, use_avx,
+        fold_group(rp, ring_size, mask, win_start, g, cfg_.k_coh, cycle_len_, symbol_period_, use_avx,
                    fold_re_.data(), fold_im_.data());
         correlate_sparse(fold_re_.data(), fold_im_.data(),
                          pos_taps_[target_code_].data(), n_pos_[target_code_],
                          neg_taps_[target_code_].data(), n_neg_[target_code_],
-                         use_avx, acc_power_.data());
+                         cycle_len_, use_avx, acc_power_.data());
     }
 
     double peak = 0.0;
     double mean = 0.0;
     int64_t tau = 0;
-    power_stats(acc_power_.data(), peak, mean, tau);
+    power_stats(acc_power_.data(), cycle_len_, peak, mean, tau);
     // Same last-group fold the scan() gate uses; diagnostics only, the code
     // gates never make evaluate_window() fail.
     double group_par[kNumCodes] = {0.0, 0.0, 0.0, 0.0};

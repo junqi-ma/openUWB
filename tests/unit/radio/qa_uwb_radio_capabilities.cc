@@ -32,6 +32,9 @@ BOOST_AUTO_TEST_CASE(radio_device_model_detection)
 {
     BOOST_CHECK(radio::detect_radio_device_model("X410") ==
                 radio::RadioDeviceModel::X410);
+    BOOST_CHECK(radio::detect_radio_device_model("X420") ==
+                radio::RadioDeviceModel::X420);
+    BOOST_CHECK_EQUAL(radio::radio_device_model_name(radio::RadioDeviceModel::X420), "x420");
     BOOST_CHECK(radio::detect_radio_device_model("x440") ==
                 radio::RadioDeviceModel::X440);
     BOOST_CHECK(radio::detect_radio_device_model("X300") ==
@@ -50,10 +53,10 @@ BOOST_AUTO_TEST_CASE(radio_device_model_detection)
 
 BOOST_AUTO_TEST_CASE(radio_samples_per_cycle)
 {
-    // Only the X410 has the 8-sample cycle; every other family is 1.
     BOOST_CHECK_EQUAL(
         radio::default_rx_samples_per_cycle(radio::RadioDeviceModel::X410),
         8u);
+    BOOST_CHECK_EQUAL(radio::default_rx_samples_per_cycle(radio::RadioDeviceModel::X420), 4u);
     for (auto m : {radio::RadioDeviceModel::X440,
                    radio::RadioDeviceModel::X310,
                    radio::RadioDeviceModel::N310,

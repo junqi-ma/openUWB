@@ -74,14 +74,30 @@ int run_live_rx(const LiveRxConfig& o)
 {
     runtime::SignalStopGuard signal_guard;
 
-    const std::string taps_path = runtime::resolve_rx_resampler_taps(
-        fs, o.taps, o.res_dir, /*allow_fallback=*/false);
-    if (taps_path.empty())
-        throw std::runtime_error(
-            "--taps " + o.taps + " not found under --res-dir '" + o.res_dir +
-            "' (expected resampler_65_48/taps_*.txt; set UWB_RESOURCE_DIR or "
-            "pass --res-dir)");
-    const auto taps = load<float>(taps_path);
+    const double fs = o.native_rate_hz;
+    const bool x420_rate = fs == 1250e6;
+    const auto scale_native = [fs](size_t count) {
+        return size_t(std::llround(double(count) * (fs / default_native_rate_hz)));
+    };
+    const size_t window = scale_native(450000);
+    size_t history_size = 1 << 21;
+    while (history_size < scale_native(1 << 21))
+        history_size *= 2;
+
+    std::vector<float> taps;
+    std::vector<float> stage2_taps;
+    if (x420_rate) {
+        const auto paths = unwrap_or_throw(runtime::try_resolve_rx_resampler_1250_taps(
+            o.taps, o.res_dir));
+        taps = load<float>(paths.stage1);
+        stage2_taps = load<float>(paths.stage2);
+    } else {
+        const auto path = runtime::resolve_rx_resampler_taps(
+            fs, o.taps, o.res_dir, /*allow_fallback=*/false);
+        if (path.empty())
+            throw std::runtime_error("RX taps " + o.taps + " not found under " + o.res_dir);
+        taps = load<float>(path);
+    }
     const std::string tmpl_path = runtime::resolve_resource_file(
         {"reference_preamble_code10_998p4.cf32"}, o.res_dir);
     if (tmpl_path.empty())
@@ -91,12 +107,12 @@ int run_live_rx(const LiveRxConfig& o)
     const auto tmpl = load<std::complex<float>>(tmpl_path);
 
     // ---- PHY-derived target window geometry ------------------------------
-    const size_t pre_guard = pre;
+    const size_t pre_guard = scale_native(36864);
     const size_t post_guard = o.post_guard;
     const runtime::rx::LiveRxGeometry geo = unwrap_or_throw(
         runtime::rx::try_validate_live_rx_geometry(
             pre_guard, o.locked_pre_guard, post_guard, window,
-            o.locked_roi, taps.size()));
+            o.locked_roi, taps.size(), 256, 8, 127, fs, stage2_taps.size()));
     const size_t locked_roi_native = geo.locked_roi_native;
 
     // ---- demodulation profiles ------------------------------------------
@@ -142,11 +158,12 @@ int run_live_rx(const LiveRxConfig& o)
     lock_cfg.preamble_repetitions = 256;
     lock_cfg.sfd_mode = "4z2";
     lock_cfg.require_fcs = (o.lock_fcs == "on");
+    const double native_per_work = x420_rate ? fs / work_fs : 48.0 / 65.0;
     lock_cfg.geometry = hrp::rx::target_window_geometry(
-        /*sync_span=*/size_t(std::llround(256.0 * 1016.0 * 48.0 / 65.0)),
-        /*sfd_span=*/size_t(std::llround(8.0 * 1016.0 * 48.0 / 65.0)),
-        /*phr_span=*/size_t(std::llround(21.0 * 512.0 * 2.0 * 48.0 / 65.0)),
-        /*payload_span=*/size_t(std::llround(1208.0 * 64.0 * 2.0 * 48.0 / 65.0)),
+        /*sync_span=*/size_t(std::llround(256.0 * 1016.0 * native_per_work)),
+        /*sfd_span=*/size_t(std::llround(8.0 * 1016.0 * native_per_work)),
+        /*phr_span=*/size_t(std::llround(21.0 * 512.0 * 2.0 * native_per_work)),
+        /*payload_span=*/size_t(std::llround(1208.0 * 64.0 * 2.0 * native_per_work)),
         /*pulse_halo=*/1024, pre_guard, post_guard);
     lock_cfg.window_capacity = window;
 
@@ -154,7 +171,8 @@ int run_live_rx(const LiveRxConfig& o)
     runtime::rx::ContinuousRxConfig cfg;
     cfg.native_rate_hz = fs;
     cfg.work_rate_hz = work_fs;
-    cfg.resampler_taps = taps;
+    cfg.resampler_taps = std::move(taps);
+    cfg.resampler_stage2_taps = std::move(stage2_taps);
     cfg.sync_template = tmpl;
     cfg.replay_file = o.replay;
     cfg.paced_replay = true;
@@ -165,6 +183,12 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.timed_plan.command_lead_s = o.timed_lead_us * 1e-6;
     cfg.timed_t0_s = o.timed_t0_ms * 1e-3;
     cfg.uhd.native_rate = fs;
+    cfg.uhd.master_clock_rate_hz = o.master_clock_rate_hz;
+    cfg.uhd.transport.recv_frame_size = o.recv_frame_size;
+    cfg.uhd.transport.num_recv_frames = o.num_recv_frames;
+    std::string transport_error;
+    if (!radio::validate_radio_transport_tuning(cfg.uhd.transport, &transport_error))
+        throw std::runtime_error(transport_error);
     cfg.uhd.uhd_args = o.args;
     cfg.uhd.uhd_channel = o.channel;
     cfg.uhd.uhd_antenna = o.antenna;
@@ -270,7 +294,7 @@ int run_live_rx(const LiveRxConfig& o)
              << " acq_xcorr_hop=" << o.acq_xcorr_hop
              << " acq_xcorr_par_fast=" << o.acq_xcorr_par_fast
              << " acq_xcorr_par=" << o.acq_xcorr_par;
-    ConsoleReporter report(o.summary, o.print == "packets", o.sic != "off");
+    ConsoleReporter report(o.summary, o.print == "packets", o.sic != "off", fs);
     std::string sic_info;
     if (o.sic != "off") {
         std::ostringstream s;
@@ -285,7 +309,7 @@ int run_live_rx(const LiveRxConfig& o)
         " workers=" + std::to_string(o.workers) +
         " summary=" + std::to_string(o.summary) +
         " period_ms=" + std::to_string(o.period_ms) +
-        " taps=" + o.taps + " taps_n=" + std::to_string(taps.size()) +
+        " taps=" + o.taps + " taps_n=" + std::to_string(cfg.resampler_taps.size()) +
         " print=" + o.print +
         " pre_guard=" + std::to_string(pre_guard) +
         " locked_pre_guard=" + std::to_string(o.locked_pre_guard) +

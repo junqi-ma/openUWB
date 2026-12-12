@@ -74,8 +74,10 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     bool done = false;
     std::thread thread;
     bool print_packets = true;
-    explicit ConsoleReporter(size_t n, bool packets = true, bool sic = false)
-        : interval(n), sic_enabled(sic), print_packets(packets)
+    const double native_rate_hz;
+    explicit ConsoleReporter(size_t n, bool packets = true, bool sic = false,
+                             double native_rate = default_native_rate_hz)
+        : interval(n), sic_enabled(sic), print_packets(packets), native_rate_hz(native_rate)
     { thread = std::thread([this]{ loop(); }); }
     ~ConsoleReporter() { finish(); }
     void line_locked(std::string s) {
@@ -144,7 +146,7 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         if (!good) ++batch_fail[state == "OK" ? "CRC_CHECK_FAILED" : state];
         std::ostringstream s;
         s << std::fixed << std::setprecision(3) << "PACKET id=" << id
-          << " time_ms=" << seed / (fs / 1000) << " status="
+          << " time_ms=" << seed / (native_rate_hz / 1000) << " status="
           << (state == "OK" && !good ? "CRC_CHECK_FAILED" : state);
         if (!tag.empty()) s << ' ' << tag;
         if (r) s << " sync=" << r->timing.detected_peaks

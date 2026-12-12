@@ -315,8 +315,23 @@ env -u LD_LIBRARY_PATH build/dev/apps/uwb_dw3000_decode --native-rate 1250000000
 使用 `eq16` 或 `-` 选择默认滤波，`wide` 供对比。可用 `UWB_RESOURCE_DIR` 指定
 包含 `resampler_1250_998p4/` 的资源根目录。安装后可直接使用 `uwb_dw3000_decode`，抽头随包安装。JSON 输出中的 `fcs=1` 表示整帧 FCS 通过。
 
-1250 MS/s 仅支持离线窗口。当前 UHD live、`openuwb_rx --replay`、周期锁定、
-Scheduled RX、雷达、TX 和 1250 SIC 均未接入该采样率。
+### X420 1250 MS/s 连续接收
+
+`openuwb_rx` 以 737.28 MS/s 为默认采样率。指定 `--native-rate 1250000000`
+启用 X420 连续 RX 路径。该档支持 `eq16` 和 `wide`，自动去除 SC16 直流，
+默认关闭 X410 固定单音对消。
+
+```sh
+env -u LD_LIBRARY_PATH build/dev/apps/openuwb_rx \
+  --native-rate 1250000000 --replay capture.sc16 --sync locked --taps wide
+```
+
+实时接收使用 `--args` 指定 X420 数据口，并按实际接线传入 `--channel`、
+`--antenna` 和增益。`--mcr` 以 Hz 指定主时钟，省略时使用设备镜像默认。
+`--recv-frame-size` 和 `--num-recv-frames` 可传递 UHD 流参数。
+[真机联调命令与结果](../performance/X420_1250MSps连续RX验收报告_2026-12-11.md)。
+
+1250 MS/s 的 timed 模式、Scheduled RX、TX、雷达和 SIC 入口继续拒绝该采样率。
 
 ## 安装与 C++ 消费者
 

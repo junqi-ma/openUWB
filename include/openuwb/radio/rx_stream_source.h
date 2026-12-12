@@ -34,6 +34,7 @@ struct StreamReadMeta {
     int64_t gap_samples = 0;
     bool is_eof = false;
     int error_code = 0;
+    bool overflow = false;
 };
 
 class UWB_API IRxStreamSource {

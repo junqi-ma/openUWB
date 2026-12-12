@@ -21,8 +21,15 @@ public:
     size_t range_output_group_size() const noexcept;
     double work_from_native(double n) const noexcept;
     double native_from_work(double w) const noexcept;
+    static double work_from_native(double n, size_t stage1_taps,
+                                   size_t stage2_taps) noexcept;
+    static double work_delay(size_t stage1_taps, size_t stage2_taps) noexcept
+    {
+        return work_from_native(0.0, stage1_taps, stage2_taps);
+    }
 
 private:
+    static double map_to_work(double n, double delay1, double delay2) noexcept;
     NearUnityResampler<4> stage1_;
     NearUnityResampler<624> stage2_;
     NearUnityResampler<4>::Scratch scratch_;

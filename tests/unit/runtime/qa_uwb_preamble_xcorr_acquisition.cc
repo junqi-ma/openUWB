@@ -143,7 +143,7 @@ double sinc(double d)
 // Periodic Kaiser-windowed sinc interpolation of the 998.4 MS/s SYNC template
 // onto the native 737.28 MS/s grid (positions n * 65/48).
 std::vector<cf> resample_symbol_65_48(const std::vector<cf>& ref,
-                                      size_t n_out)
+                                      size_t n_out, double native_rate = kFs)
 {
     constexpr int kHalf = 10;
     constexpr double kBeta = 5.0;
@@ -151,7 +151,9 @@ std::vector<cf> resample_symbol_65_48(const std::vector<cf>& ref,
     const int64_t n = static_cast<int64_t>(ref.size());
     std::vector<cf> out(n_out);
     for (size_t i = 0; i < n_out; ++i) {
-        const double u = static_cast<double>(i) * 65.0 / 48.0;
+        const double u = native_rate == kFs
+            ? static_cast<double>(i) * 65.0 / 48.0
+            : static_cast<double>(i) * 998.4e6 / native_rate;
         const int64_t i0 = static_cast<int64_t>(std::floor(u));
         double re = 0.0;
         double im = 0.0;
@@ -203,16 +205,17 @@ std::vector<cf> native_symbol(const std::string& rel)
 }
 
 // Overlap-add the SYNC symbol on the exact period grid.
-std::vector<cf> build_preamble(const std::vector<cf>& sym, size_t reps)
+std::vector<cf> build_preamble(const std::vector<cf>& sym, size_t reps,
+                               double period = kPeriod)
 {
     const size_t len = static_cast<size_t>(
                            std::llround(static_cast<double>(reps - 1) *
-                                        kPeriod)) +
+                                        period)) +
         sym.size();
     std::vector<cf> out(len, cf(0.0f, 0.0f));
     for (size_t r = 0; r < reps; ++r) {
         const size_t st =
-            static_cast<size_t>(std::llround(static_cast<double>(r) * kPeriod));
+            static_cast<size_t>(std::llround(static_cast<double>(r) * period));
         for (size_t i = 0; i < sym.size(); ++i)
             out[st + i] += sym[i];
     }
@@ -745,6 +748,38 @@ BOOST_AUTO_TEST_CASE(test_cfo_sensitivity_smoke)
     // this smoke point.
 }
 
+
+BOOST_AUTO_TEST_CASE(x420_clean_noisy_and_wrong_code)
+{
+    constexpr double rate = 1250e6;
+    constexpr double period = 1016.0 * rate / 998.4e6;
+    constexpr size_t lead = 62500;
+    PreambleXcorrConfig cfg;
+    cfg.native_rate_hz = rate;
+    FoldedPreambleAcquirer acquirer;
+    for (const bool wrong_code : {false, true}) {
+        const auto reference = load_cf32(wrong_code ? "reference_preamble.bin"
+            : "reference_preamble_code10_998p4.cf32");
+        const auto preamble = build_preamble(
+            normalize_energy(resample_symbol_65_48(reference, size_t(std::ceil(period)), rate)),
+            kPreambleReps, period);
+        for (const double snr : {10.0, -12.0}) {
+            if (wrong_code && snr < 0)
+                continue;
+            auto samples = embed(preamble, lead, 100000);
+            add_awgn_inband(samples, lead, preamble.size(), snr, 1250);
+            acquirer.configure(cfg);
+            const auto result = stream_scan(acquirer, quantize(samples, 20000), kRingSignal);
+            if (wrong_code) {
+                BOOST_CHECK(result.seeds.empty());
+                BOOST_CHECK_GT(result.stats.code_rejected, 0u);
+            } else {
+                BOOST_REQUIRE_EQUAL(result.seeds.size(), 1u);
+                BOOST_CHECK_LE(std::abs(result.seeds[0] - int64_t(lead)), 16 * 1273);
+            }
+        }
+    }
+}
 
 BOOST_AUTO_TEST_SUITE_END()
 

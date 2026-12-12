@@ -195,9 +195,7 @@ struct WindowSubmissionTracker {
         req.id = pending_id_;
         req.seed = pending_seed_;
         req.window_start = ws;
-        req.predicted_rel_work = std::llround(
-            (static_cast<double>(pending_seed_ - ws) * 65.0 +
-             cfg_.predicted_work_group_delay) / 48.0);
+        req.predicted_rel_work = cfg_.predict_work_sample(pending_seed_ - ws);
         req.guard = pending_guard_;
         req.slot_index = std::numeric_limits<uint64_t>::max();
         req.generation = lock_.generation();
@@ -299,10 +297,7 @@ struct WindowSubmissionTracker {
             req.id = ++id_;
             req.seed = plan.predicted_origin;
             req.window_start = plan.window_start;
-            req.predicted_rel_work = std::llround(
-                (static_cast<double>(plan.predicted_origin - plan.window_start) *
-                     65.0 +
-                 cfg_.predicted_work_group_delay) / 48.0);
+            req.predicted_rel_work = cfg_.predict_work_sample(plan.predicted_origin - plan.window_start);
             req.guard = plan.pre_guard;
             req.slot_index = plan.slot_index;
             req.generation = plan.generation;
@@ -354,10 +349,7 @@ struct WindowSubmissionTracker {
             PacketRequest req;
             req.seed = plan.predicted_origin;
             req.window_start = plan.window_start;
-            req.predicted_rel_work = std::llround(
-                (static_cast<double>(plan.predicted_origin - plan.window_start) *
-                     65.0 +
-                 cfg_.predicted_work_group_delay) / 48.0);
+            req.predicted_rel_work = cfg_.predict_work_sample(plan.predicted_origin - plan.window_start);
             req.guard = plan.pre_guard;
             req.slot_index = plan.slot_index;
             req.generation = plan.generation;
@@ -477,10 +469,7 @@ struct WindowSubmissionTracker {
             req.id = pending_id_;
             req.seed = pending_seed_;
             req.window_start = pending_window_start_;
-            req.predicted_rel_work = std::llround(
-                (static_cast<double>(pending_seed_ - pending_window_start_) *
-                     65.0 +
-                 cfg_.predicted_work_group_delay) / 48.0);
+            req.predicted_rel_work = cfg_.predict_work_sample(pending_seed_ - pending_window_start_);
             req.guard = pending_guard_;
             req.slot_index = std::numeric_limits<uint64_t>::max();
             req.generation = lock_.generation();
@@ -509,11 +498,7 @@ struct WindowSubmissionTracker {
                 PacketRequest req;
                 req.seed = plan.predicted_origin;
                 req.window_start = plan.window_start;
-                req.predicted_rel_work = std::llround(
-                    (static_cast<double>(plan.predicted_origin -
-                                         plan.window_start) *
-                         65.0 +
-                     cfg_.predicted_work_group_delay) / 48.0);
+                req.predicted_rel_work = cfg_.predict_work_sample(plan.predicted_origin - plan.window_start);
                 req.guard = plan.pre_guard;
                 req.slot_index = plan.slot_index;
                 req.generation = plan.generation;

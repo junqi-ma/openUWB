@@ -8,8 +8,8 @@
  * Bypasses GNU Radio scheduler and PMT/PDU messaging overhead.
  */
 
-#include <openuwb/support/sample_rate.h>
 #include <openuwb/radio/uhd_rx_stream_source.h>
+#include <openuwb/support/sample_rate.h>
 #include <openuwb/support/defaults.h>
 #include <openuwb/support/log.h>
 
@@ -78,10 +78,6 @@ UhdRxStreamSource::~UhdRxStreamSource()
 bool UhdRxStreamSource::open()
 {
     close();
-    if (support::classify_native_rate(cfg_.native_rate) == support::NativeRateProfile::Rate1250M) {
-        UWB_LOG_ERR("uhd_pipeline", "UhdRxStreamSource: 1250 MS/s is available only for offline RX");
-        return false;
-    }
     try {
         impl_ = std::make_unique<Impl>();
         std::string err;
@@ -90,6 +86,13 @@ bool UhdRxStreamSource::open()
         } else {
             detail::UhdSessionOptions opts;
             opts.device_args = cfg_.uhd_args;
+            if (cfg_.master_clock_rate_hz > 0.0 &&
+                support::rate_matches_strict(cfg_.native_rate, support::kNativeRate1250MHz,
+                                             support::kUhdReadbackRateRelTol)) {
+                ::uhd::device_addr_t args(opts.device_args);
+                args["master_clock_rate"] = std::to_string(cfg_.master_clock_rate_hz);
+                opts.device_args = args.to_string();
+            }
             opts.clock_source = cfg_.uhd_clock_source;
             opts.time_source = cfg_.uhd_time_source;
             impl_->session = detail::UhdDeviceSession::make(opts, err);
@@ -110,8 +113,14 @@ bool UhdRxStreamSource::open()
         impl_->channel = channel;
 
         if (cfg_.master_clock_rate_hz > 0.0 &&
-            !impl_->session->set_master_clock_rate(
-                cfg_.master_clock_rate_hz, /*mboard=*/0, err)) {
+            !support::rate_matches_strict(cfg_.master_clock_rate_hz,
+                impl_->session->master_clock_rate(), support::kUhdReadbackRateRelTol) &&
+            (!impl_->session->set_master_clock_rate(
+                 cfg_.master_clock_rate_hz, /*mboard=*/0, err) ||
+             !support::rate_matches_strict(cfg_.master_clock_rate_hz,
+                 impl_->session->master_clock_rate(), support::kUhdReadbackRateRelTol))) {
+            if (err.empty())
+                err = "master clock rate read-back differs from requested rate";
             UWB_LOG_ERR("uhd_pipeline",
                         "UhdRxStreamSource: " << err);
             impl_.reset();
@@ -237,8 +246,9 @@ size_t UhdRxStreamSource::read_samples(std::complex<int16_t>* dest,
     if (impl_->md.has_time_spec) {
         meta.time_spec_s = impl_->md.time_spec.get_real_secs();
     }
+    meta.overflow = impl_->md.error_code == ::uhd::rx_metadata_t::ERROR_CODE_OVERFLOW;
     meta.is_gap =
-        (impl_->md.error_code == ::uhd::rx_metadata_t::ERROR_CODE_OVERFLOW ||
+        (meta.overflow ||
          impl_->md.error_code ==
              ::uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND);
     meta.gap_samples = 0;

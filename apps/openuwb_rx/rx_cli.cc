@@ -53,11 +53,11 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         auto value=[&] { if (++i>=argc) throw std::runtime_error("missing value for "+key); return std::string(argv[i]); };
         if (key=="--help") { cli.help = true; return cli; }
         else if (key=="--args") o.args=value();
-        else if (key=="--channel") o.channel=value();
+        else if (key=="--channel") { o.channel=value(); o.channel_explicit = true; }
         else if (key=="--antenna") o.antenna=value();
         else if (key=="--subdev") o.subdev=value();
         else if (key=="--freq") o.freq=cli_require_double(key, value().c_str());
-        else if (key=="--gain") o.gain=cli_require_double(key, value().c_str());
+        else if (key=="--gain") { o.gain=cli_require_double(key, value().c_str()); o.gain_explicit = true; }
         else if (key=="--seconds") o.seconds=cli_require_double(key, value().c_str());
         else if (key=="--workers") o.workers=cli_require_size(key, value().c_str());
         else if (key=="--queue") o.capacity=cli_require_size(key, value().c_str());
@@ -74,8 +74,13 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--print") o.print=value();
         else if (key=="--replay") o.replay=value();
         else if (key=="--native-rate")
-            throw std::runtime_error(
-                "openuwb_rx uses 737.28 MS/s. For 1250 MS/s offline RX use uwb_dw3000_decode.");
+            o.native_rate_hz = cli_require_double(key, value().c_str());
+        else if (key=="--mcr")
+            o.master_clock_rate_hz = cli_require_double(key, value().c_str());
+        else if (key=="--recv-frame-size")
+            o.recv_frame_size = cli_require_size(key, value().c_str());
+        else if (key=="--num-recv-frames")
+            o.num_recv_frames = cli_require_size(key, value().c_str());
         else if (key=="--mode") o.mode=value();
         else if (key=="--sync") o.sync=value();
         else if (key=="--period-ms") o.period_ms=cli_require_double(key, value().c_str());
@@ -90,7 +95,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--reacquire") o.reacquire=cli_require_size(key, value().c_str());
         else if (key=="--lock-residual-limit") o.lock_residual_limit=cli_require_double(key, value().c_str());
         else if (key=="--interference") o.interference=(value()!="off");
-        else if (key=="--tone") o.tone=(value()!="off");
+        else if (key=="--tone") { o.tone=(value()!="off"); o.tone_explicit = true; }
         else if (key=="--tone-period-ms") o.tone_period_ms=cli_require_double(key, value().c_str());
         else if (key=="--tone-training-ms") o.tone_training_ms=cli_require_double(key, value().c_str());
         else if (key=="--fused") o.fused=(value()!="off");
@@ -131,6 +136,18 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
 
 void validate_live_rx_config(LiveRxConfig& o)
 {
+    const bool x420_rate = o.native_rate_hz == 1250e6;
+    if (!x420_rate && o.native_rate_hz != default_native_rate_hz)
+        throw std::runtime_error("--native-rate must be 737280000 or 1250000000");
+    if (!std::isfinite(o.master_clock_rate_hz) || o.master_clock_rate_hz < 0.0)
+        throw std::runtime_error("--mcr must be finite and non-negative");
+    if (x420_rate) {
+        if (o.mode == "timed" || o.sic != "off")
+            throw std::runtime_error("1250 MS/s requires --mode continuous and --sic off");
+        if (!o.tone_explicit) o.tone = false;
+        if (!o.channel_explicit) o.channel = "0";
+        if (!o.gain_explicit) o.gain = 38;
+    }
     if (!o.workers || o.workers>32 || !o.capacity || o.capacity>1024 ||
         o.raw_blocks<6 || o.raw_blocks>4096 || !o.summary || o.seconds<0 ||
         !std::isfinite(o.seconds) || (o.cir!="full" && o.cir!="bypass" && o.cir!="auto"))
@@ -139,7 +156,9 @@ void validate_live_rx_config(LiveRxConfig& o)
         throw std::runtime_error("--mode must be continuous or timed");
     if (o.print!="packets" && o.print!="summary")
         throw std::runtime_error("--print must be packets or summary");
-    if (o.taps!="quality" && o.taps!="eq32" && o.taps!="realtime" &&
+    if (x420_rate && o.taps != "eq16" && o.taps != "wide")
+        throw std::runtime_error("1250 MS/s --taps must be eq16 or wide");
+    if (!x420_rate && o.taps!="quality" && o.taps!="eq32" && o.taps!="realtime" &&
         o.taps!="eq16" && o.taps!="ch250_eq16" && o.taps!="ch250_eq24" &&
         o.taps!="ch250_eq32" && o.taps!="ch250_eq48")
         throw std::runtime_error(

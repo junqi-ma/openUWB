@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Check the production offline entry point with a generated 1250 MS/s frame."""
+"""Check the offline decoder and continuous RX lock at 1250 MS/s."""
 import argparse
+from array import array
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -36,12 +38,47 @@ def main():
             packet = json.loads(result.stdout)
             assert packet["fcs"] == 1 and packet["length"] == 127, packet
             assert bytes.fromhex(packet["hex"]) == (directory / "wire.bin").read_bytes()
-        for extra in ([], ["--replay", str(capture)]):
-            live = subprocess.run(
-                [args.live, "--native-rate", "1250000000", *extra], text=True, capture_output=True,
+        periodic_capture = directory / "periodic.sc16"
+        period = 6_250_000
+        lead = 125_000
+        # Reproduce the X420 air capture's large static SC16 DC component.
+        dc_i, dc_q = -24, 16346
+        dc = array("h", [dc_i, dc_q]).tobytes()
+        frame = array("h")
+        frame.frombytes(capture.read_bytes())
+        for index in range(0, len(frame), 2):
+            frame[index] = max(-32768, min(32767, frame[index] + dc_i))
+            frame[index + 1] = max(-32768, min(32767, frame[index + 1] + dc_q))
+        with periodic_capture.open("wb") as output:
+            output.write(dc * lead)
+            for _ in range(8):
+                frame.tofile(output)
+                output.write(dc * (period - len(frame) // 2))
+        live = subprocess.run(
+            [args.live, "--native-rate", "1250000000", "--replay", str(periodic_capture),
+             "--tone", "off", "--sync", "locked", "--lock-observations", "3"],
+            text=True, capture_output=True, check=True, timeout=20,
+        )
+        assert "STREAM_STARTED native_rate=1250000000" in live.stdout, live.stdout
+        assert "LOCK_STATS final_state=locked" in live.stdout, live.stdout
+        packets = [line for line in live.stdout.splitlines() if line.startswith("PACKET ")]
+        locked = [line for line in packets if "path=target" in line]
+        assert len(packets) == 8 and len(locked) == 7, live.stdout
+        for line in locked:
+            assert " fcs=1" in line, line
+            residual = re.search(r" residual=(-?\d+)", line)
+            # Integer timing estimates and the verification-period update can
+            # move the prediction by two native samples between adjacent slots.
+            assert residual and abs(int(residual[1])) <= 2, line
+            slot = int(re.search(r" slot=(\d+)", line)[1])
+            observed = int(re.search(r" start=(\d+)", line)[1])
+            assert abs(observed - (lead + slot * period + start)) <= 3, line
+        for extra in (["--mode", "timed"], ["--sic", "auto"]):
+            rejected = subprocess.run(
+                [args.live, "--native-rate", "1250000000", "--replay", str(capture), *extra],
+                text=True, capture_output=True, timeout=10,
             )
-            assert live.returncode != 0 and "STREAM_STARTED" not in live.stdout, live
-            assert "uwb_dw3000_decode" in live.stderr, live
+            assert rejected.returncode != 0 and "STREAM_STARTED" not in rejected.stdout, rejected
 
 
 if __name__ == "__main__":

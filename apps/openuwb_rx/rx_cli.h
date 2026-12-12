@@ -46,10 +46,9 @@ inline runtime::rx::ScanWhenLockedMode parse_scan_when_locked(const std::string&
 // std::chrono::steady_clock); the alias keeps the historical spelling used
 // across the live receiver app sources.
 using Clock = timing::Clock;
-constexpr double fs = 737.28e6;
+constexpr double default_native_rate_hz = 737.28e6;
 constexpr double work_fs = 998.4e6;
-constexpr std::size_t pre = 36864, window = 450000, block = 65536;
-constexpr std::size_t history_size = 1 << 21;
+constexpr std::size_t block = 65536;
 
 struct LiveRxConfig {
     std::string args = "addr=192.168.10.2,recv_frame_size=8000,num_recv_frames=32768";
@@ -121,6 +120,13 @@ struct LiveRxConfig {
     // transient has to fit in front of the packet.  See --locked-pre-guard.
     size_t locked_pre_guard = 8192;
     bool interference = true;
+    double native_rate_hz = default_native_rate_hz;
+    double master_clock_rate_hz = 0.0;
+    size_t recv_frame_size = 0;
+    size_t num_recv_frames = 0;
+    bool tone_explicit = false;
+    bool channel_explicit = false;
+    bool gain_explicit = false;
     bool tone = true;        // fixed-tone cancellation (continuous mode only)
     double tone_period_ms = 20.0;   // model update cadence (diagnostic sweep)
     double tone_training_ms = 0.5;  // training window at each period start

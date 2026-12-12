@@ -234,7 +234,8 @@ using steady_clock = std::chrono::steady_clock;
 
 hrp::rx::LockObservation build_lock_observation(
     const ContinuousRxConfig& cfg, const PacketRequest& job,
-    const openuwb::hrp::rx::DemodResult& r, double group_delay)
+    const openuwb::hrp::rx::DemodResult& r, double group_delay,
+    const RxBurstProcessor& processor)
 {
     hrp::rx::LockObservation obs;
     obs.packet_id = job.id;
@@ -256,9 +257,10 @@ hrp::rx::LockObservation build_lock_observation(
     obs.quality = r.timing.metric;
     obs.from_target_window = job.target_slot;
     if (r.timing.ok) {
-        obs.observed_origin = job.window_start + openuwb::hrp::map_work_sample_to_native(
-            r.timing.preamble_start_sample, cfg.work_rate_hz,
-            cfg.native_rate_hz, group_delay);
+        obs.observed_origin = job.window_start + (cfg.resampler_stage2_taps.empty()
+            ? openuwb::hrp::map_work_sample_to_native(r.timing.preamble_start_sample,
+                  cfg.work_rate_hz, cfg.native_rate_hz, group_delay)
+            : std::llround(processor.native_from_work(r.timing.preamble_start_sample)));
         obs.residual = obs.observed_origin - job.seed;
     }
     return obs;
@@ -371,8 +373,10 @@ void PacketWorkerPool::start()
     const size_t n = std::max<size_t>(1, cfg_.worker_count);
     pool_.start(n, [this](size_t worker,
                           BoundedSlotPool<RingJob>::WorkerLoop& loop) {
-        RxBurstProcessor processor(cfg_.resampler_taps, tmpl_,
-                                   cfg_.window_capacity, cfg_.sic_options);
+        RxBurstProcessor processor = cfg_.resampler_stage2_taps.empty()
+            ? RxBurstProcessor(cfg_.resampler_taps, tmpl_, cfg_.window_capacity, cfg_.sic_options)
+            : RxBurstProcessor(cfg_.resampler_taps, cfg_.resampler_stage2_taps,
+                               tmpl_, cfg_.window_capacity);
         loop.run([&](RingJob& job) { process(worker, processor, job); });
     });
 }
@@ -481,7 +485,7 @@ void PacketWorkerPool::process(size_t worker,
             cost.cpu_us = thread_cpu_us() - cpu_start;
 
             const auto obs = build_lock_observation(
-                cfg_, job, r, resample_group_delay_);
+                cfg_, job, r, resample_group_delay_, processor);
             if (job.feeds_lock)
                 feedback_queue_.push(obs);
 
@@ -492,10 +496,7 @@ void PacketWorkerPool::process(size_t worker,
             std::ostringstream tag;
             if (r.timing.ok) {
                 tag << "start="
-                    << (job.window_start +
-                        openuwb::hrp::map_work_sample_to_native(
-                            r.timing.preamble_start_sample, cfg_.work_rate_hz,
-                            cfg_.native_rate_hz, resample_group_delay_))
+                    << obs.observed_origin
                     << ' ';
             }
             tag << format_request_tag(job, true, obs.residual);

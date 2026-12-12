@@ -4,26 +4,25 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Folded-preamble cross-correlation acquisition for the native X410 live
+ * Folded-preamble cross-correlation acquisition for the native live
  * receiver (openuwb_rx continuous mode).
  *
  * Design contract:
  * docs/OpenCode执行方案_Acquire前端折叠前导码互相关设计与验收_2026-11-24.md §2/§4
  *
  *   - Template: the 64 non-zero chips of the HRP Ipatov code (9..12) map to
- *     the native 750-sample cycle offset
- *         off = llround(8 * c_i * 48 / 65) % 750
+ *     the native cycle offset, with ratio = native rate / 998.4 MS/s:
+ *         off = llround(8 * c_i * ratio) % round(1016 * ratio)
  *     so the sparse ternary correlation is add/sub only, zero multiplies.
  *   - Coherent fold of K_coh = 4 SYNC symbols (sinc^2 loss -2.5 dB at
  *     +-100 kHz CFO), non-coherent power accumulation over G_full = 16 groups
  *     (64 symbols, ~65 us).  Stage 1 (G_fast = 6) early-exits silent windows
  *     before the full cost is paid.
- *   - stride = 1, all 750 lags.  lag_stride = 2 is forbidden: the sparse code
+ *   - stride = 1, all native cycle lags.  lag_stride = 2 is forbidden: the sparse code
  *     has no pulse shaping, so the odd lags carry the main lobe.
  *   - Every fold start is re-aligned with the exact period
- *         st = win_start + llround((g * K_coh + k) * 750.276923...)
- *     so the 17.7-sample fractional drift over 64 symbols never defocuses the
- *     750-point cyclic peak.
+ *         st = win_start + llround((g * K_coh + k) * 1016 * ratio)
+ *     to keep fractional symbol drift from defocusing the cyclic peak.
  *   - Leading-edge backtrack on a confirmed hit so the committed seed lands on
  *     the first SYNC of the preamble rather than somewhere inside it.
  *   - Stage-2 identity gate: PAR alone is not code-selective (a strong foreign
@@ -81,8 +80,9 @@ struct PreambleXcorrConfig {
     // target template.  Off by default; the relative gate above is the primary
     // check.  0 disables.
     double code_rho_min = 0.0;
-    int64_t holdoff_len = 589824;    // blind zone after a seed (~0.80 ms)
+    int64_t holdoff_len = 589824;    // in samples at the 737.28 MS/s reference rate
     bool force_scalar = false;       // QA/diagnostics: force the scalar kernel
+    double native_rate_hz = 737.28e6;
 };
 
 struct PreambleXcorrStats {
@@ -187,6 +187,8 @@ private:
 
     int64_t probe_ = 0;
     int64_t holdoff_ = 0;
+    size_t cycle_len_ = kSymLen;
+    double symbol_period_ = kExactPeriod;
     int64_t hop_samples_ = 0;
     int64_t required_samples_ = 0;
     bool use_avx_ = false;

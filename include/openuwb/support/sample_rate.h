@@ -27,7 +27,7 @@ inline constexpr double kWorkRate998p4MHz = 998400000.0;
 inline constexpr double kNativeRate737p28MHz = 737280000.0;
 /// X410 CG400 native rate: 998.4e6 * 32 / 65.
 inline constexpr double kNativeRate491p52MHz = 491520000.0;
-/// X420 native rate supported for offline RX windows.
+/// X420 native rate supported for offline and continuous RX.
 inline constexpr double kNativeRate1250MHz = 1250000000.0;
 /// Loose tolerance used for classification / asset lookup.
 inline constexpr double kDefaultRateRelTol = 1e-6;

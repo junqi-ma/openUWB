@@ -50,7 +50,7 @@ radar_config()
 bool devices_present(const std::string& args)
 {
     try {
-        return !::radio::device::find(::radio::device_addr_t(args)).empty();
+        return !::uhd::device::find(::uhd::device_addr_t(args)).empty();
     } catch (const std::exception&) {
         return false; // discovery itself failing counts as "unavailable"
     }

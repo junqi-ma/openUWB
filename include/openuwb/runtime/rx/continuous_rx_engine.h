@@ -106,7 +106,7 @@ UWB_API LiveRxGeometry validate_live_rx_geometry(
     size_t sync_repetitions = 256,
     size_t sfd_symbols = 8,
     size_t max_psdu_bytes = 127,
-    double native_sample_rate_hz = 737.28e6);
+    double native_sample_rate_hz = 737.28e6, size_t stage2_taps = 0);
 
 /// Result-returning form of `validate_live_rx_geometry` (Stage C2):
 /// InvalidArgument carries the same message the throwing form raises.
@@ -120,7 +120,7 @@ UWB_API support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t sync_repetitions = 256,
     size_t sfd_symbols = 8,
     size_t max_psdu_bytes = 127,
-    double native_sample_rate_hz = 737.28e6);
+    double native_sample_rate_hz = 737.28e6, size_t stage2_taps = 0);
 
 /// Receiver event sink.  The engine never writes to stdout itself; the app
 /// (ConsoleReporter) and the radar engines implement this interface.
@@ -160,6 +160,7 @@ struct ContinuousRxConfig {
 
     // Resolved PHY resources (no file access in the engine).
     std::vector<float> resampler_taps;
+    std::vector<float> resampler_stage2_taps;
     std::vector<std::complex<float>> sync_template;
 
     // Stream source.
@@ -227,6 +228,13 @@ struct ContinuousRxConfig {
     /// may request a stop.
     runtime::StopToken stop_token{};
     double predicted_work_group_delay = 0.0;
+    int64_t predict_work_sample(int64_t native) const
+    {
+        if (!resampler_stage2_taps.empty())
+            return std::llround(dsp::Resampler1250To998p4::work_from_native(
+                double(native), resampler_taps.size(), resampler_stage2_taps.size()));
+        return std::llround((double(native) * 65.0 + predicted_work_group_delay) / 48.0);
+    }
     bool assign_job_id_on_admit = false;
     bool explicit_slot_cursor = false;
     bool sync_lock_on_unpaced_replay = false;
@@ -263,6 +271,7 @@ struct ContinuousRxStats {
     uint64_t windows_submitted = 0;
     uint64_t windows_completed = 0;
     uint64_t gaps = 0;
+    uint64_t rx_overflows = 0;
     uint64_t ring_headroom_waits = 0;
 
     uint64_t frontend_samples = 0;

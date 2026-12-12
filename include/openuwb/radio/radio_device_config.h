@@ -41,6 +41,7 @@ enum class RadioDeviceModel : uint8_t {
     N320,
     B210,
     Generic,
+    X420,
 };
 
 /// Optional UHD stream-argument tuning.  Every field is 0 = "let UHD use
@@ -71,7 +72,7 @@ struct RadioDeviceCapabilities {
     double master_clock_rate_hz = 0.0;
     double actual_rx_rate_hz = 0.0;
     double actual_tx_rate_hz = 0.0;
-    size_t rx_samples_per_cycle = 1; ///< X410 = 8, most others = 1
+    size_t rx_samples_per_cycle = 1; ///< X410 = 8, X420 = 4, most others = 1
     size_t rx_max_num_samps = 0;     ///< rx_stream->get_max_num_samps()
     size_t tx_max_num_samps = 0;     ///< tx_stream->get_max_num_samps()
     int64_t tx_rx_delay_ticks = 0;   ///< calibrated hardware TX->RX offset
@@ -85,6 +86,8 @@ inline const char* radio_device_model_name(RadioDeviceModel model)
         return "auto";
     case RadioDeviceModel::X410:
         return "x410";
+    case RadioDeviceModel::X420:
+        return "x420";
     case RadioDeviceModel::X440:
         return "x440";
     case RadioDeviceModel::X310:
@@ -126,6 +129,8 @@ inline RadioDeviceModel detect_radio_device_model(const std::string& product)
     };
     if (contains("x410"))
         return RadioDeviceModel::X410;
+    if (contains("x420"))
+        return RadioDeviceModel::X420;
     if (contains("x440"))
         return RadioDeviceModel::X440;
     if (contains("x310") || contains("x300"))
@@ -139,12 +144,15 @@ inline RadioDeviceModel detect_radio_device_model(const std::string& product)
     return RadioDeviceModel::Generic;
 }
 
-/// RX samples emitted per device cycle.  Only the X410 has the 8-sample
-/// cycle the radar engine historically hard-coded; every other family
-/// (and Generic) is 1.  Consumers must use this instead of assuming 8.
+/// RX samples emitted per device cycle. X420 was measured on CG_1000 at
+/// 1250 MS/s using RFNoC Radio get_spc() on both channels.
 inline size_t default_rx_samples_per_cycle(RadioDeviceModel model)
 {
-    return model == RadioDeviceModel::X410 ? 8u : 1u;
+    switch (model) {
+    case RadioDeviceModel::X410: return 8;
+    case RadioDeviceModel::X420: return 4;
+    default: return 1;
+    }
 }
 
 /// Validate optional stream tuning.  Zero means "UHD default"; non-zero

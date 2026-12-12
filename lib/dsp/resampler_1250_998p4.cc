@@ -72,7 +72,19 @@ size_t Resampler1250To998p4::range_output_group_size() const noexcept
 
 double Resampler1250To998p4::work_from_native(double n) const noexcept
 {
-    return (((n * 4 + delay1_) / 5) * 624 + delay2_) / 625;
+    return map_to_work(n, delay1_, delay2_);
+}
+
+double Resampler1250To998p4::work_from_native(
+    double n, size_t stage1_taps, size_t stage2_taps) noexcept
+{
+    return map_to_work(n, 0.5 * (double(stage1_taps) - 1.0),
+                      0.5 * (double(stage2_taps) - 1.0));
+}
+
+double Resampler1250To998p4::map_to_work(double n, double delay1, double delay2) noexcept
+{
+    return (((n * 4 + delay1) / 5) * 624 + delay2) / 625;
 }
 
 double Resampler1250To998p4::native_from_work(double w) const noexcept

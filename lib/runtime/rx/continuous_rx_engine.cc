@@ -23,9 +23,11 @@
 #include <openuwb/runtime/rx/lock_feedback_queue.h>
 #include <openuwb/runtime/rx/replay_rx_stream_source.h>
 #include <openuwb/runtime/rx/timed_replay_source.h>
+#include <openuwb/support/simd_config.h>
 #include <openuwb/support/timing.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -39,15 +41,58 @@
 #include <utility>
 #include <vector>
 
+#if UWB_SIMD_HAVE_AVX2
+#include <immintrin.h>
+#endif
+
 namespace openuwb {
 namespace runtime { namespace rx {
 
 using openuwb::runtime::rx::PacketProcessingResult;
 using openuwb::runtime::rx::PacketRequest;
 using openuwb::runtime::rx::PacketSicOptions;
-using openuwb::runtime::rx::RxBurstProcessor;
-using openuwb::runtime::rx::make_lock_observation;
 using openuwb::runtime::rx::verify_packet_crc;
+
+namespace {
+
+// The X420 capture can have a large DC offset on either component. Estimate
+// each median from a uniformly spaced subset so sparse pulses don't train it.
+void remove_rx_dc(std::complex<int16_t>* samples, size_t count)
+{
+    std::array<int16_t, 128> real{};
+    std::array<int16_t, 128> imag{};
+    const size_t n = std::min(count, real.size());
+    for (size_t i = 0; i < n; ++i) {
+        const auto iq = samples[i * count / n];
+        real[i] = iq.real();
+        imag[i] = iq.imag();
+    }
+    const size_t mid = n / 2;
+    std::nth_element(real.begin(), real.begin() + mid, real.begin() + n);
+    std::nth_element(imag.begin(), imag.begin() + mid, imag.begin() + n);
+    const int16_t dc_i = real[mid];
+    const int16_t dc_q = imag[mid];
+    if (dc_i == 0 && dc_q == 0)
+        return;
+
+    size_t i = 0;
+#if UWB_SIMD_HAVE_AVX2
+    const auto dc = _mm256_blend_epi16(_mm256_set1_epi16(dc_i),
+                                       _mm256_set1_epi16(dc_q), 0xaa);
+    for (; i + 8 <= count; i += 8) {
+        auto* p = reinterpret_cast<__m256i*>(samples + i);
+        _mm256_storeu_si256(p, _mm256_subs_epi16(_mm256_loadu_si256(p), dc));
+    }
+#endif
+    for (; i < count; ++i) {
+        samples[i] = {
+            static_cast<int16_t>(std::clamp(int(samples[i].real()) - dc_i, -32768, 32767)),
+            static_cast<int16_t>(std::clamp(int(samples[i].imag()) - dc_q, -32768, 32767)),
+        };
+    }
+}
+
+} // namespace
 
 const char* rx_status_name(openuwb::hrp::rx::DemodStatus s)
 {
@@ -85,7 +130,7 @@ support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
     size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
     size_t window_capacity, size_t locked_roi, size_t resampler_taps,
     size_t sync_repetitions, size_t sfd_symbols, size_t max_psdu_bytes,
-    double native_sample_rate_hz)
+    double native_sample_rate_hz, size_t stage2_taps)
 {
     if (sync_repetitions == 0 || sfd_symbols == 0 || max_psdu_bytes == 0 ||
         !std::isfinite(native_sample_rate_hz) || native_sample_rate_hz <= 0.0) {
@@ -105,11 +150,14 @@ support::Result<LiveRxGeometry> try_validate_live_rx_geometry(
 
     const size_t locked_roi_native =
         size_t(std::llround(double(locked_roi) * rate_ratio));
-    const size_t resampler_delay_native =
-        resampler_taps == 0
-            ? 0
-            : size_t(std::llround(0.5 * double(resampler_taps - 1) *
-                                  rate_ratio));
+    size_t resampler_delay_native = 0;
+    if (stage2_taps != 0 && resampler_taps != 0) {
+        resampler_delay_native = size_t(std::ceil(
+            dsp::Resampler1250To998p4::work_delay(resampler_taps, stage2_taps) * rate_ratio));
+    } else if (resampler_taps != 0) {
+        resampler_delay_native = size_t(std::llround(
+            0.5 * double(resampler_taps - 1) * rate_ratio));
+    }
     const size_t locked_pre_guard_min =
         locked_roi_native + resampler_delay_native + 1024;
     if (locked_pre_guard < locked_pre_guard_min)
@@ -135,12 +183,12 @@ LiveRxGeometry validate_live_rx_geometry(
     size_t pre_guard, size_t locked_pre_guard, size_t post_guard,
     size_t window_capacity, size_t locked_roi, size_t resampler_taps,
     size_t sync_repetitions, size_t sfd_symbols, size_t max_psdu_bytes,
-    double native_sample_rate_hz)
+    double native_sample_rate_hz, size_t stage2_taps)
 {
     auto result = try_validate_live_rx_geometry(
         pre_guard, locked_pre_guard, post_guard, window_capacity,
         locked_roi, resampler_taps, sync_repetitions, sfd_symbols,
-        max_psdu_bytes, native_sample_rate_hz);
+        max_psdu_bytes, native_sample_rate_hz, stage2_taps);
     if (!result)
         throw std::runtime_error(result.error().message);
     return result.value();
@@ -193,8 +241,11 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     failed_ = false;
 
     const double fs = cfg_.native_rate_hz;
-    if (support::classify_native_rate(fs) == support::NativeRateProfile::Rate1250M)
-        throw std::runtime_error("1250 MS/s requires offline RX windows; continuous/timed RX is unsupported");
+    const bool is_1250 = support::classify_native_rate(fs) == support::NativeRateProfile::Rate1250M;
+    if (is_1250 &&
+        (cfg_.timed_mode || cfg_.sic_options.enabled || cfg_.resampler_taps.empty() ||
+         cfg_.resampler_stage2_taps.empty()))
+        throw std::runtime_error("1250 MS/s requires continuous RX, two-stage taps and SIC off");
 
     const size_t block = cfg_.block_samples;
     const size_t window = cfg_.window_capacity;
@@ -243,11 +294,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     }
 
     const bool tone_window = cfg_.tone_window_policy;
+    uint64_t stream_samples = 0;
     const auto source_stats = [&]() -> runtime::rx::FixedToneCancelStats {
         if (decorator)
             return decorator->stats();
         runtime::rx::FixedToneCancelStats z{};
-        z.source_samples = uint64_t(timed ? timed->delivered_samples() : 0);
+        z.source_samples = uint64_t(timed ? timed->delivered_samples() : stream_samples);
         return z;
     };
     const auto emit_tone_messages = [&]() {
@@ -261,7 +313,9 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     MirroredSc16Ring ring(history_size, window);
     std::vector<std::complex<int16_t>> incoming(block);
     hrp::rx::FoldedPreambleAcquirer acq;
-    acq.configure(cfg_.acquisition.xcorr_config);
+    auto xcorr_config = cfg_.acquisition.xcorr_config;
+    xcorr_config.native_rate_hz = fs;
+    acq.configure(xcorr_config);
     ScanGate autocorr_gate;
     autocorr_gate.enabled = cfg_.acquisition.scan_suspend_when_locked;
     const int64_t autocorr_lookback =
@@ -345,9 +399,17 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         src->close();
         throw;
     }
-    sink.info("STREAM_STARTED native_rate=737280000 tone_hz=-232960000 "
-              "period_ms=20 training_ms=0.5");
+    {
+        std::ostringstream message;
+        message << "STREAM_STARTED native_rate=" << std::llround(src->actual_rx_rate())
+                << " tone_hz=" << std::llround(cfg_.tone_frequency_hz)
+                << " period_ms=" << cfg_.tone_period_s * 1000
+                << " training_ms=" << cfg_.tone_training_s * 1000;
+        sink.info(message.str());
+    }
 
+    if (is_1250)
+        sink.info("RX_DC_REMOVE mode=block_median");
     const auto started = steady_clock::now();
     auto snapshot_time = started;
     int64_t end = 0, valid_begin = 0;
@@ -372,11 +434,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     tp.id = submissions.next_report_id();
                     tp.seed = plan.predicted_origin;
                     tp.window_start = plan.window_start;
-                    tp.predicted_rel_work = std::llround(
-                        (static_cast<double>(plan.predicted_origin -
-                                             plan.window_start) *
-                             65.0 +
-                         cfg_.predicted_work_group_delay) / 48.0);
+                    tp.predicted_rel_work = cfg_.predict_work_sample(plan.predicted_origin - plan.window_start);
                     tp.guard = plan.pre_guard;
                     tp.slot_index = plan.slot_index;
                     tp.generation = plan.generation;
@@ -400,9 +458,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                     tp.id = submissions.next_report_id();
                     tp.seed = ws < 0 ? int64_t(cur_pre_guard) : timed_cursor;
                     tp.window_start = win_start;
-                    tp.predicted_rel_work = std::llround(
-                        (static_cast<double>(tp.seed - tp.window_start) * 65.0 +
-                         cfg_.predicted_work_group_delay) / 48.0);
+                    tp.predicted_rel_work = cfg_.predict_work_sample(tp.seed - tp.window_start);
                     tp.guard = cur_pre_guard;
                     tp.slot_index = std::numeric_limits<uint64_t>::max();
                     tp.generation = lock.generation();
@@ -471,6 +527,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (failed)
             break;
 
+        if (is_1250)
+            stream_samples += n;
+        if (meta.overflow)
+            ++stats_.rx_overflows;
         if (meta.is_gap || (n && meta.start_sample_abs != end)) {
             const bool planned = cfg_.timed_mode;
             if (!planned)
@@ -506,6 +566,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (n) {
             const auto frontend_start = steady_clock::now();
             if (!tone_skipped) {
+                if (is_1250)
+                    remove_rx_dc(dst, n);
                 if (direct) {
                     ring.publish_direct_write(end, n);
                 } else {
@@ -751,6 +813,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     stats_.decode_failed = ls.decode_failed;
     stats_.fcs_ok = ls.fcs_ok;
     stats_.fcs_failed = ls.fcs_failed;
+    if (is_1250 || stats_.rx_overflows != 0)
+        sink.info("RX_TRANSPORT rx_overflow=" + std::to_string(stats_.rx_overflows));
     stats_.observations = ls.observations;
     stats_.stale = ls.stale_observations;
     stats_.duplicate = ls.duplicate_observations;

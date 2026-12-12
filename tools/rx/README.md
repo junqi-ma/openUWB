@@ -121,9 +121,17 @@ python3 tools/rx/live_dw3000_packets.py --cir full --workers 6
 输出示例：
 
 ```text
-PACKET id=50 time_ms=248.806 status=OK sync=256 sfd=1 phr=1 len=127 cfo_khz=177.100 fit=40 fcs=1 crc=1 latency_ms=7.200 full_retry=0
-SUMMARY completed=50 batch=50 batch_fcs=50/50 batch_pct=100.0 total_fcs=50/50 total_pct=100.0 full_retry=0 raw_drop_samples=0 source_errors=0 gaps=0 ...
+PACKET id=50 time_ms=248.806 status=OK sync=256 sfd=1 phr=1 len=127 cfo_khz=177.100 fit=40 fcs=1 crc=1 latency_ms=7.200 full_retry=0 ... cirmetric=0.1234 snr_db=14.2 phr_corr=0 ...
+SUMMARY completed=50 batch=50 batch_fcs=50/50 batch_pct=100.0 total_fcs=50/50 total_pct=100.0 full_retry=0 raw_drop_samples=0 source_errors=0 gaps=0 ... demod_mean=... demod_p95=... snr_mean=14.2 snr_min=12.0 snr_max=16.1 ...
+FINAL ... fcs_ok=200 snr_mean=13.8
 ```
+
+`snr_db` 是每包工作域（998.4 MHz 重采样后带通）信号 SNR 估计（dB）：前导前
+2048 样点静默区功率作噪声底、前导前 16 个 SYNC 符号功率作信号+噪声，
+`10*log10((Ptot-Pn)/Pn)`；时域路径不可用时回退到 CIR 抽头能量估计。
+仅 good（FCS+CRC）包进入批/全局统计：`SUMMARY`/`SUMMARY_PARTIAL` 输出本批
+`snr_mean`/`snr_min`/`snr_max`（无有效样本时为 `nan`），`FINAL` 输出全局
+`snr_mean`。该字段纯诊断，不参与任何解调判决。
 
 `SUMMARY` 每完成 50 个候选包输出一次，包含本批和累计成功率、失败阶段、完整 CIR 重试数、
 原始队列丢样数、源读取错误和不连续次数。停止时不足 50 个的余数输出 `SUMMARY_PARTIAL`，

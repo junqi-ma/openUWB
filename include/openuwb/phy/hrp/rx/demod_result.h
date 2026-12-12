@@ -23,6 +23,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 #include <vector>
 
@@ -369,6 +370,14 @@ struct DemodResult {
     // 65/48 PDU resampler compute time, copied from upstream metadata.  This
     // precedes the worker and is excluded from stage_total_us.
     uint64_t resample_us = 0;
+
+    // Per-packet estimated work-domain (post-resampler passband) signal SNR
+    // in dB.  Pure diagnostic output; never feeds back into demodulation
+    // decisions.  snr_valid is false (snr_db stays NaN) when neither the
+    // time-domain preamble/noise estimate nor the CIR fallback can produce
+    // a finite value.
+    float snr_db = std::numeric_limits<float>::quiet_NaN();
+    bool snr_valid = false;
 };
 
 // ---------------------------------------------------------------------------

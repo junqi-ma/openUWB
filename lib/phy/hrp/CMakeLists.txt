@@ -24,6 +24,7 @@ if(UWB_ENABLE_RX)
         rx/tracking/periodic_lock_tracker.cc
         rx/acq/folded_preamble_acquirer.cc
         rx/burst_demodulator.cc
+        rx/packet_snr.cc
         rx/demodulator_plan.cc
         rx/demodulator_diag.cc
         rx/simd/rx_simd_ops.cc

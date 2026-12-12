@@ -9,6 +9,7 @@
 #include "fec/frame_decoder.h"
 #include "internal/execution_plan.h"
 #include "internal/rx_pipeline.h"
+#include "packet_snr.h"
 #include "sync/cfo_estimator.h"
 #include <openuwb/phy/hrp/rx/demodulator.h>
 #include <openuwb/dsp/resample_window.h>
@@ -19,9 +20,90 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <random>
 #include <string>
+#include <utility>
 
 using namespace openuwb;
+
+namespace {
+
+struct EnsureRecorder {
+    std::vector<std::pair<size_t, size_t>> ranges;
+    bool covers(size_t lo, size_t hi) const
+    {
+        for (const auto& r : ranges)
+            if (r.first <= lo && r.second >= hi)
+                return true;
+        return false;
+    }
+};
+
+void record_ensure(void* ctx, size_t lo, size_t hi) noexcept
+{
+    static_cast<EnsureRecorder*>(ctx)->ranges.emplace_back(lo, hi);
+}
+
+// Modulate one short frame, bury it in seeded AWGN at the requested
+// work-domain (per-sample) SNR, and demodulate.  The noise power is set
+// from the clean preamble mean power over the estimator's own 16-symbol
+// window, so the expected estimate equals snr_db directly.
+openuwb::hrp::rx::DemodResult demod_awgn_frame(
+    double snr_db, uint32_t seed,
+    const openuwb::hrp::rx::WorkSampleProvider* provider = nullptr)
+{
+    std::vector<uint8_t> wire(30);
+    for (size_t j = 0; j < wire.size(); ++j)
+        wire[j] = static_cast<uint8_t>(19 * j + 10);
+    openuwb::hrp::tx::append_ieee_fcs(wire);
+
+    openuwb::hrp::tx::ModConfig cfg;
+    cfg.code_index = 10;
+    cfg.sync_repetitions = 64;
+    cfg.sfd_mode = "4z2";
+    cfg.peak_amplitude = 0.8f;
+    const size_t count = openuwb::hrp::tx::packet_samples_998p4(
+        64, 8, wire.size(), false, &cfg.pulse);
+    openuwb::hrp::tx::ModScratch mod_scratch;
+    mod_scratch.reserve(127, count);
+    std::vector<std::complex<float>> wave(count);
+    size_t written = 0;
+    BOOST_CHECK(openuwb::hrp::tx::modulate_waveform(
+        wire.data(), wire.size(), cfg, mod_scratch,
+        wave.data(), wave.size(), written));
+    BOOST_CHECK_EQUAL(written, count);
+
+    constexpr size_t kSigWindow = 16 * 1016;
+    double psig = 0.0;
+    for (size_t k = 0; k < std::min(kSigWindow, wave.size()); ++k)
+        psig += std::norm(wave[k]);
+    psig /= static_cast<double>(std::min(kSigWindow, wave.size()));
+    const double pnoise = psig * std::pow(10.0, -snr_db / 10.0);
+    const float sigma = static_cast<float>(std::sqrt(pnoise / 2.0));
+
+    constexpr size_t kSeedPos = 9984;
+    std::vector<std::complex<float>> iq(kSeedPos + count + 8192);
+    std::mt19937 rng(seed);
+    std::normal_distribution<float> gauss(0.0f, sigma);
+    for (auto& z : iq)
+        z = {gauss(rng), gauss(rng)};
+    for (size_t k = 0; k < wave.size(); ++k)
+        iq[kSeedPos + k] += wave[k];
+
+    std::vector<std::complex<float>> sync(wave.begin(), wave.begin() + 1016);
+    auto prof = openuwb::hrp::rx::DemodConfig::Default();
+    prof.frame.code_index = 10;
+    prof.frame.sfd_mode = "4z2";
+    prof.timing.search_margin = 256;
+    prof.timing.coarse_stride = 1;
+    openuwb::hrp::rx::DemodScratch scratch;
+    scratch.reserve(iq.size());
+    return openuwb::hrp::rx::demodulate_burst(
+        iq.data(), iq.size(), prof, 1, static_cast<int64_t>(kSeedPos), 0,
+        sync, scratch, nullptr, provider);
+}
+
+} // namespace
 
 BOOST_AUTO_TEST_SUITE(demod_contracts)
 
@@ -391,6 +473,156 @@ BOOST_AUTO_TEST_CASE(demod_frame_decode_paths_and_fallback_publication)
     BOOST_CHECK(cir_res.cir.ok);
     BOOST_CHECK_EQUAL(cir_res.cir.cir_raw_taps.size(), 272u);
     BOOST_CHECK(!scratch.cir_avg_tail_valid);
+}
+
+BOOST_AUTO_TEST_CASE(packet_snr_awgn_tracks_work_domain_snr)
+{
+    // Work-domain per-sample SNR 0/10/20 dB: estimate must be valid,
+    // monotonic, and within +/-1.5 dB of the set point.
+    float prev = -std::numeric_limits<float>::infinity();
+    for (double snr_db : {0.0, 10.0, 20.0}) {
+        const auto res = demod_awgn_frame(snr_db, 20261212u);
+        BOOST_REQUIRE_EQUAL(static_cast<int>(res.status),
+                            static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
+        BOOST_CHECK(res.payload.fcs_pass);
+        BOOST_REQUIRE(res.snr_valid);
+        BOOST_CHECK(std::isfinite(res.snr_db));
+        BOOST_CHECK_SMALL(std::abs(double(res.snr_db) - snr_db), 1.5);
+        BOOST_CHECK_GT(res.snr_db, prev);
+        prev = res.snr_db;
+    }
+}
+
+BOOST_AUTO_TEST_CASE(packet_snr_provider_path_materializes_windows)
+{
+    EnsureRecorder recorder;
+    openuwb::hrp::rx::WorkSampleProvider provider{&record_ensure, &recorder};
+    const auto res = demod_awgn_frame(10.0, 4242u, &provider);
+    BOOST_REQUIRE_EQUAL(static_cast<int>(res.status),
+                        static_cast<int>(openuwb::hrp::rx::DemodStatus::Success));
+    BOOST_REQUIRE(res.snr_valid);
+    BOOST_CHECK_SMALL(std::abs(double(res.snr_db) - 10.0), 1.5);
+
+    // window_start == 0 here, so the published origin is window-relative:
+    // both estimator windows must have been materialized via the provider.
+    const size_t p0 = static_cast<size_t>(res.timing.preamble_start_sample);
+    BOOST_REQUIRE_GT(p0, 64 + 256);
+    const size_t noise_hi = p0 - 64;
+    const size_t noise_lo = noise_hi - std::min<size_t>(noise_hi, 2048);
+    BOOST_CHECK(recorder.covers(noise_lo, noise_hi));
+    const size_t period = static_cast<size_t>(
+        std::llround(res.timing.measured_period > 0.0
+                         ? res.timing.measured_period
+                         : double(openuwb::hrp::kHrpSamplesPerSymbol)));
+    BOOST_CHECK(recorder.covers(p0, p0 + 16 * period));
+}
+
+BOOST_AUTO_TEST_CASE(packet_snr_time_domain_boundaries)
+{
+    using namespace openuwb::hrp::rx;
+    constexpr size_t kN = 40000;
+    std::mt19937 rng(7u);
+    std::normal_distribution<float> gauss(0.0f, std::sqrt(0.5f)); // Pn == 1
+    std::vector<std::complex<float>> iq(kN);
+    for (auto& z : iq)
+        z = {gauss(rng), gauss(rng)};
+    // Signal power 9 per sample from sample 5000 on: SNR = 10*log10(9).
+    for (size_t k = 5000; k < 5000 + 16 * 1016; ++k)
+        iq[k] += std::complex<float>(3.0f, 0.0f);
+
+    EnsureRecorder recorder;
+    const WorkSampleProvider provider{&record_ensure, &recorder};
+    const auto est = estimate_snr_time_domain(iq.data(), iq.size(), 5000,
+                                              1016.0, &provider);
+    BOOST_REQUIRE(est.valid);
+    BOOST_CHECK_SMALL(std::abs(double(est.snr_db) - 10.0 * std::log10(9.0)), 1.5);
+    BOOST_CHECK(recorder.covers(5000 - 64 - 2048, 5000 - 64));
+    BOOST_CHECK(recorder.covers(5000, 5000 + 16 * 1016));
+
+    // Guard-space boundary: noise_hi < 256 is invalid, == 256 is valid.
+    BOOST_CHECK(!estimate_snr_time_domain(iq.data(), iq.size(), 319, 1016.0).valid);
+    BOOST_CHECK(estimate_snr_time_domain(iq.data(), iq.size(), 320, 1016.0).valid);
+    // Out-of-range / degenerate inputs stay invalid without crashing.
+    BOOST_CHECK(!estimate_snr_time_domain(iq.data(), iq.size(), -1, 1016.0).valid);
+    BOOST_CHECK(!estimate_snr_time_domain(iq.data(), iq.size(),
+                                          static_cast<int64_t>(iq.size()),
+                                          1016.0).valid);
+    BOOST_CHECK(!estimate_snr_time_domain(nullptr, iq.size(), 5000, 1016.0).valid);
+    BOOST_CHECK(!estimate_snr_time_domain(iq.data(), iq.size(),
+                                          static_cast<int64_t>(iq.size()) - 100,
+                                          1016.0).valid);
+    // Noise-only and all-zero buffers: Ptot <= Pn / Pn == 0 -> invalid.
+    BOOST_CHECK(!estimate_snr_time_domain(iq.data(), iq.size(), 30000, 1016.0).valid);
+    const std::vector<std::complex<float>> zeros(kN, {0.0f, 0.0f});
+    BOOST_CHECK(!estimate_snr_time_domain(zeros.data(), zeros.size(), 5000, 1016.0).valid);
+}
+
+BOOST_AUTO_TEST_CASE(packet_snr_cir_fallback_formula_and_guards)
+{
+    using namespace openuwb::hrp::rx;
+    // sigma^2_cir = 0.01 on every tap; only the peak rises above 4*sigma^2.
+    // ratio = Eh / (M * L * sigma^2) = 10  ->  Eh = 10 * 246 * 1016 * 0.01.
+    CirResult cir;
+    cir.ok = true;
+    cir.cir_raw_taps.assign(64, {0.1f, 0.0f});
+    cir.pre_samples = 16;
+    cir.peak_tap = 20;
+    cir.valid_repetitions = 246;
+    const double eh = 10.0 * 246.0 * 1016.0 * 0.01;
+    cir.cir_raw_taps[cir.peak_tap] =
+        {static_cast<float>(std::sqrt(eh + 0.01)), 0.0f};
+
+    const auto est = estimate_snr_from_cir(cir, 1016.0);
+    BOOST_REQUIRE(est.valid);
+    BOOST_CHECK_SMALL(std::abs(double(est.snr_db) - 10.0), 0.5);
+
+    // Weakest-quarter floor branch (pre_end < 6) gives the same result.
+    cir.pre_samples = 2;
+    cir.peak_tap = 2;
+    cir.cir_raw_taps[20] = {0.1f, 0.0f};
+    cir.cir_raw_taps[2] = {static_cast<float>(std::sqrt(eh + 0.01)), 0.0f};
+    const auto weak = estimate_snr_from_cir(cir, 1016.0);
+    BOOST_REQUIRE(weak.valid);
+    BOOST_CHECK_SMALL(std::abs(double(weak.snr_db) - 10.0), 0.5);
+
+    // Guards: failed CIR, no repetitions, empty / all-zero taps.
+    CirResult bad = cir;
+    bad.ok = false;
+    BOOST_CHECK(!estimate_snr_from_cir(bad, 1016.0).valid);
+    bad = cir;
+    bad.valid_repetitions = 0;
+    BOOST_CHECK(!estimate_snr_from_cir(bad, 1016.0).valid);
+    bad = cir;
+    bad.cir_raw_taps.clear();
+    BOOST_CHECK(!estimate_snr_from_cir(bad, 1016.0).valid);
+    bad = cir;
+    bad.cir_raw_taps.assign(64, {0.0f, 0.0f});
+    BOOST_CHECK(!estimate_snr_from_cir(bad, 1016.0).valid);
+}
+
+BOOST_AUTO_TEST_CASE(packet_snr_combined_fallback_and_preset)
+{
+    using namespace openuwb::hrp::rx;
+    DemodResult res;
+    res.timing.ok = true;
+    res.timing.preamble_start_sample = 100; // too little guard: TD invalid
+    res.timing.measured_period = 1016.0;
+    res.cir.ok = true;
+    res.cir.cir_raw_taps.assign(64, {0.1f, 0.0f});
+    res.cir.pre_samples = 16;
+    res.cir.peak_tap = 20;
+    res.cir.valid_repetitions = 246;
+    const double eh = 10.0 * 246.0 * 1016.0 * 0.01;
+    res.cir.cir_raw_taps[20] = {static_cast<float>(std::sqrt(eh + 0.01)), 0.0f};
+    estimate_packet_snr(res, nullptr, 0);
+    BOOST_REQUIRE(res.snr_valid);
+    BOOST_CHECK_SMALL(std::abs(double(res.snr_db) - 10.0), 0.5);
+
+    // A preset valid estimate is never overwritten.
+    res.snr_db = 42.0f;
+    estimate_packet_snr(res, nullptr, 0);
+    BOOST_CHECK_EQUAL(res.snr_db, 42.0f);
+    BOOST_CHECK(res.snr_valid);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

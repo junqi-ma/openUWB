@@ -71,6 +71,13 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     assert re.search(r'^COST_TOTAL frontend_us=.* estimate_us=.* cancel_us=', result.stdout, re.M), result.stdout
     assert re.search(r'^SUMMARY completed=1 batch=1 batch_fcs=0/1 ', result.stdout, re.M), result.stdout
     assert re.search(r'^FINAL completed=1 fcs=0/1 .*raw_drop_samples=0 source_errors=0 gaps=0 ', result.stdout, re.M), result.stdout
+    # Per-packet SNR is always reported (nan when invalid); the rejected
+    # candidate is not good, so batch/global SNR statistics stay nan.
+    assert ' snr_db=' in packets[0], packets[0]
+    assert re.search(r'^SUMMARY .* snr_mean=nan snr_min=nan snr_max=nan( |$)', result.stdout, re.M), result.stdout
+    final_line = re.search(r'^FINAL .*$', result.stdout, re.M)
+    assert final_line is not None, result.stdout
+    assert ' snr_mean=nan' in final_line.group(0), final_line.group(0)
     # Real SIGINT follows a successful start; shutdown must join every thread.
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -131,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix='uwb-live-console-') as temporary:
     assert int(fields['device_time_jumps']) == 0, plan.group(0)
     assert int(fields['alignment_expanded_samples']) >= 0, plan.group(0)
     assert int(fields['planned_gaps']) >= 1, plan.group(0)
-    # RX_PLANNED_GAP logging is temporarily disabled (planned gaps remain
+    # RX_PLANNED_GAP logging is disabled by default (planned gaps are
     # accounted in TIMED_PLAN above); unexpected RX_GAP must still not appear.
     assert re.search(r'^RX_PLANNED_GAP ', timed.stdout, re.M) is None, timed.stdout
     assert re.search(r'^RX_GAP ', timed.stdout, re.M) is None, timed.stdout

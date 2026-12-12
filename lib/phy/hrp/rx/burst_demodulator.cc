@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "internal/rx_pipeline.h"
 #include "demodulator_internal.h"
+#include "packet_snr.h"
 #include "bpm/bpm_correlator.h"
 #include "channel/cir_estimator.h"
 #include "fec/frame_decoder.h"
@@ -312,6 +313,13 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
 
+    // Diagnostic-only work-domain SNR.  Coordinates are still
+    // window-relative here (rebase() publishes absolute ones), which is
+    // exactly what the estimator indexes.  The CIR fallback inside is a
+    // no-op until estimate_cir() below runs; the second call then covers
+    // packets whose time-domain estimate was unavailable.
+    estimate_packet_snr(res, rx, n, provider);
+
     // Early termination if caller only requested preamble (SYNC + SFD) detection.
     if (profile.decode.stop_after_sfd) {
         res.status = DemodStatus::Success;
@@ -333,6 +341,9 @@ DemodResult demodulate_burst(const std::complex<float>* rx,
         return res;
     }
     clock.lap(res.stage_cir_us, res.stage_total_us);
+    // CIR-backed fallback for packets the time-domain path could not score
+    // (short guard or Ptot <= Pn at very low SNR).
+    estimate_packet_snr(res, rx, n, provider);
 
     if (profile.decode.stop_after_cir) {
         res.status = DemodStatus::Success;
@@ -383,6 +394,9 @@ DemodResult demodulate_burst_from_cir(const std::complex<float>* rx, size_t n,
     PayloadSubTimers payload_sub;
     run_decode_from_cir(rx, n, profile, clock, payload_sub, sync_state,
                         workspace, res, provider);
+    // Coordinates were shifted back to window-relative above; a prior with
+    // no valid estimate yet gets its CIR-fallback chance here.
+    estimate_packet_snr(res, rx, n, provider);
     finalize_demod_result(res, payload_sub, window_start, &workspace, diag,
                           /*rebase_bootstrap_sfd=*/false);
     return res;

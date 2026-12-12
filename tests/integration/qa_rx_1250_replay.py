@@ -74,6 +74,24 @@ def main():
         assert len(early) == 8 and early == hold, (early, hold)
         locked = [line for line in packets if "path=target" in line]
         assert len(packets) == 8 and len(locked) == 7, live.stdout
+        # SNR reporting: every PACKET carries snr_db; SUMMARY_PARTIAL/FINAL
+        # aggregate the good packets only, finite and in a sane range.
+        def kv(line, key):
+            m = re.search(rf" {key}=(\S+)", line)
+            return m.group(1) if m else None
+
+        for line in locked:
+            assert kv(line, "snr_db") is not None, line
+        for head in ("SUMMARY_PARTIAL", "FINAL"):
+            lines = [l for l in live.stdout.splitlines() if l.startswith(head + " ")]
+            assert lines, (head, live.stdout)
+            for line in lines:
+                mean = kv(line, "snr_mean")
+                assert mean is not None, line
+                assert -20.0 <= float(mean) <= 60.0, line
+                if head == "SUMMARY_PARTIAL":
+                    assert kv(line, "snr_min") is not None, line
+                    assert kv(line, "snr_max") is not None, line
         for line in locked:
             assert " fcs=1" in line, line
             residual = re.search(r" residual=(-?\d+)", line)

@@ -17,6 +17,7 @@
 #include "rx_cli.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -65,6 +66,10 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
     // Per-batch timing, so `--summary N` alone is enough to watch the pipeline:
     // at a 1 ms packet period N=500 is one report per 0.5 s.
     std::vector<float> batch_compute, batch_resample, batch_demod;
+    // Per-packet work-domain SNR (dB), good packets only; see result().
+    std::vector<float> batch_snr;
+    double total_snr_sum = 0.0;
+    uint64_t total_snr_count = 0;
     // SIC telemetry is only maintained/printed when `--sic != off`, so the
     // historical console contract is byte-identical for the default run.
     bool sic_enabled = false;
@@ -119,10 +124,24 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
             stat(batch_sic, sm, sp);
             s << " sic_mean=" << sm << " sic_p95=" << sp;
         }
+        if (!batch_snr.empty()) {
+            double sum = 0.0;
+            float lo = batch_snr.front(), hi = batch_snr.front();
+            for (float v : batch_snr) {
+                sum += v;
+                lo = std::min(lo, v);
+                hi = std::max(hi, v);
+            }
+            s << std::fixed << std::setprecision(1)
+              << " snr_mean=" << sum / double(batch_snr.size())
+              << " snr_min=" << lo << " snr_max=" << hi;
+        } else {
+            s << " snr_mean=nan snr_min=nan snr_max=nan";
+        }
         for (const auto& v : batch_fail) s << ' ' << v.first << '=' << v.second;
         line_locked(s.str()); batch_pass = 0; batch_retries = 0; batch_fail.clear();
         batch_compute.clear(); batch_resample.clear(); batch_demod.clear();
-        batch_sic.clear();
+        batch_sic.clear(); batch_snr.clear();
     }
     void result(uint64_t id, int64_t seed, const std::string& state,
                 const openuwb::hrp::rx::DemodResult* r, double latency_ms, bool full_retry,
@@ -249,8 +268,15 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
                  << std::fixed << std::setprecision(4)
                  << " tmetric=" << r->timing.metric
                  << " sfdmetric=" << r->sfd.metric
-                 << " cirmetric=" << r->cir.cir_peak_metric
-                 << " phr_corr=" << r->phr.secded_corrected
+                 << " cirmetric=" << r->cir.cir_peak_metric;
+        if (r) {
+            if (r->snr_valid && std::isfinite(r->snr_db))
+                s << std::fixed << std::setprecision(1) << " snr_db=" << r->snr_db;
+            else
+                s << " snr_db=nan";
+            s << std::fixed << std::setprecision(4);
+        }
+        if (r) s << " phr_corr=" << r->phr.secded_corrected
                  << " phr_unc=" << r->phr.secded_uncorrectable
                  << " psdu=";
         if (r) {
@@ -273,6 +299,14 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
         auto line = print_packets ? s.str() : std::string{};
         std::lock_guard<std::mutex> l(mutex);
         ++count; pass += good; batch_pass += good;
+        // SUMMARY SNR statistics cover good (FCS+CRC) packets only, so
+        // false alarms and noise triggers cannot skew the batch/global
+        // means.  The per-packet snr_db above still reports every packet.
+        if (good && r && r->snr_valid && std::isfinite(r->snr_db)) {
+            batch_snr.push_back(r->snr_db);
+            total_snr_sum += double(r->snr_db);
+            ++total_snr_count;
+        }
         if (r) ++demod_completed;
         full_retries += full_retry; batch_retries += full_retry;
         if (!good) ++batch_fail[state == "OK" ? "CRC_CHECK_FAILED" : state];
@@ -332,6 +366,11 @@ struct ConsoleReporter : public runtime::rx::ContinuousRxEventSink {
               << " dropped_queue=" << sub.dropped_queue
               << " demod_completed=" << demod_completed
               << " fcs_ok=" << pass;
+            if (total_snr_count > 0)
+                s << std::fixed << std::setprecision(1)
+                  << " snr_mean=" << total_snr_sum / double(total_snr_count);
+            else
+                s << " snr_mean=nan";
             // Workers and RX are stopped here. Reserve one final line even if
             // normal packet output filled the bounded console queue.
             lines.push_back(s.str()); done = true;

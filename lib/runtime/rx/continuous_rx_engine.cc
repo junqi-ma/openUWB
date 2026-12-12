@@ -727,18 +727,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 lock.note_slot_outcome(pending.front().slot_index, hrp::rx::TargetSlotOutcome::NotDetected);
                 pending.pop_front();
             }
-            if (!planned)
+            if (!planned) {
                 ++stats_.gaps;
-            // RX_PLANNED_GAP is expected in timed mode; suppress it for now.
-            // sink.info(std::string(planned ? "RX_PLANNED_GAP" : "RX_GAP") +
-            //           " sample=" + std::to_string(meta.start_sample_abs) +
-            //           " error_code=" + std::to_string(meta.error_code) +
-            //           " gap_samples=" + std::to_string(meta.gap_samples));
-            if (!planned)
-                sink.info("RX_GAP" +
-                          std::string(" sample=") + std::to_string(meta.start_sample_abs) +
+                sink.info("RX_GAP sample=" + std::to_string(meta.start_sample_abs) +
                           " error_code=" + std::to_string(meta.error_code) +
                           " gap_samples=" + std::to_string(meta.gap_samples));
+            }
             submissions.flush_pending_on_gap();
             if (meta.start_sample_abs < end ||
                 meta.start_sample_abs > INT64_MAX - static_cast<int64_t>(history_size + block)) {

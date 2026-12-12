@@ -194,6 +194,10 @@ struct ContinuousRxConfig {
     size_t rx_trace_capacity = 1u << 20;
     RingLeasePolicy ring_lease_policy = RingLeasePolicy::Hold;
     uint32_t ring_protect_timeout_us = 0;
+    bool async_acquire_snapshot = false;
+    double acquire_snapshot_ms = 15;
+    bool locked_idle_discard = false;
+    bool worker_side_dc_removal = false;
     size_t block_samples = 65536;
     size_t history_size = 1u << 21;
     size_t pool_capacity = 24;
@@ -280,6 +284,7 @@ struct ContinuousRxStats {
     uint64_t rx_seq_errors{}, rx_lost_samples{}, rx_timeouts{}, rx_other_errors{};
     uint64_t rx_overflows = 0;
     uint64_t ring_lease_stalls = 0;
+    uint64_t idle_discarded_samples = 0;
     uint64_t ring_headroom_waits = 0;
 
     uint64_t frontend_samples = 0;

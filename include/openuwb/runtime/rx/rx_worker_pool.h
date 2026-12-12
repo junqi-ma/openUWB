@@ -41,6 +41,7 @@
 namespace openuwb {
 namespace runtime { namespace rx {
 
+void remove_rx_dc(std::complex<int16_t>* samples, size_t count);
 struct ContinuousRxConfig;
 class ContinuousRxEventSink;
 class LockFeedbackQueue;
@@ -170,6 +171,7 @@ public:
     [[nodiscard]] bool submit_zero_copy(
         const PacketRequest& req, size_t count, const MirroredSc16Ring& ring,
         int64_t written_samples);
+    bool submit_snapshot(const PacketRequest&, const std::complex<int16_t>*, size_t);
     int64_t min_active_ring_start() const;
     bool wait_ring_headroom(int64_t required_floor, std::chrono::microseconds timeout);
     bool wait_ring_headroom(int64_t required_floor);

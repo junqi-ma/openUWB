@@ -82,6 +82,12 @@ def main():
             slot = int(re.search(r" slot=(\d+)", line)[1])
             observed = int(re.search(r" start=(\d+)", line)[1])
             assert abs(observed - (lead + slot * period + start)) <= 3, line
+        snapshot = subprocess.run([*live.args, "--acq-snapshot-ms", "15"],
+                                  text=True, capture_output=True, check=True, timeout=20)
+        assert "LOCK_STATS final_state=locked" in snapshot.stdout, snapshot.stdout
+        assert "idle_discarded_samples=" in snapshot.stdout, snapshot.stdout
+        targets = [s for s in snapshot.stdout.splitlines() if "path=target" in s]
+        assert targets and all(" fcs=1" in s for s in targets), snapshot.stdout
         for extra in (["--mode", "timed"], ["--sic", "auto"]):
             rejected = subprocess.run(
                 [args.live, "--native-rate", "1250000000", "--replay", str(capture), *extra],

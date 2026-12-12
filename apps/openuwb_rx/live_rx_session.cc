@@ -216,6 +216,12 @@ int run_live_rx(const LiveRxConfig& o)
     if (o.ring_protect_timeout_us > UINT32_MAX)
         throw std::runtime_error("invalid ring protection timeout");
     cfg.ring_protect_timeout_us = o.ring_protect_timeout_us;
+    cfg.locked_idle_discard = x420_rate && o.autocorr_suspend && !o.tone;
+    cfg.async_acquire_snapshot = cfg.locked_idle_discard && !o.sync_replay &&
+        (o.acq_snapshot_ms > 0 || (o.replay.empty() && o.acq_snapshot_ms < 0));
+    if (o.acq_snapshot_ms > 0) cfg.acquire_snapshot_ms = o.acq_snapshot_ms;
+    cfg.worker_side_dc_removal = cfg.locked_idle_discard &&
+        cfg.ring_lease_policy == runtime::rx::RingLeasePolicy::EarlyCopy;
     cfg.block_samples = block;
     cfg.history_size = history_size;
     cfg.pool_capacity = o.capacity;

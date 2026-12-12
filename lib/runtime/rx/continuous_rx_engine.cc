@@ -17,6 +17,7 @@
 #include <openuwb/phy/hrp/tx/pulse.h>
 #include <openuwb/runtime/core/bounded_slot_pool.h>
 #include <openuwb/runtime/rx/tone_cancel_source.h>
+#include "acq_snapshot_worker.h"
 #include "rx_stream_assembly.h"
 #include <openuwb/runtime/rx/rx_trace.h>
 #include <openuwb/runtime/rx/rx_worker_pool.h>
@@ -54,8 +55,6 @@ using openuwb::runtime::rx::PacketRequest;
 using openuwb::runtime::rx::PacketSicOptions;
 using openuwb::runtime::rx::verify_packet_crc;
 
-namespace {
-
 // The X420 capture can have a large DC offset on either component. Estimate
 // each median from a uniformly spaced subset so sparse pulses don't train it.
 void remove_rx_dc(std::complex<int16_t>* samples, size_t count)
@@ -92,8 +91,6 @@ void remove_rx_dc(std::complex<int16_t>* samples, size_t count)
         };
     }
 }
-
-} // namespace
 
 const char* rx_status_name(openuwb::hrp::rx::DemodStatus s)
 {
@@ -313,6 +310,12 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     // ---- frontend --------------------------------------------------------
     MirroredSc16Ring ring(history_size, window);
     std::vector<std::complex<int16_t>> incoming(block);
+    using Sample = std::complex<int16_t>;
+    std::vector<Sample> discard((cfg_.locked_idle_discard || cfg_.async_acquire_snapshot) ? block+16 : 0);
+    void* storage = discard.data();
+    size_t bytes = discard.size()*sizeof(Sample);
+    auto* discard_buf = discard.empty() ? nullptr :
+        static_cast<Sample*>(std::align(64, block*sizeof(Sample), storage, bytes));
     hrp::rx::FoldedPreambleAcquirer acq;
     auto xcorr_config = cfg_.acquisition.xcorr_config;
     xcorr_config.native_rate_hz = fs;
@@ -385,6 +388,58 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         sync_pre_guard();
     };
     submissions.set_wait_drain(wait_drain_for_lock_step);
+
+    const bool async = cfg_.async_acquire_snapshot && !cfg_.sync_lock_on_unpaced_replay;
+    if (async && (!is_1250 || cfg_.timed_mode || !std::isfinite(cfg_.acquire_snapshot_ms) ||
+                  cfg_.acquire_snapshot_ms <= 0 || cfg_.acquire_snapshot_ms > 50))
+        throw std::invalid_argument("invalid X420 snapshot mode or length");
+    const size_t target = async ? std::llround(fs * cfg_.acquire_snapshot_ms / 1000) : 0;
+    if (async && target < 2*fs*cfg_.lock_config.nominal_period_s + cfg_.acquire_window_samples)
+        throw std::invalid_argument("snapshot must cover two periods and a frame");
+    size_t capacity = 0;
+    if (async) {
+        capacity = 1;
+        while (capacity < target) capacity *= 2;
+    }
+    hrp::rx::FoldedPreambleAcquirer scanner;
+    if (async) scanner.configure(xcorr_config);
+    size_t filled = 0;
+    int64_t origin = 0;
+    PacketRequest prototype;
+    std::atomic<size_t> admitted{0}, rejected{0};
+    uint64_t snapshot_id = uint64_t(1) << 63;
+    AcqSnapshotWorker snapshot(capacity, [&] {
+        auto& iq = snapshot.samples;
+        for (size_t i=0; i<target; i+=block)
+            remove_rx_dc(iq.data()+i, std::min(block,target-i));
+        scanner.reset(0);
+        while (scanner.probe()+scanner.required_window_samples() <= int64_t(target)) {
+            double metric = 0;
+            auto seed = scanner.scan(iq.data(), iq.size(), 0, &metric);
+            if (seed < int64_t(prototype.guard)) continue;
+            const size_t offset = seed - prototype.guard;
+            if (offset + cfg_.acquire_window_samples > target) continue;
+            auto req = prototype;
+            req.id = snapshot_id++;
+            req.seed = origin + seed;
+            req.window_start = origin + offset;
+            if (workers.submit_snapshot(req, iq.data()+offset, cfg_.acquire_window_samples))
+                ++admitted;
+            else
+                ++rejected;
+        }
+    });
+    const auto collect = [&] {
+        const auto count = admitted.exchange(0);
+        const auto drops = rejected.exchange(0);
+        stats_.windows_submitted += count;
+        stats_.admitted += count;
+        stats_.cand_admitted += count;
+        stats_.cand_dropped_queue += drops;
+        stats_.dropped_queue += drops;
+        stats_.cand_submit_attempts += count + drops;
+        stats_.submit_attempts += count + drops;
+    };
 
     // ---- open & start ----------------------------------------------------
     emit_tone_messages();
@@ -543,7 +598,25 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
 
         bool tone_skipped = false;
         size_t n = 0;
-        if (tone_window && decorator && !cfg_.timed_mode &&
+        const auto idle = cfg_.locked_idle_discard && !cfg_.timed_mode && autocorr_gate.suspended
+            ? submissions.idle_discard_budget(end, block) : 0;
+        const bool capturing = async && !lock.scheduled();
+        const bool scanning = async && snapshot.busy();
+        if (async) collect();
+        if (!capturing) filled = 0;
+        if (capturing) {
+            direct = nullptr;
+            n = scanning ? src->read_samples(discard_buf, block, meta)
+                         : src->read_samples(snapshot.samples.data()+filled,
+                               std::min(block, target-filled), meta);
+            tone_skipped = n > 0;
+            if (scanning) stats_.idle_discarded_samples += n;
+        } else if (idle > 0) {
+            direct = nullptr;
+            n = src->read_samples(discard_buf, std::min<size_t>(idle, block), meta);
+            tone_skipped = n > 0;
+            stats_.idle_discarded_samples += n;
+        } else if (tone_window && decorator && !cfg_.timed_mode &&
             lock.state() == hrp::rx::LockState::Locked &&
             autocorr_gate.suspended && !submissions.has_pending_acquire()) {
             const int64_t budget =
@@ -577,6 +650,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (meta.overflow)
             ++stats_.rx_overflows;
         if (meta.is_gap || (n && meta.start_sample_abs != end)) {
+            filled = 0;
             const bool planned = cfg_.timed_mode;
             if (!planned)
                 ++stats_.gaps;
@@ -614,6 +688,18 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             submissions.reset_cursor();
         }
 
+        else if (capturing && !scanning && n) {
+            if (!filled) origin = end;
+            filled += n;
+            if (filled == target) {
+                prototype.guard = cur_pre_guard;
+                prototype.predicted_rel_work = cfg_.predict_work_sample(cur_pre_guard);
+                prototype.generation = lock.generation();
+                prototype.feeds_lock = true;
+                snapshot.publish();
+                filled = 0;
+            }
+        }
         if (lease_stall && n) {
             sink.info("RX_GAP reason=lease sample=" + std::to_string(end) +
                       " gap_samples=" + std::to_string(n));
@@ -631,7 +717,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         if (n) {
             const auto frontend_start = steady_clock::now();
             if (!tone_skipped) {
-                if (is_1250)
+                if (is_1250 && !(cfg_.worker_side_dc_removal && async))
                     remove_rx_dc(dst, n);
                 if (direct) {
                     ring.publish_direct_write(end, n);
@@ -652,7 +738,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 if (gate_action.reset) {
                     acq.reset(gate_action.reset_at);
                 }
-                if (gate_action.scan) {
+                if (!async && gate_action.scan) {
                     while (acq.probe() + acq.required_window_samples() <= end) {
                         double metric = 0.0;
                         const auto seed =
@@ -714,7 +800,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             rec.start_sample_abs = meta.start_sample_abs;
             rec.gap_samples = meta.gap_samples;
             rec.error_code = meta.error_code;
-            rec.flags = meta.overflow | (meta.out_of_sequence << 1) | (meta.has_time_spec << 2) | (meta.is_gap << 3);
+            rec.flags = ((idle > 0 || (capturing && scanning)) << 4) | meta.overflow | (meta.out_of_sequence << 1) | (meta.has_time_spec << 2) | (meta.is_gap << 3);
             rec.lock_state = static_cast<uint8_t>(lock.state());
             rec.backlog = workers.backlog();
             trace.push(rec);
@@ -742,6 +828,9 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             break;
     }
 
+    snapshot.stop();
+    collect();
+    snapshot.busy(); // propagate a final scan failure
     src->close();
     sink.snapshot(source_stats(), stats_.gaps, workers.backlog());
 
@@ -774,6 +863,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
           << " model_rejects=" << st.model_rejects
           << " training_windows=" << st.training_windows
           << " reader_us=" << st.reader_us;
+    if (stats_.idle_discarded_samples) costs << " idle_discarded_samples=" << stats_.idle_discarded_samples;
     if (stats_.ring_lease_stalls) costs << " ring_lease_stalls=" << stats_.ring_lease_stalls;
     if (stats_.ring_headroom_waits)
         costs << " ring_headroom_waits=" << stats_.ring_headroom_waits;

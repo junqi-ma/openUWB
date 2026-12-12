@@ -47,9 +47,11 @@ bool sic_ipatov_reps(size_t reps)
 LiveRxCli parse_live_rx_cli(int argc, char** argv)
 {
     LiveRxCli cli;
+
     LiveRxConfig& o = cli.config;
     for (int i=1; i<argc; ++i) {
         const std::string key=argv[i];
+        if (key=="--interference" || key=="--autocorr-when-locked") o.explicit_scan = true;
         auto value=[&] { if (++i>=argc) throw std::runtime_error("missing value for "+key); return std::string(argv[i]); };
         if (key=="--help") { cli.help = true; return cli; }
         else if (key=="--args") o.args=value();
@@ -65,6 +67,7 @@ LiveRxCli parse_live_rx_cli(int argc, char** argv)
         else if (key=="--ring-lease") o.ring_lease=value();
         else if (key=="--ring-protect-timeout-us") o.ring_protect_timeout_us=cli_require_size(key, value().c_str());
         else if (key=="--sync-replay") o.sync_replay=true;
+        else if (key=="--acq-snapshot-ms") o.acq_snapshot_ms=cli_require_double(key, value().c_str());
         else if (key=="--raw-blocks") o.raw_blocks=cli_require_size(key, value().c_str());
         else if (key=="--summary") o.summary=cli_require_size(key, value().c_str());
         else if (key=="--cir") o.cir=value();
@@ -148,6 +151,10 @@ void validate_live_rx_config(LiveRxConfig& o)
     if (x420_rate) {
         if (o.mode == "timed" || o.sic != "off")
             throw std::runtime_error("1250 MS/s requires --mode continuous and --sic off");
+        if (!o.explicit_scan && (o.replay.empty() || o.acq_snapshot_ms > 0)) {
+            o.interference = false;
+            o.autocorr_when_locked = "suspend";
+        }
         if (!o.tone_explicit) o.tone = false;
         if (!o.channel_explicit) o.channel = "0";
         if (!o.gain_explicit) o.gain = 38;

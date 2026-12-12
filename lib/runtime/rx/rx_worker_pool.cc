@@ -450,6 +450,19 @@ bool PacketWorkerPool::submit_zero_copy(
     });
 }
 
+bool PacketWorkerPool::submit_snapshot(const PacketRequest& req,
+                                       const std::complex<int16_t>* data, size_t count)
+{
+    if (count > cfg_.window_capacity) return false;
+    return pool_.submit([&](RingJob& job) {
+        job.ring_view = nullptr;
+        static_cast<PacketRequest&>(job) = req;
+        job.ready = steady_clock::now();
+        job.count = count;
+        std::copy_n(data, count, job.iq.data());
+    });
+}
+
 int64_t PacketWorkerPool::min_active_ring_start() const
 {
     int64_t earliest = no_active_ring;
@@ -506,9 +519,15 @@ void PacketWorkerPool::process(size_t worker,
                         {job.window_start, ns(job.ready), ns(compute_start), ns(steady_clock::now())};
                 }
             };
-            if (job.ring_view && cfg_.ring_lease_policy == RingLeasePolicy::EarlyCopy) {
+            if (job.ring_view && (cfg_.ring_lease_policy == RingLeasePolicy::EarlyCopy ||
+                                  cfg_.worker_side_dc_removal)) {
                 std::copy_n(job.ring_view, job.count, job.iq.data());
                 release();
+            }
+            if (cfg_.worker_side_dc_removal && cfg_.async_acquire_snapshot &&
+                !cfg_.sync_lock_on_unpaced_replay && job.target_slot && !job.ring_view) {
+                for (size_t i=0; i<job.count; i+=cfg_.block_samples)
+                    remove_rx_dc(job.iq.data()+i, std::min(cfg_.block_samples, job.count-i));
             }
             const auto* iq = job.ring_view ? job.ring_view : job.iq.data();
             auto processed = processor.process(job, iq, job.count,

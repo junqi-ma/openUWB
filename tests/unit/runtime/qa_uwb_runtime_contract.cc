@@ -12,6 +12,7 @@
  *   - validate_live_rx_geometry() acquire/locked window bounds.
  */
 
+#include "../../../lib/runtime/rx/acq_snapshot_worker.h"
 #include <openuwb/runtime/rx/rx_trace.h>
 #include <filesystem>
 #include <fstream>
@@ -411,5 +412,18 @@ BOOST_AUTO_TEST_CASE(trace_wrap)
     }
     BOOST_CHECK(!std::getline(in,line));
     std::filesystem::remove("trace_wrap.csv");
+}
+BOOST_AUTO_TEST_CASE(snapshot_shutdown)
+{
+    using openuwb::runtime::rx::AcqSnapshotWorker;
+    bool done = false;
+    AcqSnapshotWorker normal(64, [&] { done = true; });
+    normal.publish();
+    normal.stop();
+    BOOST_CHECK(done && !normal.busy());
+    AcqSnapshotWorker broken(64, [] { throw std::runtime_error("scanner failed"); });
+    broken.publish();
+    broken.stop();
+    BOOST_CHECK_THROW(broken.busy(), std::runtime_error);
 }
 BOOST_AUTO_TEST_SUITE_END()

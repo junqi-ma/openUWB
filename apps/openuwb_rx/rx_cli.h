@@ -96,6 +96,7 @@ struct LiveRxConfig {
     std::string ring_lease = "auto";
     size_t ring_protect_timeout_us = 0;
     bool sync_replay = false;
+    double acq_snapshot_ms = -1;
     size_t workers = 2, capacity = 24, raw_blocks = 128, summary = 50;
     size_t lock_observations = defaults::kLockObservations;
     size_t holdover = defaults::kHoldoverMissCount;
@@ -123,6 +124,7 @@ struct LiveRxConfig {
     // residual is a few samples, so only the bounded ROI plus the resampler
     // transient has to fit in front of the packet.  See --locked-pre-guard.
     size_t locked_pre_guard = 8192;
+    bool explicit_scan = false;
     bool interference = true;
     double native_rate_hz = default_native_rate_hz;
     double master_clock_rate_hz = 0.0;

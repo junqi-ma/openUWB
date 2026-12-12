@@ -75,6 +75,12 @@ struct WindowSubmissionTracker {
         return pending_seed_ >= 0 || !pending_.empty();
     }
 
+    int64_t idle_discard_budget(int64_t end, size_t) const
+    {
+        if (!lock_.locked() || has_pending_acquire()) return 0;
+        return tone_skip_budget(end, 0);
+    }
+
     int64_t tone_skip_budget(int64_t end, size_t block) const
     {
         int64_t protect = std::numeric_limits<int64_t>::max();

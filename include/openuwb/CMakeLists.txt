@@ -70,12 +70,13 @@ install(FILES
     DESTINATION include/openuwb/phy/hrp/tx
 )
 
-# --- radio (10 headers) ---
+# --- radio ---
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/echo_multitx.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/file_tx_burst_sink.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/radio_device_config.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/rx_stream_source.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/radio/timed_burst_rx_backend.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/trx_echo_backend.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/tx_burst_sink.h
     ${CMAKE_CURRENT_SOURCE_DIR}/radio/uhd_config.h
@@ -108,6 +109,7 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/scan_gate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/scheduled_rx_engine.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/timed_replay_source.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/timed_uhd_rx_source.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/tone_cancel_source.h
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/rx/window_ring_pool.h
     DESTINATION include/openuwb/runtime/rx

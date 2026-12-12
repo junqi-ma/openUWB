@@ -390,7 +390,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     submissions.set_wait_drain(wait_drain_for_lock_step);
 
     const bool async = cfg_.async_acquire_snapshot && !cfg_.sync_lock_on_unpaced_replay;
-    if (async && (!is_1250 || cfg_.timed_mode || !std::isfinite(cfg_.acquire_snapshot_ms) ||
+    if (async && (!is_1250 || cfg_.timed_mode || cfg_.acquire_window_samples > window || !std::isfinite(cfg_.acquire_snapshot_ms) ||
                   cfg_.acquire_snapshot_ms <= 0 || cfg_.acquire_snapshot_ms > 50))
         throw std::invalid_argument("invalid X420 snapshot mode or length");
     const size_t target = async ? std::llround(fs * cfg_.acquire_snapshot_ms / 1000) : 0;
@@ -407,6 +407,8 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     int64_t origin = 0;
     PacketRequest prototype;
     std::atomic<size_t> admitted{0}, rejected{0};
+    hrp::rx::PreambleXcorrStats snapshot_stats;
+    bool snapshot_pending = false;
     uint64_t snapshot_id = uint64_t(1) << 63;
     AcqSnapshotWorker snapshot(capacity, [&] {
         auto& iq = snapshot.samples;
@@ -428,8 +430,13 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             else
                 ++rejected;
         }
+        snapshot_stats.windows_scanned += scanner.stats().windows_scanned;
+        snapshot_stats.stage2_promoted += scanner.stats().stage2_promoted;
+        snapshot_stats.seeds_emitted += scanner.stats().seeds_emitted;
     });
     const auto collect = [&] {
+        snapshot_pending = false;
+        stats_.acq_seeds = snapshot_stats.seeds_emitted;
         const auto count = admitted.exchange(0);
         const auto drops = rejected.exchange(0);
         stats_.windows_submitted += count;
@@ -602,7 +609,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             ? submissions.idle_discard_budget(end, block) : 0;
         const bool capturing = async && !lock.scheduled();
         const bool scanning = async && snapshot.busy();
-        if (async) collect();
+        if (snapshot_pending && !scanning) collect();
         if (!capturing) filled = 0;
         if (capturing) {
             direct = nullptr;
@@ -696,6 +703,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 prototype.predicted_rel_work = cfg_.predict_work_sample(cur_pre_guard);
                 prototype.generation = lock.generation();
                 prototype.feeds_lock = true;
+                snapshot_pending = true;
                 snapshot.publish();
                 filled = 0;
             }
@@ -829,7 +837,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
     }
 
     snapshot.stop();
-    collect();
+    if (snapshot_pending) collect();
     snapshot.busy(); // propagate a final scan failure
     src->close();
     sink.snapshot(source_stats(), stats_.gaps, workers.backlog());
@@ -872,7 +880,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
               << " tone_skip_us=" << st.skip_us;
     }
     {
-        const auto& xs = acq.stats();
+        const auto& xs = async ? snapshot_stats : acq.stats();
         costs << " xcorr_windows=" << xs.windows_scanned
               << " xcorr_stage2=" << xs.stage2_promoted
               << " xcorr_seeds=" << xs.seeds_emitted;

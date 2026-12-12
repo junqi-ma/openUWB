@@ -865,4 +865,18 @@ BOOST_AUTO_TEST_CASE(engine_tracks_transport_discontinuity)
     BOOST_CHECK_EQUAL(engine.stats().rx_lost_samples,17);
     BOOST_CHECK_EQUAL(engine.stats().rx_overflows,0);
 }
+BOOST_AUTO_TEST_CASE(worker_dc_matches_block_median)
+{
+    // Include a partial last block and saturation in both directions.
+    using openuwb::runtime::rx::remove_rx_dc;
+    std::vector<sc16> iq(65536+129, sc16(-24,16346));
+    iq[1] = {32767,-32768};
+    iq.back() = {100,16345};
+    remove_rx_dc(iq.data(),65536);
+    remove_rx_dc(iq.data()+65536,129);
+    BOOST_CHECK(iq[1] == sc16(32767,-32768));
+    BOOST_CHECK(iq.back() == sc16(124,-1));
+    iq[1] = iq.back() = {};
+    BOOST_CHECK(std::all_of(iq.begin(),iq.end(),[](sc16 v){return v == sc16{};}));
+}
 BOOST_AUTO_TEST_SUITE_END()

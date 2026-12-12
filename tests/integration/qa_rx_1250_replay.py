@@ -2,6 +2,7 @@
 """Check the offline decoder and continuous RX lock at 1250 MS/s."""
 import argparse
 from array import array
+import csv
 import hashlib
 import json
 import os
@@ -82,12 +83,22 @@ def main():
             slot = int(re.search(r" slot=(\d+)", line)[1])
             observed = int(re.search(r" start=(\d+)", line)[1])
             assert abs(observed - (lead + slot * period + start)) <= 3, line
-        snapshot = subprocess.run([*live.args, "--acq-snapshot-ms", "15"],
+        trace = directory / "async.csv"
+        snapshot = subprocess.run([*live.args, "--acq-snapshot-ms", "15", "--rx-trace", str(trace)],
                                   text=True, capture_output=True, check=True, timeout=20)
         assert "LOCK_STATS final_state=locked" in snapshot.stdout, snapshot.stdout
         assert "idle_discarded_samples=" in snapshot.stdout, snapshot.stdout
         targets = [s for s in snapshot.stdout.splitlines() if "path=target" in s]
         assert targets and all(" fcs=1" in s for s in targets), snapshot.stdout
+        with trace.open() as stream:
+            idle = [(int(row["start_sample_abs"]), int(row["samples"]))
+                    for row in csv.DictReader(stream)
+                    if int(row["flags"]) & 16 and int(row["lock_state"]) == 2]
+        assert idle, snapshot.stdout
+        for line in targets:
+            window = int(re.search(r" win=(\d+)", line)[1])
+            assert all(not (pos <= window < pos+n) for pos, n in idle), line
+            assert abs(int(re.search(r" residual=(-?\d+)", line)[1])) <= 2, line
         for extra in (["--mode", "timed"], ["--sic", "auto"]):
             rejected = subprocess.run(
                 [args.live, "--native-rate", "1250000000", "--replay", str(capture), *extra],

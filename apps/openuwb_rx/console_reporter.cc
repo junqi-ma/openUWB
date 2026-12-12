@@ -19,6 +19,8 @@ void print_live_help()
                 "--cir full|auto|bypass (default full)\n"
                 "--adaptive-cir-taps on|off (default on; Full CIR PHR/payload)\n"
                 "--replay FILE (paced diagnostic, no hardware)\n"
+                "--rx-trace PATH --ring-lease auto|hold|early-copy --ring-protect-timeout-us N\n"
+                "--acq-snapshot-ms MS (1250 live default 15, 0 disables async)\n"
                 "--mode continuous|timed (default continuous; timed needs --replay)\n"
                 "--sync acquire|locked (default acquire; locked uses a bounded target ROI)\n"
                 "--period-ms 5 --pre-guard N --post-guard N (native samples)\n"

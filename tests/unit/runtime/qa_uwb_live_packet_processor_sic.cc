@@ -742,6 +742,14 @@ BOOST_AUTO_TEST_CASE(ring_headroom_waits_for_queued_reader_before_overwrite)
     BOOST_REQUIRE(workers.submit_zero_copy(req, samples.size(), ring, written));
     BOOST_CHECK_EQUAL(workers.min_active_ring_start(), req.window_start);
 
+    // A short forward gap can publish after the queued reader. A full
+    // wrap must time out without touching that reader's samples.
+    const auto floor = written + 17 + 4096 - int64_t(capacity - ring.mirror_size());
+    BOOST_CHECK(workers.wait_ring_headroom(floor, 25us));
+    BOOST_CHECK(!workers.wait_ring_headroom(req.window_start + 1, 25us));
+    std::array<sc16,4096> zeros{};
+    ring.write_block(written + 17, zeros.data(), zeros.size());
+
     // Reserve an incoming block whose physical range contains the old packet.
     // The producer must block while the third job is queued behind both workers.
     const int64_t overwrite = req.window_start + capacity;
@@ -785,6 +793,76 @@ BOOST_AUTO_TEST_CASE(ring_headroom_waits_for_queued_reader_before_overwrite)
         require_same_decode(result, sink.results.front());
         BOOST_CHECK(result.cir.cir_filter_taps == sink.results.front().cir.cir_filter_taps);
     }
+    cfg.ring_lease_policy = RingLeasePolicy::EarlyCopy;
+    SlowSink copied;
+    PacketWorkerPool early(cfg, copied, reference_sync(), feedback);
+    early.start();
+    req.id = 1;
+    ring.write_block(req.window_start, samples.data(), samples.size());
+    BOOST_REQUIRE(early.submit_zero_copy(req, samples.size(), ring, written));
+    BOOST_REQUIRE(early.wait_ring_headroom(req.window_start + 1, 500ms));
+    ring.write_block(overwrite, next.data(), next.size());
+    {
+        std::lock_guard<std::mutex> guard(copied.mutex);
+        copied.proceed = true;
+        copied.cv.notify_all();
+    }
+    BOOST_REQUIRE(early.wait_drained_or_timeout(5s));
+    early.stop();
+    require_same_decode(copied.results.front(), sink.results.front());
+    BOOST_CHECK(copied.results.front().payload.bytes == packet.wire);
+    BOOST_CHECK(copied.results.front().cir.cir_filter_taps ==
+                sink.results.front().cir.cir_filter_taps);
+
 }
 
+BOOST_AUTO_TEST_CASE(engine_tracks_transport_discontinuity)
+{
+    using namespace openuwb::runtime::rx;
+    struct Source final : openuwb::radio::IRxStreamSource {
+        int calls = 0;
+        bool open() override { return true; }
+        void close() override {}
+        bool is_eof() const override { return calls >= 3; }
+        double actual_rx_rate() const override { return 737.28e6; }
+        size_t read_samples(sc16* dst,size_t,openuwb::radio::StreamReadMeta& m) override {
+            if (++calls == 2) {
+                m.start_sample_abs = 1024;
+                m.out_of_sequence = m.is_gap = true;
+                return 0;
+            }
+            if (calls == 3) {
+                m.start_sample_abs = 1041;
+                m.gap_samples = 17;
+                m.is_gap = m.is_eof = true;
+            }
+            std::fill_n(dst,1024,sc16{});
+            return 1024;
+        }
+    };
+    struct Sink final : ContinuousRxEventSink {
+        bool seen = false;
+        void info(std::string s) override {
+            if (s.find("RX_GAP sample=1041 error_code=0 gap_samples=17") == 0) seen = true;
+        }
+        void snapshot(const FixedToneCancelStats&, uint64_t, size_t) override {}
+        void finish(const RxSubmissionSummary&) override {}
+        void result(uint64_t, int64_t, const std::string&,
+                    const openuwb::hrp::rx::DemodResult*, double, bool,
+                    const PacketCost*, const std::string&,
+                    const openuwb::hrp::rx::DemodDiagnostics*) override { BOOST_FAIL("cross-gap packet"); }
+    } sink;
+    ContinuousRxConfig cfg;
+    cfg.pool_capacity = 1;
+    cfg.lock_config.geometry.pre_guard = cfg.pre_guard;
+    cfg.worker_count = 1;
+    cfg.resampler_taps = rx_taps();
+    cfg.sync_template = reference_sync();
+    ContinuousRxEngine engine(cfg);
+    BOOST_REQUIRE(engine.run(sink,std::make_unique<Source>()));
+    BOOST_CHECK(sink.seen);
+    BOOST_CHECK_EQUAL(engine.stats().rx_seq_errors,1);
+    BOOST_CHECK_EQUAL(engine.stats().rx_lost_samples,17);
+    BOOST_CHECK_EQUAL(engine.stats().rx_overflows,0);
+}
 BOOST_AUTO_TEST_SUITE_END()

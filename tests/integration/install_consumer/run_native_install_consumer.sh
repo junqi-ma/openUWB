@@ -69,6 +69,7 @@ for h in openuwb/phy/hrp/rx/demodulator.h \
          openuwb/dsp/vec_ops.h openuwb/dsp/sliding_energy.h \
          openuwb/phy/hrp/common/sync_kernels.h \
          openuwb/support/timing_config.h \
+         openuwb/runtime/rx/rx_trace.h \
          openuwb/support/hash.h openuwb/support/checked_math.h \
          openuwb/support/parse.h \
          openuwb/radio/radio_device_config.h \

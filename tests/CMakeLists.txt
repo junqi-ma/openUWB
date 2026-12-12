@@ -492,6 +492,8 @@ if(_uwb_runtime_sources)
                         --live $<TARGET_FILE:openuwb_rx>
                         --assets ${CMAKE_SOURCE_DIR}/data/resampler_1250_998p4)
                 set_tests_properties(runtime.rx_1250 PROPERTIES
+                    # The paced lock feedback must arrive before the next 5 ms slot.
+                    RUN_SERIAL TRUE
                     LABELS "tier:integration;domain:runtime" TIMEOUT 60)
             else()
                 openuwb_register_suite(openuwb_test_runtime rx_1250

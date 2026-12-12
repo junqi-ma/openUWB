@@ -482,6 +482,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         return std::chrono::duration_cast<std::chrono::nanoseconds>(
             steady_clock::now() - started).count();
     };
+    bool lease_stall = false;
     const auto protect_ring = [&](int64_t required_floor) {
         const auto earliest = workers.min_active_ring_start();
         if (tracing && earliest != INT64_MAX)
@@ -490,7 +491,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             return true;
         ++stats_.ring_headroom_waits;
         const auto begin_wait = tracing ? ns() : 0;
-        const bool ready = workers.wait_ring_headroom(required_floor);
+        const bool ready = cfg_.ring_protect_timeout_us
+            ? workers.wait_ring_headroom(required_floor,
+                  std::chrono::microseconds(cfg_.ring_protect_timeout_us))
+            : workers.wait_ring_headroom(required_floor);
         if (tracing) {
             const auto elapsed = ns() - begin_wait;
             rec.t_protect_ns += elapsed;
@@ -498,6 +502,11 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
         }
         if (ready)
             return true;
+        if (cfg_.ring_protect_timeout_us && workers.failure().empty()) {
+            lease_stall = true;
+            ++stats_.ring_lease_stalls;
+            return false;
+        }
         error_ = workers.failure();
         sink.info("WORKER_ERROR " + error_);
         failed_ = failed = true;
@@ -518,12 +527,16 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             rec.ring_margin = INT64_MAX;
             rec.t_recv_enter_ns = ns();
         }
+        lease_stall = false;
         radio::StreamReadMeta meta;
         auto* direct = ring.direct_write_view(end, block);
         auto* dst = direct ? direct : incoming.data();
         const auto read_samples = [&]() -> size_t {
-            if (direct && !protect_ring(floor_for_write(end, block)))
-                return 0;
+            if (!protect_ring(floor_for_write(end, block))) {
+                if (!lease_stall) return 0;
+                direct = nullptr;
+                dst = incoming.data();
+            }
             if (tracing) rec.t_recv_enter_ns = ns();
             return src->read_samples(dst, block, meta);
         };
@@ -582,9 +595,10 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             valid_begin = end;
             acq.reset(end);
             // Forward jumps only threaten readers below the new write floor.
-            if (!protect_ring(floor_for_write(end, std::max(n, block))))
+            if (!lease_stall && !protect_ring(floor_for_write(end, std::max(n, block))) &&
+                !lease_stall)
                 break;
-            if (n && direct && !tone_skipped) {
+            if (!lease_stall && n && direct && !tone_skipped) {
                 direct = ring.direct_write_view(end, n);
                 if (direct) {
                     if (dst != direct)
@@ -600,6 +614,20 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
             submissions.reset_cursor();
         }
 
+        if (lease_stall && n) {
+            sink.info("RX_GAP reason=lease sample=" + std::to_string(end) +
+                      " gap_samples=" + std::to_string(n));
+            ++stats_.gaps;
+            submissions.flush_pending_on_gap();
+            end += n;
+            valid_begin = end;
+            acq.reset(end);
+            lock.note_time_discontinuity();
+            submissions.reset_cursor();
+            meta.is_gap = true;
+            meta.gap_samples += n;
+            n = 0;
+        }
         if (n) {
             const auto frontend_start = steady_clock::now();
             if (!tone_skipped) {
@@ -608,8 +636,6 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
                 if (direct) {
                     ring.publish_direct_write(end, n);
                 } else {
-                    if (!protect_ring(floor_for_write(end, n)))
-                        break;
                     ring.write_block(end, dst, n);
                 }
             }
@@ -746,6 +772,7 @@ bool ContinuousRxEngine::run(ContinuousRxEventSink& sink,
           << " model_rejects=" << st.model_rejects
           << " training_windows=" << st.training_windows
           << " reader_us=" << st.reader_us;
+    if (stats_.ring_lease_stalls) costs << " ring_lease_stalls=" << stats_.ring_lease_stalls;
     if (stats_.ring_headroom_waits)
         costs << " ring_headroom_waits=" << stats_.ring_headroom_waits;
     if (tone_window) {

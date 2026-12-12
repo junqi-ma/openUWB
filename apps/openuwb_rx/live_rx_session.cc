@@ -206,6 +206,13 @@ int run_live_rx(const LiveRxConfig& o)
     cfg.window_capacity = window;
     cfg.acquire_window_samples = window;
     cfg.rx_trace_path = o.rx_trace;
+    if (o.ring_lease != "auto" && o.ring_lease != "hold" && o.ring_lease != "early-copy")
+        throw std::runtime_error("--ring-lease expects auto, hold or early-copy");
+    if (o.ring_lease == "early-copy" || (o.ring_lease == "auto" && x420_rate))
+        cfg.ring_lease_policy = runtime::rx::RingLeasePolicy::EarlyCopy;
+    if (o.ring_protect_timeout_us > UINT32_MAX)
+        throw std::runtime_error("invalid ring protection timeout");
+    cfg.ring_protect_timeout_us = o.ring_protect_timeout_us;
     cfg.block_samples = block;
     cfg.history_size = history_size;
     cfg.pool_capacity = o.capacity;

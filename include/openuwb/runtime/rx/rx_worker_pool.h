@@ -171,6 +171,7 @@ public:
         const PacketRequest& req, size_t count, const MirroredSc16Ring& ring,
         int64_t written_samples);
     int64_t min_active_ring_start() const;
+    bool wait_ring_headroom(int64_t required_floor, std::chrono::microseconds timeout);
     bool wait_ring_headroom(int64_t required_floor);
 
     uint64_t interference_events() const

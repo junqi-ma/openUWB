@@ -154,6 +154,8 @@ struct ContinuousRxAcquisitionConfig {
 
 /// Complete engine configuration.  The app maps CLI flags onto this; the
 /// radar engines map their own configs onto the same structure.
+enum class RingLeasePolicy { Hold, EarlyCopy };
+
 struct ContinuousRxConfig {
     double native_rate_hz = 737.28e6;
     double work_rate_hz = 998.4e6;
@@ -190,6 +192,8 @@ struct ContinuousRxConfig {
     size_t acquire_window_samples = 450000;
     std::string rx_trace_path;
     size_t rx_trace_capacity = 1u << 20;
+    RingLeasePolicy ring_lease_policy = RingLeasePolicy::Hold;
+    uint32_t ring_protect_timeout_us = 0;
     size_t block_samples = 65536;
     size_t history_size = 1u << 21;
     size_t pool_capacity = 24;
@@ -275,6 +279,7 @@ struct ContinuousRxStats {
     uint64_t gaps = 0;
     uint64_t rx_seq_errors{}, rx_lost_samples{}, rx_timeouts{}, rx_other_errors{};
     uint64_t rx_overflows = 0;
+    uint64_t ring_lease_stalls = 0;
     uint64_t ring_headroom_waits = 0;
 
     uint64_t frontend_samples = 0;

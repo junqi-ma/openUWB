@@ -219,6 +219,14 @@ public:
         return ready();
     }
 
+    template <class Predicate>
+    bool wait_for_state(Predicate&& ready, std::chrono::microseconds timeout)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        state_cv_.wait_for(lock, timeout, [&] { return stopping_ || ready(); });
+        return ready();
+    }
+
     template <class Update>
     void publish_state(Update&& update)
     {

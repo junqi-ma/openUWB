@@ -460,6 +460,11 @@ int64_t PacketWorkerPool::min_active_ring_start() const
     return earliest;
 }
 
+bool PacketWorkerPool::wait_ring_headroom(int64_t floor, std::chrono::microseconds timeout)
+{
+    return pool_.wait_for_state([&] { return min_active_ring_start() >= floor; }, timeout);
+}
+
 bool PacketWorkerPool::wait_ring_headroom(int64_t required_floor)
 {
     const auto ready = [&] { return min_active_ring_start() >= required_floor; };
@@ -501,6 +506,10 @@ void PacketWorkerPool::process(size_t worker,
                         {job.window_start, ns(job.ready), ns(compute_start), ns(steady_clock::now())};
                 }
             };
+            if (job.ring_view && cfg_.ring_lease_policy == RingLeasePolicy::EarlyCopy) {
+                std::copy_n(job.ring_view, job.count, job.iq.data());
+                release();
+            }
             const auto* iq = job.ring_view ? job.ring_view : job.iq.data();
             auto processed = processor.process(job, iq, job.count,
                                                profile, cfg_.auto_cir,

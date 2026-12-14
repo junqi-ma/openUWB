@@ -38,24 +38,24 @@ To evaluate OpenUWB's real-time `1250 MS/s` RX sensitivity and interoperability 
 
 ### Results Summary
 
-| TX PSD (Nominal) | Target / LUT Attenuation | `lock_fcs` | `fcs_ok / completed` | FCS Rate (of completed) | FCS Rate (of ~2500) | Working-Domain `snr_mean` | Notes |
-|---:|---:|:---:|---:|---:|---:|---:|---|
-| −31 dBm/MHz | 0 dB (0.0 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | +8.7 dB | `decode_failed=0` (1 trailing incomplete window) |
-| −34 dBm/MHz | 3 dB (3.1 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | +5.7 dB | `decode_failed=0` |
-| −37 dBm/MHz | 6 dB (6.1 dB) | `on` | 2486 / 2487 | **100.0%** | 99.4% | +3.2 dB | `decode_failed=0` |
-| −40 dBm/MHz | 9 dB (9.0 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | −1.0 dB | `decode_failed=0` |
-| −43 dBm/MHz | 12 dB (12.1 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | −4.4 dB | `decode_failed=0` |
-| −46 dBm/MHz | 15 dB (15.0 dB) | `on` | 2459 / 2460 | **100.0%** | 98.4% | −6.7 dB | `decode_failed=0` (3 initial gaps, then locked) |
-| −49 dBm/MHz | 18 dB (18.2 dB) | `on` | 2488 / 2489 | **100.0%** | 99.5% | −11.1 dB | `decode_failed=0` |
-| −52 dBm/MHz | 21 dB (21.3 dB) | `on` | 2488 / 2489 | **100.0%** | 99.5% | −14.4 dB | `decode_failed=0` |
-| −53 dBm/MHz | 22 dB (22.0 dB) | `on` | 2485 / 2486 | **100.0%** | 99.4% | −14.3 dB | **Last 100% full-frame point** (`decode_failed=0`) |
-| −54 dBm/MHz | 23 dB (23.3 dB) | `on` | 2479 / 2488 | **99.6%** | 99.2% | −16.1 dB | First decode failures (`decode_failed=8`) |
-| −55 dBm/MHz | 24 dB (24.3 dB) | `on` | 2474 / 2488 | **99.4%** | 99.0% | −16.5 dB | `decode_failed=11` |
-| −56 dBm/MHz | 25 dB (24.8 dB) | `on` | 2400 / 2488 | **96.5%** | 96.0% | −17.1 dB | Lock held (`reacquire=0`), `decode_failed=86` |
-| −57 dBm/MHz | 26 dB (26.1 dB) | `off` (`on`) | 374 / 1997 *(124 / 732)* | **18.7%** *(16.9%)* | 15.0% *(5.0%)* | −18.8 dB *(biased)* | `--lock-fcs on` triggers lock collapse (`reacquire=34`); `off` recovers tracking |
-| −58 dBm/MHz | 27 dB (27.2 dB) | `off` (`on`) | 466 / 2464 *(77 / 666)* | **18.9%** *(11.6%)* | 18.6% *(3.1%)* | −18.6 dB *(biased)* | `--lock-fcs off` stays locked (`reacquire=1`) |
-| −59 dBm/MHz | 28 dB (27.7 dB) | `off` | 0 / 632 | **0.0%** | 0.0% | `nan` | Physical demodulation cliff (`reacquire=41`) |
-| −61 dBm/MHz | 30 dB (30.4 dB) | `on` | 0 / 89 | **0.0%** | 0.0% | `nan` | Never locked (`lock_entries=0`) |
+| TX PSD (Nominal) | `fcs_ok / detected` | FCS Rate (of ~2500) | Measured SNR | Notes |
+|---:|---:|---:|---:|---|
+| −31 dBm/MHz | 2487 / 2488 | **99.5%** | +8.7 dB | `decode_failed=0` (1 trailing incomplete window) |
+| −34 dBm/MHz | 2487 / 2488 | **99.5%** | +5.7 dB | `decode_failed=0` |
+| −37 dBm/MHz | 2486 / 2487 | **99.4%** | +3.2 dB | `decode_failed=0` |
+| −40 dBm/MHz | 2487 / 2488 | **99.5%** | −1.0 dB | `decode_failed=0` |
+| −43 dBm/MHz | 2487 / 2488 | **99.5%** | −4.4 dB | `decode_failed=0` |
+| −46 dBm/MHz | 2459 / 2460 | **98.4%** | −6.7 dB | `decode_failed=0` (3 initial gaps, then locked) |
+| −49 dBm/MHz | 2488 / 2489 | **99.5%** | −11.1 dB | `decode_failed=0` |
+| −52 dBm/MHz | 2488 / 2489 | **99.5%** | −14.4 dB | `decode_failed=0` |
+| −53 dBm/MHz | 2485 / 2486 | **99.4%** | −14.3 dB | **Last 100% full-frame point** (`decode_failed=0`) |
+| −54 dBm/MHz | 2479 / 2488 | **99.2%** | −16.1 dB | First decode failures (`decode_failed=8`) |
+| −55 dBm/MHz | 2474 / 2488 | **99.0%** | −16.5 dB | `decode_failed=11` |
+| −56 dBm/MHz | 2400 / 2488 | **96.0%** | −17.1 dB | Lock held (`reacquire=0`), `decode_failed=86` |
+| −57 dBm/MHz | 374 / 1997 | **15.0%** | −18.8 dB *(biased)* | `--lock-fcs off` (`on` collapses to 124/732, 5.0%) |
+| −58 dBm/MHz | 466 / 2464 | **18.6%** | −18.6 dB *(biased)* | `--lock-fcs off`, stays locked (`reacquire=1`) |
+| −59 dBm/MHz | 0 / 632 | **0.0%** | `nan` | `--lock-fcs off`, physical demodulation cliff (`reacquire=41`) |
+| −61 dBm/MHz | 0 / 89 | **0.0%** | `nan` | Never locked (`lock_entries=0`) |
 
 - **100% Reliable Demodulation up to −53 dBm/MHz**: Zero decode failures (`decode_failed=0`) from −31 dBm/MHz down to −53 dBm/MHz (22 dB actual attenuation), with **96.5%** FCS success still maintained at **−56 dBm/MHz** (24.8 dB actual attenuation).
 - **Zero Sample Drops at 1250 MS/s**: Every 5 s live run and 50 ms / 1 s IQ capture completed with `rx_overflow=0` and `raw_drop_samples=0`.

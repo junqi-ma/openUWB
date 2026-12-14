@@ -59,7 +59,7 @@ To evaluate OpenUWB's real-time `1250 MS/s` RX sensitivity and interoperability 
 
 - **100% Reliable Demodulation up to −53 dBm/MHz**: Zero decode failures (`decode_failed=0`) from −31 dBm/MHz down to −53 dBm/MHz (22 dB actual attenuation), with **96.5%** FCS success still maintained at **−56 dBm/MHz** (24.8 dB actual attenuation).
 - **Zero Sample Drops at 1250 MS/s**: Every 5 s live run and 50 ms / 1 s IQ capture completed with `rx_overflow=0` and `raw_drop_samples=0`.
-- **Full Report (Chinese)**: [docs/performance/X420_DW3000不同发射功率衰减扫描实验报告_2026-12-13.md](docs/performance/X420_DW3000不同发射功率衰减扫描实验报告_2026-12-13.md).
+- **Full Report**: [docs/performance/X420_DW3000_TX_Power_Sweep_Report_2026-12-13.md](docs/performance/X420_DW3000_TX_Power_Sweep_Report_2026-12-13.md).
 
 ## Quick Start (No Hardware Required)
 

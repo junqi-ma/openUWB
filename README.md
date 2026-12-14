@@ -33,7 +33,7 @@ To evaluate OpenUWB's real-time `1250 MS/s` RX sensitivity and interoperability 
 ### Setup & Method
 
 - **Receiver**: USRP X420 (`ch1`, `RX1`), sample rate **1250 MHz** (`1250 MS/s`), analog bandwidth **1000 MHz**, center frequency `6489.6 MHz`, RX gain `38 dB`, running `openuwb_rx` (`--taps wide --tone off --period-ms 2 --workers 2 --seconds 5`, ~2500 expected packets per 5 s run).
-- **Transmitter**: Qorvo DW3000, **Channel 5** (`6489.6 MHz`), **Preamble Code 10**, **SFD 4z**, **PHR/Payload rate 6.8 Mbps**, 2 ms packet period.
+- **Transmitter**: Qorvo DW3000, **Channel 5** (`6489.6 MHz`), **Preamble Code 10**, **Preamble length 256 symbols**, **SFD 4z**, **PHR/Payload rate 6.8 Mbps**, **Payload length 128 bytes**, 2 ms packet period.
 - **Method**: Place the DW3000 directly in front of the X420 at a distance of **2.3 m** (line-of-sight). Sweep the DW3000 TX power spectral density from **−31 dBm/MHz** (0 dB attenuation) down to **−61 dBm/MHz** (30 dB attenuation) in 3 dB coarse steps and 1 dB fine steps around the sensitivity cliff, and record real-time FCS success rate and working-domain SNR.
 
 ### Results Summary

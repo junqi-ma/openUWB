@@ -3,7 +3,7 @@
 English | [简体中文](docs/README.zh-CN.md)
 
 > [!NOTE]
-> **Work in Progress**: This project is under active early development. Interfaces, CLI options, and features are evolving rapidly; API stability is not guaranteed, and no performance benchmarks are listed here yet.
+> **Work in Progress**: This project is under active early development. Interfaces, CLI options, and features are evolving rapidly; API stability is not guaranteed.
 
 ## Motivation & Vision
 
@@ -12,6 +12,54 @@ Most existing UWB research relies on dedicated commercial transceivers such as t
 Our goal is to implement an open, software-defined UWB radio on modern wide-bandwidth SDRs (such as the USRP X410 and X420) while maintaining IEEE 802.15.4a/z compliance so that it can interoperate directly with commercial standard UWB devices (e.g., NXP, Qorvo, Apple).
 
 We believe that bringing full SDR programmability together with commercial standard interoperability will unlock many new research opportunities across UWB communication, wireless sensing, ranging (TWR), and physical-layer signal processing.
+
+## Live Hardware Experiment: X420 Demodulating DW3000
+
+To evaluate OpenUWB's real-time `1250 MS/s` RX sensitivity and interoperability with commercial 802.15.4z hardware, we conducted an over-the-air TX-power attenuation sweep using a **USRP X420** receiving packets from a **Qorvo DW3000** (`2026-12-13`).
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/X420.jpg" alt="USRP X420 Receiver" width="400" /><br />
+      <sub><b>Receiver:</b> USRP X420 (1250 MS/s, 1000 MHz analog BW)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/DW3000.jpg" alt="Qorvo DW3000 Transmitter" width="400" /><br />
+      <sub><b>Transmitter:</b> Qorvo DW3000 (Ch 5, Code 10, SFD 4z, 6.8 Mbps)</sub>
+    </td>
+  </tr>
+</table>
+
+### Setup & Method
+
+- **Receiver**: USRP X420 (`ch1`, `RX1`), sample rate **1250 MHz** (`1250 MS/s`), analog bandwidth **1000 MHz**, center frequency `6489.6 MHz`, RX gain `38 dB`, running `openuwb_rx` (`--taps wide --tone off --period-ms 2 --workers 2 --seconds 5`, ~2500 expected packets per 5 s run).
+- **Transmitter**: Qorvo DW3000, **Channel 5** (`6489.6 MHz`), **Preamble Code 10**, **SFD 4z**, **PHR/Payload rate 6.8 Mbps**, 2 ms packet period.
+- **Method**: Place the DW3000 directly in front of the X420 at a distance of **2.3 m** (line-of-sight). Sweep the DW3000 TX power spectral density from **−31 dBm/MHz** (0 dB attenuation) down to **−61 dBm/MHz** (30 dB attenuation) in 3 dB coarse steps and 1 dB fine steps around the sensitivity cliff, and record real-time FCS success rate and working-domain SNR.
+
+### Results Summary
+
+| TX PSD (Nominal) | Target / LUT Attenuation | `lock_fcs` | `fcs_ok / completed` | FCS Rate (of completed) | FCS Rate (of ~2500) | Working-Domain `snr_mean` | Notes |
+|---:|---:|:---:|---:|---:|---:|---:|---|
+| −31 dBm/MHz | 0 dB (0.0 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | +8.7 dB | `decode_failed=0` (1 trailing incomplete window) |
+| −34 dBm/MHz | 3 dB (3.1 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | +5.7 dB | `decode_failed=0` |
+| −37 dBm/MHz | 6 dB (6.1 dB) | `on` | 2486 / 2487 | **100.0%** | 99.4% | +3.2 dB | `decode_failed=0` |
+| −40 dBm/MHz | 9 dB (9.0 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | −1.0 dB | `decode_failed=0` |
+| −43 dBm/MHz | 12 dB (12.1 dB) | `on` | 2487 / 2488 | **100.0%** | 99.5% | −4.4 dB | `decode_failed=0` |
+| −46 dBm/MHz | 15 dB (15.0 dB) | `on` | 2459 / 2460 | **100.0%** | 98.4% | −6.7 dB | `decode_failed=0` (3 initial gaps, then locked) |
+| −49 dBm/MHz | 18 dB (18.2 dB) | `on` | 2488 / 2489 | **100.0%** | 99.5% | −11.1 dB | `decode_failed=0` |
+| −52 dBm/MHz | 21 dB (21.3 dB) | `on` | 2488 / 2489 | **100.0%** | 99.5% | −14.4 dB | `decode_failed=0` |
+| −53 dBm/MHz | 22 dB (22.0 dB) | `on` | 2485 / 2486 | **100.0%** | 99.4% | −14.3 dB | **Last 100% full-frame point** (`decode_failed=0`) |
+| −54 dBm/MHz | 23 dB (23.3 dB) | `on` | 2479 / 2488 | **99.6%** | 99.2% | −16.1 dB | First decode failures (`decode_failed=8`) |
+| −55 dBm/MHz | 24 dB (24.3 dB) | `on` | 2474 / 2488 | **99.4%** | 99.0% | −16.5 dB | `decode_failed=11` |
+| −56 dBm/MHz | 25 dB (24.8 dB) | `on` | 2400 / 2488 | **96.5%** | 96.0% | −17.1 dB | Lock held (`reacquire=0`), `decode_failed=86` |
+| −57 dBm/MHz | 26 dB (26.1 dB) | `off` (`on`) | 374 / 1997 *(124 / 732)* | **18.7%** *(16.9%)* | 15.0% *(5.0%)* | −18.8 dB *(biased)* | `--lock-fcs on` triggers lock collapse (`reacquire=34`); `off` recovers tracking |
+| −58 dBm/MHz | 27 dB (27.2 dB) | `off` (`on`) | 466 / 2464 *(77 / 666)* | **18.9%** *(11.6%)* | 18.6% *(3.1%)* | −18.6 dB *(biased)* | `--lock-fcs off` stays locked (`reacquire=1`) |
+| −59 dBm/MHz | 28 dB (27.7 dB) | `off` | 0 / 632 | **0.0%** | 0.0% | `nan` | Physical demodulation cliff (`reacquire=41`) |
+| −61 dBm/MHz | 30 dB (30.4 dB) | `on` | 0 / 89 | **0.0%** | 0.0% | `nan` | Never locked (`lock_entries=0`) |
+
+- **100% Reliable Demodulation up to −53 dBm/MHz**: Zero decode failures (`decode_failed=0`) from −31 dBm/MHz down to −53 dBm/MHz (22 dB actual attenuation), with **96.5%** FCS success still maintained at **−56 dBm/MHz** (24.8 dB actual attenuation).
+- **Zero Sample Drops at 1250 MS/s**: Every 5 s live run and 50 ms / 1 s IQ capture completed with `rx_overflow=0` and `raw_drop_samples=0`.
+- **Full Report (Chinese)**: [docs/performance/X420_DW3000不同发射功率衰减扫描实验报告_2026-12-13.md](docs/performance/X420_DW3000不同发射功率衰减扫描实验报告_2026-12-13.md).
 
 ## Quick Start (No Hardware Required)
 

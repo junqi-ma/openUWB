@@ -38,22 +38,22 @@ To evaluate OpenUWB's real-time `1250 MS/s` RX sensitivity and interoperability 
 
 ### Results Summary
 
-| TX PSD (Nominal) | `fcs_ok / detected` | FCS Rate (of ~2500) | Measured SNR | Notes |
+| TX PSD (Nominal) | `fcs_ok / detected` | FCS Rate | Measured SNR | Notes |
 |---:|---:|---:|---:|---|
-| −31 dBm/MHz | 2487 / 2488 | **99.5%** | +8.7 dB | `decode_failed=0` (1 trailing incomplete window) |
-| −34 dBm/MHz | 2487 / 2488 | **99.5%** | +5.7 dB | `decode_failed=0` |
-| −37 dBm/MHz | 2486 / 2487 | **99.4%** | +3.2 dB | `decode_failed=0` |
-| −40 dBm/MHz | 2487 / 2488 | **99.5%** | −1.0 dB | `decode_failed=0` |
-| −43 dBm/MHz | 2487 / 2488 | **99.5%** | −4.4 dB | `decode_failed=0` |
-| −46 dBm/MHz | 2459 / 2460 | **98.4%** | −6.7 dB | `decode_failed=0` (3 initial gaps, then locked) |
-| −49 dBm/MHz | 2488 / 2489 | **99.5%** | −11.1 dB | `decode_failed=0` |
-| −52 dBm/MHz | 2488 / 2489 | **99.5%** | −14.4 dB | `decode_failed=0` |
-| −53 dBm/MHz | 2485 / 2486 | **99.4%** | −14.3 dB | **Last 100% full-frame point** (`decode_failed=0`) |
-| −54 dBm/MHz | 2479 / 2488 | **99.2%** | −16.1 dB | First decode failures (`decode_failed=8`) |
-| −55 dBm/MHz | 2474 / 2488 | **99.0%** | −16.5 dB | `decode_failed=11` |
-| −56 dBm/MHz | 2400 / 2488 | **96.0%** | −17.1 dB | Lock held (`reacquire=0`), `decode_failed=86` |
-| −57 dBm/MHz | 374 / 1997 | **15.0%** | −18.8 dB *(biased)* | `--lock-fcs off` (`on` collapses to 124/732, 5.0%) |
-| −58 dBm/MHz | 466 / 2464 | **18.6%** | −18.6 dB *(biased)* | `--lock-fcs off`, stays locked (`reacquire=1`) |
+| −31 dBm/MHz | 2487 / 2488 | **100.0%** | +8.7 dB | `decode_failed=0` (1 trailing incomplete window) |
+| −34 dBm/MHz | 2487 / 2488 | **100.0%** | +5.7 dB | `decode_failed=0` |
+| −37 dBm/MHz | 2486 / 2487 | **100.0%** | +3.2 dB | `decode_failed=0` |
+| −40 dBm/MHz | 2487 / 2488 | **100.0%** | −1.0 dB | `decode_failed=0` |
+| −43 dBm/MHz | 2487 / 2488 | **100.0%** | −4.4 dB | `decode_failed=0` |
+| −46 dBm/MHz | 2459 / 2460 | **100.0%** | −6.7 dB | `decode_failed=0` (3 initial gaps, then locked) |
+| −49 dBm/MHz | 2488 / 2489 | **100.0%** | −11.1 dB | `decode_failed=0` |
+| −52 dBm/MHz | 2488 / 2489 | **100.0%** | −14.4 dB | `decode_failed=0` |
+| −53 dBm/MHz | 2485 / 2486 | **100.0%** | −14.3 dB | **Last 100% full-frame point** (`decode_failed=0`) |
+| −54 dBm/MHz | 2479 / 2488 | **99.6%** | −16.1 dB | First decode failures (`decode_failed=8`) |
+| −55 dBm/MHz | 2474 / 2488 | **99.4%** | −16.5 dB | `decode_failed=11` |
+| −56 dBm/MHz | 2400 / 2488 | **96.5%** | −17.1 dB | Lock held (`reacquire=0`), `decode_failed=86` |
+| −57 dBm/MHz | 374 / 1997 | **18.7%** | −18.8 dB *(biased)* | `--lock-fcs off` (`on` collapses to 124/732, 16.9%) |
+| −58 dBm/MHz | 466 / 2464 | **18.9%** | −18.6 dB *(biased)* | `--lock-fcs off`, stays locked (`reacquire=1`) |
 | −59 dBm/MHz | 0 / 632 | **0.0%** | `nan` | `--lock-fcs off`, physical demodulation cliff (`reacquire=41`) |
 | −61 dBm/MHz | 0 / 89 | **0.0%** | `nan` | Never locked (`lock_entries=0`) |
 
